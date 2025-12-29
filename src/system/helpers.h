@@ -51,8 +51,6 @@ int run_pty(pid_t &pid, const char *cmdstring);
 void safe_strncpy(char *dest, const char *src, size_t num);
 int safe_mkdir(const char *path);
 inline int safe_mkdir(std::string path) { return safe_mkdir(path.c_str()); }
-//int mkdirhier(const char *pathname, mode_t mode = 0755);
-//inline int mkdirhier(std::string path, mode_t mode = 0755) { return mkdirhier(path.c_str(), mode); }
 off_t file_size(const char *filename);
 bool file_exists(const char *filename);
 
