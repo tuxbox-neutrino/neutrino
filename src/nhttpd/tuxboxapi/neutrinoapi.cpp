@@ -268,7 +268,7 @@ bool CNeutrinoAPI::GetStreamInfo(int bitInfo[10])
 
 	if (fd == NULL)
 	{
-		dprintf("error while opening proc-bitstream\n" );
+		yprintf("error while opening proc-bitstream\n" );
 		return false;
 	}
 

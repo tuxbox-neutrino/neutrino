@@ -428,10 +428,10 @@ void CControlAPI::Execute(CyhookHandler *hh)
 	// debugging informations
 	if(CLogging::getInstance()->getDebug())
 	{
-		dprintf("Execute CGI : %s\n", ylog::text(func_req).c_str());
+		yprintf("Execute CGI : %s\n", ylog::text(func_req).c_str());
 		for(CStringList::iterator it = hh->ParamList.begin(); it != hh->ParamList.end(); ++it)
 			// a value by its length only: these come off the query too
-			dprintf("  Parameter %s : %s\n", ylog::text(it->first).c_str(),
+			yprintf("  Parameter %s : %s\n", ylog::text(it->first).c_str(),
 				ylog::withheld(it->second).c_str());
 	}
 
@@ -3398,7 +3398,7 @@ void CControlAPI::ZaptoCGI(CyhookHandler *hh)
 			if(!NeutrinoAPI->Zapit->isPlayBackActive()){
 				NeutrinoAPI->Zapit->startPlayBack();
 				NeutrinoAPI->Sectionsd->setPauseScanning(false);
-				dprintf("start playback requested..\n");
+				yprintf("start playback requested..\n");
 			}
 			hh->SendOk();
 		}

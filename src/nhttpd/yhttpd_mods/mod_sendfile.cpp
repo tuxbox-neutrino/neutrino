@@ -305,7 +305,7 @@ int CmodSendfile::OpenFile(CyhookHandler *, std::string fullfilename) {
 		fd = open(fullfilename.c_str(), O_RDONLY | O_LARGEFILE);
 		if (fd <= 0) {
 			aprintf("cannot open file %s: ", ylog::text(fullfilename).c_str());
-			dperror("");
+			yperror("");
 		}
 	}
 	return fd;
