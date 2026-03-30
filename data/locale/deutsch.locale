@@ -1088,7 +1088,7 @@ infoviewer.motor_moving Antennenpositionierung
 infoviewer.next Später
 infoviewer.nocurrent Keine Info zu laufendem Programm
 infoviewer.noepg Keine EPG-Information verfügbar
-infoviewer.notavailable Kanal (zur Zeit) nicht verfügbar
+infoviewer.notavailable Kanal (zurzeit) nicht verfügbar
 infoviewer.notavailable.hint_check_tuner_setup Bitte prüfen Sie die Tuner-Konfiguration.
 infoviewer.notavailable.needs_reception Dieser Sender braucht: %s
 infoviewer.notavailable.reason_no_active_tuner Kein aktiver Tuner verfügbar.
