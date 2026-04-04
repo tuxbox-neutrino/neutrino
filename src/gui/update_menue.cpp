@@ -45,6 +45,7 @@
 #endif
 #include <gui/widget/icons.h>
 #include <driver/screen_max.h>
+#include <driver/record.h>
 #include <system/debug.h>
 #include <system/flashtool.h>
 #include <system/helpers.h>
@@ -80,7 +81,7 @@ int CSoftwareUpdate::showSoftwareUpdate()
 
 	softUpdate.addIntroItems(LOCALE_SERVICEMENU_UPDATE);
 
-	bool allow_update = true;//!CRecordManager::getInstance()->RecordingStatus() || CRecordManager::getInstance()->TimeshiftOnly();
+	bool allow_update = !CRecordManager::getInstance()->RecordingStatus() || CRecordManager::getInstance()->TimeshiftOnly();
 
 	CFlashUpdate flash;
 	flash.enableNotify(false);
