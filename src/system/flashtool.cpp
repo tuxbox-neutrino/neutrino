@@ -27,6 +27,7 @@
 #include <system/flashtool.h>
 #include <system/fsmounter.h>
 #include <system/helpers.h>
+#include <system/debug.h>
 #include <eitd/sectionsd.h>
 #include <system/progressscale.h>
 
@@ -47,6 +48,10 @@
 #include <global.h>
 #include <neutrino.h>
 #include <driver/display.h>
+
+#ifdef ENABLE_LCD4LINUX
+#include <driver/lcd4l.h>
+#endif
 
 static bool flashVersionHasDigits(const std::string &value, size_t pos, size_t len)
 {
@@ -460,12 +465,10 @@ bool CFlashTool::getInfo()
 
 void CFlashTool::stopDaemons()
 {
-/*
 #ifdef ENABLE_LCD4LINUX
 	if (g_settings.lcd4l_support)
 		CLCD4l::getInstance()->StopLCD4l();
 #endif
-*/
 	CNeutrinoApp::getInstance()->stopDaemonsForFlash();
 }
 
@@ -564,9 +567,9 @@ bool CFlashTool::check_md5( const std::string & filename, const std::string & sm
 
 void CFlashTool::reboot()
 {
-	printf("CFlashTool::reboot: start\n");
+	dprintf(DEBUG_NORMAL, "[CFlashTool] [%s - %d] reboot start\n", __func__, __LINE__);
 	::reboot(RB_AUTOBOOT);
-	printf("CFlashTool::reboot: done\n");
+	dprintf(DEBUG_NORMAL, "[CFlashTool] [%s - %d] reboot returned\n", __func__, __LINE__);
 	::exit(0);
 }
 
