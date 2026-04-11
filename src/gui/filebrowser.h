@@ -122,15 +122,31 @@ public:
 	void addFilter(const std::string & filter){Filter.push_back(filter);};
 	bool matchFilter(const std::string & name)
 	{
-		int ext_pos = 0;
-		ext_pos = name.rfind('.');
+		for(unsigned int i = 0; i < Filter.size(); i++)
+		{
+			if(Filter[i].empty())
+				continue;
+
+			if(Filter[i].find('.') != std::string::npos)
+			{
+				if(name.length() >= Filter[i].length())
+				{
+					const char *suffix = name.c_str() + name.length() - Filter[i].length();
+					if(strcasecmp(Filter[i].c_str(), suffix) == 0)
+						return true;
+				}
+			}
+		}
+
+		int ext_pos = name.rfind('.');
 		if( ext_pos > 0)
 		{
-			std::string extension;
-			extension = name.substr(ext_pos + 1, name.length() - ext_pos);
-			for(unsigned int i = 0; i < Filter.size();i++)
-				if(strcasecmp(Filter[i].c_str(),extension.c_str()) == 0)
+			std::string extension = name.substr(ext_pos + 1, name.length() - ext_pos);
+			for(unsigned int i = 0; i < Filter.size(); i++)
+			{
+				if(Filter[i].find('.') == std::string::npos && strcasecmp(Filter[i].c_str(), extension.c_str()) == 0)
 					return true;
+			}
 		}
 		return false;
 	};

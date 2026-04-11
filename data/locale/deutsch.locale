@@ -700,6 +700,24 @@ filebrowser.sort.type Typ
 filesystem.is.utf8 Dateisystem
 filesystem.is.utf8.option.iso8859.1 ISO-8859-1
 filesystem.is.utf8.option.utf8 UTF-8
+flashmanager.confirm_active Aktiven Slot flashen?\nDas Runtime-Backend erstellt zuvor ein Einstellungs-Backup.
+flashmanager.confirm_inactive Ausgewählten Slot flashen?
+flashmanager.error.active_slot Das Flashen des aktiven Slots ist derzeit blockiert.
+flashmanager.error.generic Flashen fehlgeschlagen.
+flashmanager.error.input Ungültige Flash-Eingabe oder fehlerhaftes Archivlayout.
+flashmanager.error.no_backend Flash-Backend nicht verfügbar.
+flashmanager.error.preflight Flash-Vorprüfung fehlgeschlagen.
+flashmanager.error.verify Flash-Verifikation fehlgeschlagen.
+flashmanager.error.write Flash-Schreibvorgang fehlgeschlagen.
+flashmanager.extracting Image-Archiv wird entpackt ...
+flashmanager.handoff_active Aktiver Slot wird an ofgwrite übergeben ...
+flashmanager.head Flash-Manager
+flashmanager.reboot_now Jetzt in den ausgewählten Slot neu starten?
+flashmanager.select_archive Lokales Image-Archiv auswählen
+flashmanager.select_slot Ziel-Slot auswählen
+flashmanager.slot Slot
+flashmanager.starting Flashvorgang wird gestartet ...
+flashmanager.success Flashvorgang erfolgreich abgeschlossen.
 flashupdate.actionreadflash lese Flash
 flashupdate.apply_settings Sollen die aktuellen Einstellungen in das neue Image übernommen werden?
 flashupdate.autocheck Auf Flash-Updates prüfen
@@ -1401,6 +1419,7 @@ menu.hint_filebrowser_showrights Anzeige der Dateirechte der Dateien im Filebrow
 menu.hint_fileplay_audio Abspielen verschiedener Audio-Dateien
 menu.hint_fileplay_video Abspielen verschiedener Video-Dateien
 menu.hint_filesystem_is_utf8 Kodierung für Unicode-Zeichen im Filebrowser
+menu.hint_flashmanager Lokale Multiboot-Images per flash/ofgwrite flashen
 menu.hint_font_gui Wählen Sie die Schriftart für die Menüs
 menu.hint_font_scaling Legen Sie die vertikale und horizontale Skalierung der Menüschrift fest
 menu.hint_font_ttx Wählen Sie die Schriftart für den Videotext

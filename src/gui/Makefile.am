@@ -83,6 +83,7 @@ libneutrino_gui_a_SOURCES = \
 	eventlist.cpp \
 	favorites.cpp \
 	filebrowser.cpp \
+	flash_manager.cpp \
 	followscreenings.cpp \
 	frontend_label.cpp \
 	imageinfo.cpp \

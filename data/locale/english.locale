@@ -700,6 +700,24 @@ filebrowser.sort.type Type
 filesystem.is.utf8 File system
 filesystem.is.utf8.option.iso8859.1 ISO-8859-1
 filesystem.is.utf8.option.utf8 UTF-8
+flashmanager.confirm_active Flash the currently running slot?\nThe runtime backend will create a settings backup first.
+flashmanager.confirm_inactive Flash the selected slot?
+flashmanager.error.active_slot Active-slot flashing is currently blocked.
+flashmanager.error.generic Flash failed.
+flashmanager.error.input Invalid flash input or archive layout.
+flashmanager.error.no_backend Flash backend not available.
+flashmanager.error.preflight Flash preflight failed.
+flashmanager.error.verify Flash verification failed.
+flashmanager.error.write Flash write failed.
+flashmanager.extracting Extracting image archive ...
+flashmanager.handoff_active Handing over active-slot flash to ofgwrite ...
+flashmanager.head Flash Manager
+flashmanager.reboot_now Reboot into the selected slot now?
+flashmanager.select_archive Select a local image archive
+flashmanager.select_slot Select target slot
+flashmanager.slot Slot
+flashmanager.starting Starting flash ...
+flashmanager.success Flash completed successfully.
 flashupdate.actionreadflash reading
 flashupdate.apply_settings Import current settings into new image?
 flashupdate.autocheck Check for flash updates
@@ -1401,6 +1419,7 @@ menu.hint_filebrowser_showrights Show file permissions in file browser
 menu.hint_fileplay_audio Play various audio files
 menu.hint_fileplay_video Play various video files
 menu.hint_filesystem_is_utf8 Filebrowser filesystem encoding
+menu.hint_flashmanager Flash local multiboot images via flash/ofgwrite
 menu.hint_font_gui Select font file to use for GUI
 menu.hint_font_scaling Set global vertical and horizontal GUI font scaling
 menu.hint_font_ttx Select font file to use for teletext

@@ -38,6 +38,7 @@
 #include <neutrino.h>
 #include <neutrino_menue.h>
 
+#include "flash_manager.h"
 #include "update_menue.h"
 #include "update_settings.h"
 #if ENABLE_PKG_MANAGEMENT
@@ -76,7 +77,7 @@ int CSoftwareUpdate::exec(CMenuTarget *parent, const std::string &/*actionKey*/)
 // shows the menue and options for software update
 int CSoftwareUpdate::showSoftwareUpdate()
 {
-	CMenuForwarder *update_item;
+	CMenuForwarder *mf, *update_item;
 	CMenuWidget softUpdate(LOCALE_MAINMENU_SERVICE, NEUTRINO_ICON_UPDATE, width, MN_WIDGET_ID_SOFTWAREUPDATE);
 
 	softUpdate.addIntroItems(LOCALE_SERVICEMENU_UPDATE);
@@ -101,12 +102,17 @@ int CSoftwareUpdate::showSoftwareUpdate()
 	{
 		// firmware update via opkg
 		COPKGManager *man = new COPKGManager();
-		CMenuForwarder *mf = new CMenuDForwarder(LOCALE_OPKG_TITLE, true, NULL, man, NULL, CRCInput::RC_yellow);
+		mf = new CMenuDForwarder(LOCALE_OPKG_TITLE, true, NULL, man, NULL, CRCInput::RC_yellow);
 		mf->OnPaintItem.connect(sigc::bind(sigc::mem_fun(man, &COPKGManager::setUpdateStateIcon2Item), mf));
 		mf->setHint(NEUTRINO_ICON_HINT_SW_UPDATE, LOCALE_MENU_HINT_OPKG);
 		softUpdate.addItem(mf);
 	}
 #endif
+
+	CFlashManager flash_manager;
+	mf = new CMenuForwarder(LOCALE_FLASHMANAGER_HEAD, allow_update && CFlashManager::isAvailable(), NULL, &flash_manager, NULL, CRCInput::convertDigitToKey(softUpdate.getNextShortcut()));
+	mf->setHint("", LOCALE_MENU_HINT_FLASHMANAGER);
+	softUpdate.addItem(mf);
 
 #if HAVE_CST_HARDWARE
 	softUpdate.addItem(GenericMenuSeparatorLine);
@@ -114,7 +120,7 @@ int CSoftwareUpdate::showSoftwareUpdate()
 	// expert-functions
 	CMenuWidget mtdexpert(LOCALE_FLASHUPDATE_EXPERTFUNCTIONS, NEUTRINO_ICON_UPDATE, width, MN_WIDGET_ID_MTDEXPERT);
 	showSoftwareUpdateExpert(&mtdexpert);
-	CMenuForwarder *mf = new CMenuForwarder(LOCALE_FLASHUPDATE_EXPERTFUNCTIONS, true, NULL, &mtdexpert, NULL, CRCInput::RC_blue);
+	mf = new CMenuForwarder(LOCALE_FLASHUPDATE_EXPERTFUNCTIONS, true, NULL, &mtdexpert, NULL, CRCInput::RC_blue);
 	mf->setHint("", LOCALE_MENU_HINT_SOFTUPDATE_EXPERT);
 	softUpdate.addItem(mf);
 #endif
