@@ -168,7 +168,8 @@ COPKGManager::~COPKGManager()
 			delete menu;
 	}
 	pkg_map.clear();
-	execCmd(pm_cmd[CMD_CLEAN], CShellWindow::QUIET);
+	if (menu_used)
+		execCmd(pm_cmd[CMD_CLEAN], CShellWindow::QUIET);
 	if (loadBox)
 	{
 		loadBox->hide();
@@ -1821,5 +1822,4 @@ void COPKGManagerExtra::setUpdateStateIcon2Item(CMenuItem *item)
 	else
 		item->setInfoIconRight(NEUTRINO_ICON_MARKER_DIALOG_OK);
 }
-
 
