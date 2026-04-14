@@ -21,6 +21,9 @@
 
 #include <gui/widget/menue.h>
 
+#include <json/json.h>
+
+#include <map>
 #include <string>
 
 class CFlashManager : public CMenuTarget
@@ -33,6 +36,8 @@ private:
 	std::string flashDispatcher;
 	std::string ofgwriteCaller;
 	std::string extractedWorkDir;
+
+	std::map<std::string, std::string> imageVersionKeys;
 
 	bool checkPrerequisites();
 	bool ensureBootMount();
@@ -52,6 +57,17 @@ private:
 	int flashActiveSlot(int slot, const std::string &archivePath);
 	bool switchStartupAndReboot();
 	void showResult(int exitCode);
+
+	/* Online flow */
+	bool readImageVersionKeys();
+	std::string resolveServiceKey() const;
+	bool fetchManifest(const std::string &serviceKey, Json::Value &manifest);
+	bool manifestMatchesLocal(const Json::Value &manifest, std::string &mismatchReason) const;
+	bool pickPrimaryArchive(const Json::Value &manifest, std::string &name, std::string &sha256Hex) const;
+	bool downloadAndVerify(const std::string &url, const std::string &serviceKey,
+	                      const std::string &destPath, const std::string &expectedSha256);
+	bool confirmOnlineUpdate(const Json::Value &manifest, const std::string &archiveName);
+	int execOnline();
 
 public:
 	CFlashManager();

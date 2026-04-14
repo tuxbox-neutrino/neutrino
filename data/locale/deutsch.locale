@@ -712,6 +712,14 @@ flashmanager.error.write Flash-Schreibvorgang fehlgeschlagen.
 flashmanager.extracting Image-Archiv wird entpackt ...
 flashmanager.handoff_active Aktiver Slot wird an ofgwrite übergeben ...
 flashmanager.head Flash-Manager
+flashmanager.online.confirm Dieses Online-Update auf den gewählten Slot flashen?
+flashmanager.online.done Flashvorgang abgeschlossen
+flashmanager.online.downloading Image-Archiv wird heruntergeladen ...
+flashmanager.online.fetching Update-Manifest wird geladen ...
+flashmanager.online.flashing Image wird in den Slot geschrieben ...
+flashmanager.online.head Online-Flash
+flashmanager.online.no_url Keine Update-URL in /etc/image-version hinterlegt.
+flashmanager.online.verifying Download wird verifiziert ...
 flashmanager.reboot_now Jetzt in den ausgewählten Slot neu starten?
 flashmanager.select_archive Lokales Image-Archiv auswählen
 flashmanager.select_slot Ziel-Slot auswählen
@@ -1420,6 +1428,7 @@ menu.hint_fileplay_audio Abspielen verschiedener Audio-Dateien
 menu.hint_fileplay_video Abspielen verschiedener Video-Dateien
 menu.hint_filesystem_is_utf8 Kodierung für Unicode-Zeichen im Filebrowser
 menu.hint_flashmanager Lokale Multiboot-Images per flash/ofgwrite flashen
+menu.hint_flashmanager_online Aktuelles Image vom konfigurierten Update-Feed herunterladen und flashen
 menu.hint_font_gui Wählen Sie die Schriftart für die Menüs
 menu.hint_font_scaling Legen Sie die vertikale und horizontale Skalierung der Menüschrift fest
 menu.hint_font_ttx Wählen Sie die Schriftart für den Videotext

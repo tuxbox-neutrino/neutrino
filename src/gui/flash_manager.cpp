@@ -30,8 +30,11 @@
 #include <gui/widget/hintbox.h>
 #include <gui/widget/icons.h>
 #include <gui/widget/msgbox.h>
+#include <gui/widget/progresswindow.h>
 #include <system/debug.h>
 #include <system/helpers.h>
+#include <system/helpers-json.h>
+#include <system/httptool.h>
 #include <system/locals.h>
 
 #include <ctype.h>
@@ -39,11 +42,32 @@
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
+#include <fstream>
 #include <vector>
 
 namespace
 {
+/* Single-quote shell-escape: wrap value in '...' and replace embedded
+ * quotes with '\''. Safe for arbitrary content in /bin/sh. */
+std::string shellQuote(const std::string &value)
+{
+	std::string out;
+	out.reserve(value.size() + 2);
+	out += '\'';
+	for (size_t i = 0; i < value.size(); ++i)
+	{
+		if (value[i] == '\'')
+			out += "'\\''";
+		else
+			out += value[i];
+	}
+	out += '\'';
+	return out;
+}
+
 std::string toLowerCopy(const std::string &value)
 {
 	std::string lower = value;
@@ -191,6 +215,99 @@ neutrino_locale_t resultLocale(int exitCode)
 		default:
 			return LOCALE_FLASHMANAGER_ERROR_GENERIC;
 	}
+}
+
+std::string trimWhitespace(const std::string &s)
+{
+	size_t first = 0;
+	while (first < s.length() && isspace((unsigned char)s[first]))
+		++first;
+	size_t last = s.length();
+	while (last > first && isspace((unsigned char)s[last - 1]))
+		--last;
+	return s.substr(first, last - first);
+}
+
+bool parseKeyValueFile(const std::string &path, std::map<std::string, std::string> &keys)
+{
+	FILE *fp = fopen(path.c_str(), "r");
+	if (!fp)
+		return false;
+
+	char line[1024];
+	while (fgets(line, sizeof(line), fp))
+	{
+		std::string l = line;
+		size_t hash = l.find('#');
+		if (hash != std::string::npos)
+			l = l.substr(0, hash);
+		size_t eq = l.find('=');
+		if (eq == std::string::npos)
+			continue;
+		std::string k = trimWhitespace(l.substr(0, eq));
+		std::string v = trimWhitespace(l.substr(eq + 1));
+		if (v.length() >= 2 && v[0] == '"' && v[v.length() - 1] == '"')
+			v = v.substr(1, v.length() - 2);
+		if (!k.empty())
+			keys[k] = v;
+	}
+	fclose(fp);
+	return true;
+}
+
+std::string joinUrl(const std::string &base, const std::string &path)
+{
+	if (base.empty())
+		return path;
+	if (path.empty())
+		return base;
+	bool baseSlash = base[base.length() - 1] == '/';
+	bool pathSlash = path[0] == '/';
+	if (baseSlash && pathSlash)
+		return base + path.substr(1);
+	if (!baseSlash && !pathSlash)
+		return base + "/" + path;
+	return base + path;
+}
+
+std::string toLowerHex(const std::string &s)
+{
+	std::string r;
+	r.reserve(s.length());
+	for (size_t i = 0; i < s.length(); ++i)
+		r.push_back((char)tolower((unsigned char)s[i]));
+	return r;
+}
+
+std::string computeSha256(const std::string &filePath)
+{
+	const std::string sha256Cmd = find_executable("sha256sum");
+	if (sha256Cmd.empty())
+		return "";
+
+	std::string quoted = filePath;
+	for (size_t i = 0; i < quoted.length(); ++i)
+	{
+		if (quoted[i] == '\'' || quoted[i] == '"' || quoted[i] == '`' || quoted[i] == '\\' || quoted[i] == '$')
+			return "";
+	}
+
+	std::string command = sha256Cmd + " '" + filePath + "'";
+	FILE *pipe = popen(command.c_str(), "r");
+	if (!pipe)
+		return "";
+
+	char buf[160] = {0};
+	const char *ok = fgets(buf, sizeof(buf), pipe);
+	pclose(pipe);
+	if (!ok)
+		return "";
+
+	std::string line = buf;
+	size_t sp = line.find_first_of(" \t");
+	if (sp == std::string::npos || sp < 64)
+		return "";
+	return toLowerHex(line.substr(0, 64));
 }
 }
 
@@ -602,10 +719,100 @@ std::string CFlashManager::extractImage(const std::string &archivePath)
 int CFlashManager::flashInactiveSlot(int slot, const std::string &imageDir)
 {
 	const std::string slotArg = to_string(slot);
-	CHintBox hintBox(LOCALE_FLASHMANAGER_HEAD, LOCALE_FLASHMANAGER_STARTING);
-	hintBox.paint();
-	const int rc = my_system(3, flashDispatcher.c_str(), slotArg.c_str(), imageDir.c_str());
-	hintBox.hide();
+
+	/* Build command: FLASH_OFGWRITE_EXTRA_ARGS=--machine-progress
+	 *                <flashDispatcher> <slot> <imageDir> 2>&1
+	 * popen with type "r" captures merged stdout+stderr. ofgwrite writes
+	 * PROGRESS lines to stderr; we multiplex here. */
+	std::string cmd = "FLASH_OFGWRITE_EXTRA_ARGS=--machine-progress ";
+	cmd += shellQuote(flashDispatcher);
+	cmd += " ";
+	cmd += shellQuote(slotArg);
+	cmd += " ";
+	cmd += shellQuote(imageDir);
+	cmd += " 2>&1";
+
+	CProgressWindow progress;
+	progress.showHeader(false);
+	progress.setTitle(LOCALE_FLASHMANAGER_HEAD);
+	progress.paint();
+	progress.showStatusMessageUTF(g_Locale->getText(LOCALE_FLASHMANAGER_STARTING));
+
+	FILE *pipe = popen(cmd.c_str(), "r");
+	if (!pipe)
+	{
+		progress.hide();
+		dprintf(DEBUG_NORMAL, "[flash_manager] popen failed for flash dispatcher\n");
+		/* Fallback to legacy blocking call without progress. */
+		CHintBox hintBox(LOCALE_FLASHMANAGER_HEAD, LOCALE_FLASHMANAGER_STARTING);
+		hintBox.paint();
+		const int rc = my_system(3, flashDispatcher.c_str(), slotArg.c_str(), imageDir.c_str());
+		hintBox.hide();
+		return rc;
+	}
+
+	int lastTotal = 0;
+	int lastPercent = -1;
+	std::string currentStage;
+
+	char line[512];
+	while (fgets(line, sizeof(line), pipe) != NULL)
+	{
+		size_t len = strlen(line);
+		while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
+			line[--len] = '\0';
+		dprintf(DEBUG_INFO, "[flash_manager] ofgwrite: %s\n", line);
+
+		if (strncmp(line, "PROGRESS ", 9) != 0)
+			continue;
+
+		if (strcmp(line, "PROGRESS done") == 0)
+		{
+			progress.showGlobalStatus(100);
+			progress.showStatusMessageUTF(g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_DONE));
+			continue;
+		}
+
+		/* Parse: PROGRESS step=N/M percent=P stage=<name> */
+		int step = 0, total = 0, percent = 0;
+		char stage[128] = {0};
+		if (sscanf(line, "PROGRESS step=%d/%d percent=%d stage=%127s",
+			   &step, &total, &percent, stage) >= 3)
+		{
+			if (total > 0)
+				lastTotal = total;
+			if (lastTotal > 0 && step >= 1)
+			{
+				const int globalPercent = ((step - 1) * 100 + percent) / lastTotal;
+				progress.showGlobalStatus(globalPercent);
+			}
+			progress.showLocalStatus(percent);
+
+			const std::string newStage = stage;
+			if (newStage != currentStage)
+			{
+				currentStage = newStage;
+				std::string label;
+				if (lastTotal > 0)
+				{
+					char buf[64];
+					snprintf(buf, sizeof(buf), "[%d/%d] ", step, lastTotal);
+					label = buf;
+				}
+				label += currentStage;
+				progress.showStatusMessageUTF(label);
+			}
+			lastPercent = percent;
+		}
+	}
+
+	const int waitStatus = pclose(pipe);
+	int rc = -1;
+	if (WIFEXITED(waitStatus))
+		rc = WEXITSTATUS(waitStatus);
+
+	progress.hide();
+	(void)lastPercent;
 	return rc;
 }
 
@@ -682,10 +889,332 @@ void CFlashManager::showResult(int exitCode)
 	DisplayErrorMessage(g_Locale->getText(resultLocale(exitCode)));
 }
 
-int CFlashManager::exec(CMenuTarget *parent, const std::string &/*actionKey*/)
+bool CFlashManager::readImageVersionKeys()
+{
+	imageVersionKeys.clear();
+	if (!parseKeyValueFile("/etc/image-version", imageVersionKeys))
+		return false;
+	return !imageVersionKeys["image_update_url"].empty();
+}
+
+std::string CFlashManager::resolveServiceKey() const
+{
+	std::map<std::string, std::string>::const_iterator it = imageVersionKeys.find("image_service_key");
+	if (it != imageVersionKeys.end() && !it->second.empty())
+		return it->second;
+#ifdef ONLINE_SERVICE_KEY
+	if (ONLINE_SERVICE_KEY[0] != '\0')
+		return std::string(ONLINE_SERVICE_KEY);
+#endif
+	return "";
+}
+
+bool CFlashManager::fetchManifest(const std::string &serviceKey, Json::Value &manifest)
+{
+	const std::string updateUrl = imageVersionKeys["image_update_url"];
+	const std::string manifestFile = imageVersionKeys.count("image_manifest_file")
+		? imageVersionKeys["image_manifest_file"] : std::string("manifest.json");
+	if (updateUrl.empty() || manifestFile.empty())
+		return false;
+
+	const std::string manifestUrl = joinUrl(updateUrl, manifestFile);
+
+	CHTTPTool http;
+	if (!serviceKey.empty())
+		http.setExtraHeader("X-Tuxbox-Service-Key: " + serviceKey);
+
+	std::string jsonText = http.downloadString(manifestUrl, -1, 5000, 30);
+	if (jsonText.empty())
+	{
+		dprintf(DEBUG_NORMAL, "[flash_manager] manifest fetch failed for %s (http %ld)\n",
+			manifestUrl.c_str(), http.getLastHttpCode());
+		return false;
+	}
+
+	std::string errMsg;
+	if (!parseJsonFromString(jsonText, &manifest, &errMsg))
+	{
+		dprintf(DEBUG_NORMAL, "[flash_manager] manifest parse error: %s\n", errMsg.c_str());
+		return false;
+	}
+	return true;
+}
+
+bool CFlashManager::manifestMatchesLocal(const Json::Value &manifest, std::string &mismatchReason) const
+{
+	const std::string localMachine = imageVersionKeys.count("machine")
+		? imageVersionKeys.at("machine") : std::string();
+	const std::string localImagedir = imageVersionKeys.count("imagedir")
+		? imageVersionKeys.at("imagedir") : std::string();
+	const std::string localDistro = imageVersionKeys.count("distro")
+		? imageVersionKeys.at("distro") : std::string();
+
+	if (!localMachine.empty() && manifest.isMember("machine")
+		&& manifest["machine"].asString() != localMachine)
+	{
+		mismatchReason = "machine " + manifest["machine"].asString() + " != " + localMachine;
+		return false;
+	}
+	if (!localImagedir.empty() && manifest.isMember("imagedir")
+		&& manifest["imagedir"].asString() != localImagedir)
+	{
+		mismatchReason = "imagedir " + manifest["imagedir"].asString() + " != " + localImagedir;
+		return false;
+	}
+	if (!localDistro.empty() && manifest.isMember("distro")
+		&& manifest["distro"].asString() != localDistro)
+	{
+		mismatchReason = "distro " + manifest["distro"].asString() + " != " + localDistro;
+		return false;
+	}
+	return true;
+}
+
+bool CFlashManager::pickPrimaryArchive(const Json::Value &manifest, std::string &name, std::string &sha256Hex) const
+{
+	if (!manifest.isMember("files") || !manifest["files"].isArray() || manifest["files"].empty())
+		return false;
+
+	const Json::Value &files = manifest["files"];
+	const std::string preferredName = imageVersionKeys.count("image_file_name")
+		? imageVersionKeys.at("image_file_name") : std::string();
+
+	int primaryIndex = 0;
+	if (!preferredName.empty())
+	{
+		for (Json::ArrayIndex i = 0; i < files.size(); ++i)
+		{
+			if (files[i].isMember("name") && files[i]["name"].asString() == preferredName)
+			{
+				primaryIndex = (int)i;
+				break;
+			}
+		}
+	}
+
+	const Json::Value &entry = files[primaryIndex];
+	if (!entry.isMember("name") || !entry.isMember("sha256"))
+		return false;
+
+	name = entry["name"].asString();
+	sha256Hex = toLowerHex(entry["sha256"].asString());
+	return !name.empty() && sha256Hex.length() == 64;
+}
+
+bool CFlashManager::downloadAndVerify(const std::string &url, const std::string &serviceKey,
+                                      const std::string &destPath, const std::string &expectedSha256)
+{
+	CProgressWindow progress;
+	progress.showHeader(false);
+	progress.setTitle(LOCALE_FLASHMANAGER_ONLINE_HEAD);
+	progress.paint();
+	progress.showStatusMessageUTF(g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_DOWNLOADING));
+	progress.showGlobalStatus(0);
+	progress.showLocalStatus(0);
+
+	CHTTPTool http;
+	http.setStatusViewer(&progress);
+	if (!serviceKey.empty())
+		http.setExtraHeader("X-Tuxbox-Service-Key: " + serviceKey);
+
+	/* Download occupies 0-90% of the global bar. */
+	const bool dlOk = http.downloadFile(url, destPath.c_str(), 90, 10000, 1800);
+	if (!dlOk)
+	{
+		progress.hide();
+		dprintf(DEBUG_NORMAL, "[flash_manager] archive download failed for %s (http %ld)\n",
+			url.c_str(), http.getLastHttpCode());
+		unlink(destPath.c_str());
+		return false;
+	}
+
+	/* Verify step: shared with download in the same progress window. */
+	progress.showGlobalStatus(90);
+	progress.showLocalStatus(0);
+	progress.showStatusMessageUTF(g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_VERIFYING));
+
+	const std::string actual = computeSha256(destPath);
+	progress.showLocalStatus(100);
+	progress.showGlobalStatus(100);
+	progress.hide();
+
+	if (actual.empty())
+	{
+		dprintf(DEBUG_NORMAL, "[flash_manager] sha256 computation failed for %s\n", destPath.c_str());
+		return false;
+	}
+	if (actual != toLowerHex(expectedSha256))
+	{
+		dprintf(DEBUG_NORMAL, "[flash_manager] sha256 mismatch: got %s, expected %s\n",
+			actual.c_str(), expectedSha256.c_str());
+		return false;
+	}
+	return true;
+}
+
+bool CFlashManager::confirmOnlineUpdate(const Json::Value &manifest, const std::string &archiveName)
+{
+	std::string text = g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_CONFIRM);
+	text += "\n\n";
+
+	const std::string localVersion = imageVersionKeys.count("image_version")
+		? imageVersionKeys.at("image_version") : std::string();
+	const std::string localBuild = imageVersionKeys.count("build_date")
+		? imageVersionKeys.at("build_date") : std::string();
+
+	if (!localVersion.empty() || !localBuild.empty())
+	{
+		text += "Installed: ";
+		text += localVersion.empty() ? "?" : localVersion;
+		if (!localBuild.empty()) {
+			text += " (";
+			text += localBuild;
+			text += ")";
+		}
+		text += "\n";
+	}
+
+	const std::string remoteVersion = manifest.isMember("image_version")
+		? manifest["image_version"].asString() : std::string();
+	const std::string remoteBuild = manifest.isMember("build_date")
+		? manifest["build_date"].asString() : std::string();
+
+	text += "Available: ";
+	text += remoteVersion.empty() ? "?" : remoteVersion;
+	if (!remoteBuild.empty()) {
+		text += " (";
+		text += remoteBuild;
+		text += ")";
+	}
+	text += "\n";
+
+	text += "Archive: ";
+	text += archiveName;
+
+	return ShowMsg(LOCALE_FLASHMANAGER_ONLINE_HEAD, text, CMsgBox::mbrNo,
+		CMsgBox::mbYes | CMsgBox::mbNo, NEUTRINO_ICON_UPDATE) == CMsgBox::mbrYes;
+}
+
+int CFlashManager::execOnline()
+{
+	selectedSlot = -1;
+	activeSlot = -1;
+	cleanupExtractedWorkDir(false);
+	cleanupBootMount();
+
+	if (!checkPrerequisites())
+	{
+		cleanupBootMount();
+		return menu_return::RETURN_REPAINT;
+	}
+
+	if (!readImageVersionKeys())
+	{
+		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_NO_URL));
+		cleanupBootMount();
+		return menu_return::RETURN_REPAINT;
+	}
+
+	Json::Value manifest;
+	{
+		CHintBox hintBox(LOCALE_FLASHMANAGER_ONLINE_HEAD, LOCALE_FLASHMANAGER_ONLINE_FETCHING);
+		hintBox.paint();
+		const std::string serviceKey = resolveServiceKey();
+		const bool ok = fetchManifest(serviceKey, manifest);
+		hintBox.hide();
+		if (!ok)
+		{
+			DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_PREFLIGHT));
+			cleanupBootMount();
+			return menu_return::RETURN_REPAINT;
+		}
+	}
+
+	std::string mismatchReason;
+	if (!manifestMatchesLocal(manifest, mismatchReason))
+	{
+		dprintf(DEBUG_NORMAL, "[flash_manager] manifest mismatch: %s\n", mismatchReason.c_str());
+		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_INPUT));
+		cleanupBootMount();
+		return menu_return::RETURN_REPAINT;
+	}
+
+	std::string archiveName;
+	std::string archiveSha256;
+	if (!pickPrimaryArchive(manifest, archiveName, archiveSha256))
+	{
+		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_INPUT));
+		cleanupBootMount();
+		return menu_return::RETURN_REPAINT;
+	}
+
+	activeSlot = getActivePartition();
+	if (activeSlot <= 0)
+	{
+		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_INPUT));
+		cleanupBootMount();
+		return menu_return::RETURN_REPAINT;
+	}
+
+	selectedSlot = selectSlot(activeSlot, countSlots());
+	if (selectedSlot <= 0)
+	{
+		cleanupBootMount();
+		return menu_return::RETURN_REPAINT;
+	}
+
+	if (!confirmOnlineUpdate(manifest, archiveName))
+	{
+		cleanupBootMount();
+		return menu_return::RETURN_REPAINT;
+	}
+
+	std::string archivePath = "/tmp/flash-manager-online-" + to_string((int)time(NULL)) + "-" + archiveName;
+	const std::string archiveUrl = joinUrl(imageVersionKeys["image_update_url"], archiveName);
+	const std::string serviceKey = resolveServiceKey();
+
+	if (!downloadAndVerify(archiveUrl, serviceKey, archivePath, archiveSha256))
+	{
+		unlink(archivePath.c_str());
+		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_VERIFY));
+		cleanupBootMount();
+		return menu_return::RETURN_REPAINT;
+	}
+
+	if (selectedSlot == activeSlot)
+	{
+		const int rc = flashActiveSlot(selectedSlot, archivePath);
+		cleanupBootMount();
+		if (rc == 0)
+			return menu_return::RETURN_EXIT_ALL;
+
+		showResult(rc);
+		return menu_return::RETURN_REPAINT;
+	}
+
+	const std::string imageDir = extractImage(archivePath);
+	if (imageDir.empty())
+	{
+		cleanupBootMount();
+		return menu_return::RETURN_REPAINT;
+	}
+
+	const int rc = flashInactiveSlot(selectedSlot, imageDir);
+	cleanupExtractedWorkDir(rc != 0);
+	if (rc == 0)
+		unlink(archivePath.c_str());
+	showResult(rc);
+	cleanupBootMount();
+	return menu_return::RETURN_REPAINT;
+}
+
+int CFlashManager::exec(CMenuTarget *parent, const std::string &actionKey)
 {
 	if (parent)
 		parent->hide();
+
+	if (actionKey == "online")
+		return execOnline();
 
 	selectedSlot = -1;
 	activeSlot = -1;

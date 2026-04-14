@@ -110,9 +110,16 @@ int CSoftwareUpdate::showSoftwareUpdate()
 #endif
 
 	CFlashManager flash_manager;
-	mf = new CMenuForwarder(LOCALE_FLASHMANAGER_HEAD, allow_update && CFlashManager::isAvailable(), NULL, &flash_manager, NULL, CRCInput::convertDigitToKey(softUpdate.getNextShortcut()));
+	// The menu does not advance its shortcut counter by itself.
+	unsigned int shortcut = (unsigned int)softUpdate.getNextShortcut();
+	mf = new CMenuForwarder(LOCALE_FLASHMANAGER_HEAD, allow_update && CFlashManager::isAvailable(), NULL, &flash_manager, NULL, CRCInput::convertDigitToKey(shortcut++));
 	mf->setHint("", LOCALE_MENU_HINT_FLASHMANAGER);
 	softUpdate.addItem(mf);
+
+	mf = new CMenuForwarder(LOCALE_FLASHMANAGER_ONLINE_HEAD, allow_update && CFlashManager::isAvailable(), NULL, &flash_manager, "online", CRCInput::convertDigitToKey(shortcut++));
+	mf->setHint("", LOCALE_MENU_HINT_FLASHMANAGER_ONLINE);
+	softUpdate.addItem(mf);
+	softUpdate.setNextShortcut((int)shortcut);
 
 #if HAVE_CST_HARDWARE
 	softUpdate.addItem(GenericMenuSeparatorLine);

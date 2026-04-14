@@ -448,6 +448,33 @@ if test "$enable_youtube_key_manage" = "yes"; then
 fi
 ## END: YouTube API key
 
+## Online Flash portal Service Key
+# Shared read-token for the image portal service. This compile-time value
+# is a fallback: at runtime an image_service_key entry in /etc/image-version
+# takes precedence.
+AC_MSG_CHECKING([for Online Flash Service Key])
+AC_ARG_WITH([service-key],
+	AS_HELP_STRING([--with-service-key=KEY], [Specify the shared read-token for the image portal service]),
+	[ONLINE_SERVICE_KEY="$withval"],
+	[ONLINE_SERVICE_KEY=""])
+# --with-service-key without a value and --without-service-key set "yes" and
+# "no", which are not keys.
+case "$ONLINE_SERVICE_KEY" in
+	yes|no) ONLINE_SERVICE_KEY="" ;;
+esac
+
+if test -z "$ONLINE_SERVICE_KEY"; then
+	result_msg="no"
+else
+	# Display shortened and masked Online Flash Service Key
+	discrete_key=`echo $ONLINE_SERVICE_KEY | cut -c1-7`
+	result_msg="yes [$discrete_key***]"
+fi
+AC_MSG_RESULT([$result_msg])
+
+AC_DEFINE_UNQUOTED([ONLINE_SERVICE_KEY], ["$ONLINE_SERVICE_KEY"], [Online Flash portal Service Key])
+## END: Online Flash Service Key
+
 AC_ARG_ENABLE(keyboard-no-rc,
 	AS_HELP_STRING([--enable-keyboard-no-rc], [enable keyboard control, disable rc control @<:@default=no@:>@]),
 	AC_DEFINE(KEYBOARD_INSTEAD_OF_REMOTE_CONTROL, 1, [enable keyboard control, disable rc control]))

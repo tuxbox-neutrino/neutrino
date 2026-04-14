@@ -712,6 +712,14 @@ flashmanager.error.write Flash write failed.
 flashmanager.extracting Extracting image archive ...
 flashmanager.handoff_active Handing over active-slot flash to ofgwrite ...
 flashmanager.head Flash Manager
+flashmanager.online.confirm Flash this online update to the selected slot?
+flashmanager.online.done Flash complete
+flashmanager.online.downloading Downloading image archive ...
+flashmanager.online.fetching Fetching update manifest ...
+flashmanager.online.flashing Flashing image to slot ...
+flashmanager.online.head Online Flash
+flashmanager.online.no_url No update URL configured in /etc/image-version.
+flashmanager.online.verifying Verifying download integrity ...
 flashmanager.reboot_now Reboot into the selected slot now?
 flashmanager.select_archive Select a local image archive
 flashmanager.select_slot Select target slot
@@ -1420,6 +1428,7 @@ menu.hint_fileplay_audio Play various audio files
 menu.hint_fileplay_video Play various video files
 menu.hint_filesystem_is_utf8 Filebrowser filesystem encoding
 menu.hint_flashmanager Flash local multiboot images via flash/ofgwrite
+menu.hint_flashmanager_online Download and flash the latest image from the configured update feed
 menu.hint_font_gui Select font file to use for GUI
 menu.hint_font_scaling Set global vertical and horizontal GUI font scaling
 menu.hint_font_ttx Select font file to use for teletext
