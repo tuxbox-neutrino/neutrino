@@ -1,31 +1,118 @@
 #!/bin/sh
 
-
-
 HOST=$(hostname)
 DATE=$(date +%Y%m%d_%H%M)
 USRF="@CONFIGDIR@/tobackup.conf"
 BAKF="$1/${2:-settings_${HOST}_${DATE}}.tar.gz"
+TMPDIR=$(mktemp -d /tmp/neutrino-backup.XXXXXX 2>/dev/null || mktemp -d)
+INCLUDE_LIST="${TMPDIR}/include.list"
+EXCLUDE_LIST="${TMPDIR}/exclude.list"
 
-if [ -e "${USRF}" ]; then
-# read user-files from $USRF
-	TOBACKUP="${USRF}"
-	while read i
-		do [ "${i:0:1}" = "#" ] || TOBACKUP="$TOBACKUP ${i%%#*}"
-		done < $USRF
+cleanup()
+{
+	rm -rf "${TMPDIR}"
+}
 
-else
-	TOBACKUP="@CONFIGDIR@/"
-fi
+append_unique_line()
+{
+	FILE="$1"
+	LINE="$2"
 
-# check existence
-RES=""
-for i in $TOBACKUP
-	do [ -e "$i" ] && RES="$RES $i"
+	[ -n "${LINE}" ] || return 0
+
+	if ! grep -Fqx "${LINE}" "${FILE}" 2>/dev/null; then
+		printf '%s\n' "${LINE}" >> "${FILE}"
+	fi
+}
+
+normalize_path()
+{
+	PATH_IN="$1"
+
+	case "${PATH_IN}" in
+		/*)
+			PATH_IN="${PATH_IN#/}"
+			;;
+	esac
+
+	while [ "${PATH_IN%/}" != "${PATH_IN}" ]; do
+		PATH_IN="${PATH_IN%/}"
 	done
 
-TOBACKUP=$(echo $RES)
+	printf '%s\n' "${PATH_IN}"
+}
+
+path_is_covered()
+{
+	TARGET="$1"
+	LIST_FILE="$2"
+
+	while IFS= read -r ENTRY; do
+		case "${TARGET}" in
+			"${ENTRY}"|"${ENTRY}"/*)
+				return 0
+				;;
+		esac
+	done < "${LIST_FILE}"
+
+	return 1
+}
+
+add_include_path()
+{
+	RAW_PATH="$1"
+
+	case "${RAW_PATH}" in
+		*[\*\?\[]*)
+			set -- ${RAW_PATH}
+			;;
+		*)
+			set -- "${RAW_PATH}"
+			;;
+	esac
+
+	for EXPANDED_PATH in "$@"; do
+		[ -e "${EXPANDED_PATH}" ] || continue
+		append_unique_line "${INCLUDE_LIST}" "$(normalize_path "${EXPANDED_PATH}")"
+	done
+}
+
+trimmed_line()
+{
+	printf '%s\n' "$1" | sed 's/[[:space:]]*#.*$//; s/^[[:space:]]*//; s/[[:space:]]*$//'
+}
+
+trap cleanup EXIT HUP INT TERM
+
+: > "${INCLUDE_LIST}"
+: > "${EXCLUDE_LIST}"
+
+if [ -e "${USRF}" ]; then
+	while IFS= read -r LINE || [ -n "${LINE}" ]; do
+		LINE="$(trimmed_line "${LINE}")"
+		[ -n "${LINE}" ] || continue
+
+		case "${LINE}" in
+			-*)
+				append_unique_line "${EXCLUDE_LIST}" "$(normalize_path "${LINE#-}")"
+				;;
+			*)
+				add_include_path "${LINE}"
+				;;
+		esac
+	done < "${USRF}"
+
+	USRF_REL="$(normalize_path "${USRF}")"
+	if ! path_is_covered "${USRF_REL}" "${INCLUDE_LIST}" && \
+	   ! grep -Fqx "${USRF_REL}" "${EXCLUDE_LIST}" 2>/dev/null; then
+		append_unique_line "${INCLUDE_LIST}" "${USRF_REL}"
+	fi
+else
+	add_include_path "@CONFIGDIR@/"
+fi
+
+[ -s "${INCLUDE_LIST}" ] || exit 1
 
 echo Backup to $BAKF
 
-tar -czf $BAKF $TOBACKUP 2>&1 >/dev/null
+tar -C / -czf "${BAKF}" -X "${EXCLUDE_LIST}" -T "${INCLUDE_LIST}" >/dev/null 2>&1
