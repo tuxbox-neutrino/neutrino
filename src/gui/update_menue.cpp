@@ -82,20 +82,25 @@ int CSoftwareUpdate::showSoftwareUpdate()
 
 	softUpdate.addIntroItems(LOCALE_SERVICEMENU_UPDATE);
 
-	bool allow_update = !CRecordManager::getInstance()->RecordingStatus() || CRecordManager::getInstance()->TimeshiftOnly();
+	const bool allow_update = CFlashManager::isFlashAllowedNow();
+	const bool ofgwrite_flash = CFlashManager::isOfgwriteFlashAvailable();
+	const bool legacy_flash = CFlashManager::isLegacyFlashAvailable();
 
 	CFlashUpdate flash;
 	flash.enableNotify(false);
+	CFlashManager flash_manager;
 
-	// online update
-	update_item = new CMenuForwarder(LOCALE_FLASHUPDATE_CHECKUPDATE_INTERNET, allow_update && file_exists(g_settings.softupdate_url_file.c_str()), NULL, &flash, "inet", CRCInput::RC_red);
-	update_item->setHint("", LOCALE_MENU_HINT_SOFTUPDATE_CHECK);
-	softUpdate.addItem(update_item);
+	if (legacy_flash)
+	{
+		// The legacy flash entries serve boxes without the ofgwrite backend.
+		update_item = new CMenuForwarder(LOCALE_FLASHUPDATE_CHECKUPDATE_INTERNET, allow_update && file_exists(g_settings.softupdate_url_file.c_str()), NULL, &flash, "inet", CRCInput::RC_red);
+		update_item->setHint("", LOCALE_MENU_HINT_SOFTUPDATE_CHECK);
+		softUpdate.addItem(update_item);
 
-	// local update
-	update_item = new CMenuForwarder(LOCALE_FLASHUPDATE_CHECKUPDATE_LOCAL, allow_update, NULL, &flash, "local", CRCInput::RC_green);
-	update_item->setHint("", LOCALE_MENU_HINT_SOFTUPDATE_CHECK_LOCAL);
-	softUpdate.addItem(update_item);
+		update_item = new CMenuForwarder(LOCALE_FLASHUPDATE_CHECKUPDATE_LOCAL, allow_update, NULL, &flash, "local", CRCInput::RC_green);
+		update_item->setHint("", LOCALE_MENU_HINT_SOFTUPDATE_CHECK_LOCAL);
+		softUpdate.addItem(update_item);
+	}
 
 #if ENABLE_PKG_MANAGEMENT
 	if (COPKGManager::hasOpkgSupport())
@@ -109,17 +114,19 @@ int CSoftwareUpdate::showSoftwareUpdate()
 	}
 #endif
 
-	CFlashManager flash_manager;
-	// The menu does not advance its shortcut counter by itself.
-	unsigned int shortcut = (unsigned int)softUpdate.getNextShortcut();
-	mf = new CMenuForwarder(LOCALE_FLASHMANAGER_HEAD, allow_update && CFlashManager::isAvailable(), NULL, &flash_manager, NULL, CRCInput::convertDigitToKey(shortcut++));
-	mf->setHint("", LOCALE_MENU_HINT_FLASHMANAGER);
-	softUpdate.addItem(mf);
+	if (ofgwrite_flash)
+	{
+		// The menu does not advance its shortcut counter by itself.
+		unsigned int shortcut = (unsigned int)softUpdate.getNextShortcut();
+		mf = new CMenuForwarder(LOCALE_FLASHMANAGER_HEAD, allow_update, NULL, &flash_manager, NULL, CRCInput::convertDigitToKey(shortcut++));
+		mf->setHint("", LOCALE_MENU_HINT_FLASHMANAGER);
+		softUpdate.addItem(mf);
 
-	mf = new CMenuForwarder(LOCALE_FLASHMANAGER_ONLINE_HEAD, allow_update && CFlashManager::isAvailable(), NULL, &flash_manager, "online", CRCInput::convertDigitToKey(shortcut++));
-	mf->setHint("", LOCALE_MENU_HINT_FLASHMANAGER_ONLINE);
-	softUpdate.addItem(mf);
-	softUpdate.setNextShortcut((int)shortcut);
+		mf = new CMenuForwarder(LOCALE_FLASHMANAGER_ONLINE_HEAD, allow_update, NULL, &flash_manager, "online", CRCInput::convertDigitToKey(shortcut++));
+		mf->setHint("", LOCALE_MENU_HINT_FLASHMANAGER_ONLINE);
+		softUpdate.addItem(mf);
+		softUpdate.setNextShortcut((int)shortcut);
+	}
 
 #if HAVE_CST_HARDWARE
 	softUpdate.addItem(GenericMenuSeparatorLine);

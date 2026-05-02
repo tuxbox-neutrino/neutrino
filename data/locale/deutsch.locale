@@ -709,7 +709,6 @@ flashmanager.error.no_backend Flash-Backend nicht verfügbar.
 flashmanager.error.preflight Flash-Vorprüfung fehlgeschlagen.
 flashmanager.error.verify Flash-Verifikation fehlgeschlagen.
 flashmanager.error.write Flash-Schreibvorgang fehlgeschlagen.
-flashmanager.extracting Image-Archiv wird entpackt ...
 flashmanager.handoff_active Aktiver Slot wird an ofgwrite übergeben ...
 flashmanager.head Flash-Manager
 flashmanager.online.confirm Dieses Online-Update auf den gewählten Slot flashen?

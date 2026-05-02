@@ -38,9 +38,9 @@
 #include <system/locals.h>
 
 #include <ctype.h>
-#include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -82,9 +82,31 @@ bool isDirectory(const std::string &path)
 	return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
 }
 
-bool isCurrentOrParentDir(const char *name)
+bool isExecutableFile(const std::string &path)
 {
-	return !strcmp(name, ".") || !strcmp(name, "..");
+	return !path.empty() && access(path.c_str(), X_OK) == 0;
+}
+
+std::string joinPath(const std::string &base, const std::string &name)
+{
+	if (base.empty())
+		return name;
+	if (base[base.length() - 1] == '/')
+		return base + name;
+	return base + "/" + name;
+}
+
+std::string findOfgwriteHandoff()
+{
+	static const char *internalPath = "/usr/libexec/tuxbox/ofgwrite-handoff";
+	if (isExecutableFile(internalPath))
+		return internalPath;
+
+	const std::string fallback = find_executable("ofgwrite_handoff");
+	if (!fallback.empty())
+		return fallback;
+
+	return find_executable("ofgwrite-handoff");
 }
 
 std::string readTextFile(const char *path)
@@ -255,6 +277,35 @@ bool parseKeyValueFile(const std::string &path, std::map<std::string, std::strin
 	return true;
 }
 
+std::string mapValue(const std::map<std::string, std::string> &values, const char *key)
+{
+	std::map<std::string, std::string>::const_iterator it = values.find(key);
+	return it == values.end() ? std::string() : it->second;
+}
+
+bool hasCommandLineValue(const std::string &content, const char *key, const std::string &value)
+{
+	const std::string prefix = key;
+	size_t pos = 0;
+	while (pos < content.length())
+	{
+		while (pos < content.length() && (content[pos] == '\0' || isspace((unsigned char)content[pos])))
+			++pos;
+
+		const size_t tokenStart = pos;
+		while (pos < content.length() && content[pos] != '\0' && !isspace((unsigned char)content[pos]))
+			++pos;
+
+		const size_t tokenLen = pos - tokenStart;
+		if (tokenLen == prefix.length() + value.length()
+			&& content.compare(tokenStart, prefix.length(), prefix) == 0
+			&& content.compare(tokenStart + prefix.length(), value.length(), value) == 0)
+			return true;
+	}
+
+	return false;
+}
+
 std::string joinUrl(const std::string &base, const std::string &path)
 {
 	if (base.empty())
@@ -268,6 +319,87 @@ std::string joinUrl(const std::string &base, const std::string &path)
 	if (!baseSlash && !pathSlash)
 		return base + "/" + path;
 	return base + path;
+}
+
+bool isPlaceholderServiceKey(const std::string &key)
+{
+	if (key.empty())
+		return true;
+
+	bool allX = key.length() >= 8;
+	for (size_t i = 0; i < key.length(); ++i)
+	{
+		if (key[i] != 'X' && key[i] != 'x')
+		{
+			allX = false;
+			break;
+		}
+	}
+	return allX;
+}
+
+std::string hostFromUrl(const std::string &url)
+{
+	size_t pos = url.find("://");
+	pos = (pos == std::string::npos) ? 0 : pos + 3;
+	size_t end = url.find_first_of("/?#", pos);
+	std::string hostport = url.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
+	if (hostport.empty())
+		return "";
+
+	if (hostport[0] == '[')
+	{
+		size_t close = hostport.find(']');
+		return close == std::string::npos ? hostport : hostport.substr(1, close - 1);
+	}
+
+	size_t colon = hostport.find(':');
+	return colon == std::string::npos ? hostport : hostport.substr(0, colon);
+}
+
+bool isPrivateIpv4Host(const std::string &host)
+{
+	int parts[4] = {0, 0, 0, 0};
+	size_t pos = 0;
+	for (int i = 0; i < 4; ++i)
+	{
+		if (pos >= host.length())
+			return false;
+		char *endptr = NULL;
+		long value = strtol(host.c_str() + pos, &endptr, 10);
+		if (endptr == host.c_str() + pos || value < 0 || value > 255)
+			return false;
+		parts[i] = (int)value;
+		pos = (size_t)(endptr - host.c_str());
+		if (i < 3)
+		{
+			if (pos >= host.length() || host[pos] != '.')
+				return false;
+			++pos;
+		}
+	}
+	if (pos != host.length())
+		return false;
+
+	return parts[0] == 10
+		|| parts[0] == 127
+		|| (parts[0] == 192 && parts[1] == 168)
+		|| (parts[0] == 172 && parts[1] >= 16 && parts[1] <= 31)
+		|| (parts[0] == 169 && parts[1] == 254);
+}
+
+bool isLocalFeedUrl(const std::string &url)
+{
+	const std::string host = toLowerCopy(hostFromUrl(url));
+	if (host.empty())
+		return false;
+	if (host == "localhost" || host == "::1")
+		return true;
+	if (host.length() > 6 && host.compare(host.length() - 6, 6, ".local") == 0)
+		return true;
+	if (host.find('.') == std::string::npos && host.find(':') == std::string::npos)
+		return true;
+	return isPrivateIpv4Host(host);
 }
 
 std::string toLowerHex(const std::string &s)
@@ -317,23 +449,43 @@ CFlashManager::CFlashManager()
 	activeSlot = -1;
 	selectedSlot = -1;
 	bootMountedByManager = false;
-	flashDispatcher = find_executable("flash");
-	ofgwriteCaller = find_executable("ofgwrite_caller");
+	ofgwriteHandoff = findOfgwriteHandoff();
+	bootDir.clear();
 }
 
-bool CFlashManager::isAvailable()
+bool CFlashManager::isOfgwriteFlashAvailable()
 {
-	return !find_executable("flash").empty() && !find_executable("ofgwrite_caller").empty();
+	std::map<std::string, std::string> profile;
+	if (!parseKeyValueFile("/etc/tuxbox/flash-machine-profile.conf", profile))
+		return false;
+	return !findOfgwriteHandoff().empty()
+		&& profile["FLASH_MACHINE_CAP_OFGWRITE"] == "1";
+}
+
+bool CFlashManager::isLegacyFlashAvailable()
+{
+	return !isOfgwriteFlashAvailable();
+}
+
+bool CFlashManager::isFlashAllowedNow()
+{
+	return !CRecordManager::getInstance()->RecordingStatus()
+		|| CRecordManager::getInstance()->TimeshiftOnly();
 }
 
 bool CFlashManager::checkPrerequisites()
 {
-	flashDispatcher = find_executable("flash");
-	ofgwriteCaller = find_executable("ofgwrite_caller");
+	ofgwriteHandoff = findOfgwriteHandoff();
 
-	if (flashDispatcher.empty() || ofgwriteCaller.empty())
+	if (ofgwriteHandoff.empty())
 	{
 		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_NO_BACKEND));
+		return false;
+	}
+
+	if (!loadMachineProfile() || !machineProfileSupportsOfgwrite())
+	{
+		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_PREFLIGHT));
 		return false;
 	}
 
@@ -343,7 +495,7 @@ bool CFlashManager::checkPrerequisites()
 		return false;
 	}
 
-	if (!g_info.hw_caps || !g_info.hw_caps->startup_file[0] || !ensureBootMount() || countSlots() <= 0)
+	if (!ensureBootMount() || countSlots() <= 0)
 	{
 		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_INPUT));
 		return false;
@@ -352,16 +504,73 @@ bool CFlashManager::checkPrerequisites()
 	return true;
 }
 
-bool CFlashManager::ensureBootMount()
+bool CFlashManager::loadMachineProfile()
 {
-	if (!g_info.hw_caps || !g_info.hw_caps->startup_file[0])
+	machineProfileKeys.clear();
+	if (!parseKeyValueFile("/etc/tuxbox/flash-machine-profile.conf", machineProfileKeys))
 		return false;
 
-	std::string startupFile = "/boot/";
-	startupFile += g_info.hw_caps->startup_file;
-	startupFile += "_1";
-	if (file_exists(startupFile.c_str()))
-		return true;
+	static const char *requiredKeys[] = {
+		"FLASH_MACHINE",
+		"FLASH_IMAGE_DIR",
+		"FLASH_MTD_KERNEL",
+		"FLASH_MTD_ROOTFS",
+		"FLASH_KERNEL_FILE",
+		"FLASH_ROOTFS_FILE",
+		"FLASH_IMAGE_FSTYPES",
+		"FLASH_MACHINE_CAP_OFGWRITE"
+	};
+
+	for (size_t i = 0; i < sizeof(requiredKeys) / sizeof(requiredKeys[0]); ++i)
+	{
+		if (machineProfileKeys[requiredKeys[i]].empty())
+		{
+			dprintf(DEBUG_NORMAL, "[flash_manager] machine profile missing %s\n", requiredKeys[i]);
+			return false;
+		}
+	}
+	return true;
+}
+
+bool CFlashManager::machineProfileSupportsOfgwrite() const
+{
+	std::map<std::string, std::string>::const_iterator it = machineProfileKeys.find("FLASH_MACHINE_CAP_OFGWRITE");
+	return it != machineProfileKeys.end() && it->second == "1";
+}
+
+int CFlashManager::profileSlotCount() const
+{
+	std::map<std::string, std::string>::const_iterator it = machineProfileKeys.find("FLASH_SLOT_COUNT");
+	if (it == machineProfileKeys.end() || it->second.empty())
+		return 0;
+
+	char *endptr = NULL;
+	errno = 0;
+	long value = strtol(it->second.c_str(), &endptr, 10);
+	if (errno != 0 || endptr == it->second.c_str() || value < 1 || value > 31)
+		return 0;
+	return (int)value;
+}
+
+bool CFlashManager::ensureBootMount()
+{
+	std::vector<std::string> dirs;
+	const std::string profileBootDir = mapValue(machineProfileKeys, "FLASH_BOOT_DIR_PATH");
+	if (!profileBootDir.empty())
+		dirs.push_back(profileBootDir);
+	dirs.push_back("/media/boot-mmcblk0p1");
+	dirs.push_back("/boot");
+	dirs.push_back("/media/boot");
+
+	for (size_t i = 0; i < dirs.size(); ++i)
+	{
+		if (!isDirectory(dirs[i]))
+			continue;
+		bootDir = dirs[i];
+		std::string startupPath;
+		if (startupFileForSlot(1, startupPath))
+			return true;
+	}
 
 	if (mkdir("/boot", 0755) != 0 && errno != EEXIST)
 		return false;
@@ -385,7 +594,9 @@ bool CFlashManager::ensureBootMount()
 			continue;
 
 		bootMountedByManager = true;
-		if (file_exists(startupFile.c_str()))
+		bootDir = "/boot";
+		std::string startupPath;
+		if (startupFileForSlot(1, startupPath))
 			return true;
 
 		cleanupBootMount();
@@ -394,22 +605,66 @@ bool CFlashManager::ensureBootMount()
 	return false;
 }
 
-/* Count contiguous multiboot slots (STARTUP_1 .. STARTUP_n).
- * Gaps are not supported: if STARTUP_2 is missing, STARTUP_3+ are ignored. */
+bool CFlashManager::startupFileForSlot(int slot, std::string &startupPath) const
+{
+	if (slot <= 0 || bootDir.empty())
+		return false;
+
+	const std::string slotArg = to_string(slot);
+	std::vector<std::string> names;
+
+	names.push_back("STARTUP_LINUX_" + slotArg + "_BOXMODE_1");
+	names.push_back("STARTUP_LINUX_" + slotArg + "_BOXMODE_12");
+	names.push_back("STARTUP_LINUX_" + slotArg);
+	if (g_info.hw_caps && g_info.hw_caps->startup_file[0])
+	{
+		const std::string startupBase = g_info.hw_caps->startup_file;
+		names.push_back(startupBase + "_" + slotArg);
+	}
+	names.push_back("STARTUP_" + slotArg);
+
+	for (size_t i = 0; i < names.size(); ++i)
+	{
+		const std::string candidate = joinPath(bootDir, names[i]);
+		if (file_exists(candidate.c_str()))
+		{
+			startupPath = candidate;
+			return true;
+		}
+	}
+
+	const std::string genericStartup = joinPath(bootDir, "STARTUP");
+	if (!file_exists(genericStartup.c_str()))
+		return false;
+
+	const std::string rootfsPrefix = mapValue(machineProfileKeys, "FLASH_ROOTFS_SUBDIR_PREFIX").empty()
+		? std::string("linuxrootfs")
+		: mapValue(machineProfileKeys, "FLASH_ROOTFS_SUBDIR_PREFIX");
+	const std::string expected = rootfsPrefix + slotArg;
+	const std::string content = readTextFile(genericStartup.c_str());
+	if (!hasCommandLineValue(content, "rootsubdir=", expected))
+		return false;
+
+	startupPath = genericStartup;
+	return true;
+}
+
+/* Count contiguous multiboot slots via known STARTUP layout variants.
+ * Gaps are not supported: if slot 2 is missing, slot 3+ are ignored. */
 int CFlashManager::countSlots()
 {
-	if (!g_info.hw_caps || !g_info.hw_caps->startup_file[0])
+	const int profileSlots = profileSlotCount();
+	if (profileSlots > 0)
+		return profileSlots;
+
+	if (bootDir.empty())
 		return 0;
 
 	int slots = 0;
-	/* STARTUP entries are expected to be contiguous from slot 1 upward. */
 	for (int i = 1; i < 32; ++i)
 	{
-		std::string startupFile = "/boot/";
-		startupFile += g_info.hw_caps->startup_file;
-		startupFile += "_";
-		startupFile += to_string(i);
-		if (!file_exists(startupFile.c_str()))
+		std::string startupPath;
+		if (!startupFileForSlot(i, startupPath))
 			break;
 		slots = i;
 	}
@@ -516,125 +771,16 @@ bool CFlashManager::confirmFlash(int currentSelectedSlot, int currentActiveSlot)
 	return ShowMsg(LOCALE_FLASHMANAGER_HEAD, text, defaultResult, CMsgBox::mbYes | CMsgBox::mbNo, NEUTRINO_ICON_UPDATE) == CMsgBox::mbrYes;
 }
 
-bool CFlashManager::hasKernelPayload(const std::string &dir) const
+int CFlashManager::confirmSettingsRestore()
 {
-	if (file_exists((dir + "/kernel.bin").c_str()) || file_exists((dir + "/uImage").c_str()))
-		return true;
-
-	DIR *handle = opendir(dir.c_str());
-	if (!handle)
-		return false;
-
-	bool found = false;
-	struct dirent *entry;
-	while ((entry = readdir(handle)) != NULL)
-	{
-		if (isCurrentOrParentDir(entry->d_name))
-			continue;
-
-		std::string name = toLowerCopy(entry->d_name);
-		if (name.find("kernel") != std::string::npos && hasSuffix(name, ".bin"))
-		{
-			found = true;
-			break;
-		}
-	}
-
-	closedir(handle);
-	return found;
-}
-
-bool CFlashManager::hasRootfsPayload(const std::string &dir) const
-{
-	static const char *rootfsFiles[] = {
-		"rootfs.bin",
-		"root_cfe_auto.bin",
-		"root_cfe_auto.jffs2",
-		"oe_rootfs.bin",
-		"e2jffs2.img",
-		"rootfs.tar.bz2",
-		"rootfs.ubi",
-		"rootfs.tar.xz",
-		"rootfs-one.tar.bz2",
-		"rootfs-two.tar.bz2"
-	};
-
-	for (size_t i = 0; i < sizeof(rootfsFiles) / sizeof(rootfsFiles[0]); ++i)
-	{
-		if (file_exists((dir + "/" + rootfsFiles[i]).c_str()))
-			return true;
-	}
-
-	DIR *handle = opendir(dir.c_str());
-	if (!handle)
-		return false;
-
-	bool found = false;
-	struct dirent *entry;
-	while ((entry = readdir(handle)) != NULL)
-	{
-		if (isCurrentOrParentDir(entry->d_name))
-			continue;
-
-		std::string name = toLowerCopy(entry->d_name);
-		if (hasSuffix(name, ".nfi") || hasSuffix(name, ".tar.xz"))
-		{
-			found = true;
-			break;
-		}
-	}
-
-	closedir(handle);
-	return found;
-}
-
-std::string CFlashManager::findImageDir(const std::string &baseDir, int depth) const
-{
-	if (hasKernelPayload(baseDir) && hasRootfsPayload(baseDir))
-		return baseDir;
-
-	if (depth <= 0)
-		return "";
-
-	DIR *handle = opendir(baseDir.c_str());
-	if (!handle)
-		return "";
-
-	std::string found;
-	struct dirent *entry;
-	while ((entry = readdir(handle)) != NULL)
-	{
-		if (isCurrentOrParentDir(entry->d_name))
-			continue;
-
-		std::string child = baseDir + "/" + entry->d_name;
-		if (!isDirectory(child))
-			continue;
-
-		found = findImageDir(child, depth - 1);
-		if (!found.empty())
-			break;
-	}
-
-	closedir(handle);
-	return found;
-}
-
-void CFlashManager::cleanupExtractedWorkDir(bool keepForDebug)
-{
-	if (extractedWorkDir.empty())
-		return;
-
-	if (keepForDebug)
-	{
-		dprintf(DEBUG_NORMAL, "[flash_manager] keeping extracted payload for debug: %s\n", extractedWorkDir.c_str());
-		extractedWorkDir.clear();
-		return;
-	}
-
-	if (file_exists(extractedWorkDir.c_str()))
-		CFileHelpers::removeDir(extractedWorkDir.c_str());
-	extractedWorkDir.clear();
+	const int result = ShowMsg(LOCALE_FLASHMANAGER_HEAD, LOCALE_FLASHUPDATE_APPLY_SETTINGS,
+		CMsgBox::mbrYes, CMsgBox::mbYes | CMsgBox::mbNo | CMsgBox::mbCancel,
+		NEUTRINO_ICON_UPDATE);
+	if (result == CMsgBox::mbrYes)
+		return 1;
+	if (result == CMsgBox::mbrNo)
+		return 0;
+	return -1;
 }
 
 void CFlashManager::cleanupBootMount()
@@ -647,89 +793,28 @@ void CFlashManager::cleanupBootMount()
 		my_system(2, umountCmd.c_str(), "/boot");
 
 	bootMountedByManager = false;
+	bootDir.clear();
 }
 
-std::string CFlashManager::extractImage(const std::string &archivePath)
-{
-	static const char tempPattern[] = "/tmp/flash-manager-XXXXXX";
-	std::vector<char> tempTemplate(tempPattern, tempPattern + sizeof(tempPattern));
-	char *tempDir = mkdtemp(tempTemplate.data());
-	if (!tempDir)
-	{
-		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_GENERIC));
-		return "";
-	}
-
-	extractedWorkDir = tempDir;
-	CHintBox hintBox(LOCALE_FLASHMANAGER_HEAD, LOCALE_FLASHMANAGER_EXTRACTING);
-	hintBox.paint();
-
-	int rc = -1;
-	if (hasSuffix(archivePath, ".zip"))
-	{
-		const std::string unzipCmd = find_executable("unzip");
-		if (unzipCmd.empty())
-		{
-			hintBox.hide();
-			cleanupExtractedWorkDir(false);
-			DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_NO_BACKEND));
-			return "";
-		}
-		rc = my_system(7, unzipCmd.c_str(), "-oq", archivePath.c_str(), "-x", "*disk.img*", "-d", extractedWorkDir.c_str());
-	}
-	else
-	{
-		const std::string tarCmd = find_executable("tar");
-		if (tarCmd.empty())
-		{
-			hintBox.hide();
-			cleanupExtractedWorkDir(false);
-			DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_NO_BACKEND));
-			return "";
-		}
-
-		if (hasSuffix(archivePath, ".tgz") || hasSuffix(archivePath, ".tar.gz"))
-			rc = my_system(6, tarCmd.c_str(), "-xzf", archivePath.c_str(), "--exclude=*disk.img*", "-C", extractedWorkDir.c_str());
-		else if (hasSuffix(archivePath, ".tar.bz2"))
-			rc = my_system(6, tarCmd.c_str(), "-xjf", archivePath.c_str(), "--exclude=*disk.img*", "-C", extractedWorkDir.c_str());
-		else if (hasSuffix(archivePath, ".tar.xz"))
-			rc = my_system(6, tarCmd.c_str(), "-xJf", archivePath.c_str(), "--exclude=*disk.img*", "-C", extractedWorkDir.c_str());
-	}
-
-	hintBox.hide();
-
-	if (rc != 0)
-	{
-		cleanupExtractedWorkDir(false);
-		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_INPUT));
-		return "";
-	}
-
-	const std::string imageDir = findImageDir(extractedWorkDir, 3);
-	if (imageDir.empty())
-	{
-		cleanupExtractedWorkDir(false);
-		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_INPUT));
-		return "";
-	}
-
-	return imageDir;
-}
-
-int CFlashManager::flashInactiveSlot(int slot, const std::string &imageDir)
+int CFlashManager::flashSlot(int slot, const std::string &archivePath, bool allowActiveSlot, bool restoreSettings)
 {
 	const std::string slotArg = to_string(slot);
 
-	/* Build command: FLASH_OFGWRITE_EXTRA_ARGS=--machine-progress
-	 *                <flashDispatcher> <slot> <imageDir> 2>&1
-	 * popen with type "r" captures merged stdout+stderr. ofgwrite writes
-	 * PROGRESS lines to stderr; we multiplex here. */
-	std::string cmd = "FLASH_OFGWRITE_EXTRA_ARGS=--machine-progress ";
-	cmd += shellQuote(flashDispatcher);
-	cmd += " ";
+	/* Neutrino calls only the internal ofgwrite handoff; /usr/bin/flash is
+	 * meant for scripts and plugins and is not called here. */
+	std::string cmd;
+	if (allowActiveSlot)
+		cmd += "FLASH_ALLOW_ACTIVE_SLOT=1 ";
+	cmd += "FLASH_RESTORE_SETTINGS=";
+	cmd += restoreSettings ? "1 " : "0 ";
+	cmd += shellQuote(ofgwriteHandoff);
+	cmd += " --slot ";
 	cmd += shellQuote(slotArg);
-	cmd += " ";
-	cmd += shellQuote(imageDir);
+	cmd += " --archive ";
+	cmd += shellQuote(archivePath);
+	cmd += " --machine-progress";
+	if (allowActiveSlot)
+		cmd += " --allow-active-slot";
 	cmd += " 2>&1";
 
 	CProgressWindow progress;
@@ -742,11 +827,17 @@ int CFlashManager::flashInactiveSlot(int slot, const std::string &imageDir)
 	if (!pipe)
 	{
 		progress.hide();
-		dprintf(DEBUG_NORMAL, "[flash_manager] popen failed for flash dispatcher\n");
-		/* Fallback to legacy blocking call without progress. */
+		dprintf(DEBUG_NORMAL, "[flash_manager] popen failed for ofgwrite handoff\n");
 		CHintBox hintBox(LOCALE_FLASHMANAGER_HEAD, LOCALE_FLASHMANAGER_STARTING);
 		hintBox.paint();
-		const int rc = my_system(3, flashDispatcher.c_str(), slotArg.c_str(), imageDir.c_str());
+		std::string fallbackCmd = shellQuote(ofgwriteHandoff)
+			+ " --slot " + shellQuote(slotArg)
+			+ " --archive " + shellQuote(archivePath);
+		if (allowActiveSlot)
+			fallbackCmd += " --allow-active-slot";
+		if (!restoreSettings)
+			fallbackCmd = "FLASH_RESTORE_SETTINGS=0 " + fallbackCmd;
+		const int rc = my_system(3, "/bin/sh", "-c", fallbackCmd.c_str());
 		hintBox.hide();
 		return rc;
 	}
@@ -816,54 +907,40 @@ int CFlashManager::flashInactiveSlot(int slot, const std::string &imageDir)
 	return rc;
 }
 
-int CFlashManager::flashActiveSlot(int slot, const std::string &archivePath)
+int CFlashManager::flashActiveSlot(int slot, const std::string &archivePath, bool restoreSettings)
 {
-	/* ofgwrite_caller expects <update-dir> <update-package> [options].
-	 * For an absolute archive path the first argument is just the writable
-	 * parent directory used for extraction workspace selection. */
-	std::string updateDir = archivePath;
-	updateDir = getPathName(updateDir);
-	if (updateDir.empty())
-		updateDir = "/tmp";
-
-	const std::string slotArg = "-m" + to_string(slot);
-	const std::string envCmd = find_executable("env");
-
 	CHintBox hintBox(LOCALE_FLASHMANAGER_HEAD, LOCALE_FLASHMANAGER_HANDOFF_ACTIVE);
 	hintBox.paint();
-	int rc = -1;
-	if (!envCmd.empty())
-	{
-		rc = my_system(6, envCmd.c_str(), "FLASH_ALLOW_ACTIVE_SLOT=1", ofgwriteCaller.c_str(), updateDir.c_str(), archivePath.c_str(), slotArg.c_str());
-	}
-	else
-	{
-		setenv("FLASH_ALLOW_ACTIVE_SLOT", "1", 1);
-		rc = my_system(4, ofgwriteCaller.c_str(), updateDir.c_str(), archivePath.c_str(), slotArg.c_str());
-		unsetenv("FLASH_ALLOW_ACTIVE_SLOT");
-	}
+	const std::string slotArg = to_string(slot);
+	std::string cmd = "FLASH_ALLOW_ACTIVE_SLOT=1 ";
+	cmd += "FLASH_RESTORE_SETTINGS=";
+	cmd += restoreSettings ? "1 " : "0 ";
+	cmd += shellQuote(ofgwriteHandoff);
+	cmd += " --slot ";
+	cmd += shellQuote(slotArg);
+	cmd += " --archive ";
+	cmd += shellQuote(archivePath);
+	cmd += " --allow-active-slot";
+	const int rc = my_system(3, "/bin/sh", "-c", cmd.c_str());
 	hintBox.hide();
 	return rc;
 }
 
 bool CFlashManager::switchStartupAndReboot()
 {
-	if (selectedSlot <= 0 || !g_info.hw_caps || !g_info.hw_caps->startup_file[0])
+	if (selectedSlot <= 0)
 		return false;
 
-	std::string startupNew = "/boot/";
-	startupNew += g_info.hw_caps->startup_file;
-	startupNew += "_";
-	startupNew += to_string(selectedSlot);
-
-	if (!file_exists(startupNew.c_str()))
+	std::string startupNew;
+	if (!startupFileForSlot(selectedSlot, startupNew))
 	{
 		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_INPUT));
 		return false;
 	}
 
+	const std::string startupTarget = joinPath(bootDir, "STARTUP");
 	CFileHelpers fileHelpers;
-	if (!fileHelpers.copyFile(startupNew.c_str(), "/boot/STARTUP"))
+	if (startupNew != startupTarget && !fileHelpers.copyFile(startupNew.c_str(), startupTarget.c_str()))
 	{
 		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_WRITE));
 		return false;
@@ -900,12 +977,14 @@ bool CFlashManager::readImageVersionKeys()
 std::string CFlashManager::resolveServiceKey() const
 {
 	std::map<std::string, std::string>::const_iterator it = imageVersionKeys.find("image_service_key");
-	if (it != imageVersionKeys.end() && !it->second.empty())
+	if (it != imageVersionKeys.end() && !isPlaceholderServiceKey(it->second))
 		return it->second;
 #ifdef ONLINE_SERVICE_KEY
-	if (ONLINE_SERVICE_KEY[0] != '\0')
+	if (ONLINE_SERVICE_KEY[0] != '\0' && !isPlaceholderServiceKey(ONLINE_SERVICE_KEY))
 		return std::string(ONLINE_SERVICE_KEY);
 #endif
+	if (isLocalFeedUrl(imageVersionKeys.count("image_update_url") ? imageVersionKeys.at("image_update_url") : std::string()))
+		return "LOCAL_SERVICE_KEY";
 	return "";
 }
 
@@ -1099,7 +1178,6 @@ int CFlashManager::execOnline()
 {
 	selectedSlot = -1;
 	activeSlot = -1;
-	cleanupExtractedWorkDir(false);
 	cleanupBootMount();
 
 	if (!checkPrerequisites())
@@ -1124,7 +1202,7 @@ int CFlashManager::execOnline()
 		hintBox.hide();
 		if (!ok)
 		{
-			DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_PREFLIGHT));
+			DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHUPDATE_GETINFOFILEERROR));
 			cleanupBootMount();
 			return menu_return::RETURN_REPAINT;
 		}
@@ -1169,6 +1247,14 @@ int CFlashManager::execOnline()
 		return menu_return::RETURN_REPAINT;
 	}
 
+	const int restoreChoice = confirmSettingsRestore();
+	if (restoreChoice < 0)
+	{
+		cleanupBootMount();
+		return menu_return::RETURN_REPAINT;
+	}
+	const bool restoreSettings = restoreChoice == 1;
+
 	std::string archivePath = "/tmp/flash-manager-online-" + to_string((int)time(NULL)) + "-" + archiveName;
 	const std::string archiveUrl = joinUrl(imageVersionKeys["image_update_url"], archiveName);
 	const std::string serviceKey = resolveServiceKey();
@@ -1183,7 +1269,7 @@ int CFlashManager::execOnline()
 
 	if (selectedSlot == activeSlot)
 	{
-		const int rc = flashActiveSlot(selectedSlot, archivePath);
+		const int rc = flashActiveSlot(selectedSlot, archivePath, restoreSettings);
 		cleanupBootMount();
 		if (rc == 0)
 			return menu_return::RETURN_EXIT_ALL;
@@ -1192,15 +1278,7 @@ int CFlashManager::execOnline()
 		return menu_return::RETURN_REPAINT;
 	}
 
-	const std::string imageDir = extractImage(archivePath);
-	if (imageDir.empty())
-	{
-		cleanupBootMount();
-		return menu_return::RETURN_REPAINT;
-	}
-
-	const int rc = flashInactiveSlot(selectedSlot, imageDir);
-	cleanupExtractedWorkDir(rc != 0);
+	const int rc = flashSlot(selectedSlot, archivePath, false, restoreSettings);
 	if (rc == 0)
 		unlink(archivePath.c_str());
 	showResult(rc);
@@ -1218,7 +1296,6 @@ int CFlashManager::exec(CMenuTarget *parent, const std::string &actionKey)
 
 	selectedSlot = -1;
 	activeSlot = -1;
-	cleanupExtractedWorkDir(false);
 	cleanupBootMount();
 
 	if (!checkPrerequisites())
@@ -1255,12 +1332,20 @@ int CFlashManager::exec(CMenuTarget *parent, const std::string &actionKey)
 		return menu_return::RETURN_REPAINT;
 	}
 
+	const int restoreChoice = confirmSettingsRestore();
+	if (restoreChoice < 0)
+	{
+		cleanupBootMount();
+		return menu_return::RETURN_REPAINT;
+	}
+	const bool restoreSettings = restoreChoice == 1;
+
 	if (selectedSlot == activeSlot)
 	{
-		/* Active-slot flash: hand the raw archive to ofgwrite_caller,
-		 * which extracts and reboots into ofgwrite itself. No local
-		 * extraction needed — ofgwrite_caller handles the full handoff. */
-		const int rc = flashActiveSlot(selectedSlot, archivePath);
+		/* Active slot: hand the raw archive to the ofgwrite handoff. The
+		 * backend unpacks it and ofgwrite reboots the box, so nothing is
+		 * extracted here. */
+		const int rc = flashActiveSlot(selectedSlot, archivePath, restoreSettings);
 		cleanupBootMount();
 		if (rc == 0)
 			return menu_return::RETURN_EXIT_ALL;
@@ -1269,16 +1354,7 @@ int CFlashManager::exec(CMenuTarget *parent, const std::string &actionKey)
 		return menu_return::RETURN_REPAINT;
 	}
 
-	/* Inactive-slot flash: extract locally, then dispatch via /usr/bin/flash. */
-	const std::string imageDir = extractImage(archivePath);
-	if (imageDir.empty())
-	{
-		cleanupBootMount();
-		return menu_return::RETURN_REPAINT;
-	}
-
-	const int rc = flashInactiveSlot(selectedSlot, imageDir);
-	cleanupExtractedWorkDir(rc != 0);
+	const int rc = flashSlot(selectedSlot, archivePath, false, restoreSettings);
 	showResult(rc);
 	cleanupBootMount();
 	return menu_return::RETURN_REPAINT;

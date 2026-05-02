@@ -104,6 +104,7 @@ static void queueNeutrinoChannelReload(const std::function<bool()> &job);
 #include "gui/eventlist.h"
 #include "gui/favorites.h"
 #include "gui/filebrowser.h"
+#include "gui/flash_manager.h"
 #include "gui/followscreenings.h"
 #ifdef ENABLE_GRAPHLCD
 #include "gui/glcdthemes.h"
@@ -4170,7 +4171,7 @@ TIMER_START();
 
 TIMER_STOP("################################## after all ##################################");
 
-	if (g_settings.softupdate_autocheck)
+	if (g_settings.softupdate_autocheck && CFlashManager::isLegacyFlashAvailable())
 		CFlashUpdateCheck::getInstance()->startThread();
 #if ENABLE_PKG_MANAGEMENT
 	if (g_settings.softupdate_autocheck_packages)

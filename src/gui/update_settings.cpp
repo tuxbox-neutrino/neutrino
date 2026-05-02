@@ -36,6 +36,7 @@
 #include <global.h>
 #include <neutrino.h>
 #include <neutrino_menue.h>
+#include <gui/flash_manager.h>
 #include <gui/filebrowser.h>
 #include <gui/update_check.h>
 #if ENABLE_PKG_MANAGEMENT
@@ -125,25 +126,39 @@ int CUpdateSettings::exec(CMenuTarget *parent, const std::string &actionKey)
 int CUpdateSettings::initMenu()
 {
 	COnOffNotifier *OnOffNotifier = new COnOffNotifier(0);
+	const bool legacy_flash = CFlashManager::isLegacyFlashAvailable();
 
 	CMenuWidget w_upsettings(LOCALE_SERVICEMENU_UPDATE, NEUTRINO_ICON_UPDATE, width, MN_WIDGET_ID_SOFTWAREUPDATE_SETTINGS);
 	w_upsettings.addIntroItems(LOCALE_FLASHUPDATE_SETTINGS);
 
-	CMenuForwarder *fw_url = new CMenuForwarder(LOCALE_FLASHUPDATE_URL_FILE, true, g_settings.softupdate_url_file, this, "select_url_config_file", CRCInput::RC_green);
-	//fw_url->setHint("", LOCALE_MENU_HINT_XXX);
+	CMenuForwarder *fw_url = NULL;
+	if (legacy_flash)
+	{
+		fw_url = new CMenuForwarder(LOCALE_FLASHUPDATE_URL_FILE, true, g_settings.softupdate_url_file, this, "select_url_config_file", CRCInput::RC_green);
+		//fw_url->setHint("", LOCALE_MENU_HINT_XXX);
+	}
 	CMenuForwarder *fw_update_dir = new CMenuForwarder(LOCALE_EXTRA_UPDATE_DIR, true, g_settings.update_dir, this, "update_dir", CRCInput::RC_red);
 	//fw_update_dir->setHint("", LOCALE_MENU_HINT_XXX);
 #if ENABLE_EXTUPDATE
-	CMenuOptionChooser *name_backup = new CMenuOptionChooser(LOCALE_FLASHUPDATE_NAMEMODE2, &g_settings.softupdate_name_mode_backup, SOFTUPDATE_NAME_MODE2_OPTIONS, SOFTUPDATE_NAME_MODE2_OPTION_COUNT, true);
-	//name_backup->setHint("", LOCALE_MENU_HINT_XXX);
+	CMenuOptionChooser *name_backup = NULL;
+	if (legacy_flash)
+	{
+		name_backup = new CMenuOptionChooser(LOCALE_FLASHUPDATE_NAMEMODE2, &g_settings.softupdate_name_mode_backup, SOFTUPDATE_NAME_MODE2_OPTIONS, SOFTUPDATE_NAME_MODE2_OPTION_COUNT, true);
+		//name_backup->setHint("", LOCALE_MENU_HINT_XXX);
+	}
 
 #ifndef BOXMODEL_CST_HD2
-	CMenuOptionChooser *apply_settings = new CMenuOptionChooser(LOCALE_FLASHUPDATE_MENU_APPLY_SETTINGS, &g_settings.apply_settings, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, OnOffNotifier);
-	//apply_settings->setHint("", LOCALE_MENU_HINT_XXX);
+	CMenuOptionChooser *apply_settings = NULL;
+	CMenuOptionChooser *name_apply = NULL;
+	if (legacy_flash)
+	{
+		apply_settings = new CMenuOptionChooser(LOCALE_FLASHUPDATE_MENU_APPLY_SETTINGS, &g_settings.apply_settings, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, OnOffNotifier);
+		//apply_settings->setHint("", LOCALE_MENU_HINT_XXX);
 
-	CMenuOptionChooser *name_apply = new CMenuOptionChooser(LOCALE_FLASHUPDATE_NAMEMODE1, &g_settings.softupdate_name_mode_apply, SOFTUPDATE_NAME_MODE1_OPTIONS, SOFTUPDATE_NAME_MODE1_OPTION_COUNT, g_settings.apply_settings);
-	//name_apply->setHint("", LOCALE_MENU_HINT_XXX);
-	OnOffNotifier->addItem(name_apply);
+		name_apply = new CMenuOptionChooser(LOCALE_FLASHUPDATE_NAMEMODE1, &g_settings.softupdate_name_mode_apply, SOFTUPDATE_NAME_MODE1_OPTIONS, SOFTUPDATE_NAME_MODE1_OPTION_COUNT, g_settings.apply_settings);
+		//name_apply->setHint("", LOCALE_MENU_HINT_XXX);
+		OnOffNotifier->addItem(name_apply);
+	}
 #endif
 #endif
 
@@ -154,8 +169,11 @@ int CUpdateSettings::initMenu()
 #endif
 
 	CMenuOptionChooser *autocheck = NULL;
-	autocheck = new CMenuOptionChooser(LOCALE_FLASHUPDATE_AUTOCHECK, &g_settings.softupdate_autocheck, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this);
-	autocheck->setHint("", LOCALE_MENU_HINT_AUTO_UPDATE_CHECK);
+	if (legacy_flash)
+	{
+		autocheck = new CMenuOptionChooser(LOCALE_FLASHUPDATE_AUTOCHECK, &g_settings.softupdate_autocheck, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this);
+		autocheck->setHint("", LOCALE_MENU_HINT_AUTO_UPDATE_CHECK);
+	}
 
 #if ENABLE_PKG_MANAGEMENT
 	CMenuOptionChooser *package_autocheck = NULL;
@@ -169,11 +187,15 @@ int CUpdateSettings::initMenu()
 	if (fw_url)
 		w_upsettings.addItem(fw_url);
 #if ENABLE_EXTUPDATE
-	w_upsettings.addItem(name_backup);
+	if (name_backup)
+		w_upsettings.addItem(name_backup);
 #ifndef BOXMODEL_CST_HD2
-	w_upsettings.addItem(GenericMenuSeparatorLine);
-	w_upsettings.addItem(apply_settings);
-	w_upsettings.addItem(name_apply);
+	if (apply_settings && name_apply)
+	{
+		w_upsettings.addItem(GenericMenuSeparatorLine);
+		w_upsettings.addItem(apply_settings);
+		w_upsettings.addItem(name_apply);
+	}
 #endif
 #endif
 	if (autocheck)
@@ -197,7 +219,7 @@ bool CUpdateSettings::changeNotify(const neutrino_locale_t OptionName, void * /*
 	if (ARE_LOCALES_EQUAL(OptionName, LOCALE_FLASHUPDATE_AUTOCHECK))
 	{
 		CFlashUpdateCheck::getInstance()->stopThread();
-		if (g_settings.softupdate_autocheck)
+		if (g_settings.softupdate_autocheck && CFlashManager::isLegacyFlashAvailable())
 			CFlashUpdateCheck::getInstance()->startThread();
 	}
 #if ENABLE_PKG_MANAGEMENT

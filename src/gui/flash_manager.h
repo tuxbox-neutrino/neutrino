@@ -33,28 +33,28 @@ private:
 	int activeSlot;
 	int selectedSlot;
 	bool bootMountedByManager;
-	std::string flashDispatcher;
-	std::string ofgwriteCaller;
-	std::string extractedWorkDir;
+	std::string ofgwriteHandoff;
+	std::string bootDir;
 
 	std::map<std::string, std::string> imageVersionKeys;
+	std::map<std::string, std::string> machineProfileKeys;
 
 	bool checkPrerequisites();
+	bool loadMachineProfile();
+	bool machineProfileSupportsOfgwrite() const;
+	int profileSlotCount() const;
 	bool ensureBootMount();
+	bool startupFileForSlot(int slot, std::string &startupPath) const;
 	int countSlots();
 	bool selectImageFile(std::string &selectedFile);
 	int selectSlot(int currentActiveSlot, int slotCount);
 	bool confirmFlash(int currentSelectedSlot, int currentActiveSlot);
+	int confirmSettingsRestore();
 	bool isSupportedArchive(const std::string &archivePath) const;
-	std::string extractImage(const std::string &archivePath);
-	std::string findImageDir(const std::string &baseDir, int depth = 3) const;
 	void cleanupBootMount();
-	bool hasKernelPayload(const std::string &dir) const;
-	bool hasRootfsPayload(const std::string &dir) const;
 	bool hasSuffix(const std::string &value, const std::string &suffix) const;
-	void cleanupExtractedWorkDir(bool keepForDebug);
-	int flashInactiveSlot(int slot, const std::string &imageDir);
-	int flashActiveSlot(int slot, const std::string &archivePath);
+	int flashSlot(int slot, const std::string &archivePath, bool allowActiveSlot, bool restoreSettings);
+	int flashActiveSlot(int slot, const std::string &archivePath, bool restoreSettings);
 	bool switchStartupAndReboot();
 	void showResult(int exitCode);
 
@@ -71,7 +71,9 @@ private:
 
 public:
 	CFlashManager();
-	static bool isAvailable();
+	static bool isOfgwriteFlashAvailable();
+	static bool isLegacyFlashAvailable();
+	static bool isFlashAllowedNow();
 	int exec(CMenuTarget *parent, const std::string &actionKey);
 };
 

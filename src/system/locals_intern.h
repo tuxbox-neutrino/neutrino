@@ -736,7 +736,6 @@ const char * locale_real_names[] =
 	"flashmanager.error.preflight",
 	"flashmanager.error.verify",
 	"flashmanager.error.write",
-	"flashmanager.extracting",
 	"flashmanager.handoff_active",
 	"flashmanager.head",
 	"flashmanager.online.confirm",

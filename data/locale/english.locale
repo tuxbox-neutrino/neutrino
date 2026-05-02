@@ -709,7 +709,6 @@ flashmanager.error.no_backend Flash backend not available.
 flashmanager.error.preflight Flash preflight failed.
 flashmanager.error.verify Flash verification failed.
 flashmanager.error.write Flash write failed.
-flashmanager.extracting Extracting image archive ...
 flashmanager.handoff_active Handing over active-slot flash to ofgwrite ...
 flashmanager.head Flash Manager
 flashmanager.online.confirm Flash this online update to the selected slot?
