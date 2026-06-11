@@ -700,10 +700,12 @@ filebrowser.sort.type Type
 filesystem.is.utf8 File system
 filesystem.is.utf8.option.iso8859.1 ISO-8859-1
 filesystem.is.utf8.option.utf8 UTF-8
+flashmanager.checking_archive Checking archive ...
 flashmanager.confirm_active Flash the currently running slot?\nThe runtime backend will create a settings backup first.
 flashmanager.confirm_inactive Flash the selected slot?
 flashmanager.error.active_slot Active-slot flashing is currently blocked.
 flashmanager.error.generic Flash failed.
+flashmanager.error.incompatible_image This image is not recognized as a compatible Tuxbox-Neutrino image.\nSettings cannot be imported safely.
 flashmanager.error.input Invalid flash input or archive layout.
 flashmanager.error.no_backend Flash backend not available.
 flashmanager.error.preflight Flash preflight failed.
@@ -714,6 +716,15 @@ flashmanager.head Flash Manager
 flashmanager.online.confirm Flash this online update to the selected slot?
 flashmanager.online.done Flash complete
 flashmanager.online.downloading Downloading image archive ...
+flashmanager.online.error.download Could not download image archive.\nPlease check the network and update server.
+flashmanager.online.error.manifest The update manifest is incomplete or invalid.
+flashmanager.online.error.missing_sha The update manifest has no SHA checksum for this image.
+flashmanager.online.error.rate_limited Too many failed Service Key attempts.\nPlease try again later.
+flashmanager.online.error.server Update server is not reachable.
+flashmanager.online.error.service_key_missing Service Key is missing or was not sent.
+flashmanager.online.error.service_key_rejected Service Key was rejected by the update server.
+flashmanager.online.error.sha_mismatch SHA verification failed for the downloaded image.
+flashmanager.online.error.wrong_image This online image does not match this box.
 flashmanager.online.fetching Fetching update manifest ...
 flashmanager.online.flashing Flashing image to slot ...
 flashmanager.online.head Online Flash

@@ -700,10 +700,12 @@ filebrowser.sort.type Typ
 filesystem.is.utf8 Dateisystem
 filesystem.is.utf8.option.iso8859.1 ISO-8859-1
 filesystem.is.utf8.option.utf8 UTF-8
+flashmanager.checking_archive Archiv wird geprüft ...
 flashmanager.confirm_active Aktiven Slot flashen?\nDas Runtime-Backend erstellt zuvor ein Einstellungs-Backup.
 flashmanager.confirm_inactive Ausgewählten Slot flashen?
 flashmanager.error.active_slot Das Flashen des aktiven Slots ist derzeit blockiert.
 flashmanager.error.generic Flashen fehlgeschlagen.
+flashmanager.error.incompatible_image Dieses Image ist nicht als kompatibles Tuxbox-Neutrino-Image erkennbar.\nEinstellungen können dafür nicht sicher übernommen werden.
 flashmanager.error.input Ungültige Flash-Eingabe oder fehlerhaftes Archivlayout.
 flashmanager.error.no_backend Flash-Backend nicht verfügbar.
 flashmanager.error.preflight Flash-Vorprüfung fehlgeschlagen.
@@ -714,6 +716,15 @@ flashmanager.head Flash-Manager
 flashmanager.online.confirm Dieses Online-Update auf den gewählten Slot flashen?
 flashmanager.online.done Flashvorgang abgeschlossen
 flashmanager.online.downloading Image-Archiv wird heruntergeladen ...
+flashmanager.online.error.download Image-Archiv konnte nicht heruntergeladen werden.\nBitte Netzwerk und Update-Server prüfen.
+flashmanager.online.error.manifest Das Update-Manifest ist unvollständig oder fehlerhaft.
+flashmanager.online.error.missing_sha Im Update-Manifest fehlt die SHA-Prüfsumme für das Image.
+flashmanager.online.error.rate_limited Zu viele fehlgeschlagene Service-Key-Versuche.\nBitte später erneut versuchen.
+flashmanager.online.error.server Update-Server ist nicht erreichbar.
+flashmanager.online.error.service_key_missing Service-Key fehlt oder wurde nicht übertragen.
+flashmanager.online.error.service_key_rejected Service-Key wurde vom Update-Server abgelehnt.
+flashmanager.online.error.sha_mismatch Die SHA-Prüfung des heruntergeladenen Images ist fehlgeschlagen.
+flashmanager.online.error.wrong_image Dieses Online-Image passt nicht zu dieser Box.
 flashmanager.online.fetching Update-Manifest wird geladen ...
 flashmanager.online.flashing Image wird in den Slot geschrieben ...
 flashmanager.online.head Online-Flash

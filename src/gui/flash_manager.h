@@ -49,23 +49,27 @@ private:
 	bool selectImageFile(std::string &selectedFile);
 	int selectSlot(int currentActiveSlot, int slotCount);
 	bool confirmFlash(int currentSelectedSlot, int currentActiveSlot);
-	int confirmSettingsRestore();
+	int confirmSettingsRestore(bool canRestore);
 	bool isSupportedArchive(const std::string &archivePath) const;
+	std::string readArchiveImageVersion(const std::string &archivePath) const;
+	bool imageVersionMatchesProfile(const std::string &imageVersion) const;
+	bool archiveAllowsSettingsRestore(const std::string &archivePath, std::string &reason) const;
+	bool manifestAllowsSettingsRestore(const Json::Value &manifest, const std::string &archiveSha256, std::string &reason) const;
 	void cleanupBootMount();
 	bool hasSuffix(const std::string &value, const std::string &suffix) const;
-	int flashSlot(int slot, const std::string &archivePath, bool allowActiveSlot, bool restoreSettings);
-	int flashActiveSlot(int slot, const std::string &archivePath, bool restoreSettings);
+	int flashSlot(int slot, const std::string &archivePath, bool allowActiveSlot, bool restoreSettings, bool injectBackupToTarget);
+	int flashActiveSlot(int slot, const std::string &archivePath, bool restoreSettings, bool injectBackupToTarget);
 	bool switchStartupAndReboot();
 	void showResult(int exitCode);
 
 	/* Online flow */
 	bool readImageVersionKeys();
 	std::string resolveServiceKey() const;
-	bool fetchManifest(const std::string &serviceKey, Json::Value &manifest);
+	int fetchManifest(const std::string &serviceKey, Json::Value &manifest, long &httpCode);
 	bool manifestMatchesLocal(const Json::Value &manifest, std::string &mismatchReason) const;
-	bool pickPrimaryArchive(const Json::Value &manifest, std::string &name, std::string &sha256Hex) const;
-	bool downloadAndVerify(const std::string &url, const std::string &serviceKey,
-	                      const std::string &destPath, const std::string &expectedSha256);
+	bool pickPrimaryArchive(const Json::Value &manifest, std::string &name, std::string &sha256Hex, bool &missingSha) const;
+	int downloadAndVerify(const std::string &url, const std::string &serviceKey,
+	                      const std::string &destPath, const std::string &expectedSha256, long &httpCode);
 	bool confirmOnlineUpdate(const Json::Value &manifest, const std::string &archiveName);
 	int execOnline();
 
