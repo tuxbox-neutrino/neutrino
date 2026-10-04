@@ -186,7 +186,7 @@ if ENABLE_PYTHON
 neutrino_LDADD += @PYTHON_LIBS@
 endif
 
-if ENABLE_IWD
+if USE_DBUS
 neutrino_LDADD += @DBUS_LIBS@
 endif
 
