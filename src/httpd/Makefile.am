@@ -56,7 +56,13 @@ MCP_CORE_SOURCES = \
 	mcp/wiring.cpp
 
 MCP_TOOL_SOURCES = \
-	mcp/problem.cpp
+	mcp/picture.cpp \
+	mcp/problem.cpp \
+	mcp/routetools.cpp \
+	mcp/toolgen.cpp \
+	mcp/toolguard.cpp \
+	mcp/toolhint.cpp \
+	mcp/toolschema.cpp
 
 # Which tool belongs to which group, and what the least reach to offer it is.
 MCP_GROUP_SOURCES = \
@@ -80,7 +86,13 @@ MCP_CORE_HEADERS = \
 	mcp/wiring.h
 
 MCP_TOOL_HEADERS = \
-	mcp/problem.h
+	mcp/picture.h \
+	mcp/problem.h \
+	mcp/routetools.h \
+	mcp/toolgen.h \
+	mcp/toolguard.h \
+	mcp/toolhint.h \
+	mcp/toolschema.h
 
 MCP_GROUP_HEADERS = \
 	mcp/toolgroups.h

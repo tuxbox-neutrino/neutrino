@@ -104,6 +104,7 @@ const Walked kWalked[] = {
 	CODE(DuplicateParameter),
 	CODE(MissingParameter),
 	CODE(ConflictingParameters),
+	CODE(AmbiguousChannel),
 	CODE(LeadingDash),
 	CODE(BadInt),
 	CODE(BadBool),

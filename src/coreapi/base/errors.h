@@ -126,6 +126,7 @@ enum class ErrorCode
 	   request answered out of half of what it said is one whose author never
 	   learns the other half was dropped. */
 	ConflictingParameters,
+	AmbiguousChannel,
 	LeadingDash,
 	BadInt,
 	BadBool,
@@ -575,6 +576,7 @@ inline const char *codeString(ErrorCode c)
 		case ErrorCode::DuplicateParameter: return "duplicate-parameter";
 		case ErrorCode::MissingParameter: return "missing-parameter";
 		case ErrorCode::ConflictingParameters: return "conflicting-parameters";
+		case ErrorCode::AmbiguousChannel: return "ambiguous-channel";
 		case ErrorCode::LeadingDash: return "leading-dash";
 		case ErrorCode::BadInt: return "bad-int";
 		case ErrorCode::BadBool: return "bad-bool";

@@ -56,7 +56,11 @@ MCP_CORE_TESTS = \
 	httpd/mcp/test_mcp_tools.cpp
 
 MCP_TOOL_TESTS = \
-	httpd/mcp/test_mcp_problem.cpp
+	httpd/mcp/test_mcp_guard.cpp \
+	httpd/mcp/test_mcp_picture.cpp \
+	httpd/mcp/test_mcp_problem.cpp \
+	httpd/mcp/test_mcp_schema.cpp \
+	httpd/mcp/test_mcp_toolgen.cpp
 
 MCP_TEST_SOURCES = \
 	httpd/mcp/test_mcp_contract.cpp \
@@ -260,6 +264,7 @@ coreapi_tests_LDADD = \
 	-lOpenThreads \
 	-lcurl \
 	-lcrypto \
+	-ljpeg \
 	-lz \
 	-lpthread
 
