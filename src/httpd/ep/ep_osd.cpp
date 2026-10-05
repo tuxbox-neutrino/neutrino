@@ -722,6 +722,10 @@ const Endpoint kOsdEndpoints[] = {
 const ToolFlag kOsdTools[] = {
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/osd/volume", "get_volume",
 		"How loud the box is, in percent, and whether the sound is off."),
+	HTTPD_TOOL_AS(Method::Put, "/api/v1/osd/volume", "set_volume",
+		"Sets the volume, in percent."),
+	HTTPD_TOOL_AS(Method::Put, "/api/v1/osd/mute", "set_mute",
+		"Turns the sound off (on true) or back on (on false)."),
 	HTTPD_TOOL_AS(Method::Post, "/api/v1/osd/message", "show_message",
 		"Shows a message on the television: kind hint goes away by itself, box waits to be dismissed. "
 		"The heading names this connection. One at a time: while a message is on the screen, the next is "

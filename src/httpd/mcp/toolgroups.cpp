@@ -31,13 +31,17 @@ namespace
 const char *const kProgramme[] = { "whats_on", "find_programme", "channel_schedule", "programme_details",
 	"list_channels", "current_channel", "epg_grid", "channel_logo", "now_playing" };
 const char *const kTimers[] = { "list_timers", "set_timer", "change_timer", "record_programme" };
-const char *const kRecordings[] = { "list_recordings", "list_archive", "recording_details" };
-const char *const kControl[] = { "switch_channel", "get_volume", "show_message", "screenshot", "standby_state" };
-const char *const kBouquets[] = { "list_bouquets" };
+const char *const kRecordings[] = { "list_recordings", "list_archive", "recording_details", "play_recording",
+	"timeshift_start" };
+const char *const kControl[] = { "switch_channel", "get_volume", "set_volume", "set_mute", "set_mode",
+	"show_message", "screenshot", "standby_state", "set_standby" };
+const char *const kBouquets[] = { "list_bouquets", "create_bouquet", "set_bouquet_channels",
+	"rename_bouquet", "move_bouquet", "hide_bouquet", "lock_bouquet" };
 const char *const kStatus[] = { "box_info", "storage_space", "signal_quality", "list_tuners", "list_plugins",
 	"settings_schema", "read_settings" };
 // Never among the defaults: what these tools remove is gone.
-const char *const kRemovals[] = { "remove_timer" };
+const char *const kRemovals[] = { "remove_timer", "stop_recording", "delete_recording", "timeshift_stop",
+	"delete_bouquet" };
 
 #define GROUP_TOOLS(a) (a), (sizeof(a) / sizeof((a)[0]))
 

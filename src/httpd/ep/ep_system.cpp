@@ -922,6 +922,8 @@ const ToolFlag kSystemTools[] = {
 		"What the box is: model, image version, uptime, free memory and free space on its own filesystem."),
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/system/standby", "standby_state",
 		"Whether the box is in standby."),
+	HTTPD_TOOL_AS(Method::Post, "/api/v1/system/standby", "set_standby",
+		"Puts the box into standby (on true) or wakes it (on false)."),
 };
 
 } // namespace
