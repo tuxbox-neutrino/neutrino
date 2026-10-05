@@ -72,6 +72,14 @@ enum class AuthLevel
 	System
 };
 
+// Where a request came from, as the exposure gate decided.
+enum class Origin
+{
+	Lan,
+	Tunnel,
+	Refused
+};
+
 /* Where the value is carried. A body is one flat JSON object, and its members
    reach a handler through the same reader a value off the query goes through. Only
    for the methods written with a body: a route declaring one on a method that

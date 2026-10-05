@@ -45,13 +45,49 @@ endif
 noinst_LIBRARIES = libhttpd.a
 
 # Named in both configurations, so check-sources can tell a file left out from one switched off.
-MCP_SOURCES =
+MCP_CORE_SOURCES = \
+	mcp/callrunner.cpp \
+	mcp/endpoint.cpp \
+	mcp/headers.cpp \
+	mcp/jsonrpc.cpp \
+	mcp/limits.cpp \
+	mcp/ratelimit.cpp \
+	mcp/toolerror.cpp \
+	mcp/wiring.cpp
+
+MCP_TOOL_SOURCES = \
+	mcp/problem.cpp
+
+# Which tool belongs to which group, and what the least reach to offer it is.
+MCP_GROUP_SOURCES = \
+	mcp/toolgroups.cpp
 
 # Empty on purpose: a _HEADERS variable needs an install directory named after it, and
 # these only ever feed noinst_HEADERS below, never install on their own.
+MCP_COREdir =
+MCP_TOOLdir =
+MCP_GROUPdir =
 MCPdir =
 
-MCP_HEADERS =
+MCP_CORE_HEADERS = \
+	mcp/callrunner.h \
+	mcp/endpoint.h \
+	mcp/headers.h \
+	mcp/jsonrpc.h \
+	mcp/limits.h \
+	mcp/ratelimit.h \
+	mcp/toolerror.h \
+	mcp/wiring.h
+
+MCP_TOOL_HEADERS = \
+	mcp/problem.h
+
+MCP_GROUP_HEADERS = \
+	mcp/toolgroups.h
+
+MCP_SOURCES = $(MCP_CORE_SOURCES) $(MCP_TOOL_SOURCES) $(MCP_GROUP_SOURCES)
+
+MCP_HEADERS = mcp/contract.h $(MCP_CORE_HEADERS) $(MCP_TOOL_HEADERS) $(MCP_GROUP_HEADERS)
 
 if ENABLE_MCP
 MCP_ENABLED_SOURCES = $(MCP_SOURCES)

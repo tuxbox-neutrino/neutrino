@@ -44,7 +44,24 @@ if USE_PUGIXML
 endif
 
 # Named in both configurations, so the orphan check knows each file.
-MCP_TEST_SOURCES =
+MCP_CORE_TESTS = \
+	httpd/mcp/mcpfakes.h \
+	httpd/mcp/test_mcp_admit.cpp \
+	httpd/mcp/test_mcp_callrunner.cpp \
+	httpd/mcp/test_mcp_headers.cpp \
+	httpd/mcp/test_mcp_jsonrpc.cpp \
+	httpd/mcp/test_mcp_protocol.cpp \
+	httpd/mcp/test_mcp_ratelimit.cpp \
+	httpd/mcp/test_mcp_toolerror.cpp \
+	httpd/mcp/test_mcp_tools.cpp
+
+MCP_TOOL_TESTS = \
+	httpd/mcp/test_mcp_problem.cpp
+
+MCP_TEST_SOURCES = \
+	httpd/mcp/test_mcp_contract.cpp \
+	$(MCP_CORE_TESTS) \
+	$(MCP_TOOL_TESTS)
 
 if ENABLE_MCP
 MCP_TESTS = $(MCP_TEST_SOURCES)

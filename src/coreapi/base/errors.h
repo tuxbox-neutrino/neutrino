@@ -75,6 +75,8 @@ enum class ErrorCode
 	/* Nothing is being recorded under that number, whether there never was one
 	   or it ended between the listing and the act built on it. */
 	NoSuchRecording,
+	// No tool is offered under that name.
+	NoSuchTool,
 	/* Nothing was minted under that token, or what was is older than a minted
 	   address is kept for. Either way the caller reads the playlist again. */
 	NoSuchPart,
@@ -474,6 +476,10 @@ enum class ErrorCode
 
 	// An extension of the web interface was not installed or removed, and why.
 	ExtensionRefused,
+	// A group name the table does not carry.
+	UnknownGroup,
+	// The tool exists and its group is off for this connection.
+	GroupNotEnabled,
 
 	// A command this layer ran, and what became of it.
 	CommandNotStarted,
@@ -540,6 +546,7 @@ inline const char *codeString(ErrorCode c)
 		case ErrorCode::NoSuchLogo: return "no-such-logo";
 		case ErrorCode::NoSuchEvent: return "no-such-event";
 		case ErrorCode::NoSuchRecording: return "no-such-recording";
+		case ErrorCode::NoSuchTool: return "no-such-tool";
 		case ErrorCode::NoSuchPart: return "no-such-part";
 		case ErrorCode::NoRunningChannel: return "no-running-channel";
 		case ErrorCode::NoMode: return "no-mode";
@@ -682,6 +689,8 @@ inline const char *codeString(ErrorCode c)
 		case ErrorCode::ShareNotMounted: return "share-not-mounted";
 		case ErrorCode::UnmountFailed: return "unmount-failed";
 		case ErrorCode::ExtensionRefused: return "extension-refused";
+		case ErrorCode::UnknownGroup: return "unknown-group";
+		case ErrorCode::GroupNotEnabled: return "group-not-enabled";
 		case ErrorCode::CommandNotStarted: return "command-not-started";
 		case ErrorCode::CommandOutputUnreadable: return "command-output-unreadable";
 		case ErrorCode::Timeout: return "timeout";
