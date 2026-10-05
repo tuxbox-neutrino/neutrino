@@ -175,7 +175,7 @@ TEST_CASE("the box offers the proposed set at the proposed levels", "[mcp-boxtoo
 		"list_timers", "list_recordings", "box_info", "standby_state", "get_volume",
 		"signal_quality", "storage_space", "whats_on", "find_programme", "screenshot",
 		"epg_grid", "channel_logo", "list_tuners", "list_plugins", "settings_schema", "read_settings",
-		"recording_details", "now_playing",
+		"list_archive", "recording_details", "now_playing",
 	};
 	static const char *const kWrite[] = {
 		"record_programme", "switch_channel", "set_timer", "remove_timer", "change_timer",
@@ -237,6 +237,89 @@ TEST_CASE("a flagged route answers through the box's tools", "[mcp-boxtools]")
 	const coreapi::Result<std::string> closed = tools.call(at(AuthLevel::Write), "delete_timer", "{\"id\":7}");
 	REQUIRE_FALSE(closed.ok());
 	REQUIRE(closed.error().code == coreapi::ErrorCode::NoSuchTool);
+}
+
+TEST_CASE("list_archive takes a sort and an order", "[mcp-boxtools]")
+{
+	const std::vector<mcp::ToolDef> all = mcp::boxTools().list();
+	std::string input, description;
+	for (size_t i = 0; i < all.size(); ++i)
+		if (all[i].name == "list_archive")
+		{
+			input = all[i].input;
+			description = all[i].description;
+		}
+	REQUIRE(description.find("media library") != std::string::npos);
+	REQUIRE(description.find("partial true") != std::string::npos);
+	REQUIRE(description.find("by other means") != std::string::npos);
+	REQUIRE(input.find("\"source\"") != std::string::npos);
+	REQUIRE(input.find("\"sort\"") != std::string::npos);
+	REQUIRE(input.find("\"duration\"") != std::string::npos);
+	REQUIRE(input.find("\"order\"") != std::string::npos);
+	REQUIRE(input.find("\"desc\"") != std::string::npos);
+
+	RecordDir disk;
+	REQUIRE(!disk.dir.empty());
+	disk.recording("r0", "beta");
+	disk.recording("r1", "Alpha");
+	disk.recording("r2", "gamma");
+	FakeSystemSource system;
+	InstalledSystemSource in_system(&system);
+	FakeSettingsSource settings;
+	settings.strings["network_nfs_recordingdir"] = disk.dir;
+	InstalledSettingsSource in_settings(&settings);
+	const coreapi::Result<std::string> got =
+		shipped().call(at(AuthLevel::Read), "list_archive", "{\"sort\":\"title\",\"order\":\"desc\"}");
+	INFO((got.ok() ? got.value() : got.error().message));
+	REQUIRE(got.ok());
+	const size_t gamma = got.value().find("\"gamma\"");
+	const size_t beta = got.value().find("\"beta\"");
+	const size_t alpha = got.value().find("\"Alpha\"");
+	REQUIRE(gamma != std::string::npos);
+	REQUIRE(gamma < beta);
+	REQUIRE(beta < alpha);
+}
+
+TEST_CASE("recording_details reads one finished recording by its id", "[mcp-boxtools]")
+{
+	const std::vector<mcp::ToolDef> all = mcp::boxTools().list();
+	const mcp::ToolDef *details = NULL;
+	for (size_t i = 0; i < all.size(); ++i)
+		if (all[i].name == "recording_details")
+			details = &all[i];
+	REQUIRE(details != NULL);
+	REQUIRE(details->level == AuthLevel::Read);
+	REQUIRE(details->read_only);
+	REQUIRE(details->input.find("\"id\"") != std::string::npos);
+	REQUIRE(details->output.find("\"long_description\"") != std::string::npos);
+
+	RecordDir disk;
+	REQUIRE(!disk.dir.empty());
+	disk.recording("r0", "Tatort", "<info1>Krimi aus Wiesbaden</info1>\n");
+	FakeSystemSource system;
+	InstalledSystemSource in_system(&system);
+	FakeSettingsSource settings;
+	settings.strings["network_nfs_recordingdir"] = disk.dir;
+	InstalledSettingsSource in_settings(&settings);
+	const coreapi::Result<std::string> listed = shipped().call(at(AuthLevel::Read), "list_archive", "{}");
+	REQUIRE(listed.ok());
+	::Json::Value page;
+	::Json::Reader reader;
+	REQUIRE(reader.parse(listed.value(), page));
+	const std::string id = page["items"][0]["id"].asString();
+	REQUIRE(id.size() == 16);
+
+	const coreapi::Result<std::string> got =
+		shipped().call(at(AuthLevel::Read), "recording_details", "{\"id\":\"" + id + "\"}");
+	INFO((got.ok() ? got.value() : got.error().message));
+	REQUIRE(got.ok());
+	REQUIRE(got.value().find("\"Krimi aus Wiesbaden\"") != std::string::npos);
+	REQUIRE(got.value().find("\"cover\":false") != std::string::npos);
+
+	const coreapi::Result<std::string> absent =
+		shipped().call(at(AuthLevel::Read), "recording_details", "{\"id\":\"0000000000000000\"}");
+	REQUIRE_FALSE(absent.ok());
+	REQUIRE(absent.error().code == coreapi::ErrorCode::NoSuchRecording);
 }
 
 TEST_CASE("nothing in the never exposed set is offered", "[mcp-boxtools]")

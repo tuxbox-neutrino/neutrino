@@ -31,7 +31,7 @@ namespace
 const char *const kProgramme[] = { "whats_on", "find_programme", "channel_schedule", "programme_details",
 	"list_channels", "current_channel", "epg_grid", "channel_logo", "now_playing" };
 const char *const kTimers[] = { "list_timers", "set_timer", "change_timer", "remove_timer", "record_programme" };
-const char *const kRecordings[] = { "list_recordings", "recording_details" };
+const char *const kRecordings[] = { "list_recordings", "list_archive", "recording_details" };
 const char *const kControl[] = { "switch_channel", "get_volume", "screenshot", "standby_state" };
 const char *const kBouquets[] = { "list_bouquets" };
 const char *const kStatus[] = { "box_info", "storage_space", "signal_quality", "list_tuners", "list_plugins",

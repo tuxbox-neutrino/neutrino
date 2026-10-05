@@ -25,7 +25,7 @@
 #include <string>
 
 // What the box offers.
-const size_t kOfferedTools = 28;
+const size_t kOfferedTools = 29;
 
 inline httpd::mcp::Caller callerAt(httpd::AuthLevel l)
 {

@@ -221,6 +221,13 @@ TEST_CASE("a missing recording points an archive caller at list_archive and a ru
 	REQUIRE(std::string(running) == "list_recordings shows what is recording.");
 }
 
+TEST_CASE("a recording on a medium the box may not write is told to the user and not retried", "[mcp-refusals]")
+{
+	const char *hint = mcp::retryHint(coreapi::ErrorCode::MediumReadOnly, kRoutes[6]);
+	REQUIRE(hint != NULL);
+	REQUIRE(std::string(hint).find("Do not retry.") != std::string::npos);
+}
+
 TEST_CASE("every tool a hint sends the model to is one the box offers", "[mcp-refusals]")
 {
 	setRoutesForTest(NULL);
