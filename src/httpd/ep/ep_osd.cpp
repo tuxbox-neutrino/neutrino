@@ -722,6 +722,8 @@ const Endpoint kOsdEndpoints[] = {
 const ToolFlag kOsdTools[] = {
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/osd/volume", "get_volume",
 		"How loud the box is, in percent, and whether the sound is off."),
+	HTTPD_TOOL_AS(Method::Post, "/api/v1/osd/message", "show_message",
+		"Shows a message on the television: kind hint goes away by itself, box waits to be dismissed."),
 };
 
 } // namespace
