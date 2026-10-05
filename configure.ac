@@ -689,6 +689,16 @@ AC_ARG_WITH(webif,
 	[ENABLE_WEBIF="yes"])
 AM_CONDITIONAL(ENABLE_WEBIF,test "$ENABLE_WEBIF" = "yes")
 
+AC_ARG_ENABLE(mcp,
+	AS_HELP_STRING([--enable-mcp], [let AI clients in the home network reach the box over MCP @<:@default=no@:>@]),
+	[enable_mcp="$enableval"],
+	[enable_mcp="no"])
+
+if test "$enable_mcp" = "yes"; then
+	AC_DEFINE(ENABLE_MCP, 1, [let AI clients in the home network reach the box over MCP])
+fi
+AM_CONDITIONAL(ENABLE_MCP, test "$enable_mcp" = "yes")
+
 AC_ARG_WITH(stb-hal-includes,
 	AS_HELP_STRING([--with-stb-hal-includes=PATH], [path to libstb-hal includes [[NONE]]]),
 	[STB_HAL_INC="$withval"],

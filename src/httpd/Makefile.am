@@ -44,8 +44,22 @@ endif
 
 noinst_LIBRARIES = libhttpd.a
 
+# Named in both configurations, so check-sources can tell a file left out from one switched off.
+MCP_SOURCES =
+
+# Empty on purpose: a _HEADERS variable needs an install directory named after it, and
+# these only ever feed noinst_HEADERS below, never install on their own.
+MCPdir =
+
+MCP_HEADERS =
+
+if ENABLE_MCP
+MCP_ENABLED_SOURCES = $(MCP_SOURCES)
+endif
+
 libhttpd_a_SOURCES = \
 	auth.cpp \
+	$(MCP_ENABLED_SOURCES) \
 	authority.cpp \
 	ep/ep_auth.cpp \
 	ep/ep_channels.cpp \
@@ -108,6 +122,7 @@ noinst_HEADERS = \
 	json.h \
 	livestream.h \
 	login_bridge.h \
+	$(MCP_HEADERS) \
 	netmatch.h \
 	nhttpd_bridge.h \
 	doc/openapi.h \
@@ -121,6 +136,8 @@ noinst_HEADERS = \
 	webtv.h
 
 # Every source in the directory is in a list, or the build says which is not.
+#
+# Under mcp/ a file must reach the archive only through MCP_ENABLED_SOURCES.
 check-sources:
 	@orphan=`cd $(srcdir) && for f in *.cpp ep/*.cpp doc/*.cpp stubs/*.cpp; do \
 		test -f "$$f" || continue; \
@@ -130,6 +147,16 @@ check-sources:
 		esac; \
 	done`; \
 	test -z "$$orphan" || { echo "in src/httpd and in no source list:$$orphan" >&2; exit 1; }
+	@stray=`cd $(srcdir) && find mcp -name '*.cpp' 2>/dev/null | sort | while read f; do \
+		case " $(MCP_SOURCES) " in *" $$f "*) ;; *) echo $$f;; esac; \
+	done`; \
+	test -z "$$stray" || { echo "in src/httpd/mcp and not in MCP_SOURCES:" $$stray >&2; exit 1; }
+	@leak=`for f in $(libhttpd_a_SOURCES); do \
+		case "$$f" in mcp/*) \
+			case " $(MCP_ENABLED_SOURCES) " in *" $$f "*) ;; *) echo $$f;; esac;; \
+		esac; \
+	done`; \
+	test -z "$$leak" || { echo "compiled whatever --enable-mcp says:" $$leak >&2; exit 1; }
 
 # No object here may carry a global constructor: the program links this as a
 # convenience archive, and the linker drops an archive member whose only
@@ -143,7 +170,7 @@ check-no-constructors: $(noinst_LIBRARIES)
 		echo "  puts a constructor of its own in every object it compiles" >&2; \
 		exit 0;; \
 	esac; \
-	for o in *.$(OBJEXT) ep/*.$(OBJEXT) doc/*.$(OBJEXT) stubs/*.$(OBJEXT); do \
+	for o in *.$(OBJEXT) ep/*.$(OBJEXT) doc/*.$(OBJEXT) stubs/*.$(OBJEXT) `find mcp -name '*.$(OBJEXT)' 2>/dev/null`; do \
 		test -f "$$o" || continue; \
 		case "$$o" in doc/openapi-dump*.$(OBJEXT)) continue;; esac; \
 		sections=`$(OBJDUMP) -h "$$o" 2>/dev/null`; \

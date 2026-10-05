@@ -43,6 +43,14 @@ AUTOMAKE_OPTIONS = subdir-objects
 if USE_PUGIXML
 endif
 
+# Named in both configurations, so the orphan check knows each file.
+MCP_TEST_SOURCES =
+
+if ENABLE_MCP
+MCP_TESTS = $(MCP_TEST_SOURCES)
+AM_CPPFLAGS += -DCOREAPI_COUNTS_OVERLAY='"$(srcdir)/support/counts-mcp.txt"'
+endif
+
 check_PROGRAMS = coreapi_tests remotebox_client
 
 coreapi_tests_SOURCES = \
@@ -139,7 +147,9 @@ coreapi_tests_SOURCES = \
 	httpd/test_webconfig.cpp \
 	httpd/test_size_param.cpp \
 	httpd/test_webtv.cpp \
+	$(MCP_TESTS) \
 	nhttpd/yhttpd_stubs.cpp \
+	support/test_counts.cpp \
 	support/counts.cpp \
 	support/answers.cpp \
 	support/wireserver.cpp \
@@ -279,7 +289,7 @@ TESTS = coreapi_tests
 # needs, one line each with what brings the case back.
 LOG_COMPILER = $(SHELL) $(srcdir)/support/run-tests.sh
 
-EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/fakes.h support/rcfixture.h support/conditions.h support/boundedrows.h support/settle.h support/counts.h support/answers.h support/wireserver.h support/counts.txt \
+EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/fakes.h support/rcfixture.h support/conditions.h support/boundedrows.h support/settle.h support/counts.h support/answers.h support/wireserver.h support/counts.txt support/counts-mcp.txt \
 	scan/extract-enum.sh support/merge-counts.sh \
 	scan/check-hook.sh scan/check-fieldtypes.sh \
 	scan/check-hardware.sh scan/check-appliers.sh scan/check-denominator.sh \
@@ -460,8 +470,11 @@ check-api-types: openapi.json
 # and green on a quiet one. Ordered here rather than in check-am, because check-am is
 # automake's and this is not.
 check-local: check-TESTS
+	@stray=`cd $(srcdir) && find httpd/mcp -name 'test_*.cpp' 2>/dev/null | sort | while read f; do \
+		case " $(MCP_TEST_SOURCES) " in *" $$f "*) ;; *) echo $$f;; esac; done`; \
+	test -z "$$stray" || { echo "not in MCP_TEST_SOURCES: $$stray" >&2; exit 1; }
 	@orphan=`cd $(srcdir) && find . -name 'test_*.cpp' | sed 's|^\./||' | sort | while read f; do \
-		case " $(coreapi_tests_SOURCES) " in *" $$f "*) ;; *) echo $$f;; esac; done`; \
+		case " $(coreapi_tests_SOURCES) $(MCP_TEST_SOURCES) " in *" $$f "*) ;; *) echo $$f;; esac; done`; \
 	test -z "$$orphan" || { echo "not in coreapi_tests_SOURCES: $$orphan" >&2; exit 1; }
 	@$(SHELL) $(srcdir)/scan/check-fieldtypes.sh "$(CXX)" $(DEFS) $(AM_CPPFLAGS) $(AM_CXXFLAGS) -I$(top_srcdir)/src/coreapi
 	@$(SHELL) $(srcdir)/scan/check-hardware.sh "$(CXX)" $(top_builddir)/config.h $(top_srcdir)/src/coreapi/settings \
