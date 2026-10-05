@@ -120,6 +120,11 @@ Result<void> setLocked(bool on);
    keeps the picture it held. */
 Result<std::string> screenshot(bool osd, bool video, PictureFormat format);
 
+/* The same picture as bytes, at most max_bytes. Read by its name once the capture let go:
+   a capture renames a whole picture over the name, so what is read is always a whole
+   picture, at worst one a later capture took. */
+Result<std::string> screenshotBytes(bool osd, bool video, PictureFormat format, size_t max_bytes);
+
 // One of the displays on the front of the box that can be pictured.
 struct Display
 {

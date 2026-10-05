@@ -56,16 +56,29 @@ MCP_CORE_TESTS = \
 	httpd/mcp/test_mcp_tools.cpp
 
 MCP_TOOL_TESTS = \
+	httpd/mcp/test_mcp_boxtools.cpp \
+	httpd/mcp/test_mcp_composed_read.cpp \
+	httpd/mcp/test_mcp_composed_write.cpp \
+	httpd/mcp/test_mcp_flagkinds.cpp \
 	httpd/mcp/test_mcp_guard.cpp \
+	httpd/mcp/test_mcp_image.cpp \
 	httpd/mcp/test_mcp_picture.cpp \
 	httpd/mcp/test_mcp_problem.cpp \
+	httpd/mcp/test_mcp_refusals.cpp \
+	httpd/mcp/test_mcp_routetools.cpp \
 	httpd/mcp/test_mcp_schema.cpp \
-	httpd/mcp/test_mcp_toolgen.cpp
+	httpd/mcp/test_mcp_toolgen.cpp \
+	httpd/mcp/toolcaller.h
+
+# Which test files exercise the tool-group table.
+MCP_GROUP_TESTS = \
+	httpd/mcp/test_mcp_groups.cpp
 
 MCP_TEST_SOURCES = \
 	httpd/mcp/test_mcp_contract.cpp \
 	$(MCP_CORE_TESTS) \
-	$(MCP_TOOL_TESTS)
+	$(MCP_TOOL_TESTS) \
+	$(MCP_GROUP_TESTS)
 
 if ENABLE_MCP
 MCP_TESTS = $(MCP_TEST_SOURCES)
@@ -172,6 +185,8 @@ coreapi_tests_SOURCES = \
 	$(MCP_TESTS) \
 	nhttpd/yhttpd_stubs.cpp \
 	support/test_counts.cpp \
+	support/shape.cpp \
+	support/shape.h \
 	support/counts.cpp \
 	support/answers.cpp \
 	support/wireserver.cpp \

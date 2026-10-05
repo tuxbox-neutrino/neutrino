@@ -293,6 +293,25 @@ Result<std::string> screenshot(bool osd, bool video, PictureFormat format)
 	return ok(path);
 }
 
+Result<std::string> screenshotBytes(bool osd, bool video, PictureFormat format, size_t max_bytes)
+{
+	Result<std::string> taken = screenshot(osd, video, format);
+	if (!taken.ok())
+		return taken;
+
+	std::string bytes;
+	FILE *f = std::fopen(taken.value().c_str(), "rb");
+	if (f == NULL)
+		return fail(Status::Internal, ErrorCode::ScreenNotCaptured,
+			    "the picture the box took could not be read");
+	char buf[65536];
+	size_t n = 0;
+	while (bytes.size() < max_bytes && (n = std::fread(buf, 1, sizeof(buf), f)) > 0)
+		bytes.append(buf, n);
+	std::fclose(f);
+	return ok(std::move(bytes));
+}
+
 namespace
 {
 

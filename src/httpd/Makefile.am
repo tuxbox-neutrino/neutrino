@@ -56,8 +56,11 @@ MCP_CORE_SOURCES = \
 	mcp/wiring.cpp
 
 MCP_TOOL_SOURCES = \
+	mcp/channelname.cpp \
+	mcp/composed.cpp \
 	mcp/picture.cpp \
 	mcp/problem.cpp \
+	mcp/registry.cpp \
 	mcp/routetools.cpp \
 	mcp/toolgen.cpp \
 	mcp/toolguard.cpp \
@@ -86,6 +89,8 @@ MCP_CORE_HEADERS = \
 	mcp/wiring.h
 
 MCP_TOOL_HEADERS = \
+	mcp/channelname.h \
+	mcp/composed.h \
 	mcp/picture.h \
 	mcp/problem.h \
 	mcp/routetools.h \

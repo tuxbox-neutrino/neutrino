@@ -31,16 +31,11 @@ namespace
 const char *const kProgramme[] = { "whats_on", "find_programme", "channel_schedule", "programme_details",
 	"list_channels", "current_channel", "epg_grid", "channel_logo", "now_playing" };
 const char *const kTimers[] = { "list_timers", "set_timer", "change_timer", "remove_timer", "record_programme" };
-const char *const kRecordings[] = { "list_recordings", "stop_recording", "list_archive", "recording_details", "play_recording",
-	"delete_recording", "timeshift_start", "timeshift_stop" };
-const char *const kControl[] = { "switch_channel", "get_volume", "set_volume", "set_mute", "set_mode",
-	"show_message", "screenshot", "standby_state", "set_standby" };
-const char *const kBouquets[] = { "list_bouquets", "create_bouquet", "delete_bouquet", "set_bouquet_channels",
-	"rename_bouquet", "move_bouquet", "hide_bouquet", "lock_bouquet" };
+const char *const kRecordings[] = { "list_recordings", "recording_details" };
+const char *const kControl[] = { "switch_channel", "get_volume", "screenshot", "standby_state" };
+const char *const kBouquets[] = { "list_bouquets" };
 const char *const kStatus[] = { "box_info", "storage_space", "signal_quality", "list_tuners", "list_plugins",
 	"settings_schema", "read_settings" };
-const char *const kSettings[] = { "write_settings" };
-const char *const kPlugins[] = { "start_plugin" };
 
 #define GROUP_TOOLS(a) (a), (sizeof(a) / sizeof((a)[0]))
 
@@ -51,8 +46,8 @@ const ToolGroup kGroups[] = {
 	{ "control",    GroupControl,    AuthLevel::Read,   GROUP_TOOLS(kControl) },
 	{ "bouquets",   GroupBouquets,   AuthLevel::Read,   GROUP_TOOLS(kBouquets) },
 	{ "status",     GroupStatus,     AuthLevel::Read,   GROUP_TOOLS(kStatus) },
-	{ "settings",   GroupSettings,   AuthLevel::System, GROUP_TOOLS(kSettings) },
-	{ "plugins",    GroupPlugins,    AuthLevel::System, GROUP_TOOLS(kPlugins) },
+	{ "settings",   GroupSettings,   AuthLevel::System, NULL, 0 },
+	{ "plugins",    GroupPlugins,    AuthLevel::System, NULL, 0 },
 };
 
 const size_t kGroupCount = sizeof(kGroups) / sizeof(kGroups[0]);
