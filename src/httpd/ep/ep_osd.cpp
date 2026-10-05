@@ -709,10 +709,15 @@ const Endpoint kOsdEndpoints[] = {
 	  Answers200 | Answers206, HTTPD_REFUSALS(kGetDisplayScreenshotRefusals) },
 };
 
+const ToolFlag kOsdTools[] = {
+	HTTPD_TOOL_AS(Method::Get, "/api/v1/osd/volume", "get_volume",
+		"How loud the box is, in percent, and whether the sound is off."),
+};
+
 } // namespace
 
 extern const RouteTable osdTable = {
-	HTTPD_TABLE("osd", kOsdEndpoints)
+	HTTPD_TABLE_WITH_TOOLS("osd", kOsdEndpoints, kOsdTools)
 };
 
 } // namespace httpd

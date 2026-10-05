@@ -326,10 +326,15 @@ const Endpoint kPluginEndpoints[] = {
 	  Answers200, HTTPD_REFUSALS(kRunScriptRefusals) },
 };
 
+const ToolFlag kPluginTools[] = {
+	HTTPD_TOOL_AS(Method::Get, "/api/v1/plugins", "list_plugins",
+		"The plugins installed on the box, by name."),
+};
+
 } // namespace
 
 extern const RouteTable pluginsTable = {
-	HTTPD_TABLE("plugins", kPluginEndpoints)
+	HTTPD_TABLE_WITH_TOOLS("plugins", kPluginEndpoints, kPluginTools)
 };
 
 } // namespace httpd

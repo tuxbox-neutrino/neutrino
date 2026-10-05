@@ -926,10 +926,19 @@ const Endpoint kRecordingEndpoints[] = {
 	  Answers204, HTTPD_REFUSALS(kArchiveRemoveRefusals) },
 };
 
+const ToolFlag kRecordingTools[] = {
+	HTTPD_TOOL_AS(Method::Get, "/api/v1/recordings", "list_recordings",
+		"What the box is recording at this moment, with the file each recording is written to."),
+	HTTPD_TOOL_AS(Method::Get, "/api/v1/recordings/archive/{id}", "recording_details",
+		"One finished recording in full, by the id list_archive gives it: the list's members plus the "
+		"guide's short and long text, genre, series, country, year, rating, age, sound tracks and whether "
+		"it has a cover. Details the box never noted are left out."),
+};
+
 } // namespace
 
 extern const RouteTable recordingsTable = {
-	HTTPD_TABLE("recordings", kRecordingEndpoints)
+	HTTPD_TABLE_WITH_TOOLS("recordings", kRecordingEndpoints, kRecordingTools)
 };
 
 } // namespace httpd

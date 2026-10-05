@@ -136,6 +136,7 @@ coreapi_tests_SOURCES = \
 	httpd/test_openapi.cpp \
 	httpd/test_openapi_basic.cpp \
 	httpd/test_router.cpp \
+	httpd/test_toolflag.cpp \
 	httpd/test_httpjson.cpp \
 	httpd/test_byterange.cpp \
 	httpd/test_credentials.cpp \

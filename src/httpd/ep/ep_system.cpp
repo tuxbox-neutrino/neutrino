@@ -904,10 +904,17 @@ const Endpoint kSystemEndpoints[] = {
 	  Answers202, HTTPD_NO_REFUSALS },
 };
 
+const ToolFlag kSystemTools[] = {
+	HTTPD_TOOL_AS(Method::Get, "/api/v1/system/info", "box_info",
+		"What the box is: model, image version, uptime, free memory and free space on its own filesystem."),
+	HTTPD_TOOL_AS(Method::Get, "/api/v1/system/standby", "standby_state",
+		"Whether the box is in standby."),
+};
+
 } // namespace
 
 extern const RouteTable systemTable = {
-	HTTPD_TABLE("system", kSystemEndpoints)
+	HTTPD_TABLE_WITH_TOOLS("system", kSystemEndpoints, kSystemTools)
 };
 
 } // namespace httpd

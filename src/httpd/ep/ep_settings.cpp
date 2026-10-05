@@ -1504,10 +1504,18 @@ const Endpoint kSettingsEndpoints[] = {
 		"{\"auto_subs\":\"1\"}") },
 };
 
+const ToolFlag kSettingsTools[] = {
+	HTTPD_TOOL_AS(Method::Get, "/api/v1/settings/schema", "settings_schema",
+		"What the settings of one section are: key, kind, allowed values, label, and whether it needs a restart. "
+		"Always pass section; without it the answer is very large."),
+	HTTPD_TOOL_AS(Method::Get, "/api/v1/settings/{section}", "read_settings",
+		"What every setting of one section is set to now, as key and value text. Credentials always read as empty."),
+};
+
 } // namespace
 
 extern const RouteTable settingsTable = {
-	HTTPD_TABLE("settings", kSettingsEndpoints)
+	HTTPD_TABLE_WITH_TOOLS("settings", kSettingsEndpoints, kSettingsTools)
 };
 
 } // namespace httpd
