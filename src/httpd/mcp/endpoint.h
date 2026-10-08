@@ -89,6 +89,7 @@ struct Deferred
 	unsigned    timeout_ms;
 	ToolSource *tools;
 	bool        image;
+	std::string client_id;
 
 	Deferred() : modern(true), timeout_ms(0), tools(NULL), image(false) {}
 };

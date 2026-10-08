@@ -21,6 +21,7 @@
 
 #include "httpd/mcp/wiring.h"
 
+#include "httpd/mcp/applynotes.h"
 #include "httpd/mcp/callrunner.h"
 
 #include <OpenThreads/Mutex>
@@ -71,6 +72,7 @@ bool install(const Wiring &w)
 {
 	if (callsEnded())
 		return false;
+	watchApplyFailures();
 	set(w);
 	closeCalls(false);
 	return true;

@@ -25,6 +25,7 @@
 #include "httpd/endpoint.h"
 #include "httpd/json.h"
 #include "httpd/router.h"
+#include "httpd/mcp/applynotes.h"
 #include "httpd/mcp/callrunner.h"
 #include "httpd/mcp/contract.h"
 #include "httpd/mcp/endpoint.h"
@@ -245,6 +246,7 @@ struct Wired
 		httpd::mcp::setLimits(httpd::mcp::defaultLimits());
 		httpd::mcp::forgetRatesForTest();
 		httpd::mcp::setRateClockForTest(0);
+		httpd::mcp::forgetApplyNotesForTest();
 		const httpd::mcp::Wiring w = { &tools(), &verify };
 		httpd::mcp::install(w);
 	}
