@@ -32,8 +32,12 @@
 #include "coreapi/base/types.h"
 
 /* Whether this build carries the access of AI clients (ENABLE_MCP), whose tool calls the
-   route that starts a plugin refuses two more ways. */
+   route that starts a plugin refuses two more ways, and whose allowlist the list reads. */
 #include <config.h>
+
+#ifdef ENABLE_MCP
+#include "httpd/mcp/allowlist.h"
+#endif
 
 #include <cstddef>
 #include <string>
@@ -91,6 +95,10 @@ const FieldDesc kPluginFields[] = {
 		"unknown: the box reports a sort this server has no word for"),
 	HTTPD_MEMBER("hidden", FieldType::Bool,
 		"whether the box keeps it out of its own menus, which says nothing about whether it can be started"),
+#ifdef ENABLE_MCP
+	HTTPD_MEMBER_OPTIONAL("ai_allowed", FieldType::Bool,
+		"whether the owner allowed AI clients to start it, which every reader of the list sees; absent where the firmware has no AI endpoint"),
+#endif
 };
 
 const Schema kPluginSchema = { "plugin", HTTPD_FIELDS(kPluginFields) };
@@ -138,6 +146,10 @@ Response listPlugins(const Request &)
 		j.value(std::string(kindName(all[i].kind)));
 		j.key("hidden");
 		j.value(all[i].hidden);
+#ifdef ENABLE_MCP
+		j.key("ai_allowed");
+		j.value(mcp::allowlistSnapshot().listsPlugin(all[i].name));
+#endif
 		j.endObject();
 	}
 	j.endArray();
@@ -353,7 +365,7 @@ const Endpoint kPluginEndpoints[] = {
 
 const ToolFlag kPluginTools[] = {
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/plugins", "list_plugins",
-		"The plugins installed on the box, by name."),
+		"The plugins installed on the box, by name, and whether the owner allowed AI clients to start each (ai_allowed)."),
 	// Offered only through the owner's allowlists, which the tool layer checks on each call.
 	HTTPD_TOOL_AS(Method::Post, "/api/v1/plugins/{name}/start", "start_plugin",
 		"Starts one plugin by its name from list_plugins, but only a plugin the owner has opened to AI clients; any "

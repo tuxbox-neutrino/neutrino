@@ -1328,6 +1328,33 @@
 					}
 				}
 			},
+			"refused-400-23": {
+				"description": "Bad request",
+				"content": {
+					"application/problem+json": {
+						"schema": {
+							"$ref": "#/components/schemas/problem"
+						},
+						"examples": {
+							"bad-string": {
+								"$ref": "#/components/examples/bad-string-3"
+							},
+							"no-such-parameter": {
+								"$ref": "#/components/examples/no-such-parameter"
+							},
+							"value-has-zero-byte": {
+								"$ref": "#/components/examples/value-has-zero-byte-11"
+							},
+							"value-too-long": {
+								"$ref": "#/components/examples/value-too-long-13"
+							},
+							"duplicate-parameter": {
+								"$ref": "#/components/examples/duplicate-parameter-14"
+							}
+						}
+					}
+				}
+			},
 			"refused-404-12": {
 				"description": "Not found",
 				"content": {
@@ -1338,33 +1365,9 @@
 						"examples": {
 							"no-such-name": {
 								"$ref": "#/components/examples/no-such-name-2"
-							}
-						}
-					}
-				}
-			},
-			"refused-400-23": {
-				"description": "Bad request",
-				"content": {
-					"application/problem+json": {
-						"schema": {
-							"$ref": "#/components/schemas/problem"
-						},
-						"examples": {
-							"no-such-parameter": {
-								"$ref": "#/components/examples/no-such-parameter"
 							},
-							"bad-string": {
-								"$ref": "#/components/examples/bad-string"
-							},
-							"value-has-zero-byte": {
-								"$ref": "#/components/examples/value-has-zero-byte-11"
-							},
-							"value-too-long": {
-								"$ref": "#/components/examples/value-too-long-13"
-							},
-							"duplicate-parameter": {
-								"$ref": "#/components/examples/duplicate-parameter-14"
+							"no-such-setting": {
+								"$ref": "#/components/examples/no-such-setting"
 							}
 						}
 					}
@@ -1421,7 +1424,7 @@
 								"$ref": "#/components/examples/not-a-credential"
 							},
 							"bad-string": {
-								"$ref": "#/components/examples/bad-string-3"
+								"$ref": "#/components/examples/bad-string-4"
 							},
 							"no-such-parameter": {
 								"$ref": "#/components/examples/no-such-parameter"
@@ -1451,7 +1454,7 @@
 						},
 						"examples": {
 							"no-such-setting": {
-								"$ref": "#/components/examples/no-such-setting"
+								"$ref": "#/components/examples/no-such-setting-2"
 							}
 						}
 					}
@@ -1511,7 +1514,7 @@
 								"$ref": "#/components/examples/no-such-name-3"
 							},
 							"no-such-setting": {
-								"$ref": "#/components/examples/no-such-setting-2"
+								"$ref": "#/components/examples/no-such-setting-3"
 							},
 							"no-such-channel": {
 								"$ref": "#/components/examples/no-such-channel-2"
@@ -1826,7 +1829,7 @@
 								"$ref": "#/components/examples/bad-name-3"
 							},
 							"bad-string": {
-								"$ref": "#/components/examples/bad-string-4"
+								"$ref": "#/components/examples/bad-string-5"
 							},
 							"duplicate-parameter": {
 								"$ref": "#/components/examples/duplicate-parameter-18"
@@ -2078,7 +2081,7 @@
 								"$ref": "#/components/examples/bad-name-7"
 							},
 							"bad-string": {
-								"$ref": "#/components/examples/bad-string-5"
+								"$ref": "#/components/examples/bad-string-6"
 							},
 							"leading-dash": {
 								"$ref": "#/components/examples/leading-dash"
@@ -2204,7 +2207,7 @@
 						},
 						"examples": {
 							"bad-string": {
-								"$ref": "#/components/examples/bad-string-6"
+								"$ref": "#/components/examples/bad-string-7"
 							},
 							"no-such-parameter": {
 								"$ref": "#/components/examples/no-such-parameter"
@@ -2741,7 +2744,7 @@
 						},
 						"examples": {
 							"bad-string": {
-								"$ref": "#/components/examples/bad-string-7"
+								"$ref": "#/components/examples/bad-string-8"
 							},
 							"no-such-parameter": {
 								"$ref": "#/components/examples/no-such-parameter"
@@ -3041,7 +3044,7 @@
 						},
 						"examples": {
 							"bad-string": {
-								"$ref": "#/components/examples/bad-string-8"
+								"$ref": "#/components/examples/bad-string-9"
 							},
 							"no-such-parameter": {
 								"$ref": "#/components/examples/no-such-parameter"
@@ -3128,7 +3131,7 @@
 						},
 						"examples": {
 							"bad-string": {
-								"$ref": "#/components/examples/bad-string-9"
+								"$ref": "#/components/examples/bad-string-10"
 							},
 							"no-such-parameter": {
 								"$ref": "#/components/examples/no-such-parameter"
@@ -5651,12 +5654,28 @@
 					"detail": "parameter start is outside what the clock here holds"
 				}
 			},
+			"bad-string-3": {
+				"value": {
+					"type": "/errors/bad-string",
+					"title": "Bad request",
+					"status": 400,
+					"detail": "keys is given but names no setting"
+				}
+			},
 			"no-such-name-2": {
 				"value": {
 					"type": "/errors/no-such-name",
 					"title": "Not found",
 					"status": 404,
 					"detail": "no setting is declared under a section of that name"
+				}
+			},
+			"no-such-setting": {
+				"value": {
+					"type": "/errors/no-such-setting",
+					"title": "Not found",
+					"status": 404,
+					"detail": "a key in keys is not declared, or not in the section named"
 				}
 			},
 			"value-has-zero-byte-11": {
@@ -5699,7 +5718,7 @@
 					"detail": "the setting is not a credential and is not cleared here"
 				}
 			},
-			"bad-string-3": {
+			"bad-string-4": {
 				"value": {
 					"type": "/errors/bad-string",
 					"title": "Bad request",
@@ -5707,7 +5726,7 @@
 					"detail": "the credential's text rule does not take an empty value"
 				}
 			},
-			"no-such-setting": {
+			"no-such-setting-2": {
 				"value": {
 					"type": "/errors/no-such-setting",
 					"title": "Not found",
@@ -5779,7 +5798,7 @@
 					"detail": "the setting takes 0 to 100"
 				}
 			},
-			"no-such-setting-2": {
+			"no-such-setting-3": {
 				"value": {
 					"type": "/errors/no-such-setting",
 					"title": "Not found",
@@ -6043,7 +6062,7 @@
 					"detail": "a key is a letter followed by up to 299 letters, digits, underscores, dots and dashes"
 				}
 			},
-			"bad-string-4": {
+			"bad-string-5": {
 				"value": {
 					"type": "/errors/bad-string",
 					"title": "Bad request",
@@ -6243,7 +6262,7 @@
 					"detail": "a script is named with up to 64 letters, digits, dots, dashes and underscores, beginning with a letter, a digit or an underscore"
 				}
 			},
-			"bad-string-5": {
+			"bad-string-6": {
 				"value": {
 					"type": "/errors/bad-string",
 					"title": "Bad request",
@@ -6347,7 +6366,7 @@
 					"detail": "parameter language is required"
 				}
 			},
-			"bad-string-6": {
+			"bad-string-7": {
 				"value": {
 					"type": "/errors/bad-string",
 					"title": "Bad request",
@@ -6707,7 +6726,7 @@
 					"detail": "this box keeps no network shares of its own"
 				}
 			},
-			"bad-string-7": {
+			"bad-string-8": {
 				"value": {
 					"type": "/errors/bad-string",
 					"title": "Bad request",
@@ -6899,7 +6918,7 @@
 					"detail": "parameter user is required"
 				}
 			},
-			"bad-string-8": {
+			"bad-string-9": {
 				"value": {
 					"type": "/errors/bad-string",
 					"title": "Bad request",
@@ -6955,7 +6974,7 @@
 					"detail": "the session that let the request in ended before the token was drawn"
 				}
 			},
-			"bad-string-9": {
+			"bad-string-10": {
 				"value": {
 					"type": "/errors/bad-string",
 					"title": "Bad request",
@@ -13703,7 +13722,7 @@
 					"settings"
 				],
 				"summary": "every setting the box declares, and what each of them is",
-				"description": "Lists every setting the box declares, independent of any one section: its key, what kind of value it holds, which section it belongs to, the label and hint text to show beside it where the locale catalog carries one, the bounds or choices it accepts, its default, whether changing it needs a restart, and whether it is a credential. A setting marked a credential never carries its real default here; its default is always reported as an empty string.\n\nEach item's `conditions` list states every comparison against another setting's current value that must hold before this setting is worth showing; an empty list means it is always shown.\n\n`available` is false for a setting whose hardware this box lacks or cannot say it has; such a setting is not worth showing and refuses every write, while its value still reads. `locked` is true for a setting the box's parental lock fixes right now, which refuses every write too. Both are left out where they do not apply.\n\nA member at its default is left out: `needs_restart`, `secret` and `listed` are false unless the item says otherwise. A list of choices that several items carry alike is stated once in the answer's `value_lists` object, and each such item names it in `values_from` instead of carrying `values`; read its entries the same way.\n\n`section` narrows the list to one section, which keeps the answer small.\n\n**Refusals:**\n- `404 no-such-name`: no setting is declared under a section of that name. Take section ids from `GET /api/v1/settings/sections`.\n\n**Related:** `GET /api/v1/settings/sections`, `GET /api/v1/settings/{section}`, `PATCH /api/v1/settings/{section}`.",
+				"description": "Lists every setting the box declares, independent of any one section: its key, what kind of value it holds, which section it belongs to, the label and hint text to show beside it where the locale catalog carries one, the bounds or choices it accepts, its default, whether changing it needs a restart, and whether it is a credential. A setting marked a credential never carries its real default here; its default is always reported as an empty string.\n\nEach item's `conditions` list states every comparison against another setting's current value that must hold before this setting is worth showing; an empty list means it is always shown.\n\n`available` is false for a setting whose hardware this box lacks or cannot say it has; such a setting is not worth showing and refuses every write, while its value still reads. `locked` is true for a setting the box's parental lock fixes right now, which refuses every write too. Both are left out where they do not apply.\n\nA member at its default is left out: `needs_restart`, `secret` and `listed` are false unless the item says otherwise. A list of choices that several items carry alike is stated once in the answer's `value_lists` object, and each such item names it in `values_from` instead of carrying `values`; read its entries the same way.\n\n`section` narrows the list to one section, which keeps the answer small. `keys` narrows it to the settings named, separated by commas; with `section` they have to be in that section.\n\n**Refusals:**\n- `404 no-such-name`: no setting is declared under a section of that name. Take section ids from `GET /api/v1/settings/sections`.\n- `404 no-such-setting`: a key in `keys` is not declared, or not in `section`.\n\n**Related:** `GET /api/v1/settings/sections`, `GET /api/v1/settings/{section}`, `PATCH /api/v1/settings/{section}`.",
 				"x-auth-level": "read",
 				"security": [
 					{
@@ -13739,6 +13758,17 @@
 								"hdd",
 								"update"
 							]
+						}
+					},
+					{
+						"name": "keys",
+						"in": "query",
+						"required": false,
+						"description": "only the settings of these keys, separated by commas; spaces around a key are ignored",
+						"schema": {
+							"type": "string",
+							"maxLength": 2048,
+							"x-max-bytes": 2048
 						}
 					}
 				],

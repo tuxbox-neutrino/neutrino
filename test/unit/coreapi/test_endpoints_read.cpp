@@ -2551,6 +2551,45 @@ TEST_CASE("the schema states a list several rows share once and names it from ea
 	CHECK(none.body.find("no-such-name") != std::string::npos);
 }
 
+TEST_CASE("the schema narrowed to keys answers those rows and refuses a key it does not hold", "[settings][schema]")
+{
+	FakeSystemSource unlocked;
+	InstalledSystemSource installed_unlocked(&unlocked);
+	FakeTunerSource tuner;
+	InstalledTunerSource installed_tuner(&tuner);
+	ShippedRoutes shipped;
+
+	const Reply two = get("/api/v1/settings/schema?keys=audio_AnalogMode,auto_lang");
+	REQUIRE(two.code == 200);
+	const ::Json::Value items = parsed(two.body)["items"];
+	REQUIRE(items.size() == 2);
+	std::set<std::string> ids;
+	for (::Json::ArrayIndex i = 0; i < items.size(); ++i)
+		ids.insert(items[i]["id"].asString());
+	CHECK(ids.count("audio_AnalogMode") == 1);
+	CHECK(ids.count("auto_lang") == 1);
+
+	const Reply one = get("/api/v1/settings/schema?section=audio&keys=audio_AnalogMode");
+	REQUIRE(one.code == 200);
+	REQUIRE(parsed(one.body)["items"].size() == 1);
+
+	const Reply unknown = get("/api/v1/settings/schema?keys=audio_AnalogMode,nonsense");
+	REQUIRE(unknown.code == 404);
+	CHECK(unknown.body.find("no-such-setting") != std::string::npos);
+	CHECK(unknown.body.find("nonsense") != std::string::npos);
+
+	const Reply spaced = get("/api/v1/settings/schema?keys=audio_AnalogMode,%20auto_lang%20");
+	REQUIRE(spaced.code == 200);
+	CHECK(parsed(spaced.body)["items"].size() == 2);
+
+	// A keys that names nothing is not the same as no keys.
+	CHECK(get("/api/v1/settings/schema?keys=,%20,").code == 400);
+
+	const Reply elsewhere = get("/api/v1/settings/schema?section=audio&keys=auto_lang");
+	REQUIRE(elsewhere.code == 404);
+	CHECK(elsewhere.body.find("no-such-setting") != std::string::npos);
+}
+
 TEST_CASE("the schema of the shipped rows states every shared list once", "[endpoints][named]")
 {
 	FakeSystemSource box;

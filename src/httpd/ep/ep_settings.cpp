@@ -679,6 +679,8 @@ void appendDescriptor(Json &j, const coreapi::Descriptor &d, const RowValues &va
 	j.endObject();
 }
 
+const coreapi::Descriptor *rowFor(const std::vector<coreapi::Descriptor> &rows, const std::string &key);
+
 Response settingsSchema(const Request &r)
 {
 	coreapi::Result<std::vector<coreapi::Descriptor> > got = coreapi::settings::schema();
@@ -699,11 +701,43 @@ Response settingsSchema(const Request &r)
 			                       "no setting is declared under a section of that name");
 	}
 
+	std::set<std::string> keys;
+	const std::string &asked = r.asString("keys");
+	for (size_t at = 0; r.has("keys") && at <= asked.size();)
+	{
+		size_t end = asked.find(',', at);
+		if (end == std::string::npos)
+			end = asked.size();
+		// A client writes "a, b" as often as "a,b".
+		size_t from = at, to = end;
+		while (from < to && (asked[from] == ' ' || asked[from] == '\t'))
+			++from;
+		while (to > from && (asked[to - 1] == ' ' || asked[to - 1] == '\t'))
+			--to;
+		if (to > from)
+			keys.insert(asked.substr(from, to - from));
+		at = end + 1;
+	}
+	// Answering the whole schema to a keys that names nothing would hide the typo.
+	if (r.has("keys") && keys.empty())
+		return problemResponse(StatusBadRequest, coreapi::ErrorCode::BadString,
+		                       "keys names no setting; pass setting keys separated by commas");
+	for (std::set<std::string>::const_iterator k = keys.begin(); k != keys.end(); ++k)
+	{
+		const coreapi::Descriptor *d = rowFor(rows, *k);
+		if (d == NULL || (narrowed && (d->section == NULL || section != d->section)))
+			return problemResponse(StatusNotFound, coreapi::ErrorCode::UnknownSetting,
+			                       (narrowed ? "the section declares no setting " : "no setting is declared under the key ") + *k);
+	}
+
 	std::vector<size_t> chosen;
 	for (size_t i = 0; i < rows.size(); ++i)
 	{
-		if (!narrowed || (rows[i].section != NULL && section == rows[i].section))
-			chosen.push_back(i);
+		if (narrowed && (rows[i].section == NULL || section != rows[i].section))
+			continue;
+		if (!keys.empty() && keys.count(rows[i].key) == 0)
+			continue;
+		chosen.push_back(i);
 	}
 
 	/* A list that two or more rows of this answer carry is stated once under value_lists, and
@@ -1256,6 +1290,7 @@ const Param kSectionParams[] = {
 
 const Param kSchemaParams[] = {
 	HTTPD_QUERY_FROM_ASKED_SET("section", "only the settings of this section, as GET /api/v1/settings/sections names it", &sectionNames),
+	HTTPD_QUERY_TEXT("keys", "only the settings of these keys, separated by commas; spaces around a key are ignored", 2048),
 };
 
 /* The route that writes a section takes a body the table cannot list, its members being
@@ -1292,8 +1327,12 @@ const RouteRefusal kSettingsSectionRefusals[] = {
 };
 
 const RouteRefusal kSettingsSchemaRefusals[] = {
+	HTTPD_REFUSES(InvalidArgument, BadString,
+		"keys is given but names no setting"),
 	HTTPD_REFUSES(NotFound, NoSuchName,
 		"no setting is declared under a section of that name"),
+	HTTPD_REFUSES(NotFound, UnknownSetting,
+		"a key in keys is not declared, or not in the section named"),
 };
 
 const RouteRefusal kClearSecretRefusals[] = {
@@ -1364,11 +1403,13 @@ const Endpoint kSettingsEndpoints[] = {
 	  "answer's `value_lists` object, and each such item names it in `values_from` instead of carrying "
 	  "`values`; read its entries the same way.\n"
 	  "\n"
-	  "`section` narrows the list to one section, which keeps the answer small.\n"
+	  "`section` narrows the list to one section, which keeps the answer small. `keys` narrows it to "
+	  "the settings named, separated by commas; with `section` they have to be in that section.\n"
 	  "\n"
 	  "**Refusals:**\n"
 	  "- `404 no-such-name`: no setting is declared under a section of that name. Take section ids "
 	  "from `GET /api/v1/settings/sections`.\n"
+	  "- `404 no-such-setting`: a key in `keys` is not declared, or not in `section`.\n"
 	  "\n"
 	  "**Related:** `GET /api/v1/settings/sections`, `GET /api/v1/settings/{section}`, "
 	  "`PATCH /api/v1/settings/{section}`.",

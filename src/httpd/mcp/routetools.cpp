@@ -31,6 +31,7 @@
 #include "httpd/mcp/limits.h"
 #include "httpd/mcp/picture.h"
 #include "httpd/mcp/problem.h"
+#include "httpd/mcp/settingsindex.h"
 #include "httpd/mcp/toolgen.h"
 #include "httpd/mcp/toolgroups.h"
 #include "httpd/mcp/toolguard.h"
@@ -777,6 +778,8 @@ void RouteTools::add(const RouteTable &t)
 		e.flag = &t.tools[i];
 		e.def = toolFor(*e.route, t.tools[i]);
 		e.def.group = groupOfTool(e.def.name);
+		if (isSettingsSchemaRoute(*e.route))
+			e.def.output = withSettingsIndex(e.def.output);
 		entries_.push_back(e);
 	}
 }
@@ -799,6 +802,12 @@ std::vector<ToolDef> RouteTools::list()
 	return out;
 }
 
+bool RouteTools::offers(const Caller &c, const char *name) const
+{
+	const Entry *e = find(name);
+	return e != NULL && (e->def.group & c.groups) != 0 && (int) c.level >= (int) e->def.level;
+}
+
 std::string RouteTools::hint(const std::string &name, coreapi::ErrorCode code) const
 {
 	const Entry *e = find(name);
@@ -818,6 +827,9 @@ coreapi::Result<JsonText> RouteTools::call(const Caller &c, const std::string &n
 	if ((int) c.level < (int) e->def.level)
 		return coreapi::fail(coreapi::Status::Denied, coreapi::ErrorCode::NotPermitted,
 		                     std::string("this tool needs the ") + authLevelName(e->def.level) + " scope");
+
+	if (isSettingsSchemaRoute(*e->route) && asksSettingsIndex(args))
+		return settingsIndex(offers(c, "read_settings"), offers(c, "write_settings"));
 
 	JsonText flat = args;
 	std::string whole_body;

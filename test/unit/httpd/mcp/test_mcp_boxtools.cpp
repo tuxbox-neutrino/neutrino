@@ -579,8 +579,10 @@ TEST_CASE("settings_schema names the members its answer carries and none it lack
 	{
 		INFO(kLacked[i]);
 		REQUIRE(answered.count(kLacked[i]) == 0);
-		REQUIRE(said.find(kLacked[i]) == std::string::npos);
 	}
+	// keys is an argument and the index an answer without section and keys, so the text may name both.
+	REQUIRE(said.find("path") == std::string::npos);
+	REQUIRE(said.find("record") == std::string::npos);
 }
 
 TEST_CASE("the tools that answer guide texts say they are data and no other tool does", "[mcp-boxtools]")

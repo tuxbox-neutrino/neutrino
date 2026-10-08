@@ -64,6 +64,7 @@ MCP_TOOL_SOURCES = \
 	mcp/problem.cpp \
 	mcp/registry.cpp \
 	mcp/routetools.cpp \
+	mcp/settingsindex.cpp \
 	mcp/toolgen.cpp \
 	mcp/toolguard.cpp \
 	mcp/toolhint.cpp \
@@ -109,6 +110,7 @@ MCP_TOOL_HEADERS = \
 	mcp/picture.h \
 	mcp/problem.h \
 	mcp/routetools.h \
+	mcp/settingsindex.h \
 	mcp/toolgen.h \
 	mcp/toolguard.h \
 	mcp/toolhint.h \

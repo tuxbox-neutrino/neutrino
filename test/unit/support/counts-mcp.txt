@@ -2,10 +2,10 @@
 # The routes under /api/v1/ai, with their rows, shapes and refusals, and the cases that drive them.
 answer members narrower than free text	72
 body examples their routes accepted	44
-parameters the document describes	215
-refusals the document states against a route	1459
-refusals the routes declare of their own	320
-refusals the shipped routes were seen to give	427
+parameters the document describes	216
+refusals the document states against a route	1460
+refusals the routes declare of their own	322
+refusals the shipped routes were seen to give	429
 routes the document describes	149
 shapes the document files against a route	82
 success codes the document states	163
