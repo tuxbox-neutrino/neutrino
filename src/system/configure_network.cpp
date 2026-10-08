@@ -116,15 +116,11 @@ void CNetworkConfig::init_vars(void)
 
 	mac_addr = mac_tmp.str().substr(0,17);
 
-	key = "";
-	ssid = "";
 	wireless = 0;
 	std::string tmp = "/sys/class/net/" + ifname + "/wireless";
 
 	if(access(tmp, R_OK) == 0)
 		wireless = 1;
-	if(wireless)
-		readWpaConfig();
 
 	printf("CNetworkConfig: %s loaded, wireless %s\n", ifname.c_str(), wireless ? "yes" : "no");
 }
@@ -140,8 +136,6 @@ void CNetworkConfig::copy_to_orig(void)
 	orig_inet_static     = inet_static;
 	orig_hostname	     = hostname;
 	orig_ifname	     = ifname;
-	orig_ssid	     = ssid;
-	orig_key	     = key;
 }
 
 bool CNetworkConfig::modified_from_orig(void)
@@ -164,10 +158,6 @@ bool CNetworkConfig::modified_from_orig(void)
 		if(orig_ifname	      != ifname)
 			printf("CNetworkConfig::modified_from_orig: ifname changed\n");
 #endif
-	if(wireless) {
-		if((ssid != orig_ssid) || (key != orig_key))
-			return 1;
-	}
 	/* check for following changes with dhcp enabled trigger apply question on menu quit, 
 	 * even if apply already done */
 	if (inet_static) {
@@ -268,26 +258,6 @@ bool CNetworkConfig::validAddress(const std::string &address)
 {
 	struct in_addr in;
 	return inet_pton(AF_INET, address.c_str(), &in) == 1;
-}
-
-/* wpa_supplicant reads a quoted string up to the last quote of the line,
- * so the only way out of it is a line break */
-static bool wpaStringOk(const std::string &s)
-{
-	for (size_t i = 0; i < s.length(); i++)
-		if ((unsigned char)s[i] < 0x20 || s[i] == 0x7f)
-			return false;
-	return true;
-}
-
-bool CNetworkConfig::validSsid(const std::string &ssid)
-{
-	return !ssid.empty() && ssid.length() <= 32 && wpaStringOk(ssid);
-}
-
-bool CNetworkConfig::validKey(const std::string &key)
-{
-	return key.empty() || (key.length() >= 8 && key.length() <= 63 && wpaStringOk(key));
 }
 
 /* a name the kernel knows, made of characters that are harmless in a
