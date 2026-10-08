@@ -985,9 +985,9 @@ const ToolFlag kRecordingTools[] = {
 		"stopping ends it. A file already playing refuses with playback-running unless stop_playback is true; "
 		"a box in standby refuses with box-in-standby unless wake is true."),
 	HTTPD_TOOL_AS(Method::Delete, "/api/v1/recordings/archive/{id}", "delete_recording",
-		"Deletes one finished recording from the disk for good, with its guide text and cover, by the id "
-		"list_archive gives it. Ask the user before calling this. A recording still being written or being "
-		"played is refused."),
+		"Deletes one finished recording from the media library for good, with its guide text and cover, by "
+		"the id list_archive gives it. Ask the user before calling this. A recording still being written or "
+		"being played is refused, as is one on a share the box may not remove files from."),
 };
 
 } // namespace
