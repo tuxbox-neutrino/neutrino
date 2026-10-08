@@ -24,6 +24,8 @@
 #include "predicates.h"
 #include "settingsfield.h"
 
+#include <video_hal.h>
+
 namespace coreapi
 {
 
@@ -74,11 +76,12 @@ constexpr EnumValue kZappingMode[] =
 #endif
 
 // src/gui/cec_setup.cpp:79
+// Each hardware library numbers the modes its own way.
 constexpr EnumValue kCecMode[] =
 {
-	option(0).label("videomenu.hdmi_cec_mode_off"),
-	option(1).label("videomenu.hdmi_cec_mode_tuner"),
-	option(2).label("videomenu.hdmi_cec_mode_recorder")
+	option(VIDEO_HDMI_CEC_MODE_OFF).label("videomenu.hdmi_cec_mode_off"),
+	option(VIDEO_HDMI_CEC_MODE_TUNER).label("videomenu.hdmi_cec_mode_tuner"),
+	option(VIDEO_HDMI_CEC_MODE_RECORDER).label("videomenu.hdmi_cec_mode_recorder")
 };
 
 // src/gui/cec_setup.cpp:88
