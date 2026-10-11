@@ -2426,6 +2426,7 @@ const char * locale_real_names[] =
 	"networkmenu.error_hostname",
 	"networkmenu.error_invalid_entry",
 	"networkmenu.error_no_address",
+	"networkmenu.error_not_written",
 	"networkmenu.gateway",
 	"networkmenu.hostname",
 	"networkmenu.hostname_hint1",

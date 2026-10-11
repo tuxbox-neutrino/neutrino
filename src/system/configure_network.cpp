@@ -188,19 +188,19 @@ bool CNetworkConfig::modified_from_orig(void)
 #endif
 }
 
-void CNetworkConfig::commitConfig(void)
+bool CNetworkConfig::commitConfig(void)
 {
 	// settings put back from an archive wait for the restart that reads them
 	coreapi::SettingsWrite may;
 	if (!may.allowed())
 	{
 		printf("CNetworkConfig::commitConfig: settings are being put back, the network files are left alone\n");
-		return;
+		return false;
 	}
 	if (!canConfigure())
 	{
 		printf("CNetworkConfig::commitConfig: %s is not configured here\n", ifname.c_str());
-		return;
+		return true;
 	}
 
 	bool modified = modified_from_orig();
@@ -217,10 +217,13 @@ void CNetworkConfig::commitConfig(void)
 		}
 	}
 
-	backendCommit(modified, nameserver_changed);
+	/* what was not written stays a change, the menu asks for it again */
+	if (!backendCommit(modified, nameserver_changed))
+		return false;
 
 	if (modified || nameserver_changed)
 		copy_to_orig();
+	return true;
 }
 
 bool CNetworkConfig::systemManaged(void)
