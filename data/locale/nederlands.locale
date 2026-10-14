@@ -194,6 +194,7 @@ bouqueteditor.newbouquetname Nieuwe naam van de favorietenlijst
 bouqueteditor.rename Hernoem
 bouqueteditor.return Gereed
 bouqueteditor.savechanges? Wilt u de veranderingen opslaan?
+bouqueteditor.savefailed (((T))) Die Änderungen konnten nicht gespeichert werden.
 bouqueteditor.savingchanges Veranderingen opslaan. Een moment geduld aub.
 bouqueteditor.switch Toevoegen / Verwijderen
 bouqueteditor.switchmode TV/Radio
@@ -737,6 +738,10 @@ infoviewer.next Volgende
 infoviewer.nocurrent Geen informatie beschikbaar over huidige programma
 infoviewer.noepg EPG is niet beschikbaar
 infoviewer.notavailable Geen of slecht antennesignaal
+infoviewer.notavailable.needs_reception (((T))) Dieser Sender braucht: %s
+infoviewer.notavailable.reason_no_standard (((T))) Kein aktiver Tuner beherrscht den Übertragungsstandard dieses Senders.
+infoviewer.notavailable.tuner_disabled (((T))) %s könnte diesen Sender empfangen, steht aber auf "%s".
+infoviewer.notavailable.tuner_disabled_source (((T))) %s könnte diesen Sender empfangen, steht aber auf "%s", und ihm ist noch kein Satellit zugeordnet.
 infoviewer.now Nu
 infoviewer.streaminfo Mogelijkheden
 infoviewer.subchan_disp_pos Toon subkanalen
@@ -844,6 +849,7 @@ mainmenu.media Media
 mainmenu.movieplayer Videospeler
 mainmenu.pausesectionsd Lees EPG
 mainmenu.pictureviewer Afbeeldingen
+mainmenu.poweroff_menu (((T))) Ausschalten
 mainmenu.radiomode Radio mode
 mainmenu.reboot Herstart systeem
 mainmenu.recording Opnemen
@@ -1160,6 +1166,7 @@ menu.hint_plugin_type_scripts Toon scripts in usermenu bij selectie 'Plugin type
 menu.hint_plugin_type_tools Toon tools in usermenu bij selectie 'Plugin types'
 menu.hint_plugins_hdd_dir Selecteer plugin directory
 menu.hint_power_leds Configureer LED power-button
+menu.hint_poweroff_menu (((T))) Öffnet ein Untermenü mit Energie-Optionen: Herunterfahren, Standby, Neustart, SleepTimer, Energieverbrauch und Plugins.
 menu.hint_pref_lang Selecteer de gewenste audio en EPG taal.\nSelecteer 'geen' om geen voorkeurstaal in te stellen.
 menu.hint_pref_subs Selecteer de gewenste ondertitelingstaal.\nSelecteer 'geen' om geen voorkeurstaal in te stellen.
 menu.hint_progressbar Selecteer de opties voor de voortgangsbalk
@@ -1661,6 +1668,7 @@ networkmenu.apply_settings Wijzigingen worden toegepast...
 networkmenu.apply_settings_now Wilt u de instellingen toepassen?
 networkmenu.broadcast broadcast adres
 networkmenu.dhcp DHCP
+networkmenu.error_hostname (((T))) Ungültiger Hostname!\nErlaubt sind Buchstaben, Ziffern und Bindestriche.
 networkmenu.error_no_address Adres ontbreekt
 networkmenu.gateway Standaard gateway
 networkmenu.hostname Hostnaam
@@ -1682,9 +1690,11 @@ networkmenu.httpd_port_invalid Ongeldige poort. Gebruik 1-65535.
 networkmenu.httpd_save_failed nhttpd.conf opslaan mislukt
 networkmenu.inactive_network Netwerk inactief!
 networkmenu.ipaddress IP adres
+networkmenu.managed_by_system (((T))) Wird vom System verwaltet
 networkmenu.mount Beheer netwerklocaties
 networkmenu.nameserver Naamserver
 networkmenu.netmask Subnetmasker
+networkmenu.no_interface (((T))) Keine Netzwerkschnittstelle gefunden!
 networkmenu.ntpenable Synchronisatie via
 networkmenu.ntprefresh NTP/DVB verversen (min)
 networkmenu.ntprefresh_hint1 NTP/DVB-Time-Sync in minuten
@@ -1704,6 +1714,9 @@ networkmenu.ssid Netwerk naam (SSID)
 networkmenu.ssid_scan WLAN netwerk scan
 networkmenu.ssid_scan_error Geen WLAN netwerken gevonden.
 networkmenu.ssid_scan_wait WLAN netwerk scan is bezig...
+networkmenu.state_no_address (((T))) keine Adresse
+networkmenu.state_no_cable (((T))) kein Kabel
+networkmenu.state_not_connected (((T))) nicht verbunden
 networkmenu.test Netwerktest uitvoeren
 neutrino_starting %s %s starting ...
 nfs.active_shares Actieve koppelingen
@@ -2093,7 +2106,12 @@ streaming.slow Systeem/hdd te traag, overweeg enkele opnames te stoppen
 streaming.write_error De opname was afgebroken,\nomdat er een fout optrad gedurende het opname proces.
 stringinput.backspace Backspace
 stringinput.caps Hoofd- / kleine letters
+stringinput.char_not_allowed (((T))) Zeichen ist hier nicht erlaubt.
 stringinput.clear alle invoer wissen
+stringinput.empty_not_allowed (((T))) Eingabe darf nicht leer sein.
+stringinput.maxchars_reached (((T))) Maximale Zeichenzahl erreicht.
+stringinput.save_failed (((T))) Eingabe kann nicht gespeichert werden.
+stringinput.space (((T))) Leerzeichen
 subtitles.charset karakterset
 subtitles.head Ondertiteling
 subtitles.stop Stop ondertiteling
@@ -2263,7 +2281,11 @@ videomenu.videoformat_149 14:9
 videomenu.videoformat_169 16:9
 videomenu.videoformat_43 4:3
 videomenu.videomode Digital video mode
+webtv.dns.blocker_suspected (((T))) Der Stream-Host wurde auf eine Block-Adresse aufgelöst:\n\nHost: %s\nAdresse: %s\n\nDas kann auf einen DNS-Blocker wie Pi-hole, AdGuard Home oder einen\nRouter-Filter hinweisen.
+webtv.dns.diagnostics (((T))) DNS-Diagnose
+webtv.dns.failed (((T))) DNS-Auflösung fehlgeschlagen für:\n%s\n\nBitte Internetverbindung, DNS-Einstellungen oder Router prüfen.
 webtv.head WebTV
+webtv.stream_restart_attempts (((T))) Stream-Neustarts nach Verbindungsabbruch
 webtv.xml WebTV XML bestand
 webtv.xml.add Y XML bestand toevoegen
 webtv.xml.del Wissen XML bestand
