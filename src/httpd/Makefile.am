@@ -297,6 +297,8 @@ OPENAPI_DUMP_MCP_LIBS = -ljpeg
 endif
 EXTRA_PROGRAMS = openapi_dump
 openapi_dump_SOURCES = doc/openapi-dump.cpp doc/openapi-dump-stubs.cpp doc/openapi-dump-globals.cpp
+# libutil answers the pseudo terminal helpers.o opens; a C library before 2.34
+# keeps it outside libc.
 openapi_dump_LDADD = \
 	libhttpd.a \
 	$(top_builddir)/src/coreapi/libcoreapi.a \
@@ -313,6 +315,7 @@ openapi_dump_LDADD = \
 	-lcrypto \
 	$(OPENAPI_DUMP_MCP_LIBS) \
 	-lz \
+	-lutil \
 	-lpthread
 
 openapi.json: openapi_dump$(EXEEXT)

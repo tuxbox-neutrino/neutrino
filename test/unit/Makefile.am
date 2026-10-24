@@ -274,6 +274,8 @@ coreapi_tests_SOURCES = \
 # the connection library after it.
 # The UPnP client parses its answers with the XML tree library, so it comes
 # before that.
+# libutil answers the pseudo terminal helpers.o opens; a C library before 2.34
+# keeps it outside libc.
 coreapi_tests_LDADD = \
 	$(top_builddir)/src/httpd/libhttpd.a \
 	$(top_builddir)/src/coreapi/libcoreapi.a \
@@ -312,6 +314,7 @@ coreapi_tests_LDADD = \
 	-lcrypto \
 	-ljpeg \
 	-lz \
+	-lutil \
 	-lpthread
 
 # remotebox_client wraps the client another box speaks to this box with, compiled
