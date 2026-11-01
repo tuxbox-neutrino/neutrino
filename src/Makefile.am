@@ -65,6 +65,11 @@ LUALIBS = \
 	gui/lua/libneutrino_gui_lua.a
 endif
 
+if ENABLE_PYTHON
+PYTHONLIBS = \
+	gui/python/libneutrino_gui_python.a
+endif
+
 neutrino_LDADD = \
 	daemonc/libneutrino_daemonc.a \
 	gui/bedit/libneutrino_gui_bedit.a \
@@ -92,6 +97,7 @@ neutrino_LDADD = \
 	gui/moviedb/libneutrino_gui_moviedb.a \
 	gui/components/libneutrino_gui_components.a \
 	$(LUALIBS) \
+	$(PYTHONLIBS) \
 	eitd/libsectionsd.a \
 	gui/volumebar.o \
 	driver/libneutrino_driver.a \
@@ -165,6 +171,10 @@ endif
 
 if ENABLE_LUA
 neutrino_LDADD += @LUA_LIBS@
+endif
+
+if ENABLE_PYTHON
+neutrino_LDADD += @PYTHON_LIBS@
 endif
 
 if ENABLE_UPNP
