@@ -3892,6 +3892,7 @@ TIMER_START();
 	CFileHelpers::createDir(THEMESDIR_VAR);
 	CFileHelpers::createDir(PLUGINDIR_VAR);
 	CFileHelpers::createDir(LUAPLUGINDIR_VAR);
+	CFileHelpers::createDir(PYTHONPLUGINDIR_VAR);
 	CFileHelpers::createDir(WEBRADIODIR_VAR);
 	CFileHelpers::createDir(WEBTVDIR_VAR);
 	CFileHelpers::createDir(PUBLIC_HTTPDDIR);

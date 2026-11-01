@@ -70,6 +70,7 @@ const char kShippedRoots[] =
 	"/media:/mnt:/var:/tmp:/hdd:"
 	PLUGINDIR ":" PLUGINDIR_VAR ":" PLUGINDIR_MNT ":"
 	LUAPLUGINDIR ":" LUAPLUGINDIR_VAR ":"
+	PYTHONPLUGINDIR ":" PYTHONPLUGINDIR_VAR ":"
 	WEBTVDIR_VAR ":" WEBRADIODIR_VAR;
 
 const char *default_roots = kShippedRoots;
