@@ -391,6 +391,7 @@ int CPersonalizeGui::ShowPersonalizationMenu()
 		setSettingsText(g_settings.plugins_tool, "");
 		setSettingsText(g_settings.plugins_script, "");
 		setSettingsText(g_settings.plugins_lua, "");
+		setSettingsText(g_settings.plugins_python, "");
 		for (int i = 0; i < pcount; i++) {
 			if (pltype[i] & CPlugins::P_TYPE_DISABLED) {
 				if (!g_settings.plugins_disabled.empty())
@@ -417,6 +418,11 @@ int CPersonalizeGui::ShowPersonalizationMenu()
 					appendSettingsText(g_settings.plugins_lua, ",");
 				appendSettingsText(g_settings.plugins_lua, g_Plugins->getFileName(i));
 				g_Plugins->setType(i, CPlugins::P_TYPE_LUA);
+			} else if (pltype[i] & CPlugins::P_TYPE_PYTHON) {
+				if (!g_settings.plugins_python.empty())
+					appendSettingsText(g_settings.plugins_python, ",");
+				appendSettingsText(g_settings.plugins_python, g_Plugins->getFileName(i));
+				g_Plugins->setType(i, CPlugins::P_TYPE_PYTHON);
 			}
 		}
 		g_Plugins->loadPlugins();
@@ -514,6 +520,10 @@ void CPersonalizeGui::ShowUserMenu()
 	oc->setHint(NEUTRINO_ICON_HINT_PERSONALIZE, LOCALE_MENU_HINT_PLUGIN_TYPE_LUA);
 	pluginSelectionMenu->addItem(oc);
 
+	oc = new CMenuOptionChooser(LOCALE_MAINMENU_PYTHON, &g_settings.personalize[SNeutrinoSettings::P_UMENU_PLUGIN_TYPE_PYTHON], OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true);
+	oc->setHint(NEUTRINO_ICON_HINT_PERSONALIZE, LOCALE_MENU_HINT_PLUGIN_TYPE_PYTHON);
+	pluginSelectionMenu->addItem(oc);
+
 	uMenu->addItem(new CMenuDForwarder(LOCALE_PERSONALIZE_USERMENU_PLUGIN_TYPES, true, NULL, pluginSelectionMenu, NULL, CRCInput::convertDigitToKey(uMenu_shortcut++)));
 
 	uMenu->addItem(GenericMenuSeparatorLine);
@@ -533,14 +543,15 @@ void CPersonalizeGui::ShowUserMenu()
 	uMenu->addKey(CRCInput::RC_green, this, ">a");
 }
 
-#define PERSONALIZE_PLUGINTYPE_MAX 5
+#define PERSONALIZE_PLUGINTYPE_MAX 6
 const CMenuOptionChooser::keyval PERSONALIZE_PLUGINTYPE_OPTIONS[PERSONALIZE_PLUGINTYPE_MAX] =
 {
 	{ CPlugins::P_TYPE_DISABLED, LOCALE_PLUGINTYPE_DISABLED },
 	{ CPlugins::P_TYPE_GAME, LOCALE_PLUGINTYPE_GAME },
 	{ CPlugins::P_TYPE_TOOL, LOCALE_PLUGINTYPE_TOOL },
 	{ CPlugins::P_TYPE_SCRIPT, LOCALE_PLUGINTYPE_SCRIPT },
-	{ CPlugins::P_TYPE_LUA, LOCALE_PLUGINTYPE_LUA }
+	{ CPlugins::P_TYPE_LUA, LOCALE_PLUGINTYPE_LUA },
+	{ CPlugins::P_TYPE_PYTHON, LOCALE_PLUGINTYPE_PYTHON }
 };
 
 //init plugin settings
