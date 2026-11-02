@@ -375,6 +375,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-lock-counts-rebuilt.sh \
 	scan/check-bouquet-rename.sh scan/check-zapit-write-checked.sh \
 	scan/check-locale-catalog.sh \
+	scan/check-python-module-surface.sh scan/fixtures/python-import-unknown.py \
 	scan/check-bouquet-save-atomic.sh \
 	scan/check-access-store.sh \
 	scan/check-control-account.sh \
@@ -607,5 +608,8 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-record-shutdown.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-mcp-stop-order.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-record-readers.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-python-module-surface.sh $(top_srcdir)
+	@if $(SHELL) $(srcdir)/scan/check-python-module-surface.sh $(top_srcdir) $(srcdir)/scan/fixtures/python-import-unknown.py >/dev/null 2>&1; then \
+		echo "check-python-module-surface.sh passes a plugin importing a name the module does not carry" >&2; exit 1; fi
 	@$(MAKE) $(AM_MAKEFLAGS) check-api-types
 	@$(MAKE) $(AM_MAKEFLAGS) -C $(top_builddir)/src/httpd check-api-doc
