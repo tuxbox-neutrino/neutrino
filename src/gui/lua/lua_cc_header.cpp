@@ -97,7 +97,7 @@ int CLuaInstCCHeader::CCHeaderNew(lua_State *L)
 
 	/* The header joins the form it is given and is deleted with it: that is
 	   the window's body, not the script's window handle, which is no form. */
-	CComponentsForm* pw = (parent && parent->w) ? parent->w->getBodyObject() : NULL;
+	CComponentsForm* pw = (parent && parent->sw) ? parent->sw->body() : NULL;
 	CLuaCCHeader **udata = (CLuaCCHeader **) lua_newuserdata(L, sizeof(CLuaCCHeader *));
 	*udata = new CLuaCCHeader();
 	(*udata)->ch = new CComponentsHeader((const int&)x, (const int&)y, (const int&)dx, (const int&)dy,
