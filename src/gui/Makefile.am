@@ -10,7 +10,13 @@ version.h:
 		popd ; \
 		echo '#define VCS "'$${GITDESCRIBE} [$${GITBRANCH}]'"' >> $@ ; \
 	fi
-noinst_HEADERS = version.h
+noinst_HEADERS = \
+	version.h \
+	scriptapi/scriptcolor.h \
+	scriptapi/scripthintbox.h \
+	scriptapi/scriptmenu.h \
+	scriptapi/scriptprogresswindow.h \
+	scriptapi/scriptwindow.h
 .PHONY: version.h
 
 SUBDIRS = bedit components moviebrowser moviedb widget
