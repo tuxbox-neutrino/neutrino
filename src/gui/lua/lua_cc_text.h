@@ -23,15 +23,15 @@
 #ifndef _LUACCTEXT_H
 #define _LUACCTEXT_H
 
-class CLuaCCText
+#include <gui/scriptapi/scripttext.h>
+
+/* The text a script made, held as the shared ScriptText: what is done with it
+ * is the same for every interpreter, and this binding only fills its
+ * parameters out of a lua table. */
+class CLuaCCText : public ScriptText
 {
 	public:
-		CComponentsText *ct;
-		CComponentsForm *parent;
-		int parent_ref;
-		int mode, font_text;
-		CLuaCCText() { ct = NULL; parent = NULL; parent_ref = LUA_NOREF; mode = 0; font_text = 0;}
-		~CLuaCCText() { if (parent == NULL) delete ct; }
+		explicit CLuaCCText(const params_t &pars) : ScriptText(pars) {}
 };
 
 class CLuaInstCCText
