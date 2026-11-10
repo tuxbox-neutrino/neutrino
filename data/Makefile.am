@@ -9,6 +9,7 @@ SUBDIRS = \
 	license \
 	locale \
 	pictures \
+	plugins \
 	policy \
 	scripts \
 	themes \
@@ -16,16 +17,6 @@ SUBDIRS = \
 	webradio \
 	webtv \
 	zapit
-
-if ENABLE_LUA
-SUBDIRS += \
-	luaplugins
-endif
-
-if ENABLE_PYTHON
-SUBDIRS += \
-	pythonplugins
-endif
 
 if ENABLE_LCD4LINUX
 SUBDIRS += \

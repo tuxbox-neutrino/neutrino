@@ -846,8 +846,13 @@ data/lcd/icons/Makefile
 data/lcd4l/Makefile
 data/license/Makefile
 data/locale/Makefile
-data/luaplugins/Makefile
-data/pythonplugins/Makefile
+data/plugins/Makefile
+data/plugins/lua/Makefile
+data/plugins/lua/nlab/Makefile
+data/plugins/python/Makefile
+data/plugins/python/apiinfo/Makefile
+data/plugins/python/apitest/Makefile
+data/plugins/python/replay/Makefile
 data/oled/Makefile
 data/oled/fonts/Makefile
 data/oled/icons/Makefile
