@@ -69,7 +69,6 @@ int CLuaInstCCHeader::CCHeaderNew(lua_State *L)
 	lua_assert(lua_istable(L,1));
 
 	CLuaCCWindow* parent = NULL;
-	int parent_slot = 0;
 	lua_Integer x=10, y=10, dx=100, dy=100;
 	lua_Integer buttons = 0;
 	lua_Integer shadow_mode = CC_SHADOW_OFF;
@@ -79,7 +78,7 @@ int CLuaInstCCHeader::CCHeaderNew(lua_State *L)
 	lua_Unsigned color_body   = (lua_Unsigned)COL_MENUCONTENT_PLUS_0;
 	lua_Unsigned color_shadow = (lua_Unsigned)COL_SHADOW_PLUS_0;
 
-	parent = CLuaInstCCWindow::ParentLookup(L, parent_slot);
+	tableLookup(L, "parent",       (void**)&parent);
 	tableLookup(L, "x",            x);
 	tableLookup(L, "y",            y);
 	tableLookup(L, "dx",           dx);
@@ -87,27 +86,31 @@ int CLuaInstCCHeader::CCHeaderNew(lua_State *L)
 	tableLookup(L, "caption",      caption);
 	tableLookup(L, "icon",         icon);
 	tableLookup(L, "shadow_mode",  shadow_mode);
+	tableLookup(L, "buttons",      buttons);
 	tableLookup(L, "color_frame",  color_frame);
 	tableLookup(L, "color_body" ,  color_body);
 	tableLookup(L, "color_shadow", color_shadow);
 
-	color_frame  = checkMagicMask(color_frame);
-	color_body   = checkMagicMask(color_body);
-	color_shadow = checkMagicMask(color_shadow);
+	/* The colours, the form it hangs on and who deletes the header are the
+	 * script api's; this binding reads them and hands them over. */
+	ScriptHeader::params_t pars;
+	pars.parent       = (parent && parent->sw) ? parent->sw->body() : NULL;
+	pars.x            = (int)x;
+	pars.y            = (int)y;
+	pars.dx           = (int)dx;
+	pars.dy           = (int)dy;
+	pars.caption      = caption;
+	pars.icon         = icon;
+	pars.buttons      = (int)buttons;
+	pars.shadow_mode  = (int)shadow_mode;
+	pars.color_frame  = (unsigned long)color_frame;
+	pars.color_body   = (unsigned long)color_body;
+	pars.color_shadow = (unsigned long)color_shadow;
 
-	/* The header joins the form it is given and is deleted with it: that is
-	   the window's body, not the script's window handle, which is no form. */
-	CComponentsForm* pw = (parent && parent->sw) ? parent->sw->body() : NULL;
 	CLuaCCHeader **udata = (CLuaCCHeader **) lua_newuserdata(L, sizeof(CLuaCCHeader *));
-	*udata = new CLuaCCHeader();
-	(*udata)->ch = new CComponentsHeader((const int&)x, (const int&)y, (const int&)dx, (const int&)dy,
-					     caption, icon, (const int&)buttons,
-					     pw, (int)shadow_mode,
-					     (fb_pixel_t)color_frame, (fb_pixel_t)color_body, (fb_pixel_t)color_shadow);
-	(*udata)->parent = pw;
+	*udata = new CLuaCCHeader(pars);
 	luaL_getmetatable(L, LUA_HEADER_CLASSNAME);
 	lua_setmetatable(L, -2);
-	(*udata)->parent_ref = CLuaInstCCWindow::ParentHold(L, parent_slot, parent);
 	return 1;
 }
 
@@ -137,7 +140,6 @@ int CLuaInstCCHeader::CCHeaderDelete(lua_State *L)
 {
 	CLuaCCHeader *D = CCHeaderCheck(L, 1);
 	if (!D) return 0;
-	CLuaInstCCWindow::ParentRelease(L, D->parent_ref);
 	delete D;
 	return 0;
 }
