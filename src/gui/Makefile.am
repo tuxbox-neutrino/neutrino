@@ -14,6 +14,7 @@ noinst_HEADERS = \
 	version.h \
 	scriptapi/script_color.h \
 	scriptapi/script_curl.h \
+	scriptapi/script_filehelpers.h \
 	scriptapi/script_neutrino.h \
 	scriptapi/script_hintbox.h \
 	scriptapi/script_menu.h \
@@ -241,6 +242,7 @@ libneutrino_gui_scriptapi_a_SOURCES = \
 	scriptapi/script_messagebox.cpp \
 	scriptapi/script_misc.cpp \
 	scriptapi/script_curl.cpp \
+	scriptapi/script_filehelpers.cpp \
 	scriptapi/script_neutrino.cpp
 
 libtimerlist_a_SOURCES = \
