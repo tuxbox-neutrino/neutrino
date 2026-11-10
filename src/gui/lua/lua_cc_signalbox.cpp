@@ -74,22 +74,27 @@ int CLuaInstCCSignalbox::CCSignalBoxNew(lua_State *L)
 	lua_Integer x = 110, y = 150, dx = 430, dy = 150;
 	lua_Integer vertical = true;
 	CLuaCCWindow* parent = NULL;
-	int parent_slot = 0;
 	tableLookup(L, "x", x);
 	tableLookup(L, "y", y);
 	tableLookup(L, "dx", dx);
 	tableLookup(L, "dy", dy);
 	tableLookup(L, "vertical", vertical);
-	parent = CLuaInstCCWindow::ParentLookup(L, parent_slot);
+	tableLookup(L, "parent", (void**)&parent);
 
-	CComponentsForm* pw = (parent && parent->sw) ? parent->sw->body() : NULL;
+	/* The form it goes into and who deletes the box are the script api's;
+	 * this binding reads them and hands them over. */
+	ScriptSignalbox::params_t pars;
+	pars.parent   = (parent && parent->sw) ? parent->sw->body() : NULL;
+	pars.x        = (int)x;
+	pars.y        = (int)y;
+	pars.dx       = (int)dx;
+	pars.dy       = (int)dy;
+	pars.vertical = (vertical != 0);
+
 	CLuaCCSignalBox **udata = (CLuaCCSignalBox **) lua_newuserdata(L, sizeof(CLuaCCSignalBox *));
-	*udata = new CLuaCCSignalBox();
-	(*udata)->s = new CSignalBox(x, y, dx, dy, CFEManager::getInstance()->getLiveFE(), (vertical!=0)?true:false, pw);
-	(*udata)->parent = pw;
+	*udata = new CLuaCCSignalBox(pars);
 	luaL_getmetatable(L, "signalbox");
 	lua_setmetatable(L, -2);
-	(*udata)->parent_ref = CLuaInstCCWindow::ParentHold(L, parent_slot, parent);
 	return 1;
 }
 
@@ -129,7 +134,6 @@ int CLuaInstCCSignalbox::CCSignalBoxDelete(lua_State *L)
 {
 	CLuaCCSignalBox *D = CCSignalBoxCheck(L, 1);
 	if (!D) return 0;
-	CLuaInstCCWindow::ParentRelease(L, D->parent_ref);
 	delete D;
 	return 0;
 }

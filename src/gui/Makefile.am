@@ -19,7 +19,8 @@ noinst_HEADERS = \
 	scriptapi/scriptwindow.h \
 	scriptapi/scripttext.h \
 	scriptapi/scriptpicture.h \
-	scriptapi/scriptheader.h
+	scriptapi/scriptheader.h \
+	scriptapi/scriptsignalbox.h
 .PHONY: version.h
 
 SUBDIRS = bedit components moviebrowser moviedb widget
@@ -206,7 +207,8 @@ libneutrino_gui_scriptapi_a_SOURCES = \
 	scriptapi/scriptwindow.cpp \
 	scriptapi/scripttext.cpp \
 	scriptapi/scriptpicture.cpp \
-	scriptapi/scriptheader.cpp
+	scriptapi/scriptheader.cpp \
+	scriptapi/scriptsignalbox.cpp
 
 libtimerlist_a_SOURCES = \
 	timerlist.cpp
