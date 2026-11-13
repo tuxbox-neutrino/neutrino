@@ -21,17 +21,17 @@ AM_CPPFLAGS = \
 	-I$(top_srcdir) \
 	-I$(top_srcdir)/lib \
 	-I$(top_srcdir)/lib/libconfigfile \
+	-I$(top_srcdir)/lib/libeventserver \
 	-I$(top_srcdir)/src \
 	-I$(top_srcdir)/src/include \
 	-I$(top_srcdir)/src/nhttpd \
 	-I$(top_srcdir)/src/nhttpd/yhttpd_core \
-	@HWLIB_CFLAGS@ \
-	-I$(top_srcdir)/lib/libeventserver \
-	@SIGC_CFLAGS@ \
-	@FREETYPE_CFLAGS@ \
 	@AVFORMAT_CFLAGS@ \
 	@CURL_CFLAGS@ \
-	@LUA_CFLAGS@
+	@FREETYPE_CFLAGS@ \
+	@HWLIB_CFLAGS@ \
+	@LUA_CFLAGS@ \
+	@SIGC_CFLAGS@
 
 AUTOMAKE_OPTIONS = subdir-objects
 
