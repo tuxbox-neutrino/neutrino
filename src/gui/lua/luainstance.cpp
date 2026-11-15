@@ -67,6 +67,7 @@
 
 /* a colour a script names as one of the box own */
 #include "../scriptapi/script_color.h"
+#include "../scriptapi/script_constants.h"
 
 #if LUA_VERSION_NUM >= 503 /* Lua 5.3 */
 
@@ -137,477 +138,48 @@ static void addLuaCompatPaths(lua_State *L)
 
 static void set_lua_variables(lua_State *L)
 {
-	/* keyname table created with
-	 * sed -n '/^[[:space:]]*RC_0/,/^[[:space:]]*RC_analog_off/ {
-	 * 	s#^[[:space:]]*RC_\([^[:space:]]*\).*#	{ "\1",	CRCInput::RC_\1 },#p
-	 * }' driver/rcinput.h
-	 */
-	static table_key keyname[] =
+	/* The tables stand in the script API, where the Python binding reads
+	 * the same ones: scriptapi/script_constants.h. Each becomes a global
+	 * table, exported e.g. as RC['ok'] or COL['INFOBAR_SHADOW']. */
+	std::vector<ScriptConstants::Table> tables;
+	ScriptConstants::numbers(tables);
+	for (size_t i = 0; i < tables.size(); i++)
 	{
-		{ "0",			CRCInput::RC_0 },
-		{ "1",			CRCInput::RC_1 },
-		{ "2",			CRCInput::RC_2 },
-		{ "3",			CRCInput::RC_3 },
-		{ "4",			CRCInput::RC_4 },
-		{ "5",			CRCInput::RC_5 },
-		{ "6",			CRCInput::RC_6 },
-		{ "7",			CRCInput::RC_7 },
-		{ "8",			CRCInput::RC_8 },
-		{ "9",			CRCInput::RC_9 },
-		{ "backspace",		CRCInput::RC_backspace },
-		{ "up",			CRCInput::RC_up },
-		{ "left",		CRCInput::RC_left },
-		{ "right",		CRCInput::RC_right },
-		{ "down",		CRCInput::RC_down },
-		{ "spkr",		CRCInput::RC_spkr },
-		{ "minus",		CRCInput::RC_minus },
-		{ "plus",		CRCInput::RC_plus },
-		{ "standby",		CRCInput::RC_standby },
-		{ "help",		CRCInput::RC_help },
-		{ "home",		CRCInput::RC_home },
-		{ "back",		CRCInput::RC_back },
-		{ "setup",		CRCInput::RC_setup },
-		{ "topleft",		CRCInput::RC_topleft },
-		{ "topright",		CRCInput::RC_topright },
-		{ "page_up",		CRCInput::RC_page_up },
-		{ "page_down",		CRCInput::RC_page_down },
-		{ "ok",			CRCInput::RC_ok },
-		{ "red",		CRCInput::RC_red },
-		{ "green",		CRCInput::RC_green },
-		{ "yellow",		CRCInput::RC_yellow },
-		{ "blue",		CRCInput::RC_blue },
-		{ "top_left",		CRCInput::RC_top_left },
-		{ "top_right",		CRCInput::RC_top_right },
-		{ "bottom_left",	CRCInput::RC_bottom_left },
-		{ "bottom_right",	CRCInput::RC_bottom_right },
-		{ "audio",		CRCInput::RC_audio },
-		{ "video",		CRCInput::RC_video },
-		{ "tv",			CRCInput::RC_tv },
-		{ "radio",		CRCInput::RC_radio },
-		{ "text",		CRCInput::RC_text },
-		{ "info",		CRCInput::RC_info },
-		{ "epg",		CRCInput::RC_epg },
-		{ "recall",		CRCInput::RC_recall },
-		{ "favorites",		CRCInput::RC_favorites },
-		{ "sat",		CRCInput::RC_sat },
-		{ "sat2",		CRCInput::RC_sat2 },
-		{ "record",		CRCInput::RC_record },
-		{ "play",		CRCInput::RC_play },
-		{ "playpause",		CRCInput::RC_playpause },
-		{ "pause",		CRCInput::RC_pause },
-		{ "forward",		CRCInput::RC_forward },
-		{ "rewind",		CRCInput::RC_rewind },
-		{ "stop",		CRCInput::RC_stop },
-		{ "timeshift",		CRCInput::RC_timeshift },
-		{ "mode",		CRCInput::RC_mode },
-		{ "games",		CRCInput::RC_games },
-		{ "next",		CRCInput::RC_next },
-		{ "prev",		CRCInput::RC_prev },
-		{ "www",		CRCInput::RC_www },
-		{ "power_on",		CRCInput::RC_power_on },
-		{ "power_off",		CRCInput::RC_power_off },
-		{ "standby_on",		CRCInput::RC_standby_on },
-		{ "standby_off",	CRCInput::RC_standby_off },
-		{ "mute_on",		CRCInput::RC_mute_on },
-		{ "mute_off",		CRCInput::RC_mute_off },
-		{ "analog_on",		CRCInput::RC_analog_on },
-		{ "analog_off",		CRCInput::RC_analog_off },
-#if 0
-		{ "find",		CRCInput::RC_find },
-		{ "pip",		CRCInput::RC_pip },
-		{ "folder",		CRCInput::RC_archive },
-		{ "forward",		CRCInput::RC_fastforward },
-		{ "slow",		CRCInput::RC_slow },
-		{ "playmode",		CRCInput::RC_playmode },
-		{ "usb",		CRCInput::RC_usb },
-		{ "f1",			CRCInput::RC_f1 },
-		{ "f2",			CRCInput::RC_f2 },
-		{ "f3",			CRCInput::RC_f3 },
-		{ "f4",			CRCInput::RC_f4 },
-		{ "prog1",		CRCInput::RC_prog1 },
-		{ "prog2",		CRCInput::RC_prog2 },
-		{ "prog3",		CRCInput::RC_prog3 },
-		{ "prog4",		CRCInput::RC_prog4 },
-#endif
-		{ "timeout",		(lua_Integer)CRCInput::RC_timeout },
-		/* to check if it is in our range */
-		{ "MaxRC",		CRCInput::RC_MaxRC },
-		{ NULL, 0 }
-	};
+		lua_newtable(L);
+		for (size_t j = 0; j < tables[i].entries.size(); j++)
+		{
+			lua_pushstring(L, tables[i].entries[j].name);
+			/* a colour does not fit the signed integer of every lua */
+			if (tables[i].colors)
+				lua_pushunsigned(L, (lua_Unsigned)tables[i].entries[j].value);
+			else
+				lua_pushinteger(L, (lua_Integer)tables[i].entries[j].value);
+			lua_settable(L, -3);
+		}
+		lua_setglobal(L, tables[i].name);
+	}
 
-	/* list of colors, exported e.g. as COL['INFOBAR_SHADOW'] */
-	static table_key_u colorlist[] =
-	{
-		{ "WHITE",			(lua_Unsigned)(COL_WHITE) },
-		{ "BLACK",			(lua_Unsigned)(COL_BLACK) },
-		{ "DARK_RED",			(lua_Unsigned)(COL_DARK_RED) },
-		{ "RED",			(lua_Unsigned)(COL_RED) },
-		{ "LIGHT_RED",			(lua_Unsigned)(COL_LIGHT_RED) },
-		{ "DARK_GREEN",			(lua_Unsigned)(COL_DARK_GREEN) },
-		{ "GREEN",			(lua_Unsigned)(COL_GREEN) },
-		{ "LIGHT_GREEN",		(lua_Unsigned)(COL_LIGHT_GREEN) },
-		{ "DARK_YELLOW",		(lua_Unsigned)(COL_DARK_YELLOW) },
-		{ "YELLOW",			(lua_Unsigned)(COL_YELLOW) },
-		{ "LIGHT_YELLOW",		(lua_Unsigned)(COL_LIGHT_YELLOW) },
-		{ "DARK_BLUE",			(lua_Unsigned)(COL_DARK_BLUE) },
-		{ "BLUE",			(lua_Unsigned)(COL_BLUE) },
-		{ "LIGHT_BLUE",			(lua_Unsigned)(COL_LIGHT_BLUE) },
-		{ "DARK_GRAY",			(lua_Unsigned)(COL_DARK_GRAY) },
-		{ "GRAY",			(lua_Unsigned)(COL_GRAY) },
-		{ "LIGHT_GRAY",			(lua_Unsigned)(COL_LIGHT_GRAY) },
-
-		{ "COLORED_EVENTS_CHANNELLIST",	MAGIC_COLOR | (COL_COLORED_EVENTS_CHANNELLIST) },
-		{ "COLORED_EVENTS_INFOBAR",	MAGIC_COLOR | (COL_COLORED_EVENTS_INFOBAR) },
-		{ "SHADOW",			MAGIC_COLOR | (COL_SHADOW) },
-/* obsolete */	{ "INFOBAR_SHADOW",		MAGIC_COLOR | (COL_SHADOW) }, // just here to stay backward compatible
-		{ "INFOBAR",			MAGIC_COLOR | (COL_INFOBAR) },
-		{ "MENUHEAD",			MAGIC_COLOR | (COL_MENUHEAD) },
-		{ "MENUCONTENT",		MAGIC_COLOR | (COL_MENUCONTENT) },
-		{ "MENUCONTENTDARK",		MAGIC_COLOR | (COL_MENUCONTENTDARK) },
-		{ "MENUCONTENTSELECTED",	MAGIC_COLOR | (COL_MENUCONTENTSELECTED) },
-		{ "MENUCONTENTINACTIVE",	MAGIC_COLOR | (COL_MENUCONTENTINACTIVE) },
-		{ "MENUFOOT",			MAGIC_COLOR | (COL_MENUFOOT) },
-		{ "FRAME",			MAGIC_COLOR | (COL_FRAME) },
-		{ "SCROLLBAR",			MAGIC_COLOR | (COL_SCROLLBAR) },
-		{ "SCROLLBAR_ACTIVE",		MAGIC_COLOR | (COL_SCROLLBAR_ACTIVE) },
-		{ "SCROLLBAR_PASSIVE",		MAGIC_COLOR | (COL_SCROLLBAR_PASSIVE) },
-		{ "PROGRESSBAR_ACTIVE",		MAGIC_COLOR | (COL_PROGRESSBAR_ACTIVE_PLUS_0) },
-		{ "PROGRESSBAR_PASSIVE",	MAGIC_COLOR | (COL_PROGRESSBAR_PASSIVE_PLUS_0) },
-		{ "BACKGROUND",			MAGIC_COLOR | (COL_BACKGROUND) },
-
-		{ "COLORED_EVENTS_TEXT",		(lua_Unsigned)(COL_COLORED_EVENTS_TEXT) },
-		{ "INFOBAR_TEXT",			(lua_Unsigned)(COL_INFOBAR_TEXT) },
-/* obsolete */	{ "INFOBAR_SHADOW_TEXT",		(lua_Unsigned)(COL_MENUFOOT_TEXT) }, // just here to stay backward compatible
-		{ "MENUHEAD_TEXT",			(lua_Unsigned)(COL_MENUHEAD_TEXT) },
-		{ "MENUCONTENT_TEXT",			(lua_Unsigned)(COL_MENUCONTENT_TEXT) },
-		{ "MENUCONTENT_TEXT_PLUS_1",		(lua_Unsigned)(COL_MENUCONTENT_TEXT_PLUS_1) },
-		{ "MENUCONTENT_TEXT_PLUS_2",		(lua_Unsigned)(COL_MENUCONTENT_TEXT_PLUS_2) },
-		{ "MENUCONTENT_TEXT_PLUS_3",		(lua_Unsigned)(COL_MENUCONTENT_TEXT_PLUS_3) },
-		{ "MENUCONTENTDARK_TEXT",		(lua_Unsigned)(COL_MENUCONTENTDARK_TEXT) },
-		{ "MENUCONTENTDARK_TEXT_PLUS_1",	(lua_Unsigned)(COL_MENUCONTENTDARK_TEXT_PLUS_1) },
-		{ "MENUCONTENTDARK_TEXT_PLUS_2",	(lua_Unsigned)(COL_MENUCONTENTDARK_TEXT_PLUS_2) },
-		{ "MENUCONTENTSELECTED_TEXT",		(lua_Unsigned)(COL_MENUCONTENTSELECTED_TEXT) },
-		{ "MENUCONTENTSELECTED_TEXT_PLUS_1",	(lua_Unsigned)(COL_MENUCONTENTSELECTED_TEXT_PLUS_1) },
-		{ "MENUCONTENTSELECTED_TEXT_PLUS_2",	(lua_Unsigned)(COL_MENUCONTENTSELECTED_TEXT_PLUS_2) },
-		{ "MENUCONTENTINACTIVE_TEXT",		(lua_Unsigned)(COL_MENUCONTENTINACTIVE_TEXT) },
-		{ "MENUFOOT_TEXT",			(lua_Unsigned)(COL_MENUFOOT_TEXT) },
-		{ "SHADOW_PLUS_0",			(lua_Unsigned)(COL_SHADOW_PLUS_0) },
-		{ "MENUHEAD_PLUS_0",			(lua_Unsigned)(COL_MENUHEAD_PLUS_0) },
-		{ "MENUCONTENT_PLUS_0",			(lua_Unsigned)(COL_MENUCONTENT_PLUS_0) },
-		{ "MENUCONTENT_PLUS_1",			(lua_Unsigned)(COL_MENUCONTENT_PLUS_1) },
-		{ "MENUCONTENT_PLUS_2",			(lua_Unsigned)(COL_MENUCONTENT_PLUS_2) },
-		{ "MENUCONTENT_PLUS_3",			(lua_Unsigned)(COL_MENUCONTENT_PLUS_3) },
-		{ "MENUCONTENT_PLUS_4",			(lua_Unsigned)(COL_MENUCONTENT_PLUS_4) },
-		{ "MENUCONTENT_PLUS_5",			(lua_Unsigned)(COL_MENUCONTENT_PLUS_5) },
-		{ "MENUCONTENT_PLUS_6",			(lua_Unsigned)(COL_MENUCONTENT_PLUS_6) },
-		{ "MENUCONTENT_PLUS_7",			(lua_Unsigned)(COL_MENUCONTENT_PLUS_7) },
-		{ "MENUCONTENTDARK_PLUS_0",		(lua_Unsigned)(COL_MENUCONTENTDARK_PLUS_0) },
-		{ "MENUCONTENTDARK_PLUS_2",		(lua_Unsigned)(COL_MENUCONTENTDARK_PLUS_2) },
-		{ "MENUCONTENTSELECTED_PLUS_0",		(lua_Unsigned)(COL_MENUCONTENTSELECTED_PLUS_0) },
-		{ "MENUCONTENTSELECTED_PLUS_2",		(lua_Unsigned)(COL_MENUCONTENTSELECTED_PLUS_2) },
-		{ "MENUCONTENTINACTIVE_PLUS_0"	,	(lua_Unsigned)(COL_MENUCONTENTINACTIVE_PLUS_0) },
-		{ "MENUFOOT_PLUS_0",			(lua_Unsigned)(COL_MENUFOOT_PLUS_0) },
-		{ "FRAME_PLUS_0",			(lua_Unsigned)(COL_FRAME_PLUS_0) },
-		{ "SCROLLBAR_PLUS_0",			(lua_Unsigned)(COL_SCROLLBAR_PLUS_0) },
-		{ "SCROLLBAR_ACTIVE_PLUS_0",		(lua_Unsigned)(COL_SCROLLBAR_ACTIVE_PLUS_0) },
-		{ "SCROLLBAR_PASSIVE_PLUS_0",		(lua_Unsigned)(COL_SCROLLBAR_PASSIVE_PLUS_0) },
-		{ "PROGRESSBAR_ACTIVE_PLUS_0",		(lua_Unsigned)(COL_PROGRESSBAR_ACTIVE_PLUS_0) },
-		{ "PROGRESSBAR_PASSIVE_PLUS_0",		(lua_Unsigned)(COL_PROGRESSBAR_PASSIVE_PLUS_0) },
-		{ NULL, 0 }
-	};
-
-	/* font list, the _TYPE_ is redundant, exported e.g. as FONT['MENU'] */
-	static table_key fontlist[] =
-	{
-		{ "MENU",			SNeutrinoSettings::FONT_TYPE_MENU },
-		{ "MENU_TITLE",			SNeutrinoSettings::FONT_TYPE_MENU_TITLE },
-		{ "MENU_INFO",			SNeutrinoSettings::FONT_TYPE_MENU_INFO },
-		{ "MENU_FOOT",			SNeutrinoSettings::FONT_TYPE_MENU_FOOT },
-		{ "EPG_TITLE",			SNeutrinoSettings::FONT_TYPE_EPG_TITLE },
-		{ "EPG_INFO1",			SNeutrinoSettings::FONT_TYPE_EPG_INFO1 },
-		{ "EPG_INFO2",			SNeutrinoSettings::FONT_TYPE_EPG_INFO2 },
-		{ "EPG_DATE",			SNeutrinoSettings::FONT_TYPE_EPG_DATE },
-		{ "EPGPLUS_ITEM",		SNeutrinoSettings::FONT_TYPE_EPGPLUS_ITEM },
-		{ "EVENTLIST_TITLE",		SNeutrinoSettings::FONT_TYPE_EVENTLIST_TITLE },
-		{ "EVENTLIST_ITEMLARGE",	SNeutrinoSettings::FONT_TYPE_EVENTLIST_ITEMLARGE },
-		{ "EVENTLIST_ITEMSMALL",	SNeutrinoSettings::FONT_TYPE_EVENTLIST_ITEMSMALL },
-		{ "EVENTLIST_DATETIME",		SNeutrinoSettings::FONT_TYPE_EVENTLIST_DATETIME },
-		{ "EVENTLIST_EVENT",		SNeutrinoSettings::FONT_TYPE_EVENTLIST_EVENT },
-		{ "CHANNELLIST",		SNeutrinoSettings::FONT_TYPE_CHANNELLIST },
-		{ "CHANNELLIST_DESCR",		SNeutrinoSettings::FONT_TYPE_CHANNELLIST_DESCR },
-		{ "CHANNELLIST_NUMBER",		SNeutrinoSettings::FONT_TYPE_CHANNELLIST_NUMBER },
-		{ "CHANNELLIST_EVENT",		SNeutrinoSettings::FONT_TYPE_CHANNELLIST_EVENT },
-		{ "CHANNEL_NUM_ZAP",		SNeutrinoSettings::FONT_TYPE_CHANNEL_NUM_ZAP },
-		{ "INFOBAR_NUMBER",		SNeutrinoSettings::FONT_TYPE_INFOBAR_NUMBER },
-		{ "INFOBAR_CHANNAME",		SNeutrinoSettings::FONT_TYPE_INFOBAR_CHANNAME },
-		{ "INFOBAR_INFO",		SNeutrinoSettings::FONT_TYPE_INFOBAR_INFO },
-		{ "INFOBAR_SMALL",		SNeutrinoSettings::FONT_TYPE_INFOBAR_SMALL },
-		{ "FILEBROWSER_ITEM",		SNeutrinoSettings::FONT_TYPE_FILEBROWSER_ITEM },
-		{ "MENU_HINT",			SNeutrinoSettings::FONT_TYPE_MENU_HINT },
-		{ "MOVIEBROWSER_HEAD",		SNeutrinoSettings::FONT_TYPE_MOVIEBROWSER_HEAD },
-		{ "MOVIEBROWSER_LIST",		SNeutrinoSettings::FONT_TYPE_MOVIEBROWSER_LIST },
-		{ "MOVIEBROWSER_INFO",		SNeutrinoSettings::FONT_TYPE_MOVIEBROWSER_INFO },
-		{ "SUBTITLES",			SNeutrinoSettings::FONT_TYPE_SUBTITLES },
-		{ "MESSAGE_TEXT",		SNeutrinoSettings::FONT_TYPE_MESSAGE_TEXT },
-		{ "BUTTON_TEXT",		SNeutrinoSettings::FONT_TYPE_BUTTON_TEXT },
-		{ "WINDOW_GENERAL",		SNeutrinoSettings::FONT_TYPE_WINDOW_GENERAL },
-		{ "RADIOTEXT_TITLE",		SNeutrinoSettings::FONT_TYPE_WINDOW_RADIOTEXT_TITLE },
-		{ "WINDOW_RADIOTEXT_DESC",	SNeutrinoSettings::FONT_TYPE_WINDOW_RADIOTEXT_DESC },
-		{ NULL, 0 }
-	};
-
-	table_key corners[] =
-	{
-		{ "TOP_LEFT",		CORNER_TOP_LEFT },
-		{ "TOP_RIGHT",		CORNER_TOP_RIGHT },
-		{ "BOTTOM_LEFT",	CORNER_BOTTOM_LEFT },
-		{ "BOTTOM_RIGHT",	CORNER_BOTTOM_RIGHT },
-		{ "RADIUS_LARGE",	RADIUS_LARGE },	/* those depend on g_settings.theme.rounded_corners */
-		{ "RADIUS_MID",		RADIUS_MID },
-		{ "RADIUS_SMALL",	RADIUS_SMALL },
-		{ "RADIUS_MIN",		RADIUS_MIN },
-		{ "RADIUS_NONE",	RADIUS_NONE },
-		{ NULL, 0 }
-	};
-
-	/* offsets, exported as e.g. OFFSET['SHADOW'] */
-	table_key offsets[] =
-	{
-		{ "SHADOW",		OFFSET_SHADOW },
-		{ "INTER",		OFFSET_INTER },
-		{ "INNER_LARGE",	OFFSET_INNER_LARGE },
-		{ "INNER_MID",		OFFSET_INNER_MID },
-		{ "INNER_SMALL",	OFFSET_INNER_SMALL },
-		{ "INNER_MIN",		OFFSET_INNER_MIN },
-		{ "INNER_NONE",		OFFSET_INNER_NONE },
-		{ NULL, 0 }
-	};
-
-	/* screen offsets, exported as e.g. SCREEN['END_Y'] */
-	lua_Integer xRes = (lua_Integer)CFrameBuffer::getInstance()->getScreenWidth(true);
-	lua_Integer yRes = (lua_Integer)CFrameBuffer::getInstance()->getScreenHeight(true);
-	table_key screenopts[] =
-	{
-		{ "OFF_X", g_settings.screen_StartX },
-		{ "OFF_Y", g_settings.screen_StartY },
-		{ "END_X", g_settings.screen_EndX },
-		{ "END_Y", g_settings.screen_EndY },
-		{ "X_RES", xRes },
-		{ "Y_RES", yRes },
-		{ NULL, 0 }
-	};
-	table_key menureturn[] =
-	{
-		{ "NONE", menu_return::RETURN_NONE },
-		{ "REPAINT", menu_return::RETURN_REPAINT },
-		{ "EXIT", menu_return::RETURN_EXIT },
-		{ "EXIT_ALL", menu_return::RETURN_EXIT_ALL },
-		{ "EXIT_REPAINT", menu_return::RETURN_EXIT_REPAINT },
-		{ NULL, 0 }
-	};
-	table_key apiversion[] =
-	{
-		{ "MAJOR", LUA_API_VERSION_MAJOR },
-		{ "MINOR", LUA_API_VERSION_MINOR },
-		{ NULL, 0 }
-	};
-
-	table_key playstate[] =
-	{
-		{ "NORMAL",	CMoviePlayerGui::PLUGIN_PLAYSTATE_NORMAL },
-		{ "STOP",	CMoviePlayerGui::PLUGIN_PLAYSTATE_STOP },
-		{ "NEXT",	CMoviePlayerGui::PLUGIN_PLAYSTATE_NEXT },
-		{ "PREV",	CMoviePlayerGui::PLUGIN_PLAYSTATE_PREV },
-		{ "LEAVE_ALL",	CMoviePlayerGui::PLUGIN_PLAYSTATE_LEAVE_ALL },
-		{ NULL, 0 }
-	};
-
-	table_key ccomponents[] =
-	{
-		{ "SHADOW_OFF",		(lua_Integer)CC_SHADOW_OFF },
-		{ "SHADOW_ON",		(lua_Integer)CC_SHADOW_ON },
-/*		{ "SHADOW_RIGHT",	(lua_Integer)CC_SHADOW_RIGHT },*/
-/*		{ "SHADOW_BOTTOM",	(lua_Integer)CC_SHADOW_BOTTOM },*/
-		{ "SAVE_SCREEN_YES",	(lua_Integer)CC_SAVE_SCREEN_YES },
-		{ "SAVE_SCREEN_NO",	(lua_Integer)CC_SAVE_SCREEN_NO },
-		{ NULL, 0 }
-	};
-
-	table_key dynfont[] =
-	{
-		{ "STYLE_REGULAR",	(lua_Integer)CNeutrinoFonts::FONT_STYLE_REGULAR },
-		{ "STYLE_BOLD",		(lua_Integer)CNeutrinoFonts::FONT_STYLE_BOLD },
-		{ "STYLE_ITALIC",	(lua_Integer)CNeutrinoFonts::FONT_STYLE_ITALIC },
-		{ "MAX",		(lua_Integer)CNeutrinoFonts::DYNFONTEXT_MAX },
-		{ "MAXIMUM_FONTS",	(lua_Integer)CLuaInstance::DYNFONT_MAXIMUM_FONTS },
-		{ "TO_WIDE",		(lua_Integer)CLuaInstance::DYNFONT_TOO_WIDE }, // just here to stay backward compatible
-		{ "TOO_WIDE",		(lua_Integer)CLuaInstance::DYNFONT_TOO_WIDE },
-		{ "TOO_HIGH",		(lua_Integer)CLuaInstance::DYNFONT_TOO_HIGH },
-		{ NULL, 0 }
-	};
-
-	table_key curl_status[] =
-	{
-		{ "OK",			(lua_Integer)CLuaInstCurl::LUA_CURL_OK },
-		{ "ERR_HANDLE",		(lua_Integer)CLuaInstCurl::LUA_CURL_ERR_HANDLE },
-		{ "ERR_NO_URL",		(lua_Integer)CLuaInstCurl::LUA_CURL_ERR_NO_URL },
-		{ "ERR_CREATE_FILE",	(lua_Integer)CLuaInstCurl::LUA_CURL_ERR_CREATE_FILE },
-		{ "ERR_CURL",		(lua_Integer)CLuaInstCurl::LUA_CURL_ERR_CURL },
-		{ NULL, 0 }
-	};
-
-	table_key neutrino_mode[] =
-	{
-		{ "UNKNOWN",	(lua_Integer)NeutrinoModes::mode_unknown },
-		{ "TV",		(lua_Integer)NeutrinoModes::mode_tv },
-		{ "RADIO",	(lua_Integer)NeutrinoModes::mode_radio },
-		{ "AVINPUT",	(lua_Integer)NeutrinoModes::mode_avinput },
-		{ "STANDBY",	(lua_Integer)NeutrinoModes::mode_standby },
-		{ "AUDIO",	(lua_Integer)NeutrinoModes::mode_audio },
-		{ "PIC",	(lua_Integer)NeutrinoModes::mode_pic },
-		{ "TS",		(lua_Integer)NeutrinoModes::mode_ts },
-		{ "OFF",	(lua_Integer)NeutrinoModes::mode_off },
-		{ "WEBTV",	(lua_Integer)NeutrinoModes::mode_webtv },
-		{ "WEBRADIO",	(lua_Integer)NeutrinoModes::mode_webradio },
-		{ "MASK",	(lua_Integer)NeutrinoModes::mode_mask },
-		{ "NOREZAP",	(lua_Integer)NeutrinoModes::norezap },
-		{ NULL, 0 }
-	};
-
-	table_key post_msg[] =
-	{
-		{ "STANDBY_ON",	(lua_Integer)CLuaInstMisc::POSTMSG_STANDBY_ON },
-		{ NULL, 0 }
-	};
-
-	/*
-	 * possible text allignment modes usable for window header caption
-	 * API: >= v1.71
-	*/
-	table_key text_alignment[] =
-	{
-		{ "DEFAULT",	(lua_Integer)CTextBox::NO_AUTO_LINEBREAK},
-		{ "CENTER",	(lua_Integer)CTextBox::CENTER},
-		{ "RIGHT",	(lua_Integer)CTextBox::RIGHT},
-		{ NULL, 0 }
-	};
+	/* the version of this binding, which is its own */
+	lua_newtable(L);
+	lua_pushstring(L, "MAJOR");
+	lua_pushinteger(L, LUA_API_VERSION_MAJOR);
+	lua_settable(L, -3);
+	lua_pushstring(L, "MINOR");
+	lua_pushinteger(L, LUA_API_VERSION_MINOR);
+	lua_settable(L, -3);
+	lua_setglobal(L, "APIVERSION");
 
 	/* directories, exported as e.g. DIR['CONFIGDIR'] */
-	table_key_s directories[] =
+	std::vector<ScriptConstants::Text> directories;
+	ScriptConstants::directories(directories);
+	lua_newtable(L);
+	for (size_t i = 0; i < directories.size(); i++)
 	{
-		{ "CONFIGDIR",		CONFIGDIR },
-		{ "ZAPITDIR",		ZAPITDIR },
-		{ "DATADIR",		DATADIR },
-		{ "DATADIR_VAR",	DATADIR_VAR },
-		{ "CONTROLDIR",		CONTROLDIR },
-		{ "CONTROLDIR_VAR",	CONTROLDIR_VAR },
-		{ "FONTDIR",		FONTDIR },
-		{ "FONTDIR_VAR",	FONTDIR_VAR },
-		{ "LIBDIR",		LIBDIR },
-		{ "GAMESDIR",		GAMESDIR },
-		{ "ICONSDIR",		ICONSDIR },
-		{ "ICONSDIR_VAR",	ICONSDIR_VAR },
-		{ "LOCALEDIR",		LOCALEDIR },
-		{ "LOCALEDIR_VAR",	LOCALEDIR_VAR },
-		{ "PLUGINDIR",		PLUGINDIR },
-		{ "PLUGINDIR_MNT",	PLUGINDIR_MNT },
-		{ "PLUGINDIR_VAR",	PLUGINDIR_VAR },
-		{ "LUAPLUGINDIR",	LUAPLUGINDIR },
-		{ "LUAPLUGINDIR_VAR",	LUAPLUGINDIR_VAR },
-		{ "THEMESDIR",		THEMESDIR },
-		{ "THEMESDIR_VAR",	THEMESDIR_VAR },
-		{ "WEBRADIODIR",	WEBRADIODIR },
-		{ "WEBRADIODIR_VAR",	WEBRADIODIR_VAR },
-		{ "WEBTVDIR",		WEBTVDIR },
-		{ "WEBTVDIR_VAR",	WEBTVDIR_VAR },
-		{ "LOGODIR",		LOGODIR },
-		{ "LOGODIR_VAR",	LOGODIR_VAR },
-		{ "PRIVATE_HTTPDDIR",	PRIVATE_HTTPDDIR },
-		{ "PUBLIC_HTTPDDIR",	PUBLIC_HTTPDDIR },
-		{ "HOSTED_HTTPDDIR",	HOSTED_HTTPDDIR },
-		{ "FLAGDIR",		FLAGDIR },
-		{ NULL, 0 }
-	};
-
-	/* list of environment variable arrays to be exported */
-	lua_envexport e[] =
-	{
-		{ "RC",			keyname },
-		{ "SCREEN",		screenopts },
-		{ "FONT",		fontlist },
-		{ "CORNER",		corners },
-		{ "OFFSET",		offsets },
-		{ "MENU_RETURN",	menureturn },
-		{ "APIVERSION",		apiversion },
-		{ "PLAYSTATE",		playstate },
-		{ "CC",			ccomponents },
-		{ "DYNFONT",		dynfont },
-		{ "CURL",		curl_status },
-		{ "NMODE",		neutrino_mode },
-		{ "POSTMSG",		post_msg },
-		{ "TEXT_ALIGNMENT",	text_alignment },
-		{ NULL, NULL }
-	};
-
-	int i = 0;
-	while (e[i].name)
-	{
-		int j = 0;
-		lua_newtable(L);
-		while (e[i].t[j].name)
-		{
-			lua_pushstring(L, e[i].t[j].name);
-			lua_pushinteger(L, e[i].t[j].code);
-			lua_settable(L, -3);
-			j++;
-		}
-		lua_setglobal(L, e[i].name);
-		i++;
+		lua_pushstring(L, directories[i].name);
+		lua_pushstring(L, directories[i].value);
+		lua_settable(L, -3);
 	}
-
-	lua_envexport_u e_u[] =
-	{
-		{ "COL",	colorlist },
-		{ NULL, NULL }
-	};
-
-	i = 0;
-	while (e_u[i].name)
-	{
-		int j = 0;
-		lua_newtable(L);
-		while (e_u[i].t[j].name)
-		{
-			lua_pushstring(L, e_u[i].t[j].name);
-			lua_pushunsigned(L, e_u[i].t[j].code);
-			lua_settable(L, -3);
-			j++;
-		}
-		lua_setglobal(L, e_u[i].name);
-		i++;
-	}
-
-	lua_envexport_s e_s[] =
-	{
-		{ "DIR",	directories },
-		{ NULL, NULL }
-	};
-
-	i = 0;
-	while (e_s[i].name)
-	{
-		int j = 0;
-		lua_newtable(L);
-		while (e_s[i].t[j].name)
-		{
-			lua_pushstring(L, e_s[i].t[j].name);
-			lua_pushstring(L, e_s[i].t[j].code);
-			lua_settable(L, -3);
-			j++;
-		}
-		lua_setglobal(L, e_s[i].name);
-		i++;
-	}
+	lua_setglobal(L, "DIR");
 }
 
 const char CLuaInstance::className[] = LUA_CLASSNAME;
