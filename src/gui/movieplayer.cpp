@@ -50,6 +50,7 @@
 #include <gui/videosettings.h>
 #include <gui/lua/luainstance.h>
 #include <gui/lua/lua_video.h>
+#include <scriptapi/script_ui.h>
 #ifdef ENABLE_PYTHON
 #include <gui/python/py_video.h>
 #endif
@@ -2272,7 +2273,7 @@ bool CMoviePlayerGui::luaGetUrl(const std::string &script, const std::string &fi
 		/* the hint covers the data fetch only: while the script shows a
 		 * menu or message of its own, the hint and its loader animation
 		 * would otherwise keep painting over it */
-		CLuaInstance::setScriptUiListener(&CMoviePlayerGui::liveUrlHintToggle, box);
+		ScriptUi::setListener(&CMoviePlayerGui::liveUrlHintToggle, box);
 	}
 
 	std::string result_code = "";
@@ -2288,7 +2289,7 @@ bool CMoviePlayerGui::luaGetUrl(const std::string &script, const std::string &fi
 	delete lua;
 #endif
 	if (box)
-		CLuaInstance::setScriptUiListener(NULL, NULL);
+		ScriptUi::setListener(NULL, NULL);
 	if ((result_code != "0") || result_string.empty()) {
 		if (error_string) {
 			if (!lua_error.empty())
