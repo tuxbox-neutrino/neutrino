@@ -487,6 +487,7 @@ bool CWebserver::handle_connection(CySocket *newSock) {
 	newConn->ySock = newSock;
 	newConn->ySock->handling = true;
 	newConn->WebserverBackref = this;
+	newConn->thread_number = -1; // no thread slot; set below when a thread takes the connection
 #ifdef Y_CONFIG_FEATURE_THREADING
 	newConn->is_treaded = is_threading;
 #else
