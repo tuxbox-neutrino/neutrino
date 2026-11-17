@@ -553,7 +553,7 @@ void *WebThread(void *args) {
 
 	bool is_threaded = newConn->is_treaded;
 	if (is_threaded)
-		log_level_printf(1, "++ Thread 0x06%X gestartet\n", (int) pthread_self());
+		log_level_printf(1, "++ Thread 0x%06lX gestartet\n", (unsigned long) pthread_self());
 
 	// (1) create & init Connection
 	CWebserver *ws = newConn->WebserverBackref;
@@ -604,9 +604,8 @@ void *WebThread(void *args) {
 	int thread_number = newConn->thread_number;
 	delete newConn;
 	if (is_threaded) {
-		log_level_printf(1, "-- Thread 0x06%X beendet\n", (int) pthread_self());
+		log_level_printf(1, "-- Thread 0x%06lX beendet\n", (unsigned long) pthread_self());
 		ws->clear_Thread_List_Number(thread_number);
-		pthread_exit( NULL);
 	}
 	return NULL;
 }
