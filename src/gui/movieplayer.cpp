@@ -4077,12 +4077,29 @@ void CMoviePlayerGui::addAudioFormat(int count, std::string &apidtitle, bool& en
 	}
 }
 
+/* the audio track the player actually plays (it may pick e.g. the best rendition
+ * of an adaptive stream itself), falling back to the first one */
+unsigned short CMoviePlayerGui::playerAudioPid()
+{
+#if ! HAVE_CST_HARDWARE
+	int cur = playback->GetAPid();
+	for (unsigned int i = 0; i < numpida; i++) {
+		if (apids[i] == cur) {
+			currentac3 = ac3flags[i];
+			return apids[i];
+		}
+	}
+#endif
+	currentac3 = numpida ? ac3flags[0] : 0;
+	return numpida ? apids[0] : 0;
+}
+
 void CMoviePlayerGui::getCurrentAudioName(bool file_player, std::string &audioname)
 {
 	if (file_player && !numpida) {
 		playback->FindAllPids(apids, ac3flags, &numpida, language);
 		if (numpida)
-			currentapid = apids[0];
+			currentapid = playerAudioPid();
 	}
 	bool dumm = true;
 	for (unsigned int count = 0; count < numpida; count++) {
@@ -4123,7 +4140,7 @@ void CMoviePlayerGui::selectAudioPid()
 	if (is_file_player && !numpida) {
 		playback->FindAllPids(apids, ac3flags, &numpida, language);
 		if (numpida)
-			currentapid = apids[0];
+			currentapid = playerAudioPid();
 	}
 
 	unsigned int count = 0;
