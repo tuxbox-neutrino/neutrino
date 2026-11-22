@@ -225,6 +225,7 @@ TEST_CASE("the box offers the proposed set at the proposed levels", "[mcp-boxtoo
 		"set_volume", "set_mute", "set_mode", "play_recording", "timeshift_start", "timeshift_stop",
 		"stop_recording", "delete_recording", "create_bouquet", "delete_bouquet", "set_bouquet_channels",
 		"rename_bouquet", "move_bouquet", "hide_bouquet", "lock_bouquet",
+		"reload_channels",
 	};
 	const std::vector<mcp::ToolDef> all = shipped().list();
 	const std::set<std::string> read = names(all, AuthLevel::Read);
@@ -414,6 +415,7 @@ TEST_CASE("the box offers the grid, logo, timeshift, mode, bouquet, tuner, plugi
 		{ "hide_bouquet", AuthLevel::Write, false, false },
 		{ "lock_bouquet", AuthLevel::Write, false, false },
 		{ "delete_bouquet", AuthLevel::Write, false, false },
+		{ "reload_channels", AuthLevel::Write, false, false },
 	};
 	for (size_t w = 0; w < sizeof(want) / sizeof(want[0]); ++w)
 	{

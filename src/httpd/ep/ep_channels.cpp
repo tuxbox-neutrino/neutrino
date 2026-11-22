@@ -1966,6 +1966,10 @@ const ToolFlag kChannelTools[] = {
 		"parental-default-locked on a box that locks every bouquet by default. A channel with a parental "
 		"lock of its own may leave the list only where another user bouquet holds it; otherwise the call is "
 		"refused with channel-lock-would-be-lost, as the box would lose that lock at its next restart."),
+	HTTPD_TOOL_AS(Method::Post, "/api/v1/channels/reload", "reload_channels",
+		"Makes the box read its channel, bouquet and WebTV lists again, for example after a list file was changed "
+		"on the box. By default what the box holds in memory is written out first and wins; hard true lets the "
+		"files on the box win instead. The box reloads on its own loop shortly after the answer."),
 };
 
 } // namespace
