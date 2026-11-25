@@ -1332,8 +1332,8 @@ TEST_CASE("the roots a fresh layer starts with are the media, the plugins and th
 
 	static const char *const wanted[] = {
 		"/media", "/mnt", "/var", "/tmp", "/hdd",
-		PLUGINDIR, PLUGINDIR_VAR, PLUGINDIR_MNT, LUAPLUGINDIR, LUAPLUGINDIR_VAR,
-		PYTHONPLUGINDIR, PYTHONPLUGINDIR_VAR,
+		PLUGINDIR, PLUGINDIR_VAR, PLUGINDIR_MNT, LUACLIENTSCRIPTDIR, LUACLIENTSCRIPTDIR_VAR,
+		PYCLIENTSCRIPTDIR, PYCLIENTSCRIPTDIR_VAR,
 		WEBTVDIR_VAR, WEBRADIODIR_VAR
 	};
 	for (size_t i = 0; i < sizeof(wanted) / sizeof(wanted[0]); i++)

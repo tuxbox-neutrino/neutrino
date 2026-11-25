@@ -1779,8 +1779,8 @@ void CControlAPI::PathsCGI(CyhookHandler *hh)
 	hh->printf("  \"plugindir\": \"%s\",\n", PLUGINDIR);
 	hh->printf("  \"plugindir_var\": \"%s\",\n", PLUGINDIR_VAR);
 	hh->printf("  \"plugindir_mnt\": \"%s\",\n", PLUGINDIR_MNT);
-	hh->printf("  \"luaplugindir\": \"%s\",\n", LUAPLUGINDIR);
-	hh->printf("  \"luaplugindir_var\": \"%s\",\n", LUAPLUGINDIR_VAR);
+	hh->printf("  \"luaplugindir\": \"%s\",\n", LUACLIENTSCRIPTDIR);
+	hh->printf("  \"luaplugindir_var\": \"%s\",\n", LUACLIENTSCRIPTDIR_VAR);
 	hh->printf("  \"themesdir\": \"%s\",\n", THEMESDIR);
 	hh->printf("  \"themesdir_var\": \"%s\",\n", THEMESDIR_VAR);
 	hh->printf("  \"webradiodir\": \"%s\",\n", WEBRADIODIR);

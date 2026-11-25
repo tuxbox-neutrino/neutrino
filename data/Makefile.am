@@ -1,4 +1,5 @@
 SUBDIRS = \
+	client-scripts \
 	config \
 	control \
 	fonts \
@@ -9,7 +10,6 @@ SUBDIRS = \
 	license \
 	locale \
 	pictures \
-	plugins \
 	policy \
 	scripts \
 	themes \
