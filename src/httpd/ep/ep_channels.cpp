@@ -1806,7 +1806,7 @@ const ToolFlag kChannelTools[] = {
 		"The channel the box is playing live, with its audio and video streams. Refused with no-running-channel in standby "
 		"and while a recording or a file plays; now_playing says what the television shows."),
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/channels", "list_channels",
-		"The box's channels a page at a time, television unless mode is radio, optionally only one bouquet's. Pass the id of the last item as cursor for the next page. To act on a channel by its name, whats_on, find_programme and switch_channel take the name directly."),
+		"The box's channels a page at a time, television unless mode is radio, optionally only one bouquet's. Pass next_cursor back as cursor for the next page; the last page has none. To act on a channel by its name, whats_on, find_programme and switch_channel take the name directly."),
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/bouquets", "list_bouquets",
 		"The box's bouquets, its channel lists, with their ids, names and how many channels each holds."),
 	HTTPD_TOOL_IMAGE(Method::Get, "/api/v1/channels/{id}/logo", "channel_logo",

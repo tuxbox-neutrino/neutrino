@@ -950,7 +950,7 @@ const Endpoint kStorageEndpoints[] = {
 
 const ToolFlag kStorageTools[] = {
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/storage/mounts", "storage_space",
-		"The filesystems the box has mounted and how much room each has left, which is where recordings go."),
+		"Every filesystem the box has mounted, among them the one recordings go to, and how much room each has left."),
 };
 
 } // namespace

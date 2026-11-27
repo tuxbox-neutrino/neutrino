@@ -2,6 +2,7 @@
  * test_mcp_boxtools.cpp - the tools this box offers
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (additions)
  *
  * License: GPL-2.0-or-later, see COPYING.
  */
@@ -13,6 +14,7 @@
 #include "httpd/router.h"
 #include "httpd/mcp/composed.h"
 #include "httpd/mcp/contract.h"
+#include "httpd/mcp/mcpfakes.h"
 #include "httpd/mcp/toolguard.h"
 #include "httpd/mcp/toolgroups.h"
 
@@ -24,6 +26,7 @@
 #include "toolcaller.h"
 #include <neutrinoMessages.h>
 
+#include <cctype>
 #include <cstdio>
 #include <set>
 #include <string>
@@ -152,6 +155,43 @@ struct RecordDir
 		made.push_back(base + ".xml");
 	}
 };
+
+// Every member a JSON schema declares at any depth, and every value it lists.
+void namesDeclared(const ::Json::Value &v, std::set<std::string> &out)
+{
+	if (v.isArray())
+	{
+		for (::Json::ArrayIndex i = 0; i < v.size(); ++i)
+			namesDeclared(v[i], out);
+		return;
+	}
+	if (!v.isObject())
+		return;
+	if (v["properties"].isObject())
+	{
+		const std::vector<std::string> members = v["properties"].getMemberNames();
+		out.insert(members.begin(), members.end());
+	}
+	const ::Json::Value &values = v["enum"];
+	for (::Json::ArrayIndex i = 0; values.isArray() && i < values.size(); ++i)
+	{
+		if (values[i].isString())
+			out.insert(values[i].asString());
+	}
+	const std::vector<std::string> keys = v.getMemberNames();
+	for (size_t i = 0; i < keys.size(); ++i)
+		namesDeclared(v[keys[i]], out);
+}
+
+std::set<std::string> namesDeclared(const std::string &schema)
+{
+	std::set<std::string> out;
+	::Json::Value v;
+	::Json::Reader reader;
+	if (!schema.empty() && reader.parse(schema, v))
+		namesDeclared(v, out);
+	return out;
+}
 
 } // namespace
 
@@ -406,4 +446,67 @@ TEST_CASE("now_playing reads what the television shows and only reads", "[mcp-bo
 	REQUIRE(got.ok());
 	REQUIRE(got.value().find("\"source\":\"channel\"") != std::string::npos);
 	REQUIRE(got.value().find("Das Erste HD") != std::string::npos);
+}
+
+TEST_CASE("every name a tool's description gives is a tool, an argument or a member of its answer", "[mcp-boxtools]")
+{
+	const std::vector<mcp::ToolDef> all = shipped().list();
+	std::set<std::string> offered;
+	for (size_t i = 0; i < all.size(); ++i)
+		offered.insert(all[i].name);
+	for (size_t i = 0; i < all.size(); ++i)
+	{
+		std::set<std::string> known = offered;
+		const std::set<std::string> in = namesDeclared(all[i].input);
+		const std::set<std::string> out = namesDeclared(all[i].output);
+		known.insert(in.begin(), in.end());
+		known.insert(out.begin(), out.end());
+		const std::string &said = all[i].description;
+		for (size_t from = 0; from < said.size();)
+		{
+			size_t end = from;
+			while (end < said.size() && (std::islower((unsigned char) said[end]) ||
+			                             std::isdigit((unsigned char) said[end]) || said[end] == '_'))
+				++end;
+			const std::string word = said.substr(from, end - from);
+			if (word.find('_') != std::string::npos)
+			{
+				INFO(all[i].name << ": " << word);
+				REQUIRE(known.count(word) == 1);
+			}
+			from = (end > from) ? end : from + 1;
+		}
+	}
+}
+
+TEST_CASE("settings_schema names the members its answer carries and none it lacks", "[mcp-boxtools]")
+{
+	mcpfake::BoxWired box(AuthLevel::Read, mcp::kAllGroups);
+	const ::Json::Value tool = mcpfake::listedTool(mcpfake::listedTools(), "settings_schema");
+	REQUIRE(tool.isObject());
+	const std::string said = tool["description"].asString();
+	std::set<std::string> answered;
+	namesDeclared(tool["outputSchema"], answered);
+	INFO(said);
+
+	static const char *const kCarried[] = {
+		"needs_restart", "secret", "listed", "locked", "available", "conditions", "pair", "pair_writes",
+		"values_from", "value_lists", "text_kind", "must_exist", "extensions", "min_length", "max_length",
+		"allowed_chars", "unit", "channel_kind",
+	};
+	for (size_t i = 0; i < sizeof(kCarried) / sizeof(kCarried[0]); ++i)
+	{
+		INFO(kCarried[i]);
+		REQUIRE(answered.count(kCarried[i]) == 1);
+		REQUIRE(said.find(kCarried[i]) != std::string::npos);
+	}
+
+	// Members a settings answer could be thought to carry and this one does not.
+	static const char *const kLacked[] = { "path", "keys", "record", "index" };
+	for (size_t i = 0; i < sizeof(kLacked) / sizeof(kLacked[0]); ++i)
+	{
+		INFO(kLacked[i]);
+		REQUIRE(answered.count(kLacked[i]) == 0);
+		REQUIRE(said.find(kLacked[i]) == std::string::npos);
+	}
 }

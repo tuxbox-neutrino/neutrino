@@ -1506,10 +1506,19 @@ const Endpoint kSettingsEndpoints[] = {
 
 const ToolFlag kSettingsTools[] = {
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/settings/schema", "settings_schema",
-		"What the settings of one section are: key, kind, allowed values, label, and whether it needs a restart. "
-		"Always pass section; without it the answer is very large."),
+		"What the settings of one section are, one item each: id, type, label, hint_text, default, min and max, unit, "
+		"and values or values_from. Members at their default are left out: needs_restart is true only where a change "
+		"takes a restart, secret only for a credential, whose default reads empty, listed only for an int whose values "
+		"name every number it takes, locked only while the parental lock fixes the setting; available is false only "
+		"where the box lacks what it controls or cannot say. conditions lists what must hold before a setting is worth "
+		"showing; pair names the other half of a setting that is one fact in two parts, pair_writes how both are "
+		"written. Choices several settings share are stated once under value_lists and named in values_from. A string "
+		"setting with a rule states text_kind, such as directory or file, must_exist, extensions, min_length, "
+		"max_length and allowed_chars; a start channel states channel_kind. Always pass section; without it the "
+		"answer is very large."),
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/settings/{section}", "read_settings",
-		"What every setting of one section is set to now, as key and value text. Credentials always read as empty."),
+		"What every setting of one section is set to now: each item carries the setting's id, as settings_schema "
+		"names it, and its value as text. A credential always reads as empty."),
 };
 
 } // namespace

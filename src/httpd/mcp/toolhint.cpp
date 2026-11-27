@@ -59,7 +59,8 @@ const Hint kHints[] = {
 	  "Do not retry." },
 	{ coreapi::ErrorCode::EmptyWindow, "Make to later than from." },
 	{ coreapi::ErrorCode::NotPermitted,
-	  "This needs a scope the connection was not granted; ask the user to reconnect with it." },
+	  "This needs a level the token was not given. Tell the user: the owner makes a token with that level "
+	  "in the web interface." },
 };
 
 bool takes(const Endpoint &ep, const char *name)

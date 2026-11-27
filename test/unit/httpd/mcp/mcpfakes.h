@@ -2,6 +2,7 @@
  * mcpfakes.h - what the MCP endpoint is wired to in the suite
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (additions)
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -23,6 +24,7 @@
 
 #include "httpd/endpoint.h"
 #include "httpd/json.h"
+#include "httpd/router.h"
 #include "httpd/mcp/callrunner.h"
 #include "httpd/mcp/contract.h"
 #include "httpd/mcp/endpoint.h"
@@ -380,6 +382,57 @@ inline httpd::Response roundTrip(const httpd::mcp::Head &h, const std::string &b
 	if (!a.admitted)
 		return a.refusal;
 	return httpd::mcp::answer(h, a, body);
+}
+
+// One caller for every token, so a case that wires the box's own tools says the level and
+// the groups it reads them with.
+inline httpd::mcp::Caller &boxCaller()
+{
+	static httpd::mcp::Caller c;
+	return c;
+}
+
+inline coreapi::Result<httpd::mcp::Caller> verifyBoxCaller(const std::string &, httpd::Origin,
+                                                           const std::string &)
+{
+	return coreapi::ok(boxCaller());
+}
+
+// The endpoint with the box's own tools behind it, as a client meets them, for one case.
+struct BoxWired
+{
+	Wired wired;
+
+	BoxWired(httpd::AuthLevel level, unsigned groups)
+	{
+		httpd::setRoutesForTest(NULL);
+		httpd::mcp::Caller c;
+		c.client_id = "box-client";
+		c.user = "root";
+		c.level = level;
+		c.external = false;
+		c.groups = groups;
+		boxCaller() = c;
+		const httpd::mcp::Wiring w = { &httpd::mcp::boxTools(), &verifyBoxCaller };
+		httpd::mcp::install(w);
+	}
+};
+
+// tools/list as that caller reads it, null where the answer holds no list.
+inline httpd::mcp::JsonValue listedTools()
+{
+	return parsed(roundTrip(modernHead("tools/list"), modernBody("1", "tools/list")).body)["result"]["tools"];
+}
+
+// The entry of one tool in such a list, null where the list has none of that name.
+inline httpd::mcp::JsonValue listedTool(const httpd::mcp::JsonValue &list, const std::string &name)
+{
+	for (httpd::mcp::JsonValue::ArrayIndex i = 0; i < list.size(); ++i)
+	{
+		if (list[i]["name"].asString() == name)
+			return list[i];
+	}
+	return httpd::mcp::JsonValue();
 }
 
 } // namespace mcpfake

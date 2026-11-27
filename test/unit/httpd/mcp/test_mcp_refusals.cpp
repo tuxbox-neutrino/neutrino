@@ -283,7 +283,8 @@ TEST_CASE("remove_timer refusals carry hints the model can act on", "[mcp-refusa
 	REQUIRE(tools.hint("remove_timer", coreapi::ErrorCode::NoSuchTimer) == "list_timers shows the timers there are.");
 	REQUIRE(tools.hint("remove_timer", coreapi::ErrorCode::NotPermitted).empty());
 	REQUIRE(tools.hint("set_timer", coreapi::ErrorCode::NotPermitted)
-		== "This needs a scope the connection was not granted; ask the user to reconnect with it.");
+		== "This needs a level the token was not given. Tell the user: the owner makes a token with that level "
+		   "in the web interface.");
 }
 
 TEST_CASE("the shipped tools carry their routes' refusals", "[mcp-refusals]")

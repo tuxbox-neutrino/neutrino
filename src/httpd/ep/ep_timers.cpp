@@ -695,7 +695,9 @@ const Endpoint kTimerEndpoints[] = {
 
 const ToolFlag kTimerTools[] = {
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/timers", "list_timers",
-		"Every timer the box holds: recordings, reminders, switch and standby timers, with start and stop in seconds since the epoch. The id is what remove_timer takes."),
+		"Every timer the box holds, of every kind: record, zap, reminder, standby, shutdown, sleep and plugin timers, "
+		"with start and stop in seconds since the epoch. change_timer and remove_timer take its id, for a record, zap "
+		"or reminder timer only."),
 };
 
 } // namespace

@@ -966,8 +966,8 @@ const Endpoint kComposedEndpoints[] = {
 	  "id. kind record records from start to end, widened by the box's margins unless margins is "
 	  "false; zap switches to the channel at start; reminder shows message on the television at "
 	  "start. Times are seconds since the epoch. To record a programme from the guide, use "
-	  "record_programme with its id and start instead. It changes no timer; remove_timer removes "
-	  "one.",
+	  "record_programme with its id and start instead. It changes no timer; change_timer changes one "
+	  "and remove_timer removes one.",
 	  HTTPD_PARAMS(kSetTimerParams), &kSetTimerSchema, &setTimer, false,
 	  Answers200, HTTPD_REFUSALS_AND_BODY(kSetTimerRefusals,
 		"{\"kind\":\"record\",\"channel\":\"Das Erste\",\"start\":2000000000,\"end\":2000003600,"
