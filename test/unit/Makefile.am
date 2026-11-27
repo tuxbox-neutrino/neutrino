@@ -146,6 +146,7 @@ coreapi_tests_SOURCES = \
 	driver/test_tsgrid.cpp \
 	driver/test_captureguard.cpp \
 	driver/test_keyrepeat.cpp \
+	driver/test_streamformat.cpp \
 	coreapi/test_eventbus.cpp \
 	coreapi/test_messagebridge.cpp \
 	coreapi/test_channels.cpp \

@@ -60,6 +60,7 @@
 #include <driver/streamts.h>
 #include <driver/abstime.h>
 #include <driver/record.h>
+#include <driver/streamformat.h>
 #include <driver/genpsi.h>
 #include <system/set_threadname.h>
 #include <gui/movieplayer.h>
@@ -1102,11 +1103,7 @@ bool CStreamStream::Open()
 #else
 	const char *hls = "hls";
 #endif
-	if (!strstr(ifcx->iformat->name, hls) &&
-			!strstr(ifcx->iformat->name, "mpegts") &&
-			!strstr(ifcx->iformat->name, "matroska") &&
-			!strstr(ifcx->iformat->name, "avi") &&
-			!strstr(ifcx->iformat->name, "mp4")) {
+	if (!streamInputSupported(ifcx->iformat->name, hls)) {
 		printf("%s: not supported format [%s]!\n", __FUNCTION__, ifcx->iformat->name);
 		avformat_close_input(&ifcx);
 		return false;
