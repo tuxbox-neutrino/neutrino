@@ -85,7 +85,7 @@ std::list<UPnPAttribute> CUPnPService::SendSOAP(std::string action, std::list<UP
 	}
 	post << "</SOAP-ENV:Body></SOAP-ENV:Envelope>\r\n";
 	soapaction = servicename + "#" + action;
-	result = device->HTTP(controlurl, post.str(), soapaction);
+	result = CUPnPDevice::HTTP(controlurl, post.str(), soapaction);
 
 	pos = result.find("\r\n\r\n");
 
@@ -95,7 +95,7 @@ std::list<UPnPAttribute> CUPnPService::SendSOAP(std::string action, std::list<UP
 	head = result.substr(0,pos);
 	body = result.substr(pos+4);
 
-	if (!device->check_response(head, charset, rcode))
+	if (!CUPnPDevice::check_response(head, charset, rcode))
 		throw std::runtime_error(std::string("protocol error"));
 
 	xmlDocPtr parser = parseXml(body.c_str(),charset.c_str());

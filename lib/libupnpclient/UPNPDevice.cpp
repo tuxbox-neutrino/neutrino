@@ -39,6 +39,86 @@
 #include <algorithm>
 #include <errno.h>
 #include <stdio.h>
+#include <fcntl.h>
+
+// A server that is not there should not hold the menu for the kernel's
+// connect timeout; one that is there may need a while for its answer, e.g.
+// when xupnpd reads a recordings folder from a disk that has to spin up.
+static const int kConnectTimeoutMs = 3000;
+static const int kReplyTimeoutMs = 10000;
+
+static int connect_with_timeout(const std::string &hostname, int port)
+{
+	struct addrinfo hints, *res = NULL;
+	char portstr[16];
+
+	memset(&hints, 0, sizeof(hints));
+	hints.ai_family = AF_INET;
+	hints.ai_socktype = SOCK_STREAM;
+	snprintf(portstr, sizeof(portstr), "%d", port);
+	if (getaddrinfo(hostname.c_str(), portstr, &hints, &res) || !res)
+		throw std::runtime_error(std::string("resolve name"));
+
+	int t_socket = socket(res->ai_family, SOCK_STREAM, 0);
+	if (t_socket < 0)
+	{
+		freeaddrinfo(res);
+		throw std::runtime_error(std::string("create TCP socket"));
+	}
+
+	int flags = fcntl(t_socket, F_GETFL, 0);
+	fcntl(t_socket, F_SETFL, flags | O_NONBLOCK);
+	int result = connect(t_socket, res->ai_addr, res->ai_addrlen);
+	freeaddrinfo(res);
+	if (result < 0 && errno != EINPROGRESS)
+	{
+		close(t_socket);
+		throw std::runtime_error(std::string("connect"));
+	}
+	if (result < 0)
+	{
+		struct pollfd fds[1];
+		fds[0].fd = t_socket;
+		fds[0].events = POLLOUT;
+		do
+			result = poll(fds, 1, kConnectTimeoutMs);
+		while (result < 0 && errno == EINTR);
+		if (result == 0)
+		{
+			close(t_socket);
+			throw std::runtime_error(std::string("connect timeout"));
+		}
+		int error = 0;
+		socklen_t len = sizeof(error);
+		if (result < 0 || getsockopt(t_socket, SOL_SOCKET, SO_ERROR, &error, &len) || error)
+		{
+			close(t_socket);
+			throw std::runtime_error(std::string("connect"));
+		}
+	}
+	fcntl(t_socket, F_SETFL, flags);
+	return t_socket;
+}
+
+// The request says Connection: Close, so the answer is complete when the
+// server closes; an answer cut short by a timeout or shorter than its
+// Content-Length is an error, not something to parse.
+static void check_complete(std::string &reply)
+{
+	std::string::size_type end = reply.find("\r\n\r\n");
+	if (end == std::string::npos)
+		return;
+	std::string head = reply.substr(0, end);
+	std::transform(head.begin(), head.end(), head.begin(), ::tolower);
+	std::string::size_type pos = head.find("\ncontent-length:");
+	if (pos == std::string::npos)
+		return;
+	unsigned long length = strtoul(head.c_str() + pos + 16, NULL, 10);
+	std::string::size_type body = end + 4;
+	if (reply.size() - body < length)
+		throw std::runtime_error(std::string("reply incomplete"));
+	reply.erase(body + length);
+}
 
 struct ToLower
 {
@@ -369,10 +449,8 @@ std::string CUPnPDevice::HTTP(std::string url, std::string post, std::string act
 	std::string hostname;
 	std::string path;
 	int port, t_socket, received;
-	std::stringstream command, reply;
-	std::string commandstr, line;
-	struct sockaddr_in socktcp;
-	struct hostent *hp;
+	std::stringstream command;
+	std::string commandstr, reply;
 	std::string::size_type pos1, pos2;
 	char buf[4096];
 
@@ -423,55 +501,48 @@ std::string CUPnPDevice::HTTP(std::string url, std::string post, std::string act
 	if (!post.empty())
 		command << post;
 
-	t_socket = socket(PF_INET, SOCK_STREAM, 0);
-	if (!t_socket)
-		throw std::runtime_error(std::string("create TCP socket"));
-
-	hp = gethostbyname(hostname.c_str());
-	if (!hp)
-		throw std::runtime_error(std::string("resolve name"));
-
-	memset(&socktcp, 0, sizeof(struct sockaddr_in));
-	socktcp.sin_family = AF_INET;
-	socktcp.sin_port = htons(port);
-	memmove((char *)&socktcp.sin_addr, hp->h_addr, hp->h_length);
-
-	if (connect(t_socket, (struct sockaddr*) &socktcp, sizeof(struct sockaddr_in)))
-	{
-		close(t_socket);
-		throw std::runtime_error(std::string("connect"));
-	}
+	t_socket = connect_with_timeout(hostname, port);
 
 	commandstr = command.str();
-	send(t_socket, commandstr.c_str(), commandstr.size(), 0);
-#if 0
-	while ((received = recv(t_socket, buf, sizeof(buf)-1, 0)) > 0)
+	for (std::string::size_type sent = 0; sent < commandstr.size(); )
 	{
-		buf[received] = 0;
-		reply << buf;
+		ssize_t result = send(t_socket, commandstr.data() + sent, commandstr.size() - sent, MSG_NOSIGNAL);
+		if (result < 0 && errno == EINTR)
+			continue;
+		if (result <= 0)
+		{
+			close(t_socket);
+			throw std::runtime_error(std::string("send"));
+		}
+		sent += result;
 	}
-#endif
+
 	struct pollfd fds[1];
 	fds[0].fd = t_socket;
 	fds[0].events = POLLIN;
 	while (true) {
-		int result = poll(fds, 1, 4000);
-		if (result < 0) {
-			printf("CUPnPDevice::HTTP: poll error %s\n", strerror(errno));
-			break;
+		int result = poll(fds, 1, kReplyTimeoutMs);
+		if (result < 0 && errno == EINTR)
+			continue;
+		if (result <= 0) {
+			printf("CUPnPDevice::HTTP: %s %s\n", result ? "poll error" : "reply timeout", url.c_str());
+			close(t_socket);
+			throw std::runtime_error(std::string(result ? "poll" : "reply timeout"));
 		}
-		if (result == 0) {
-			printf("CUPnPDevice::HTTP: poll timeout\n");
-			break;
+		received = recv(t_socket, buf, sizeof(buf), 0);
+		if (received < 0 && errno == EINTR)
+			continue;
+		if (received < 0) {
+			close(t_socket);
+			throw std::runtime_error(std::string("recv"));
 		}
-		received = recv(t_socket, buf, sizeof(buf)-1, 0);
-		if (received <= 0)
+		if (received == 0)
 			break;
-		buf[received] = 0;
-		reply << buf;
+		reply.append(buf, received);
 	}
 	close(t_socket);
-	return reply.str();
+	check_complete(reply);
+	return reply;
 }
 
 std::list<UPnPAttribute> CUPnPDevice::SendSOAP(std::string servicename, std::string action, std::list<UPnPAttribute> attribs)

@@ -32,7 +32,24 @@
 #include <unistd.h>
 #include <poll.h>
 #include <errno.h>
+#include <time.h>
+#include <stdio.h>
+#include <set>
 #include "upnpclient.h"
+
+// SSDP runs over UDP, and one search packet that gets lost (WLAN, switch
+// with IGMP snooping) meant a server missing from the list; send it a few
+// times. Answers come within MX seconds of each search.
+static const int kSearches = 3;
+static const int kSearchGapMs = 100;
+static const int kSearchMx = 3;
+
+static long long now_ms()
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (long long) ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
 
 CUPnPSocket::CUPnPSocket()
 {
@@ -40,7 +57,7 @@ CUPnPSocket::CUPnPSocket()
 	int opt=1;
 
 	m_socket = socket(PF_INET, SOCK_DGRAM, 0);
-	if (!m_socket)
+	if (m_socket < 0)
 		throw std::runtime_error(std::string("create UDP socket"));
 
 	memset(&sockudp, 0, sizeof(struct sockaddr_in));
@@ -70,90 +87,131 @@ void CUPnPSocket::SetTTL(int ttl)
 	int result;
 
 	result = setsockopt(m_socket, IPPROTO_IP, IP_TTL, (char *)&ttl, sizeof(ttl));
-	if (!result)
+	if (result)
 		throw std::runtime_error(std::string("set ttl"));
 }
 
 std::vector<CUPnPDevice> CUPnPSocket::Discover(std::string service)
 {
+	return Discover(service, MULTICAST_IP, MULTICAST_PORT);
+}
+
+// the description URL from the LOCATION header of one SSDP answer
+static std::string location_of(const std::string &answer)
+{
+	std::stringstream reply(answer);
+	std::string line;
+
+	while (getline(reply, line))
+	{
+		std::string::size_type pos = line.find("\r", 0);
+		if (pos != std::string::npos)
+			line.erase(pos);
+		if (strncasecmp(line.c_str(), "location:", 9))
+			continue;
+		line.erase(0, 9);
+		while ((!line.empty()) && ((line[0] == ' ') || (line[0] == '\t')))
+			line.erase(0, 1);
+		if (line.substr(0,7) == "http://")
+			return line;
+	}
+	return "";
+}
+
+std::vector<CUPnPDevice> CUPnPSocket::Discover(std::string service, const std::string &ip, int port)
+{
 	struct sockaddr_in sockudp;
-	std::stringstream command, reply;
-	std::string commandstr, line;
+	std::stringstream command;
+	std::string commandstr;
 	std::vector<CUPnPDevice> devices;
-	int result;
-	std::string::size_type pos;
+	std::vector<std::string> locations;
+	std::set<std::string> seen;
+	int result, answers = 0;
 	struct pollfd fds[1];
 	char bufr[1536];
 
 	memset(&sockudp, 0, sizeof(struct sockaddr_in));
 	sockudp.sin_family = AF_INET;
-	sockudp.sin_port = htons(MULTICAST_PORT);
-	sockudp.sin_addr.s_addr = inet_addr(MULTICAST_IP);
+	sockudp.sin_port = htons(port);
+	sockudp.sin_addr.s_addr = inet_addr(ip.c_str());
 
 	command << "M-SEARCH * HTTP/1.1\r\n" <<
-	           "HOST: " << MULTICAST_IP << ":" << MULTICAST_PORT << "\r\n" <<
+	           "HOST: " << ip << ":" << port << "\r\n" <<
 		   "ST: " << service << "\r\n" <<
 		   "MAN: \"ssdp:discover\"\r\n" <<
-		   "MX: 3\r\n" <<
+		   "MX: " << kSearchMx << "\r\n" <<
 		   "\r\n";
 
 	commandstr = command.str();
-	result = sendto(m_socket, commandstr.c_str(), commandstr.size(), 0, (struct sockaddr*) &sockudp, sizeof(struct sockaddr_in));
-
-	if (result < 0) {
-		throw std::runtime_error(std::string(strerror(errno)));
-	}
-//	result = sendto(m_socket, commandstr.c_str(), commandstr.size(), 0, (struct sockaddr*) &sockudp, sizeof(struct sockaddr_in));
 
 	fds[0].fd = m_socket;
 	fds[0].events = POLLIN;
 
-	for(;;)
+	// gather the description URLs first and fetch them afterwards, so a slow
+	// server does not keep the others' answers waiting
+	const long long start = now_ms();
+	const long long deadline = start + (kSearches - 1) * kSearchGapMs + (kSearchMx + 1) * 1000;
+	int sent = 0;
+	for (;;)
 	{
-		result = poll(fds, 1, 4000);
+		long long now = now_ms();
+		if (sent < kSearches && now >= start + sent * kSearchGapMs)
+		{
+			result = sendto(m_socket, commandstr.c_str(), commandstr.size(), 0, (struct sockaddr*) &sockudp, sizeof(struct sockaddr_in));
+			if (result < 0 && sent == 0)
+				throw std::runtime_error(std::string(strerror(errno)));
+			sent++;
+			continue;
+		}
+		if (now >= deadline)
+			break;
+
+		long long until = deadline;
+		if (sent < kSearches)
+			until = start + sent * kSearchGapMs;
+		result = poll(fds, 1, (int) (until - now));
 		if (result < 0)
+		{
+			if (errno == EINTR)
+				continue;
 			throw std::runtime_error(std::string("poll"));
+		}
 		if (result == 0)
-			return devices;
+			continue;
 
 		result = recv(m_socket, bufr, sizeof(bufr), 0);
 		if (result < 0)
-			throw std::runtime_error(std::string("recv"));
-
-		bufr[result]=0;
-
-		reply.clear();
-		reply.str(std::string(bufr));
-
-		while (!reply.eof())
 		{
-			getline(reply, line);
-			pos=line.find("\r", 0);
-			if (pos!=std::string::npos)
-				line.erase(pos);
-			std::string location = line.substr(0,9);
-			if (!strcasecmp(location.c_str(), "location:"))
+			if (errno == EINTR)
+				continue;
+			throw std::runtime_error(std::string("recv"));
+		}
+		answers++;
+
+		std::string location = location_of(std::string(bufr, result));
+		if (!location.empty() && seen.insert(location).second)
+			locations.push_back(location);
+	}
+
+	// a description that cannot be read is asked for once more before the
+	// server is left out
+	for (std::vector<std::string>::iterator i = locations.begin(); i != locations.end(); ++i)
+	{
+		for (int attempt = 1; attempt <= 2; attempt++)
+		{
+			try
 			{
-				line.erase(0, 9);
-				while ((!line.empty()) && ((line[0] == ' ') || (line[0] == '\t')))
-					line.erase(0, 1);
-				if (line.substr(0,7) == "http://")
-				{
-					std::vector<CUPnPDevice>::iterator i;
-					for (i=devices.begin(); i != devices.end(); ++i)
-						if (line == i->descurl)
-							goto found;
-					try
-					{
-						devices.push_back(CUPnPDevice(line));
-					}
-					catch (std::runtime_error& error)
-					{
-						std::cout << "error " << error.what() << "\n";
-					}
-				}
-				found: ;
+				devices.push_back(CUPnPDevice(*i));
+				break;
+			}
+			catch (std::runtime_error& error)
+			{
+				printf("CUPnPSocket::Discover: %s (attempt %d): %s\n", i->c_str(), attempt, error.what());
 			}
 		}
 	}
+
+	printf("CUPnPSocket::Discover: %d searches, %d answers, %d servers, %d read\n",
+		sent, answers, (int) locations.size(), (int) devices.size());
+	return devices;
 }

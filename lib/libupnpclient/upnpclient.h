@@ -55,8 +55,10 @@ class CUPnPDevice
 private:
   std::string  descurl;
   std::list<CUPnPService> services;
-  std::string HTTP(std::string url,std::string post="", std::string action="");
-  bool check_response(std::string header, std::string& charset, std::string& rcode);
+  // static: the services keep a pointer to the device that built them, and
+  // that device is a temporary that Discover copies into its result
+  static std::string HTTP(std::string url,std::string post="", std::string action="");
+  static bool check_response(std::string header, std::string& charset, std::string& rcode);
   std::list<UPnPIcon> icons;
 
 public:
@@ -110,6 +112,8 @@ public:
 
   void SetTTL(int ttl);
   std::vector<CUPnPDevice> Discover(std::string service);
+  // the same, sent to another address than the SSDP multicast group (tests)
+  std::vector<CUPnPDevice> Discover(std::string service, const std::string &ip, int port);
 
 private:
   int m_socket;

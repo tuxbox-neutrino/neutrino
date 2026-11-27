@@ -93,6 +93,15 @@ MCP_TEST_SOURCES = \
 	$(MCP_ROUTE_TESTS) \
 	$(MCP_HOME_TESTS)
 
+# The UPnP client is only built with --enable-upnp.
+UPNP_TEST_SOURCES = \
+	lib/libupnpclient/test_upnpclient.cpp
+
+if ENABLE_UPNP
+UPNP_TESTS = $(UPNP_TEST_SOURCES)
+UPNP_LIBS = $(top_builddir)/lib/libupnpclient/libupnpclient.a
+endif
+
 if ENABLE_MCP
 MCP_TESTS = $(MCP_TEST_SOURCES)
 AM_CPPFLAGS += -DCOREAPI_COUNTS_OVERLAY='"$(srcdir)/support/counts-mcp.txt"'
@@ -196,6 +205,7 @@ coreapi_tests_SOURCES = \
 	httpd/test_size_param.cpp \
 	httpd/test_webtv.cpp \
 	$(MCP_TESTS) \
+	$(UPNP_TESTS) \
 	nhttpd/yhttpd_stubs.cpp \
 	support/test_counts.cpp \
 	support/shape.cpp \
@@ -257,11 +267,14 @@ coreapi_tests_SOURCES = \
 # The zapit client archive is what getPIDS lives in, so the case that pins what it
 # does with a daemon that answers short drives that code and not a copy; it needs
 # the connection library after it.
+# The UPnP client parses its answers with the XML tree library, so it comes
+# before that.
 coreapi_tests_LDADD = \
 	$(top_builddir)/src/httpd/libhttpd.a \
 	$(top_builddir)/src/coreapi/libcoreapi.a \
 	$(top_builddir)/src/nhttpd/yhttpd_mods/libyhttpdmods.a \
 	$(top_builddir)/src/nhttpd/yhttpd_core/libyhttpd.a \
+	$(UPNP_LIBS) \
 	$(top_builddir)/lib/xmltree/libxmltree.a \
 	$(top_builddir)/src/system/helpers.o \
 	$(top_builddir)/src/gui/widget/yaft/reap.o \
@@ -527,7 +540,7 @@ check-local: check-TESTS
 		case " $(MCP_TEST_SOURCES) " in *" $$f "*) ;; *) echo $$f;; esac; done`; \
 	test -z "$$stray" || { echo "not in MCP_TEST_SOURCES: $$stray" >&2; exit 1; }
 	@orphan=`cd $(srcdir) && find . -name 'test_*.cpp' | sed 's|^\./||' | sort | while read f; do \
-		case " $(coreapi_tests_SOURCES) $(MCP_TEST_SOURCES) " in *" $$f "*) ;; *) echo $$f;; esac; done`; \
+		case " $(coreapi_tests_SOURCES) $(MCP_TEST_SOURCES) $(UPNP_TEST_SOURCES) " in *" $$f "*) ;; *) echo $$f;; esac; done`; \
 	test -z "$$orphan" || { echo "not in coreapi_tests_SOURCES: $$orphan" >&2; exit 1; }
 	@$(SHELL) $(srcdir)/scan/check-fieldtypes.sh "$(CXX)" $(DEFS) $(AM_CPPFLAGS) $(AM_CXXFLAGS) -I$(top_srcdir)/src/coreapi
 	@$(SHELL) $(srcdir)/scan/check-hardware.sh "$(CXX)" $(top_builddir)/config.h $(top_srcdir)/src/coreapi/settings \
