@@ -11,7 +11,8 @@ AM_CPPFLAGS = \
 	@SIGC_CFLAGS@ \
 	@FREETYPE_CFLAGS@ \
 	@LUA_CFLAGS@ \
-	@HWLIB_CFLAGS@
+	@HWLIB_CFLAGS@ \
+	@WEBP_CFLAGS@
 
 
 noinst_LIBRARIES = libneutrino_pictureviewer.a
@@ -22,3 +23,7 @@ libneutrino_pictureviewer_a_SOURCES = \
 	jpeg.cpp \
 	pictureviewer.cpp \
 	png.cpp bmp.cpp svg.cpp
+
+if ENABLE_WEBP
+libneutrino_pictureviewer_a_SOURCES += webp.cpp
+endif
