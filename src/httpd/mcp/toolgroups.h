@@ -41,8 +41,12 @@ const unsigned GroupBouquets   = 16u;
 const unsigned GroupStatus     = 32u;
 const unsigned GroupSettings   = 64u;
 const unsigned GroupPlugins    = 128u;
-const unsigned kAllGroups      = 255u;
-const unsigned kDefaultGroups  = GroupProgramme | GroupTimers | GroupRecordings;
+// The tools below the system level that destroy something, apart from the groups they
+// would fall into, so that a token is given them only on purpose.
+const unsigned GroupRemovals   = 256u;
+const unsigned kAllGroups      = 511u;
+// What a new token is given: it reads the programme and the box's state and changes nothing.
+const unsigned kDefaultGroups  = GroupProgramme | GroupStatus;
 
 struct ToolGroup
 {

@@ -435,6 +435,13 @@ inline httpd::mcp::JsonValue listedTool(const httpd::mcp::JsonValue &list, const
 	return httpd::mcp::JsonValue();
 }
 
+// tools/call as that caller sends it, with the arguments as one JSON object.
+inline httpd::mcp::JsonValue calledTool(const std::string &name, const std::string &arguments)
+{
+	return parsed(roundTrip(modernHead("tools/call", name),
+	                        modernBody("1", "tools/call", "\"name\":\"" + name + "\",\"arguments\":" + arguments)).body);
+}
+
 } // namespace mcpfake
 
 #endif

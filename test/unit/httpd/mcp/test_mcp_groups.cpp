@@ -2,12 +2,15 @@
  * test_mcp_groups.cpp - which group each tool is dealt to, and what a group offers
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (additions)
  *
  * License: GPL-2.0-or-later, see COPYING.
  */
 
 #include "support/catch.hpp"
+#include "support/fakes.h"
 
+#include "httpd/router.h"
 #include "httpd/mcp/contract.h"
 #include "httpd/mcp/endpoint.h"
 #include "httpd/mcp/mcpfakes.h"
@@ -35,12 +38,13 @@ mcp::ToolDef def(const char *name, AuthLevel level)
 
 } // namespace
 
-TEST_CASE("the group table is the eight groups in their order with fixed bits", "[groups]")
+TEST_CASE("the group table is the nine groups in their order with fixed bits", "[groups]")
 {
 	size_t n = 0;
 	const mcp::ToolGroup *g = mcp::toolGroups(&n);
-	REQUIRE(n == 8);
-	const char *keys[] = { "programme", "timers", "recordings", "control", "bouquets", "status", "settings", "plugins" };
+	REQUIRE(n == 9);
+	const char *keys[] = { "programme", "timers", "recordings", "control", "bouquets", "status", "settings", "plugins",
+		"removals" };
 	unsigned all = 0;
 	size_t tools = 0;
 	for (size_t i = 0; i < n; ++i)
@@ -52,9 +56,10 @@ TEST_CASE("the group table is the eight groups in their order with fixed bits", 
 	}
 	REQUIRE(all == mcp::kAllGroups);
 	REQUIRE(tools == kOfferedTools);
-	REQUIRE(mcp::kDefaultGroups == 7u);
+	REQUIRE(mcp::kDefaultGroups == (mcp::GroupProgramme | mcp::GroupStatus));
 	REQUIRE(g[6].least == AuthLevel::System);
 	REQUIRE(g[7].least == AuthLevel::System);
+	REQUIRE(g[8].least == AuthLevel::Write);
 	REQUIRE(g[0].least == AuthLevel::Read);
 }
 
@@ -63,12 +68,14 @@ TEST_CASE("a tool name finds its one group", "[groups]")
 	REQUIRE(mcp::groupOfTool("whats_on") == mcp::GroupProgramme);
 	REQUIRE(mcp::groupOfTool("now_playing") == mcp::GroupProgramme);
 	REQUIRE(mcp::groupOfTool("change_timer") == mcp::GroupTimers);
+	REQUIRE(mcp::groupOfTool("remove_timer") == mcp::GroupRemovals);
 	REQUIRE(mcp::groupOfTool("list_recordings") == mcp::GroupRecordings);
 	REQUIRE(mcp::groupOfTool("screenshot") == mcp::GroupControl);
 	REQUIRE(mcp::groupOfTool("list_bouquets") == mcp::GroupBouquets);
 	REQUIRE(mcp::groupOfTool("read_settings") == mcp::GroupStatus);
 	REQUIRE(mcp::groupOfTool("remote_key") == 0u);
 	REQUIRE(mcp::groupByKey("bouquets")->bit == mcp::GroupBouquets);
+	REQUIRE(mcp::groupByKey("removals")->bit == mcp::GroupRemovals);
 	REQUIRE(mcp::groupByKey("Bouquets") == NULL);
 }
 
@@ -248,4 +255,72 @@ TEST_CASE("a tool definition's size is what tools/list writes for it", "[groups]
 	REQUIRE(mcp::toolDefinitionBytes(d) > 100);
 	d.description += std::string(400, 'x');
 	REQUIRE(mcp::toolDefinitionBytes(d) > 500);
+}
+
+TEST_CASE("removals holds every tool below the system level that destroys, and is never a default", "[groups][box]")
+{
+	setRoutesForTest(NULL);
+	const std::vector<mcp::ToolDef> all = mcp::boxTools().list();
+	size_t removals = 0;
+	for (size_t i = 0; i < all.size(); ++i)
+	{
+		INFO(all[i].name);
+		const bool removes = all[i].destructive && all[i].level != AuthLevel::System;
+		REQUIRE((all[i].group == mcp::GroupRemovals) == removes);
+		removals += removes ? 1 : 0;
+	}
+	REQUIRE(removals >= 1);
+	REQUIRE((mcp::kDefaultGroups & mcp::GroupRemovals) == 0u);
+}
+
+TEST_CASE("a token with the default groups is offered sixteen tools and every one of them reads", "[groups][endpoint]")
+{
+	const AuthLevel levels[] = { AuthLevel::Read, AuthLevel::Write, AuthLevel::System };
+	for (size_t l = 0; l < sizeof(levels) / sizeof(levels[0]); ++l)
+	{
+		INFO("level " << (int) levels[l]);
+		mcpfake::BoxWired box(levels[l], mcp::kDefaultGroups);
+		const mcp::JsonValue offered = mcpfake::listedTools();
+		REQUIRE(offered.size() == 16);
+		for (mcp::JsonValue::ArrayIndex i = 0; i < offered.size(); ++i)
+		{
+			const std::string name = offered[i]["name"].asString();
+			INFO(name);
+			const unsigned group = mcp::groupOfTool(name);
+			REQUIRE((group == mcp::GroupProgramme || group == mcp::GroupStatus));
+			REQUIRE(offered[i]["annotations"]["readOnlyHint"].asBool());
+			REQUIRE_FALSE(offered[i]["annotations"]["destructiveHint"].asBool());
+		}
+	}
+}
+
+TEST_CASE("remove_timer is refused to a write token without removals and the timer stays", "[groups][endpoint]")
+{
+	InstalledDependencies deps;
+	coreapi::TimerInfo t;
+	t.id = 4;
+	t.type = (int) coreapi::TimerType::Record;
+	t.title = "Tatort";
+	deps.timers.timers.push_back(t);
+	{
+		mcpfake::BoxWired box(AuthLevel::Write, mcp::kAllGroups & ~mcp::GroupRemovals);
+		const mcp::JsonValue doc = mcpfake::calledTool("remove_timer", "{\"id\":4}");
+		REQUIRE(doc["result"]["isError"].asBool());
+		const std::string text = doc["result"]["content"][0]["text"].asString();
+		INFO(text);
+		REQUIRE(text.find("group-not-enabled") != std::string::npos);
+		REQUIRE(text.find("removals") != std::string::npos);
+		REQUIRE(deps.timers.list_reads == 0);
+		REQUIRE(deps.timers.removals == 0);
+		REQUIRE(deps.timers.timers.size() == 1);
+	}
+
+	// The group is all that was missing.
+	mcpfake::BoxWired box(AuthLevel::Write, mcp::GroupRemovals);
+	const mcp::JsonValue doc = mcpfake::calledTool("remove_timer", "{\"id\":4}");
+	INFO(doc.toStyledString());
+	REQUIRE_FALSE(doc["result"]["isError"].asBool());
+	REQUIRE(doc["result"]["structuredContent"]["timer_id"].asUInt() == 4u);
+	REQUIRE(deps.timers.removals == 1);
+	REQUIRE(deps.timers.timers.empty());
 }
