@@ -243,6 +243,25 @@ constexpr Descriptor kVideo[] =
 		.defaultValue(0)
 		.changeableWhen(kCecOn)
 		.field(COREAPI_NUMBER_FIELD_ON(hdmi_cec_standby, canCec, NULL)),
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	// What the box does when the television changes its input, read when it does.
+	// src/neutrino.cpp:548 src/gui/cec_setup.cpp:113
+	boolRow("hdmi_cec_wakeup")
+		.section("video")
+		.label("videomenu.hdmi_cec_wakeup")
+		.hint("menu.hint_cec_wakeup")
+		.defaultValue(0)
+		.changeableWhen(kCecOn)
+		.field(COREAPI_NUMBER_FIELD_ON(hdmi_cec_wakeup, canCec, NULL)),
+	// src/neutrino.cpp:549 src/gui/cec_setup.cpp:115
+	boolRow("hdmi_cec_sleep")
+		.section("video")
+		.label("videomenu.hdmi_cec_sleep")
+		.hint("menu.hint_cec_sleep")
+		.defaultValue(0)
+		.changeableWhen(kCecOn)
+		.field(COREAPI_NUMBER_FIELD_ON(hdmi_cec_sleep, canCec, NULL)),
+#endif
 	// src/neutrino.cpp:504 src/gui/cec_setup.cpp:110
 	enumRow("hdmi_cec_volume")
 		.section("video")

@@ -556,6 +556,8 @@ int CNeutrinoApp::loadSetup(const char *fname)
 	g_settings.hdmi_cec_mode = configfile.getInt32("hdmi_cec_mode", 0);
 	g_settings.hdmi_cec_view_on = configfile.getInt32("hdmi_cec_view_on", 0);
 	g_settings.hdmi_cec_standby = configfile.getInt32("hdmi_cec_standby", 0);
+	g_settings.hdmi_cec_wakeup = configfile.getInt32("hdmi_cec_wakeup", 0);
+	g_settings.hdmi_cec_sleep = configfile.getInt32("hdmi_cec_sleep", 0);
 	g_settings.hdmi_cec_volume = configfile.getInt32("hdmi_cec_volume", 0);
 
 	// volume
@@ -1739,6 +1741,8 @@ bool CNeutrinoApp::saveSetup(const char *fname)
 	configfile.setInt32("hdmi_cec_mode", g_settings.hdmi_cec_mode);
 	configfile.setInt32("hdmi_cec_view_on", g_settings.hdmi_cec_view_on);
 	configfile.setInt32("hdmi_cec_standby", g_settings.hdmi_cec_standby);
+	configfile.setInt32("hdmi_cec_wakeup", g_settings.hdmi_cec_wakeup);
+	configfile.setInt32("hdmi_cec_sleep", g_settings.hdmi_cec_sleep);
 	configfile.setInt32("hdmi_cec_volume", g_settings.hdmi_cec_volume);
 
 	// volume
@@ -3609,6 +3613,37 @@ bool is_wakeup()
 /* defined together with the other exit-action helpers just above ExitRun() */
 static void clear_exit_action(void);
 
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+/* What the television asks of the box over CEC. Called on the CEC thread, so it
+   only posts a standby change; the main loop makes it the usual way, CEC
+   included, and libstb-hal leaves a television on that shows another source. */
+static void cecEvent(int event)
+{
+	if (g_settings.hdmi_cec_mode == VIDEO_HDMI_CEC_MODE_OFF)
+		return;
+	switch (event)
+	{
+		case VIDEO_HDMI_CEC_EVENT_WAKEUP:
+		case VIDEO_HDMI_CEC_EVENT_POWER:
+			if (g_settings.hdmi_cec_wakeup)
+			{
+				printf("[neutrino] CEC: the television asks to wake up (event %d)\n", event);
+				coreapi::system::standby(false);
+			}
+			break;
+		case VIDEO_HDMI_CEC_EVENT_SLEEP:
+			if (g_settings.hdmi_cec_sleep)
+			{
+				printf("[neutrino] CEC: the television switched away, going to standby\n");
+				coreapi::system::standby(true);
+			}
+			break;
+		default:
+			break;
+	}
+}
+#endif
+
 int CNeutrinoApp::run(int argc, char **argv)
 {
 	/* Drop any action file left over from a previous crashed run, so no stale
@@ -3762,6 +3797,10 @@ TIMER_START();
 	timer_wakeup = (is_wakeup() && g_settings.shutdown_timer_record_type);
 	g_settings.shutdown_timer_record_type = false;
 
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	// before the CEC link starts: just below, or on leaving the standby of a timer wakeup
+	videoDecoder->SetCECEventCallback(cecEvent);
+#endif
 	init_cec_setting = true;
 	if(!(timer_wakeup && g_settings.hdmi_cec_mode))
 	{

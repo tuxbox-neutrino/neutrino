@@ -904,8 +904,10 @@ menu.hint_bedit Bewerk favorieten en favorieten lijsten
 menu.hint_buildinfo info about compilers, compiler flags, kernel
 menu.hint_cache_txt Start teletekst gegevens tijdelijk opslaan (cache) na het schakelen van kanalen.
 menu.hint_cec_mode CEC mode
+menu.hint_cec_sleep (((T))) Die Box geht in Standby, wenn der Fernseher auf einen anderen Eingang umschaltet oder sich ausschaltet
 menu.hint_cec_standby CEC stand-by
 menu.hint_cec_view_on CEC view ingeschakeld
+menu.hint_cec_wakeup (((T))) Die Box wacht auf, wenn der Fernseher auf ihren Eingang umschaltet oder seine Power-Taste gedrückt wird
 menu.hint_channellist_additional Extra informatie weergeven in hoofdvenster
 menu.hint_channellist_epg_align EPG evenement uitlijnen
 menu.hint_channellist_extended Programma voortgang balk weergeven
@@ -2256,8 +2258,10 @@ videomenu.hdmi_cec_mode Gebruik ontvanger
 videomenu.hdmi_cec_mode_off nee
 videomenu.hdmi_cec_mode_recorder als satelliet / kabel PVR
 videomenu.hdmi_cec_mode_tuner als satelliet / kabel ontvanger
+videomenu.hdmi_cec_sleep (((T))) Standby bei Eingangswechsel am TV
 videomenu.hdmi_cec_standby CEC stand-by inschakelen
 videomenu.hdmi_cec_view_on CEC View inschakelen
+videomenu.hdmi_cec_wakeup (((T))) Aufwachen bei Eingangswahl am TV
 videomenu.hue Tint
 videomenu.letterbox Letterbox
 videomenu.panscan Pan&Scan

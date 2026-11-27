@@ -1321,9 +1321,11 @@ menu.hint_buildinfo Informationen über Compiler, Compilerflags, Kernel
 menu.hint_ca_init Ob die Box die Conax-Karte im Kartenleser, die CI-Module oder beides nutzt. Wirkt erst nach einem Neustart
 menu.hint_cache_txt Startet das Zwischenspeichern des Videotextes nach einem Kanalwechsel
 menu.hint_cec_mode CEC-Modus
+menu.hint_cec_sleep Die Box geht in Standby, wenn der Fernseher auf einen anderen Eingang umschaltet oder sich ausschaltet
 menu.hint_cec_standby CEC-Standby
 menu.hint_cec_view_on CEC view ON
 menu.hint_cec_volume Beim Betätigen der Lautstärketasten wird die Lautstärke am angeschlossenen Audiogerät reguliert
+menu.hint_cec_wakeup Die Box wacht auf, wenn der Fernseher auf ihren Eingang umschaltet oder seine Power-Taste gedrückt wird
 menu.hint_channellist_additional Definiert, ob zusätzliche Informationen im Hauptfenster angezeigt werden sollen
 menu.hint_channellist_enablesdt Ermöglicht die dynamische Senderaktualisierung im laufenden Betrieb
 menu.hint_channellist_epg_align Legen Sie fest, wie der Text für das EPG in der Liste rechts vom Programmnamen ausgerichtet wird
@@ -3019,12 +3021,14 @@ videomenu.hdmi_cec_mode Receiver verwenden
 videomenu.hdmi_cec_mode_off nein
 videomenu.hdmi_cec_mode_recorder als Sat/Kabel PVR
 videomenu.hdmi_cec_mode_tuner als Sat/Kabel STB
+videomenu.hdmi_cec_sleep Standby bei Eingangswechsel am TV
 videomenu.hdmi_cec_standby Aktiviere CEC Standby
 videomenu.hdmi_cec_view_on Aktiviere CEC View on
 videomenu.hdmi_cec_vol_audiosystem Audiosystem
 videomenu.hdmi_cec_vol_off aus
 videomenu.hdmi_cec_vol_tv TV
 videomenu.hdmi_cec_volume CEC Lautstärke Regelung
+videomenu.hdmi_cec_wakeup Aufwachen bei Eingangswahl am TV
 videomenu.hdmi_colorimetry Farbprofil
 videomenu.hdmi_colorimetry_auto auto
 videomenu.hdmi_colorimetry_bt2020cl BT 2020 cl

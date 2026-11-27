@@ -55,6 +55,8 @@ CCECSetup::CCECSetup()
 	cec1 = NULL;
 	cec2 = NULL;
 	cec3 = NULL;
+	cec4 = NULL;
+	cec5 = NULL;
 }
 
 CCECSetup::~CCECSetup()
@@ -107,6 +109,13 @@ int CCECSetup::showMenu()
 	cec2 = new CMenuOptionChooser(LOCALE_VIDEOMENU_HDMI_CEC_STANDBY, &g_settings.hdmi_cec_standby, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, g_settings.hdmi_cec_mode != VIDEO_HDMI_CEC_MODE_OFF, this);
 	cec2->setHint("", LOCALE_MENU_HINT_CEC_STANDBY);
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	// read when the television changes its input, so nothing to apply here
+	cec4 = new CMenuOptionChooser(LOCALE_VIDEOMENU_HDMI_CEC_WAKEUP, &g_settings.hdmi_cec_wakeup, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, g_settings.hdmi_cec_mode != VIDEO_HDMI_CEC_MODE_OFF);
+	cec4->setHint("", LOCALE_MENU_HINT_CEC_WAKEUP);
+	cec5 = new CMenuOptionChooser(LOCALE_VIDEOMENU_HDMI_CEC_SLEEP, &g_settings.hdmi_cec_sleep, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, g_settings.hdmi_cec_mode != VIDEO_HDMI_CEC_MODE_OFF);
+	cec5->setHint("", LOCALE_MENU_HINT_CEC_SLEEP);
+#endif
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 	cec3 = new CMenuOptionChooser(LOCALE_VIDEOMENU_HDMI_CEC_VOLUME, &g_settings.hdmi_cec_volume, VIDEOMENU_HDMI_CEC_VOL_OPTIONS, VIDEOMENU_HDMI_CEC_VOL_OPTION_COUNT, g_settings.hdmi_cec_mode != VIDEO_HDMI_CEC_MODE_OFF, this);
 	cec3->setHint("", LOCALE_MENU_HINT_CEC_VOLUME);
 #endif
@@ -116,6 +125,10 @@ int CCECSetup::showMenu()
 	//-------------------------------------------------------
 	cec->addItem(cec1);
 	cec->addItem(cec2);
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	cec->addItem(cec4);
+	cec->addItem(cec5);
+#endif
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 	cec->addItem(cec3);
 #endif
@@ -144,6 +157,10 @@ bool CCECSetup::changeNotify(const neutrino_locale_t OptionName, void * /*data*/
 		printf("[neutrino CEC Settings] %s set CEC settings...\n", __FUNCTION__);
 		cec1->setActive(g_settings.hdmi_cec_mode != VIDEO_HDMI_CEC_MODE_OFF);
 		cec2->setActive(g_settings.hdmi_cec_mode != VIDEO_HDMI_CEC_MODE_OFF);
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+		cec4->setActive(g_settings.hdmi_cec_mode != VIDEO_HDMI_CEC_MODE_OFF);
+		cec5->setActive(g_settings.hdmi_cec_mode != VIDEO_HDMI_CEC_MODE_OFF);
+#endif
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 		cec3->setActive(g_settings.hdmi_cec_mode != VIDEO_HDMI_CEC_MODE_OFF);
 #endif
