@@ -69,7 +69,9 @@ endif
 # The script API stands behind the bindings, and not in the gui archive that
 # they are read from: a binding asks for the window it makes after that archive
 # has been passed, and an archive answers only what something on the line has
-# asked for already.
+# asked for already. The gui widget, components and pictureviewer archives are
+# named once more after the script API for the same reason: the coverflow card
+# stands in them, and only the script API asks for it.
 neutrino_LDADD = \
 	daemonc/libneutrino_daemonc.a \
 	gui/bedit/libneutrino_gui_bedit.a \
@@ -99,6 +101,9 @@ neutrino_LDADD = \
 	$(LUALIBS) \
 	$(PYTHONLIBS) \
 	scriptapi/libneutrino_scriptapi.a \
+	gui/widget/libneutrino_gui_widget.a \
+	gui/components/libneutrino_gui_components.a \
+	driver/pictureviewer/libneutrino_pictureviewer.a \
 	eitd/libsectionsd.a \
 	gui/volumebar.o \
 	driver/libneutrino_driver.a \
