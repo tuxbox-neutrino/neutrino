@@ -9,7 +9,7 @@ box, as far as its token allows.
 The box has the AI access only where its software was built with it
 (`configure --enable-mcp`). A box without it answers neither `/mcp` nor the
 routes below `/api/v1/ai/`, and its web interface shows no area
-**AI access**.
+**AI access**. `ai_access` in `GET /api/v1/system/info` says which.
 
 ## Switching it on
 

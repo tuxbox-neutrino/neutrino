@@ -9100,6 +9100,10 @@
 						"type": "boolean",
 						"description": "whether this build carries the API documentation, which is the prose in the document this server writes about itself"
 					},
+					"ai_access": {
+						"type": "boolean",
+						"description": "whether this build has the access for AI clients: /mcp and the routes below /api/v1/ai"
+					},
 					"api": {
 						"$ref": "#/components/schemas/api-version",
 						"description": "what this interface is, so a caller knows before it asks anything else"
@@ -9175,6 +9179,7 @@
 					"root_total",
 					"root_free",
 					"api_doc",
+					"ai_access",
 					"api",
 					"cpu",
 					"load_average",

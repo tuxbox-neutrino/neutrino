@@ -41,12 +41,13 @@
    is where that enumeration is written down. */
 #include "neutrinoMessages.h"
 
-/* What this build was compiled with, which two of the answers below carry:
+/* What this build was compiled with, which three of the answers below carry:
    whether the copied control API is in it at all, so legacy-usage can say
-   there is nothing to count rather than going missing, and whether the API
+   there is nothing to count rather than going missing, whether the API
    documentation is, so a page that cannot see a compile time flag need not
-   offer a way into a reader nobody installed (see configure.ac and
-   src/httpd/Makefile.am). */
+   offer a way into a reader nobody installed, and whether the access for AI
+   clients is (ENABLE_MCP), so the pages show its area only where it is (see
+   configure.ac and src/httpd/Makefile.am). */
 #include <config.h>
 
 /* The web server's name and version, as it gives them in the head of each
@@ -117,6 +118,8 @@ const FieldDesc kBoxFields[] = {
 		"how much of the root filesystem is unwritten, in bytes; under a root_total of 0 this is a reading that failed"),
 	HTTPD_MEMBER("api_doc", FieldType::Bool,
 		"whether this build carries the API documentation, which is the prose in the document this server writes about itself"),
+	HTTPD_MEMBER("ai_access", FieldType::Bool,
+		"whether this build has the access for AI clients: /mcp and the routes below /api/v1/ai"),
 	HTTPD_OBJECT("api", &kApiSchema,
 		"what this interface is, so a caller knows before it asks anything else"),
 	HTTPD_OBJECT("cpu", &kCpuSchema, "the processor and how busy it is"),
@@ -302,6 +305,16 @@ Response boxInfo(const Request &)
 	j.value(false);
 #else
 	j.value(true);
+#endif
+
+	/* Read off the build as well, for the same reason: the pages show the area
+	   of the access for AI clients only on a box built with it, and would
+	   otherwise have to ask a route it may not have. */
+	j.key("ai_access");
+#ifdef ENABLE_MCP
+	j.value(true);
+#else
+	j.value(false);
 #endif
 
 	/* Answered here rather than left to a caller to infer from what it finds,

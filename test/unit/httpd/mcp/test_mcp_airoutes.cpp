@@ -16,6 +16,7 @@
 #include <config.h>
 
 #include "support/answers.h"
+#include "support/fakes.h"
 #include "support/shape.h"
 
 #include "httpd/auth.h"
@@ -929,6 +930,20 @@ TEST_CASE("the group list names the groups this build offers tools in, with what
 	CHECK(at == groups.size());
 	CHECK(listed_tools == tools.size());
 	CHECK(defaults == "programme status");
+}
+
+TEST_CASE("a build with the access for AI clients says so in its system info", "[mcp][airoutes]")
+{
+	/* Read off ENABLE_MCP where the answer is written, which comes out of config.h: a file
+	   that missed it would answer false in this build, and the pages would hide the area. */
+	AiBox box;
+	FakeSystemSource src;
+	InstalledSystemSource installed(&src);
+
+	const Answer a = ask(httpd::Get, "/api/v1/system/info");
+	REQUIRE(a.code == 200);
+	REQUIRE(a.doc["ai_access"].isBool());
+	CHECK(a.doc["ai_access"].asBool() == true);
 }
 
 TEST_CASE("the guides give the address of /mcp in the home network and the command that adds the box", "[mcp][airoutes]")

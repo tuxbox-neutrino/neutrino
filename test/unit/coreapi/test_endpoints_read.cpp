@@ -2589,6 +2589,11 @@ TEST_CASE("the box says what it is and what this interface is", "[endpoints]")
 	REQUIRE(root["uptime"].asInt64() == 4711);
 	REQUIRE(root["api"]["major"].asUInt() == NEUTRINO_API_VERSION_MAJOR);
 	REQUIRE(root["api"]["minor"].asUInt() == NEUTRINO_API_VERSION_MINOR);
+	// read off the build: false without the access for AI clients, and an MCP build's own case holds it true
+	REQUIRE(root["ai_access"].isBool());
+#ifndef ENABLE_MCP
+	REQUIRE(root["ai_access"].asBool() == false);
+#endif
 }
 
 TEST_CASE("whether the box is in standby is a reading and not only a command", "[endpoints]")
