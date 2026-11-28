@@ -386,3 +386,14 @@ TEST_CASE("a refused connection fails at once", "[upnp]")
 	CHECK_THROWS_AS(CUPnPDevice(url), std::runtime_error);
 	CHECK(now_ms() - start < 1000);
 }
+
+/* xupnpd's channel lists come as size="0" without a duration; the UPnP
+   browser plays them as live streams, without position or progress. */
+TEST_CASE("a resource without size and duration is a live stream", "[upnp]")
+{
+	CHECK(upnpResourceIsLive("0", ""));
+	CHECK(upnpResourceIsLive("", ""));
+	CHECK_FALSE(upnpResourceIsLive("1610612736", ""));
+	CHECK_FALSE(upnpResourceIsLive("0", "01:30:00.000"));
+	CHECK_FALSE(upnpResourceIsLive("1610612736", "01:30:00.000"));
+}

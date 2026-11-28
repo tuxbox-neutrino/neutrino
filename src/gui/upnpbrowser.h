@@ -132,7 +132,8 @@ class CUpnpBrowserGui : public CMenuTarget, public CListHelpers
 		void playAudio(std::string name, int type);
 		void stopAudio();
 		void showPicture(std::string name);
-		void playVideo(std::string name, std::string url);
+		void playVideo(std::string name, std::string url, bool live = false);
+		static bool isLive(const UPnPResource &resource);
 };
 
 #endif

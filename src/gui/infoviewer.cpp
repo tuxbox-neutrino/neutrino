@@ -834,8 +834,14 @@ void CInfoViewer::showMovieTitle(const int playState, const t_channel_id &Channe
 
 	const char *unit_short_minute = g_Locale->getText(LOCALE_UNIT_SHORT_MINUTE);
 	char runningRest[32]; // %d can be 10 digits max...
-	snprintf(runningRest, sizeof(runningRest), "%d / %d %s", (curr_pos + 30000) / 60000, (duration - curr_pos + 30000) / 60000, unit_short_minute);
-	display_Info(g_file_epg.c_str(), g_file_epg1.c_str(), false, CMoviePlayerGui::getInstance().file_prozent, NULL, runningRest);
+	/* A live stream's length is what the player has buffered so far, so
+	   there is no position, remaining time or progress to show for it. */
+	if (CMoviePlayerGui::getInstance().IsLive()) {
+		display_Info(g_file_epg.c_str(), g_file_epg1.c_str(), false, -1, NULL, NULL);
+	} else {
+		snprintf(runningRest, sizeof(runningRest), "%d / %d %s", (curr_pos + 30000) / 60000, (duration - curr_pos + 30000) / 60000, unit_short_minute);
+		display_Info(g_file_epg.c_str(), g_file_epg1.c_str(), false, CMoviePlayerGui::getInstance().file_prozent, NULL, runningRest);
+	}
 
 	int speed = CMoviePlayerGui::getInstance().GetSpeed();
 	const char *playicon = NULL;
@@ -1504,7 +1510,9 @@ int CInfoViewer::handleMsg (const neutrino_msg_t msg, neutrino_msg_data_t data)
 			if (is_visible) {
 				if (fileplay || CMoviePlayerGui::getInstance().timeshift)
 					CMoviePlayerGui::getInstance().UpdatePosition();
-				if (fileplay) {
+				if (fileplay && CMoviePlayerGui::getInstance().IsLive()) {
+					/* nothing to update: see showMovieTitle() */
+				} else if (fileplay) {
 					const char *unit_short_minute = g_Locale->getText(LOCALE_UNIT_SHORT_MINUTE);
 					char runningRest[64]; // %d can be 10 digits max...
  					int curr_pos = CMoviePlayerGui::getInstance().GetPosition(); 

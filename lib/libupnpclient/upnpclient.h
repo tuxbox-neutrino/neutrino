@@ -120,4 +120,13 @@ private:
 
 };
 
+/* A resource of a ContentDirectory answer with neither a size nor a duration
+   is a live stream: xupnpd gives the channels of its playlists size="0" and
+   no duration, while a file carries its size. size and duration are the
+   attributes of <res> as read, "" or "0" when missing. */
+inline bool upnpResourceIsLive(const std::string &size, const std::string &duration)
+{
+	return (size.empty() || size == "0") && duration.empty();
+}
+
 #endif

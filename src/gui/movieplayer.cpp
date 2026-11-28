@@ -92,6 +92,7 @@
 #include <system/stacktrace.h>
 
 extern "C" {
+#include <libavformat/avformat.h>
 #include <libavutil/common.h>
 #include <libavutil/error.h>
 }
@@ -932,6 +933,7 @@ void CMoviePlayerGui::Init(void)
 	currentVideoSystem = -1;
 	currentOsdResolution = 0;
 	is_audio_playing = false;
+	is_live = false;
 
 	frameBuffer = CFrameBuffer::getInstance();
 
@@ -1227,8 +1229,9 @@ int CMoviePlayerGui::exec(CMenuTarget * parent, const std::string & actionKey)
 		isBookmark = true;
 	}
 #endif
-	else if (actionKey == "upnp") {
+	else if (actionKey == "upnp" || actionKey == "upnp_live") {
 		isUPNP = true;
+		is_live = (actionKey == "upnp_live");
 		is_file_player = true;
 		PlayFile();
 	}
@@ -1493,6 +1496,7 @@ void CMoviePlayerGui::ClearFlags()
 	isWebChannel = false;
 	is_file_player = false;
 	is_audio_playing = false;
+	is_live = false;
 	timeshift = TSHIFT_MODE_OFF;
 	handing_over = false;
 }
@@ -3106,12 +3110,44 @@ bool CMoviePlayerGui::PlayFileStart(void)
 			playback->SetSpeed(1);
 		}
 	}
+	/* A UPnP stream without a picture, web radio through xupnpd, left on
+	   the video plane whatever the decoder had: the UPnP browser's background
+	   or nothing, depending on what played before. Show the background, as
+	   the browser does; a stream with a picture covers it. */
+	if (res && isUPNP && !hasVideoStream())
+		frameBuffer->showFrame("mp3.jpg");
+
 	getCurrentAudioName(is_file_player, currentaudioname);
 	if (is_file_player)
 		selectAutoLang();
 
 	enableOsdElements(MUTE);
 	return res;
+}
+
+bool CMoviePlayerGui::hasVideoStream()
+{
+	bool video = true; /* unknown: as if there were one, so nothing changes */
+	mutex.lock();
+	AVFormatContext *avfc = playback ? playback->GetAVFormatContext() : NULL;
+	if (avfc && avfc->nb_streams > 0 && avfc->streams) {
+		video = false;
+		for (unsigned i = 0; i < avfc->nb_streams; i++) {
+			AVStream *st = avfc->streams[i];
+			if (!st || (st->disposition & AV_DISPOSITION_ATTACHED_PIC))
+				continue;
+#if (LIBAVFORMAT_VERSION_MAJOR > 57) || ((LIBAVFORMAT_VERSION_MAJOR == 57) && (LIBAVFORMAT_VERSION_MINOR > 32))
+			if (st->codecpar && st->codecpar->codec_type == AVMEDIA_TYPE_VIDEO)
+#else
+			if (st->codec && st->codec->codec_type == AVMEDIA_TYPE_VIDEO)
+#endif
+				video = true;
+		}
+	}
+	if (avfc)
+		playback->ReleaseAVFormatContext();
+	mutex.unlock();
+	return video;
 }
 
 bool CMoviePlayerGui::SetPosition(int pos, bool absolute)

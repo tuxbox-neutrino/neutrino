@@ -663,7 +663,7 @@ void CUpnpBrowserGui::playnext(void)
 				{
 					m_frameBuffer->Clear();
 					m_folderplay = true;
-					playVideo((*entries)[0].title, (*entries)[0].resources[preferred].url);
+					playVideo((*entries)[0].title, (*entries)[0].resources[preferred].url, isLive((*entries)[0].resources[preferred]));
 				}
 				else if (mime.substr(0, 6) == "image/")
 				{
@@ -889,7 +889,7 @@ bool CUpnpBrowserGui::selectItem(std::string id)
 					else if (mime.substr(0, 6) == "video/")
 					{
 						m_frameBuffer->Clear();
-						playVideo((*entries)[selected - liststart].title, (*entries)[selected - liststart].resources[preferred].url);
+						playVideo((*entries)[selected - liststart].title, (*entries)[selected - liststart].resources[preferred].url, isLive((*entries)[selected - liststart].resources[preferred]));
 						m_frameBuffer->showFrame("mp3.jpg");
 						refresh = true;
 					}
@@ -1421,7 +1421,12 @@ void CUpnpBrowserGui::showPicture(std::string name)
 	CNeutrinoApp::getInstance()->handleMsg(NeutrinoMessages::CHANGEMODE, NeutrinoModes::mode_upnp | NeutrinoModes::norezap);
 }
 
-void CUpnpBrowserGui::playVideo(std::string name, std::string url)
+bool CUpnpBrowserGui::isLive(const UPnPResource &resource)
+{
+	return upnpResourceIsLive(resource.size, resource.duration);
+}
+
+void CUpnpBrowserGui::playVideo(std::string name, std::string url, bool live)
 {
 	stopAudio();
 
@@ -1429,7 +1434,7 @@ void CUpnpBrowserGui::playVideo(std::string name, std::string url)
 
 	m_frameBuffer->stopFrame();
 	CMoviePlayerGui::getInstance().SetFile(name, url);
-	CMoviePlayerGui::getInstance().exec(NULL, "upnp");
+	CMoviePlayerGui::getInstance().exec(NULL, live ? "upnp_live" : "upnp");
 	video_key_msg = CMoviePlayerGui::getInstance().getKeyPressed();
 
 	CNeutrinoApp::getInstance()->handleMsg(NeutrinoMessages::CHANGEMODE, NeutrinoModes::mode_upnp | NeutrinoModes::norezap);

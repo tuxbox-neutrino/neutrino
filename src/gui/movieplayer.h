@@ -246,6 +246,9 @@ class CMoviePlayerGui : public CMenuTarget
 	/* playback from file */
 	bool is_file_player;
 	bool is_audio_playing;
+	/* a live stream from a UPnP server: its length is only what has been
+	   buffered so far, so there is no position or remaining time to show */
+	bool is_live;
 	bool iso_file;
 	bool stopped;
 	CFileBrowser * filebrowser;
@@ -289,6 +292,7 @@ class CMoviePlayerGui : public CMenuTarget
 	void Init(void);
 	void PlayFile();
 	bool PlayFileStart();
+	bool hasVideoStream();
 	void PlayFileLoop();
 	void PlayFileEnd(bool restore = true);
 	void cutNeutrino();
@@ -405,6 +409,7 @@ class CMoviePlayerGui : public CMenuTarget
 	void getLivestreamInfo(std::string *i1, std::string *i2) { *i1=livestreamInfo1; *i2=livestreamInfo2; };
 	bool getLiveUrl(const std::string &url, const std::string &script, std::string &realUrl, std::string &_pretty_name, std::string &info1, std::string &info2, std::string &header, std::string &url2);
 	bool IsAudioPlaying() { return is_audio_playing; };
+	bool IsLive() { return is_live; };
 	void showMovieInfo();
 };
 
