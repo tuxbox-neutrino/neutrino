@@ -37,7 +37,7 @@ namespace mcp
 namespace
 {
 
-// Write-level rows are here because the System rule does not reach them.
+// Write-level rows and reads are here because the System rule refuses only changes.
 const NeverExposed kNever[] = {
 	{ Post,   "/api/v1/system/reboot" },
 	{ Post,   "/api/v1/system/shutdown" },
@@ -56,6 +56,13 @@ const NeverExposed kNever[] = {
 	{ Post,   "/api/v1/login" },
 	{ Post,   "/api/v1/logout" },
 	{ Post,   "/api/v1/token/media" },
+	// Access, the network and the box's files.
+	{ Post,   "/api/v1/session/ticket" },
+	{ Post,   "/api/v1/network/wake" },
+	{ Put,    "/api/v1/channels/sources/{kind}" },
+	{ Get,    "/api/v1/channels/sources" },
+	{ Get,    "/api/v1/system/backup" },
+	{ Get,    "/api/v1/storage/file" },
 };
 
 struct Area

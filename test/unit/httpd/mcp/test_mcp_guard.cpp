@@ -2,6 +2,7 @@
  * test_mcp_guard.cpp - what may never become a tool, and what a tool must say
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (additions)
  *
  * License: GPL-2.0-or-later, see COPYING.
  */
@@ -290,6 +291,22 @@ const NamedNever kPinnedNever[] = {
 	{ Method::Post,   "/api/v1/login" },
 	{ Method::Post,   "/api/v1/logout" },
 	{ Method::Post,   "/api/v1/token/media" },
+	{ Method::Post,   "/api/v1/session/ticket" },
+	{ Method::Post,   "/api/v1/network/wake" },
+	{ Method::Put,    "/api/v1/channels/sources/{kind}" },
+	{ Method::Get,    "/api/v1/channels/sources" },
+	{ Method::Get,    "/api/v1/system/backup" },
+	{ Method::Get,    "/api/v1/storage/file" },
+};
+
+// Routes that hand out access, reach other devices or read the box's files.
+const NamedNever kReachingRoutes[] = {
+	{ Method::Post, "/api/v1/session/ticket" },
+	{ Method::Post, "/api/v1/network/wake" },
+	{ Method::Put,  "/api/v1/channels/sources/{kind}" },
+	{ Method::Get,  "/api/v1/channels/sources" },
+	{ Method::Get,  "/api/v1/system/backup" },
+	{ Method::Get,  "/api/v1/storage/file" },
 };
 
 } // namespace
@@ -380,6 +397,30 @@ TEST_CASE("the never exposed set names routes the server ships", "[mcp-guard]")
 	}
 	REQUIRE_FALSE(mcp::neverExposed(Post, "/api/v1/system/standby"));
 	REQUIRE_FALSE(mcp::neverExposed(Get, "/api/v1/system/reboot"));
+}
+
+TEST_CASE("a mark on a route that reaches access, the network or the box's files is refused", "[mcp-guard]")
+{
+	setRoutesForTest(NULL);
+	size_t tables = 0;
+	const RouteTable *const *t = allRoutes(&tables);
+	for (size_t r = 0; r < sizeof(kReachingRoutes) / sizeof(kReachingRoutes[0]); ++r)
+	{
+		const NamedNever &route = kReachingRoutes[r];
+		INFO(methodName(route.method) << " " << route.path);
+		REQUIRE(mcp::neverExposed(route.method, route.path));
+
+		// Marked on the table that ships the route, so the guard meets the route as it is.
+		const RouteTable *home = NULL;
+		for (size_t i = 0; i < tables && home == NULL; ++i)
+			for (size_t j = 0; j < t[i]->count && home == NULL; ++j)
+				if (t[i]->endpoints[j].method == route.method && std::strcmp(t[i]->endpoints[j].path, route.path) == 0)
+					home = t[i];
+		REQUIRE(home != NULL);
+		const ToolFlag mark[] = { HTTPD_TOOL_AS(route.method, route.path, "reaching", "a mark for the case") };
+		const RouteTable marked = { home->tag, home->endpoints, home->count, mark, 1 };
+		REFUSED_WITH(marked, "never offered");
+	}
 }
 
 TEST_CASE("every write under the timers and everything under the ai area is never offered", "[mcp-guard]")
