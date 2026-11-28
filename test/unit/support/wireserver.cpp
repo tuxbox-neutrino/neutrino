@@ -22,10 +22,15 @@
 #include "support/catch.hpp"
 #include "support/wireserver.h"
 
+#include <config.h>
+
 #include "httpd/carry.h"
 #include "httpd/events.h"
 #include "httpd/router.h"
 #include "httpd/webconfig.h"
+#ifdef ENABLE_MCP
+#include "httpd/mcp/callrunner.h"
+#endif
 
 #include "yconnection.h"
 #include "ysocket.h"
@@ -73,6 +78,7 @@ void *serveOne(void *arg)
 	ServeArgs *a = (ServeArgs *) arg;
 	CWebserverConnection *con = new CWebserverConnection(&a->server->ws);
 	con->Request.UrlData["clientaddr"] = a->c->get_client_ip();
+	con->Request.UrlData["localaddr"] = a->c->get_local_authority();
 	con->sock = a->c;
 	a->c->handling = true;
 	con->HandleConnection();
@@ -202,6 +208,10 @@ WireServer::~WireServer()
 	CWebserver::is_threading = threading_was;
 	// the next case finds the door open, as a fresh process does
 	carry::endStop();
+#ifdef ENABLE_MCP
+	// and the calls of AI clients, which the stop closed
+	mcp::closeCalls(false);
+#endif
 }
 
 WireStream::WireStream(int port, const char *request, int rcvbuf)

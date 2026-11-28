@@ -76,12 +76,18 @@ MCP_GROUP_SOURCES = \
 MCP_ROUTE_SOURCES = \
 	mcp/airoutes.cpp
 
+# Who /mcp answers on nhttpd: the rule of the home network. The admission before the body
+# and the calls carried on threads of their own are the bridge's (nhttpd_bridge.cpp).
+MCP_HOME_SOURCES = \
+	mcp/homenet.cpp
+
 # Empty on purpose: a _HEADERS variable needs an install directory named after it, and
 # these only ever feed noinst_HEADERS below, never install on their own.
 MCP_COREdir =
 MCP_TOOLdir =
 MCP_GROUPdir =
 MCP_ROUTEdir =
+MCP_HOMEdir =
 MCPdir =
 
 MCP_CORE_HEADERS = \
@@ -112,9 +118,14 @@ MCP_GROUP_HEADERS = \
 MCP_ROUTE_HEADERS = \
 	mcp/airoutes.h
 
-MCP_SOURCES = $(MCP_CORE_SOURCES) $(MCP_TOOL_SOURCES) $(MCP_GROUP_SOURCES) $(MCP_ROUTE_SOURCES)
+MCP_HOME_HEADERS = \
+	mcp/homenet.h
 
-MCP_HEADERS = mcp/contract.h $(MCP_CORE_HEADERS) $(MCP_TOOL_HEADERS) $(MCP_GROUP_HEADERS) $(MCP_ROUTE_HEADERS)
+MCP_SOURCES = $(MCP_CORE_SOURCES) $(MCP_TOOL_SOURCES) $(MCP_GROUP_SOURCES) $(MCP_ROUTE_SOURCES) \
+	$(MCP_HOME_SOURCES)
+
+MCP_HEADERS = mcp/contract.h $(MCP_CORE_HEADERS) $(MCP_TOOL_HEADERS) $(MCP_GROUP_HEADERS) $(MCP_ROUTE_HEADERS) \
+	$(MCP_HOME_HEADERS)
 
 if ENABLE_MCP
 MCP_ENABLED_SOURCES = $(MCP_SOURCES)

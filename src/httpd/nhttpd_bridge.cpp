@@ -6,6 +6,8 @@
  * License: GPL-2.0-or-later
  */
 
+#include <config.h>
+
 #include "nhttpd_bridge.h"
 
 #include "httpd/auth.h"
@@ -22,6 +24,15 @@
 #include "httpd/doc/openapi.h"
 #include "coreapi/base/errors.h"
 #include "coreapi/base/accessfiles.h"
+#ifdef ENABLE_MCP
+#include "httpd/webconfig.h"
+#include "httpd/mcp/callrunner.h"
+#include "httpd/mcp/contract.h"
+#include "httpd/mcp/endpoint.h"
+#include "httpd/mcp/homenet.h"
+#include "httpd/mcp/tokens.h"
+#include "httpd/mcp/wiring.h"
+#endif
 
 #include "helper.h"
 #include "yprotect.h"
@@ -32,6 +43,7 @@
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <memory>
 #include <string>
 
 #include <strings.h>
@@ -267,6 +279,294 @@ void refuseAtBoundary(CyhookHandler *hh, httpd::Response r)
 
 } // namespace
 
+#ifdef ENABLE_MCP
+namespace
+{
+
+/* /mcp, the endpoint AI clients of the home network talk to: an exact API
+   target with rules of its own (yhook.h, TApiAdmission), asked by the request
+   reader before a byte of its body (admitMcp), answered in the send pass by
+   the branch of Hook_SendResponse with what that admission decided
+   (mcpAnswer), and carried on a thread of its own (carry.h, Call), because a
+   tool may take seconds and without connection threads the thread that reads
+   a request is the one that accepts every connection. */
+const char kMcpTarget[] = "/mcp";
+
+/* One call: what the admission decided, left on the handler from the reader to
+   the send pass (CyhookHandler::Admitted), and with the body on its way to the
+   job that answers it (Response::call). */
+struct McpCall
+{
+	httpd::mcp::Head      head;
+	httpd::mcp::Admission admission;
+	std::string           body;
+};
+
+void releaseMcpCall(void *held)
+{
+	delete static_cast<McpCall *>(held);
+}
+
+/* The endpoint's own answer to a request it did not admit: 404, word for word
+   the answer for a path nobody has. Reaches no tool and checks no token. */
+httpd::Response notAdmitted()
+{
+	return httpd::mcp::answer(httpd::mcp::Head(), httpd::mcp::Admission(), std::string());
+}
+
+// How often a header was named, in any spelling, and the value it was first found with.
+unsigned headerCount(const CStringList &headers, const char *name, std::string &first)
+{
+	unsigned count = 0;
+	first.clear();
+	for (CStringList::const_iterator it = headers.begin(); it != headers.end(); ++it)
+	{
+		if (strcasecmp(it->first.c_str(), name) != 0)
+			continue;
+		if (count == 0)
+			first = it->second;
+		++count;
+	}
+	return count;
+}
+
+/* The head as the endpoint reads it (mcp/endpoint.h). The reader refuses a
+   request naming any of the counted headers twice, so each count is 0 or 1.
+   From the home network, by the rule asked before this, so Origin::Lan.
+
+   base is the address the request reached the box by, which the endpoint
+   holds a page's Origin to: the scheme this server speaks and the Host the
+   request boundary accepted, or the address and port the connection arrived
+   on where the request names no Host. Empty where there is neither, which the
+   endpoint answers with 503. What it derives from base besides is for a
+   tunnel, and stays empty here. */
+httpd::mcp::Head mcpHeadOf(CyhookHandler *hh)
+{
+	httpd::mcp::Head h;
+	h.method = methodOf(hh->Method);
+	h.origin = httpd::Origin::Lan;
+
+	const std::string scheme = (hh->WebserverConfigList["SSL"] == "true") ? "https://" : "http://";
+	const std::string host = header_value(hh->HeaderList, "Host");
+	const std::string local = hh->UrlData["localaddr"];
+	if (!host.empty())
+		h.base = scheme + host;
+	else if (!local.empty())
+		h.base = scheme + local;
+
+	h.content_type = header_value(hh->HeaderList, "Content-Type");
+	h.origin_header_count = headerCount(hh->HeaderList, "Origin", h.origin_header);
+	h.authorization_count = headerCount(hh->HeaderList, "Authorization", h.authorization);
+	h.protocol_version_count = headerCount(hh->HeaderList, "MCP-Protocol-Version", h.protocol_version);
+	h.mcp_method_count = headerCount(hh->HeaderList, "Mcp-Method", h.mcp_method);
+	h.mcp_name_count = headerCount(hh->HeaderList, "Mcp-Name", h.mcp_name);
+	return h;
+}
+
+/* Whether the endpoint refused a bearer token the request presented as one it
+   does not take (401 invalid_token). Not a request without a token, nor one
+   with a session or with a token in the query, which the endpoint answers
+   with 401 as well. */
+bool refusedAsInvalidToken(const httpd::mcp::Head &h, const httpd::Response &refusal)
+{
+	if (refusal.code != httpd::StatusUnauthorized || h.authorization_count != 1 ||
+	    httpd::bearerToken(h.authorization).empty())
+		return false;
+	for (size_t i = 0; i < refusal.headers.size(); ++i)
+	{
+		if (strcasecmp(refusal.headers[i].first.c_str(), "WWW-Authenticate") == 0 &&
+		    refusal.headers[i].second.find("error=\"invalid_token\"") != std::string::npos)
+			return true;
+	}
+	return false;
+}
+
+THandleStatus refuseMcp(CyhookHandler *hh, const httpd::Response &r)
+{
+	refuseAtBoundary(hh, r);
+	return HANDLED_ERROR;
+}
+
+/* The admission of /mcp, asked by the request reader once the head is read,
+   its Host accepted and its body framed, and before a byte of the body. On the
+   connection's thread, which without connection threads accepts every
+   connection: everything here decides from memory and at once.
+
+   Asked in this order, each refused with the body unread:
+   1. the endpoint is wired (startStreams): otherwise 404 as for a path nobody
+      has, so an endpoint that did not start says nothing else about itself;
+   2. the home network rule (mcp/homenet.h): 403 not-permitted;
+   3. the switches of the access (mcp/tokens.h, accessOn): 403 not-permitted;
+   4. a password the owner still owes (login_bridge::passwordOwed): 403
+      password-change-required, as the router answers such a caller;
+   5. the lock on wrong tokens of this sender: 429 too-many-attempts with
+      Retry-After, and no token is looked at;
+   6. a body above the endpoint's limit (mcp::maxBodyBytes): 413
+      body-too-large, whoever sends it;
+   7. the endpoint's admission (mcp::admit), which holds the request to its
+      Origin, to POST, to a valid token, to the rate of its client and to a
+      JSON body, and answers in its own words.
+   The refusals of 1 to 6 are problem documents, as the endpoint's refusals of
+   a credential are. A bearer token the endpoint refused as invalid counts
+   against the sender, the address of the connection and never a header; one
+   it took clears the sender's record. What was decided stays on the handler
+   for the send pass, which asks none of it again. */
+THandleStatus admitMcp(CyhookHandler *hh, const std::string &peer, bool over_limit)
+{
+	try
+	{
+		if (!httpd::mcp::installed(NULL))
+			return refuseMcp(hh, notAdmitted());
+
+		if (httpd::mcp::homeNetworkOf(peer, hh->HeaderList, httpd::config()) != httpd::mcp::HomeNetwork::Home)
+			return refuseMcp(hh, httpd::mcp::homeNetworkRefusal());
+
+		if (!httpd::mcp::accessOn())
+			return refuseMcp(hh, httpd::problemResponse(httpd::StatusForbidden, coreapi::ErrorCode::NotPermitted,
+			                                            "the access of AI clients is switched off at this box; its "
+			                                            "owner switches it on with PUT /api/v1/ai/settings"));
+
+		if (login_bridge::passwordOwed())
+			return refuseMcp(hh, httpd::problemResponse(httpd::StatusForbidden,
+			                                            coreapi::ErrorCode::PasswordChangeRequired,
+			                                            httpd::passwordChangeRequiredDetail()));
+
+		unsigned retry_after = 0;
+		if (httpd::mcp::senderHeldBack(peer, &retry_after))
+			return refuseMcp(hh, httpd::mcp::heldBackAnswer(retry_after));
+
+		if (over_limit)
+		{
+			char detail[96];
+			std::snprintf(detail, sizeof(detail),
+			              "the body is larger than this endpoint takes for one request, %lu bytes",
+			              (unsigned long) httpd::mcp::maxBodyBytes());
+			return refuseMcp(hh, httpd::problemResponse(httpd::StatusPayloadTooLarge,
+			                                            coreapi::ErrorCode::BodyTooLarge, detail));
+		}
+
+		const httpd::mcp::Head head = mcpHeadOf(hh);
+		const httpd::mcp::Admission a = httpd::mcp::admit(head);
+		if (!a.admitted)
+		{
+			if (refusedAsInvalidToken(head, a.refusal))
+				httpd::mcp::noteWrongToken(peer);
+			return refuseMcp(hh, a.refusal);
+		}
+		httpd::mcp::noteRightToken(peer);
+
+		std::unique_ptr<McpCall> kept(new McpCall);
+		kept->head = head;
+		kept->admission = a;
+		hh->Admitted = kept.release();
+		hh->AdmittedRelease = &releaseMcpCall;
+		return HANDLED_CONTINUE;
+	}
+	catch (const std::exception &e)
+	{
+		log_level_printf(1, "mcp admission: %s\n", e.what());
+	}
+	catch (...)
+	{
+	}
+	takeFixedFailure(hh);
+	return (hh->status == HANDLED_ABORT) ? HANDLED_ABORT : HANDLED_ERROR;
+}
+
+// Whether the request is to /mcp: the predicate the reader asked the admission by.
+bool forMcp(CyhookHandler *hh)
+{
+	size_t limit = 0;
+	TApiAdmission admission = NULL;
+	return CyhookHandler::apiTargetRules(hh->UrlData["url"], limit, admission) && admission == &admitMcp;
+}
+
+/* The answer to a request to /mcp, in the send pass: the call its admission
+   let in, handed on to be carried, or a refusal. The admission is taken off the
+   handler and not asked again, so a token is checked once per request; the
+   home network rule is asked once more, of the request as the hooks have it.
+
+   A request without an admission of this endpoint on the handler, which only a
+   registration of the target without rules would let through, meets the
+   endpoint's answer for a request it did not admit, 404 as for a path nobody
+   has, and reaches no tool. */
+httpd::Response mcpAnswer(CyhookHandler *hh)
+{
+	void *held = hh->Admitted;
+	void (*release)(void *) = hh->AdmittedRelease;
+	hh->Admitted = NULL;
+	hh->AdmittedRelease = NULL;
+	std::unique_ptr<McpCall> call;
+	if (release == &releaseMcpCall)
+		call.reset(static_cast<McpCall *>(held));
+	else if (held != NULL && release != NULL)
+		release(held);
+	if (!call)
+		return notAdmitted();
+
+	if (httpd::mcp::homeNetworkOf(hh->UrlData["clientaddr"], hh->HeaderList, httpd::config()) !=
+	    httpd::mcp::HomeNetwork::Home)
+		return httpd::mcp::homeNetworkRefusal();
+
+	call->body = hh->RawBody;
+	httpd::Response r;
+	r.code = httpd::StatusOk;
+	r.content_type = "application/json";
+	r.call = std::shared_ptr<McpCall>(std::move(call));
+	return r;
+}
+
+/* A call on its job's thread (carry.h): the endpoint's answer, which takes as
+   long as the tool does and no longer than the endpoint lets it
+   (mcp/limits.h), and then, unless a stop came in between, that answer with
+   its length. carried() sends nothing but a call here. */
+void carryMcpCall(httpd::carry::Job &job)
+{
+	httpd::Response &carried = httpd::carry::answerOf(job);
+	const McpCall *call = static_cast<const McpCall *>(carried.call.get());
+	if (call == NULL)
+		return;
+	const httpd::Response out = httpd::mcp::answer(call->head, call->admission, call->body);
+	if (httpd::carry::cancelled(job))
+		return;
+	carried.code = out.code;
+	carried.content_type = out.content_type;
+	carried.headers = out.headers;
+	if (!httpd::carry::sendHead(job, (int64_t) out.body.size()))
+		return;
+	if (!out.body.empty())
+		httpd::carry::sendBody(job, out.body.data(), out.body.size());
+}
+
+const httpd::carry::Carrier kMcpCallCarrier = { NULL, &carryMcpCall, NULL, NULL };
+
+/* What a start of the server does for /mcp: the carrier of its calls, then
+   the wiring, the box's tools and the verifier of the tokens of the home
+   network, but only where the tool table is one the endpoint can answer from.
+   Unwired, /mcp answers every request with 404. */
+void startMcp()
+{
+	try
+	{
+		httpd::carry::setCarrier(httpd::carry::Call, &kMcpCallCarrier);
+		const std::string &refused = httpd::mcp::boxToolsRefusal();
+		if (!refused.empty())
+		{
+			std::fprintf(stderr, "httpd: /mcp stays shut, its tool table was refused: %s\n", refused.c_str());
+			return;
+		}
+		const httpd::mcp::Wiring w = { &httpd::mcp::boxTools(), &httpd::mcp::verifyHomeToken };
+		httpd::mcp::install(w);
+	}
+	catch (...)
+	{
+		std::fprintf(stderr, "httpd: /mcp did not start\n");
+	}
+}
+
+} // namespace
+#endif
+
 THandleStatus CAuthorityGate::Hook_PrepareResponse(CyhookHandler *hh)
 {
 	try
@@ -349,12 +649,23 @@ void CApiBridge::startStreams()
 		// the layer serves as before
 		std::fprintf(stderr, "httpd: the event stream did not start\n");
 	}
+#ifdef ENABLE_MCP
+	// on its own: an endpoint that does not start takes nothing else with it
+	startMcp();
+#endif
 }
 
 void CApiBridge::stopStreams()
 {
 	try
 	{
+#ifdef ENABLE_MCP
+		/* Before everything else: /mcp admits nothing more and starts no tool
+		   while the rest stops. A call still running when the wait below is
+		   over ends on its own, as one its client gave up on does. */
+		httpd::mcp::uninstall();
+		httpd::mcp::closeCalls(true);
+#endif
 		// first, so nothing new is admitted while the rest stops, and every
 		// carried answer starts ending while the event streams are waited for
 		httpd::carry::beginStop();
@@ -379,6 +690,10 @@ void CApiBridge::registerPrefixes()
 {
 	CyhookHandler::registerApiPrefix(kPrefixApi);
 	CyhookHandler::registerApiTarget(kPrefixDoc);
+#ifdef ENABLE_MCP
+	// asked before its body and held to the endpoint's own limit
+	CyhookHandler::registerApiTarget(kMcpTarget, httpd::mcp::maxBodyBytes(), &admitMcp);
+#endif
 	// a caller signed in with a shipped or a first password sets its own before anything else
 	httpd::setPasswordOwed(&login_bridge::passwordOwed);
 }
@@ -413,6 +728,17 @@ THandleStatus CApiBridge::Hook_SendResponse(CyhookHandler *hh)
 		const std::string path = target.substr(0, q);
 		const std::string query = (q == std::string::npos) ? "" : target.substr(q + 1);
 		const httpd::Method m = methodOf(hh->Method);
+
+#ifdef ENABLE_MCP
+		/* /mcp by its own branch, ahead of the route and the gate: it is no
+		   route of the router, and what lets a request in there was decided
+		   before its body was read. */
+		if (forMcp(hh))
+		{
+			answerWith(hh, mcpAnswer(hh));
+			return hh->status;
+		}
+#endif
 
 		if (hh->RawBodyTooLarge)
 		{

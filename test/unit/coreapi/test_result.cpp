@@ -131,6 +131,7 @@ const Walked kWalked[] = {
 	CODE(PlaylistUnreadable),
 	CODE(TooManyStreams),
 	CODE(TooManyConversions),
+	CODE(TooManyCalls),
 	CODE(ServerStopping),
 	CODE(NotPlayableInBrowser),
 	CODE(TooManyAttempts),

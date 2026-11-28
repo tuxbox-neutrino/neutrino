@@ -82,12 +82,18 @@ private:
 namespace
 {
 
-const size_t kKinds = 3;
+const size_t kKinds = 4;
 
 /* Seats per kind: six fetches (a relay, a segment, a playlist and the one
-   nested in it, for a few browsers at once) and two programs (each a running
-   converter the box pays for in CPU). Outside nhttpd's connection threads:
-   a job holds a connection thread only until it is handed over.
+   nested in it, for a few browsers at once), two programs (each a running
+   converter the box pays for in CPU) and six calls of AI clients. Outside
+   nhttpd's connection threads: a job holds a connection thread only until it
+   is handed over.
+
+   The calls have more seats than their tools have threads (mcp/limits.h,
+   four), so a burst is answered by the endpoint itself, with a result that
+   says the box is busy, and only what comes on top of six at once meets the
+   refusal below.
 
    The event streams are counted here but never limited by a seat. Their
    module holds them to its configured ceiling: its carrier reserves a place
@@ -96,13 +102,14 @@ const size_t kKinds = 3;
    before the job's last act. A limit here would come free later than that one
    and refuse a stream the module has room for. */
 const size_t kUnlimited = SIZE_MAX;
-const size_t kSeats[kKinds] = { 6, 2, kUnlimited };
+const size_t kSeats[kKinds] = { 6, 2, kUnlimited, 6 };
 
 /* What a kind is refused with when its seats are taken or its job cannot be
    started, and when the caller should come back: a fetch frees its seat
    within seconds, a conversion lasts as long as somebody listens. An event
    stream meets this only when its thread could not be started, and is told
-   the half minute its module tells a stream it has no place for. */
+   the half minute its module tells a stream it has no place for. A call
+   frees its seat once its tool has answered or given up. */
 struct NoRoom
 {
 	coreapi::ErrorCode code;
@@ -116,14 +123,18 @@ const NoRoom kNoRoom[kKinds] = {
 	  "the box is already converting as many streams as it will", "15" },
 	{ coreapi::ErrorCode::TooManyStreams,
 	  "the box is already carrying as many event streams as it can", "30" },
+	{ coreapi::ErrorCode::TooManyCalls,
+	  "the box is already answering as many calls of AI clients as it will", "5" },
 };
 
 // What each kind's jobs are called, as the process lists its threads.
-const char *const kThreadName[kKinds] = { "httpd:carry", "httpd:carry", "httpd:events" };
+const char *const kThreadName[kKinds] = { "httpd:carry", "httpd:carry", "httpd:events", "httpd:call" };
 
 /* Each job's stack, of which only the pages it touches are memory. Eight
-   fetches and programs at most, so 4 MiB of address space, and one more per
-   open event stream, up to the ceiling of the module that keeps them. */
+   fetches and programs at most, so 4 MiB of address space, six calls, 3 MiB
+   more, and one more per open event stream, up to the ceiling of the module
+   that keeps them. A call's tool runs on a thread of its own with the
+   standard stack (mcp/callrunner.h), as a handler reached over the API does. */
 const size_t kJobStack = 512 * 1024;
 
 const unsigned kSendTimeoutDefaultMs = 30000;
@@ -587,6 +598,8 @@ bool carried(const Response &r, Kind *kind)
 		k = Fetch;
 	else if (r.event_stream)
 		k = Events;
+	else if (r.call)
+		k = Call;
 	else
 		return false;
 	if (kind != NULL)

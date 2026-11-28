@@ -79,12 +79,19 @@ MCP_GROUP_TESTS = \
 MCP_ROUTE_TESTS = \
 	httpd/mcp/test_mcp_airoutes.cpp
 
+# /mcp on nhttpd: the rule of the home network, the admission before the body, the
+# branch of the bridge and the calls carried on threads of their own.
+MCP_HOME_TESTS = \
+	httpd/mcp/test_mcp_homenet.cpp \
+	nhttpd/test_mcp_wire.cpp
+
 MCP_TEST_SOURCES = \
 	httpd/mcp/test_mcp_contract.cpp \
 	$(MCP_CORE_TESTS) \
 	$(MCP_TOOL_TESTS) \
 	$(MCP_GROUP_TESTS) \
-	$(MCP_ROUTE_TESTS)
+	$(MCP_ROUTE_TESTS) \
+	$(MCP_HOME_TESTS)
 
 if ENABLE_MCP
 MCP_TESTS = $(MCP_TEST_SOURCES)
@@ -382,6 +389,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-capture-exclusion.sh \
 	scan/check-timer-stop-saved.sh \
 	scan/check-record-shutdown.sh \
+	scan/check-mcp-stop-order.sh \
 	scan/check-record-readers.sh \
 	scan/strip-comments.awk scan/blank-if0.awk scan/bounds.awk scan/pairs.awk scan/fields.awk \
 	scan/keyvals.awk scan/choices.awk scan/enums.awk scan/labels.awk scan/branches.awk \
@@ -571,6 +579,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-capture-exclusion.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-timer-stop-saved.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-record-shutdown.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-mcp-stop-order.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-record-readers.sh $(top_srcdir)
 	@$(MAKE) $(AM_MAKEFLAGS) check-api-types
 	@$(MAKE) $(AM_MAKEFLAGS) -C $(top_builddir)/src/httpd check-api-doc

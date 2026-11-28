@@ -13,7 +13,9 @@
  * the accept thread, and one such answer would be the last request the box
  * takes. Each runs on a thread of its own instead, on a copy of the
  * connection's descriptor, whatever the threading setting says; every
- * other request keeps the path it had.
+ * other request keeps the path it had. A call of an AI client
+ * (Response::call) is carried the same way for the same reason: its tool
+ * may take seconds before there is anything to answer.
  *
  * What runs on that thread is a carrier, one per kind, installed by the
  * module that knows how to fetch, to convert or to stream the events. This
@@ -66,7 +68,12 @@ enum Kind
 	   limited by a seat: the module that keeps the streams holds them to its
 	   configured ceiling, through a place its carrier reserves before a job is
 	   started (Carrier::reserve). */
-	Events
+	Events,
+	/* call: a request to /mcp its admission let in, answered once its tool
+	   has run. In every build, and reached only in one built with
+	   --enable-mcp: nothing else marks an answer as a call or installs a
+	   carrier for it, and a kind without a carrier is refused with 501. */
+	Call
 };
 
 // One answer being carried. Opaque: a carrier reaches it through the calls
@@ -105,8 +112,8 @@ struct Carrier
 void setCarrier(Kind k, const Carrier *c);
 
 // Whether r is an answer this module carries, and of which kind: a 200 that
-// names a program or an address, or that is the event stream. Anything else
-// is an ordinary answer.
+// names a program or an address, that is the event stream, or that is a call.
+// Anything else is an ordinary answer.
 bool carried(const Response &r, Kind *kind);
 
 // Whether a carrier is installed for the kind.

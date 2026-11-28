@@ -28,6 +28,7 @@
 #include "coreapi/base/result.h"
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -511,6 +512,15 @@ struct Response
 	   (Request::admittingSession), whose end ends the stream, and empty where a token
 	   or the address let it in and for every other answer. */
 	std::string event_session;
+	/* A request to /mcp its admission let in, to be answered on a thread of its own
+	   (carry.h, Call) because its tool may take seconds: what the admission decided
+	   before the body was read, and the body. Opaque here and read by the carrier of
+	   that kind alone, which owns it with the answer. Empty for every other answer,
+	   and for every answer of a build without --enable-mcp.
+
+	   Shared and not copied, because the answer is copied on its way to the job that
+	   carries it, and what it holds is the request and not part of the answer. */
+	std::shared_ptr<const void> call;
 
 	Response() : code(0), fd(-1), length(0), fd_own_unnamed(false), relay_kind(0), relay_channel(0), event_stream(false) {}
 };

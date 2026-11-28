@@ -212,6 +212,11 @@ enum class ErrorCode
 	   box a running program per listener, and it will run far fewer of those
 	   than it will carry event streams. */
 	TooManyConversions,
+	/* The same answer once more, about the calls of AI clients, each of which
+	   holds the box for as long as its tool takes. Its own code because those
+	   run out apart from the streams, and a client that knows it comes back
+	   rather than tells its user the box is broken. */
+	TooManyCalls,
 	/* The server is stopping, to start again on a new configuration or for
 	   good, and starts nothing that would outlive it. Nothing was wrong with
 	   the request: a caller that asks again once the server is back is
@@ -609,6 +614,7 @@ inline const char *codeString(ErrorCode c)
 		case ErrorCode::PlaylistUnreadable: return "playlist-unreadable";
 		case ErrorCode::TooManyStreams: return "too-many-streams";
 		case ErrorCode::TooManyConversions: return "too-many-conversions";
+		case ErrorCode::TooManyCalls: return "too-many-calls";
 		case ErrorCode::ServerStopping: return "server-stopping";
 		case ErrorCode::NotPlayableInBrowser: return "not-playable-in-browser";
 		case ErrorCode::TooManyAttempts: return "too-many-attempts";

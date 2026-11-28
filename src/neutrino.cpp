@@ -70,6 +70,10 @@
 #include <httpd/login_bridge.h>
 #include <httpd/webconfig.h>
 #include <httpd/server_control.h>
+#ifdef ENABLE_MCP
+#include <httpd/mcp/limits.h>
+#include <httpd/mcp/wiring.h>
+#endif
 #include <gui/settings_appliers.h>
 
 static bool saveNeutrinoSettings();
@@ -5840,6 +5844,15 @@ void CNeutrinoApp::ExitRun(int exit_code)
 	   not come back to it, and the saves below would otherwise put the values
 	   the box runs on over a file a reload was asked to read. */
 	carryWaitingSettings();
+
+#ifdef ENABLE_MCP
+	/* A tool an AI client called runs on past the answer to the call, and
+	   reaches what is taken down below. /mcp takes no new call from here on,
+	   and one still running is waited for, at most as long as a call may
+	   take. The web server answers until the end of the process. */
+	if (!httpd::mcp::drain(httpd::mcp::limits().call_timeout_ms))
+		printf("[neutrino] calls of AI clients still running at shutdown\n");
+#endif
 
 #if 0
 	/*

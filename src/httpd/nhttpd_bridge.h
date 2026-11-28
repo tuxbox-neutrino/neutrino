@@ -111,7 +111,8 @@ public:
 	// before the hook is attached; a false answer keeps it off, with why.
 	static bool routesOk(std::string *why);
 	// The prefixes this hook answers, told to the core so the request reader
-	// treats them as API targets.
+	// treats them as API targets. With --enable-mcp also /mcp, as an exact
+	// target with a limit and an admission of its own (yhook.h, TApiAdmission).
 	static void registerPrefixes();
 	/* Everything this hook keeps running beside the requests - the event
 	   streams and the carried answers - started with the server and ended
@@ -120,7 +121,12 @@ public:
 	   earlier stop ended stays ended. stopStreams closes it, cancels every
 	   carried answer, stops the event streams and waits for them as long as
 	   it takes, and waits for the carried answers up to carry::stopBoundMs():
-	   they run on threads of their own and touch no hook. */
+	   they run on threads of their own and touch no hook.
+
+	   With --enable-mcp, startStreams also wires /mcp to the box's tools,
+	   where their table is one it can answer from, and stopStreams unwires it
+	   and closes its calls before anything else stops; a call still running
+	   is waited for with the other carried answers. */
 	static void startStreams();
 	static void stopStreams();
 	// Whether this request is one of ours, on the decoded url.

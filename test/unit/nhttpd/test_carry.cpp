@@ -17,6 +17,8 @@
 #include "support/answers.h"
 #include "support/wireserver.h"
 
+#include <config.h>
+
 #include "httpd/carry.h"
 #include "httpd/endpoint.h"
 #include "httpd/events.h"
@@ -35,6 +37,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <new>
 #include <stdexcept>
 #include <string>
@@ -131,7 +134,10 @@ size_t waitForRunning(size_t want, int budget_ms)
 
 std::string modeOf(const Response &a)
 {
-	const std::string named = !a.stream_argv.empty() ? a.stream_argv[0] : a.relay_url;
+	std::string named = !a.stream_argv.empty() ? a.stream_argv[0] : a.relay_url;
+	// a call carries what it was asked as an object of its own: here the mode
+	if (a.call)
+		named = *static_cast<const std::string *>(a.call.get());
 	return (named.compare(0, 5, "test:") == 0) ? named.substr(5) : std::string();
 }
 
@@ -422,6 +428,19 @@ Response programAnswer(const char *mode)
 	r.code = StatusOk;
 	r.content_type = "audio/aac";
 	r.stream_argv.push_back(std::string("test:") + mode);
+	addApiHeaders(r);
+	return r;
+}
+
+/* A call, as the bridge hands one on, carrying the case's mode where the bridge
+   puts what its admission decided. Only ever met by the case's carrier: the
+   product's reads an object of its own there. */
+Response callAnswer(const char *mode)
+{
+	Response r;
+	r.code = StatusOk;
+	r.content_type = "application/json";
+	r.call = std::shared_ptr<const std::string>(new std::string(std::string("test:") + mode));
 	addApiHeaders(r);
 	return r;
 }
@@ -1241,7 +1260,8 @@ void noteThreadName(carry::Point p, carry::Job *j)
 	char name[17] = { 0 };
 	prctl(PR_GET_NAME, (unsigned long) name, 0, 0, 0);
 	const Response &a = carry::answerOf(*j);
-	const char *kind = a.event_stream ? "events" : (!a.relay_url.empty() ? "fetch" : "program");
+	const char *kind = a.call ? "call"
+	                 : a.event_stream ? "events" : (!a.relay_url.empty() ? "fetch" : "program");
 	pthread_mutex_lock(&names_lock);
 	threadNames().push_back(std::string(kind) + "=" + name);
 	pthread_mutex_unlock(&names_lock);
@@ -1285,6 +1305,82 @@ TEST_CASE("the jobs of the event streams run under a name of their own", "[carry
 	carry::setPointHookForTest(NULL);
 	CHECK(threadNamed("fetch=httpd:carry"));
 	CHECK(threadNamed("events=httpd:events"));
+}
+
+TEST_CASE("the calls of AI clients have six seats of their own, their own wait and their own name", "[carry]")
+{
+	/* The kind is there in every build; the case puts its own carrier in
+	   place of whatever the start of the server installed for it, and gives
+	   the kind back without one. */
+	Carriers c;
+	Front front;
+	WireServer serving(4, 5000, WireServer::Threaded, &front);
+	carry::setCarrier(carry::Call, &kCaseCarrier);
+	pthread_mutex_lock(&names_lock);
+	threadNames().clear();
+	pthread_mutex_unlock(&names_lock);
+	carry::setPointHookForTest(&noteThreadName);
+
+	std::vector<WireStream *> open;
+	front.set(kCarriedPath, callAnswer("idle"));
+	CHECK(carry::seatsOf(carry::Call) == 6);
+	for (size_t i = 0; i < carry::seatsOf(carry::Call); ++i)
+	{
+		open.push_back(new WireStream(serving.port, request("GET", kCarriedPath).c_str()));
+		REQUIRE(open.back()->ok());
+		REQUIRE(open.back()->code() == 200);
+	}
+	CHECK(carry::seatsTaken(carry::Call) == 6);
+	{
+		WireStream over(serving.port, request("GET", kCarriedPath).c_str());
+		REQUIRE(over.ok());
+		CHECK(over.code() == 503);
+		CHECK(over.headerOf("Retry-After") == "5");
+		CHECK(over.readToEof(2000).find("too-many-calls") != std::string::npos);
+	}
+	// the fetches and the programs keep every seat of theirs beside them
+	front.set(kCarriedPath, fetchAnswer("length"));
+	{
+		WireStream fetched(serving.port, request("GET", kCarriedPath).c_str());
+		REQUIRE(fetched.ok());
+		CHECK(fetched.code() == 200);
+		CHECK(fetched.readToEof(2000) == "hello");
+	}
+	CHECK(carry::seatsTaken(carry::Fetch) == 0);
+	CHECK(carry::seatsTaken(carry::Program) == 0);
+
+	for (size_t i = 0; i < open.size(); ++i)
+		delete open[i];
+	CHECK(waitForRunning(0, 3000) == 0);
+	CHECK(carry::seatsTaken(carry::Call) == 0);
+	carry::setPointHookForTest(NULL);
+	CHECK(threadNamed("call=httpd:call"));
+	carry::setCarrier(carry::Call, NULL);
+}
+
+TEST_CASE("a call is carried where the build answers AI clients, and refused as a kind nothing carries elsewhere", "[carry]")
+{
+	carry::Kind k = carry::Fetch;
+	CHECK(carry::carried(callAnswer("idle"), &k));
+	CHECK(k == carry::Call);
+	Response refused = callAnswer("idle");
+	refused.code = 403;
+	CHECK_FALSE(carry::carried(refused, &k));
+
+	carry::setCarrier(carry::Call, NULL);
+	Front front;
+	WireServer serving(4, 5000, WireServer::Threaded, &front);
+#ifdef ENABLE_MCP
+	// put in place by the start of the server, which also wires the endpoint
+	CHECK(carry::hasCarrier(carry::Call));
+#else
+	CHECK_FALSE(carry::hasCarrier(carry::Call));
+	front.set(kCarriedPath, callAnswer("length"));
+	WireStream s(serving.port, request("GET", kCarriedPath).c_str());
+	REQUIRE(s.ok());
+	CHECK(s.code() == 501);
+	CHECK(carry::running() == 0);
+#endif
 }
 
 TEST_CASE("a carrier that throws is answered before the header and cut off after it", "[carry]")
