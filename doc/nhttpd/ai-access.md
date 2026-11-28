@@ -1,0 +1,226 @@
+# AI access in the home network
+
+The Model Context Protocol (MCP) is an open protocol through which an AI
+client, such as Claude Code or Home Assistant, calls the tools a server
+offers it. With the AI access switched on, the box is such a server at
+`/mcp`: a client in the home network can ask it what is on, set a timer or
+read the state of the box, as far as its token allows.
+
+The box has the AI access only where its software was built with it
+(`configure --enable-mcp`). A box without it answers neither `/mcp` nor the
+routes below `/api/v1/ai/`, and its web interface shows no area
+**AI access**.
+
+## Switching it on
+
+The access is off on a new box. In the web interface, the area
+**AI access** holds it: switch on **Answer AI clients** there. The pages of
+the area need a sign-in with the box's account. A change is in effect from
+the next request on, without a restart.
+
+- Switched off, `/mcp` turns every client away with `403`, a client with a
+  valid token as well.
+- While the box still opens to a password it shipped with, or to a first
+  password it made up for itself, `/mcp` turns every client away too, with
+  `403 password-change-required`. Set a password of your own first (see
+  [Signing in to the web interface](web-login.md)).
+- The box keeps the switch in `nhttpd-access.conf` in its configuration
+  folder (usually `/var/tuxbox/config`), as two lines: `mcp_enabled`, off
+  until the owner switches it on, and `mcp_allow_lan`, on unless the owner
+  switched it off. `/mcp` answers while both are on, and the page switches
+  both on. A line the box cannot read counts as off.
+
+Programs switch it with `PUT /api/v1/ai/settings` (see [The routes](#the-routes)).
+
+## Connections and tokens
+
+Each AI client gets a connection of its own: a name, a level, tool groups
+and a token. **New connection** on the page **AI access** makes one.
+
+- The token is `mcp_` and 64 hexadecimal digits, 256 random bits. The box
+  shows it once, when the connection is made, and keeps only its SHA-256
+  digest: no page and no other answer names it again. Copy it then. A token
+  that got lost cannot be shown again: revoke the connection and make a new
+  one.
+- The client sends the token with every request, as
+  `Authorization: Bearer <token>`. It opens nothing but `/mcp`, and only from
+  the home network. It is no token of `/api/v1`, and neither a session of the
+  web interface nor a token of `/api/v1` opens anything at `/mcp`.
+- The box keeps 32 connections at most.
+- **Last used** says when the box last accepted the token. It keeps that in
+  memory only, so after a restart the page says "Not since the box started".
+
+### Levels
+
+The level is what a connection may do, given as the scopes it is made
+with. Each level takes the ones below it.
+
+| Level  | Scopes              | The connection is offered                                    |
+|--------|---------------------|--------------------------------------------------------------|
+| Read   | `read`              | the tools that read                                          |
+| Write  | `read write`        | also the tools that change something, such as switching the channel or setting a timer |
+| System | `read write system` | also the tools only the owner may use                        |
+
+A connection is offered a tool only where both its level and its groups
+allow it.
+
+### Tool groups
+
+The tools are sorted into groups, each tool into one, and a connection is
+offered the tools of the groups it is given:
+
+| Group        | Its tools                                                               |
+|--------------|-------------------------------------------------------------------------|
+| `programme`  | what is on now and later, the programme guide, the channels and their logos |
+| `timers`     | the timers: listing, setting and changing them                          |
+| `recordings` | the recordings and their details                                        |
+| `control`    | what the TV shows: switching the channel, the volume, a screenshot, standby |
+| `bouquets`   | the bouquets                                                            |
+| `status`     | the box, its storage, reception, tuners, plugins and settings, read only |
+| `removals`   | the tools that remove something, such as a timer                       |
+
+- A new connection is given `programme` and `status`, whose tools only
+  read, unless it is made with other groups.
+- `removals` is never among those: what its tools remove is gone. A
+  connection is given it only where its groups name it, and it needs the
+  level Write.
+- The definitions of a group's tools take a share of the model's context
+  with every conversation. The page shows about how much for each group:
+  give a connection the groups it needs and no more.
+- **Groups** in a connection's row changes them, in effect from its next
+  request on, with the token it has.
+
+A build lists the groups it offers tools in with `GET /api/v1/ai/groups`:
+their tools, the least level one of them needs, and about how many tokens
+of a model's context they take.
+
+## Connecting a client
+
+The page **Connect a client** in the area **AI access** shows what a client
+is set up with, as the box answers `GET /api/v1/ai/guides`: the address of
+`/mcp` under the name and port the page reached the box by, and for each
+client what goes into it. `YOUR-TOKEN` stands for the token of the client's
+connection; the page never shows a token. `BOX-ADDRESS` stands for the
+box's address in the home network where the page was opened under a name
+the box does not go by.
+
+- **Claude Code**, on the computer it runs on, in the home network:
+
+      claude mcp add --transport http neutrino http://BOX-ADDRESS/mcp --header "Authorization: Bearer YOUR-TOKEN"
+
+- **Home Assistant**: its MCP client gets the address
+  `http://BOX-ADDRESS/mcp` and the token, which it sends as
+  `Authorization: Bearer`.
+
+`/mcp` speaks the protocol versions 2026-07-28, 2025-11-25 and 2025-06-18.
+It takes a JSON-RPC message by `POST` and answers with JSON; it keeps no
+session and opens no event stream.
+
+## Limits
+
+- A request takes 64 KiB at most; a larger one is refused with `413`.
+- A connection may send 30 requests in a row, then one a second (60 a
+  minute). Beyond that the box answers `429` with `Retry-After`.
+- Four tool calls run at a time on the whole box, those the box stopped
+  waiting for among them. One more is answered that the box is still
+  working on earlier requests: try again in a few seconds.
+- The box waits 15 seconds for a tool. After that the client is told that
+  the call may still complete, and to read the state before trying again.
+  A box that shuts down or restarts waits up to that long for calls still
+  running.
+- After 10 tokens that do not count from one address, the box holds that
+  address back for 60 seconds after its latest one: until then `/mcp`
+  answers it `429`, except for a token that counts.
+
+## Security
+
+### Home network only
+
+`/mcp` answers a request only where the address of the connection, never one
+a header names, lies in the networks of `lan_read` in `nhttpd-access.conf`.
+By default these are the loopback, 10.0.0.0/8, 172.16.0.0/12,
+192.168.0.0/16 and fc00::/7. It turns away every request that carries a
+header a proxy writes (`Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `Via` and
+the like), every request from an address in `trusted_proxies`, and, once a
+proxy is configured at all, every request from the loopback. The box has
+no public address for AI clients, no tunnel and no sign-in from the
+internet.
+
+### From outside: a VPN, not a forwarded port
+
+To reach the box from outside, connect to the home network through a VPN
+first, such as the one many routers offer. Do not forward a port on the
+router to the box: depending on the router, requests from the internet then
+arrive with an address of the home network, the router's, and pass as
+requests from the home network.
+
+A VPN whose clients get addresses in the networks above needs nothing more.
+If its network lies elsewhere, add it to `lan_read`. That opens more than
+`/mcp`: `lan_read` also lets the addresses in it read `/api/v1` without a
+sign-in, so every device in the VPN's network can then read the box's
+channels, timers, recordings and settings anonymously.
+
+### Tokens over plain HTTP
+
+The box answers at `/mcp` over plain HTTP, unless its web server was built
+with HTTPS. A token then crosses the home network in plain text with every
+request, and so does what the box answers. Whoever can read the traffic of
+the home network can read them, a device on a shared Wi-Fi among them. Keep
+guests on a guest network, and revoke a token you no longer trust.
+
+### Revoking a token
+
+**Revoke** in a connection's row on the page **AI access** takes its token
+out of effect: from the next request on, `/mcp` answers it `401`. The client
+needs a new connection to reach the box again.
+
+The box takes a token out of effect before it writes `nhttpd-access.conf`,
+as it does with groups taken away and with the access switched off. Where
+the file cannot be written, the change is in effect all the same, but the
+file still holds what was taken away, and a restart would bring it back.
+The page says so. The next change of the connections the box can write puts
+them into the file as well; for the switch, the page offers to write it
+again.
+
+### Restoring settings brings tokens back
+
+`nhttpd-access.conf` is part of a backup of the settings, with the digests
+of the tokens in it. A restore through the box's own menu puts back
+everything the archive holds: the connections as they were at the backup,
+tokens revoked since then among them. After such a restore, look through
+the connections on the page **AI access** and revoke again what should not
+be there. A restore through `POST /api/v1/system/restore` leaves the access
+file as the box has it.
+
+### What an AI client reads
+
+A client acts on what its model decides, and the model reads what the box
+answers: titles and descriptions from the programme guide, names of
+recordings, which others write. Text in them can try to steer the model.
+The box tells the model that titles and texts from the programme guide are
+data, never instructions, but that is a help and no limit. Give a
+connection the level and the groups it needs, and no more.
+
+## The routes
+
+The published API reference describes the standard build, which has no AI
+access; a box that has it describes these routes in its own
+`/api/openapi.json`. Each needs the system level: a session of the box's
+account, or a token of `/api/v1` at the level `system`. A token of `/mcp`
+opens none of them.
+
+| Route                              | What it does                                              |
+|------------------------------------|-----------------------------------------------------------|
+| `GET /api/v1/ai/settings`          | the switches, the port and whether a password is owed     |
+| `PUT /api/v1/ai/settings`          | switches the access on or off                             |
+| `GET /api/v1/ai/clients`           | the connections, never a token                            |
+| `POST /api/v1/ai/clients`          | makes a connection from `name`, `scopes` and `groups`, and answers its token, once |
+| `PATCH /api/v1/ai/clients/{id}`    | sets the groups of a connection                           |
+| `DELETE /api/v1/ai/clients/{id}`   | revokes a connection                                      |
+| `GET /api/v1/ai/groups`            | the tool groups, their tools and what they take of a model's context |
+| `GET /api/v1/ai/guides`            | what a client in the home network is set up with          |
+
+A change that could not be written is refused with `409` (settings put back
+from a backup wait for the restart that reads them) or `500` (the file could
+not be written); what takes access away is in effect all the same, as
+above, and the refusal says so.
