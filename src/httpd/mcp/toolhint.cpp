@@ -59,7 +59,7 @@ const Hint kHints[] = {
 	  "Do not retry." },
 	{ coreapi::ErrorCode::EmptyWindow, "Make to later than from." },
 	{ coreapi::ErrorCode::NotPermitted,
-	  "This needs a level the token was not given. Tell the user: the owner makes a token with that level "
+	  "This needs a scope the token was not given. Tell the user: the owner makes a token with that scope "
 	  "in the web interface." },
 };
 

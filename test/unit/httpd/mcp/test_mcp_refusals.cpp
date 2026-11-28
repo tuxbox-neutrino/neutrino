@@ -283,8 +283,13 @@ TEST_CASE("remove_timer refusals carry hints the model can act on", "[mcp-refusa
 	REQUIRE(tools.hint("remove_timer", coreapi::ErrorCode::NoSuchTimer) == "list_timers shows the timers there are.");
 	REQUIRE(tools.hint("remove_timer", coreapi::ErrorCode::NotPermitted).empty());
 	REQUIRE(tools.hint("set_timer", coreapi::ErrorCode::NotPermitted)
-		== "This needs a level the token was not given. Tell the user: the owner makes a token with that level "
+		== "This needs a scope the token was not given. Tell the user: the owner makes a token with that scope "
 		   "in the web interface.");
+	// The refusal it is the hint to names the scope as well.
+	const coreapi::Error low = composedRefusal(AuthLevel::Read, "set_timer",
+		"{\"kind\":\"zap\",\"channel\":\"Das Erste\",\"start\":2000000000}");
+	REQUIRE(low.code == coreapi::ErrorCode::NotPermitted);
+	REQUIRE(low.message == "this tool needs the write scope");
 }
 
 TEST_CASE("the shipped tools carry their routes' refusals", "[mcp-refusals]")

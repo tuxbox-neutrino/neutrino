@@ -695,9 +695,11 @@ const Endpoint kTimerEndpoints[] = {
 
 const ToolFlag kTimerTools[] = {
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/timers", "list_timers",
-		"Every timer the box holds, of every kind: record, zap, reminder, standby, shutdown, sleep and plugin timers, "
-		"with start and stop in seconds since the epoch. change_timer and remove_timer take its id, for a record, zap "
-		"or reminder timer only. " HTTPD_TOOL_GUIDE_TEXTS),
+		"Every timer the box holds, with start and stop in seconds since the epoch. Its kind is record, "
+		"immediate-record (a recording the box began at once), zapto, remind, standby, shutdown, sleeptimer or "
+		"exec-plugin, or a number for a kind this box has no name for. change_timer and remove_timer take the id "
+		"of a record, immediate-record, zapto or remind timer only. set_timer, change_timer and remove_timer name "
+		"these kinds record for both recordings, zap for zapto and reminder for remind. " HTTPD_TOOL_GUIDE_TEXTS),
 };
 
 } // namespace
