@@ -60,9 +60,10 @@ const char kRestoreWaits[] = "settings put back from an archive wait for the res
                              "nothing is written until then";
 const char kNotWritten[] = "the access file could not be written";
 
-// What a guide gives where the request named no address of the box, and where the token goes.
+// What a guide gives where the request named no address of the box, and the environment
+// variable its commands take the token from.
 const char kBoxPlaceholder[] = "http://BOX-ADDRESS";
-const char kTokenPlaceholder[] = "YOUR-TOKEN";
+const char kTokenVariable[] = "NEUTRINO_MCP_TOKEN";
 
 /* THE LOG. Each change of the access says on the standard error what it changed, who made it
    and from which address: the client by its id, its name and its scopes, never by its token or
@@ -130,10 +131,31 @@ std::string lanMcpUrl(const std::string &host)
 	return "http://" + host + "/mcp";
 }
 
+/* THE COMMANDS that add the box to a client, for a shell on Linux or macOS. None holds a
+   token: Claude Code and agy are given the header with $NEUTRINO_MCP_TOKEN, which the shell
+   fills in where the command runs and the client then keeps; Codex is given the name of the
+   variable and reads the token from it each time it runs. The address stands in double
+   quotes, so the brackets of an IPv6 address reach the client as they are, where a shell
+   would take them for a pattern (zsh refuses a pattern that matches no file). */
+std::string bearerHeader()
+{
+	return std::string("\"Authorization: Bearer $") + kTokenVariable + "\"";
+}
+
 std::string claudeCodeCommand(const std::string &url)
 {
-	return "claude mcp add --transport http neutrino " + url + " --header \"Authorization: Bearer " +
-	       kTokenPlaceholder + "\"";
+	return "claude mcp add --transport http neutrino \"" + url + "\" --header " + bearerHeader();
+}
+
+std::string codexCommand(const std::string &url)
+{
+	return "codex mcp add neutrino --url \"" + url + "\" --bearer-token-env-var " + kTokenVariable;
+}
+
+// agy takes its flags before the name only
+std::string agyCommand(const std::string &url)
+{
+	return "agy mcp add --header " + bearerHeader() + " neutrino \"" + url + "\"";
 }
 
 // A group's least is never Public: no tool is offered to a caller without a credential.
@@ -274,12 +296,13 @@ const FieldDesc kTunnelGuideFields[] = {
 const Schema kTunnelGuideSchema = { "ai-tunnel-guide", HTTPD_FIELDS(kTunnelGuideFields) };
 
 const FieldDesc kClientGuideFields[] = {
-	HTTPD_MEMBER("id", FieldType::String, "the client the guide is for: claude-code"),
+	HTTPD_MEMBER("id", FieldType::String,
+		"the client the guide is for: claude-code (Claude Code), codex (Codex CLI) or agy (Antigravity CLI)"),
 	HTTPD_MEMBER("needs", FieldType::String, "always token: the client presents a token made with POST /api/v1/ai/clients"),
 	HTTPD_MEMBER("url", FieldType::String,
 		"the address the client is given: lan_mcp_url, or the same with BOX-ADDRESS standing for the box where the request named none"),
 	HTTPD_MEMBER("command", FieldType::String,
-		"the command that adds the box to the client, YOUR-TOKEN standing for the token; empty for a client that has none"),
+		"the command that adds the box to the client, for a shell on Linux or macOS: it holds no token, but takes it from the variable token_variable names; empty for a client that has none"),
 	HTTPD_MEMBER("ready", FieldType::Bool,
 		"whether /mcp answers this client now: the access is switched on, the home network list takes an address at all, the request named the box's address, and no password is owed"),
 };
@@ -291,20 +314,24 @@ const FieldDesc kGuidesFields[] = {
 		"the address of /mcp under the name and port this request reached the box by, empty where the request named none"),
 	HTTPD_LIST_OF_VALUES("paths", ElementType::String, "always empty: nothing reaches this box through a tunnel"),
 	HTTPD_LIST_OF("tunnels", &kTunnelGuideSchema, "always empty, for the same reason"),
-	HTTPD_LIST_OF("clients", &kClientGuideSchema, "one guide per client the box writes a guide for: claude-code"),
+	HTTPD_MEMBER("token_variable", FieldType::String,
+		"the environment variable the commands take the token from: NEUTRINO_MCP_TOKEN"),
+	HTTPD_LIST_OF("clients", &kClientGuideSchema, "one guide per client the box writes a guide for: claude-code, codex and agy"),
 };
 const Schema kGuidesSchema = { "ai-guides", HTTPD_FIELDS(kGuidesFields) };
 
 struct ClientGuide
 {
 	const char *id;
-	bool        has_command;
+	std::string (*command)(const std::string &url);	// NULL for a client without a command
 };
 
 /* A client is guided only where its owner can give it the header Authorization: Bearer
    with a token of this box; a client that signs in only through OAuth cannot use one. */
 const ClientGuide kClientGuides[] = {
-	{ "claude-code", true },
+	{ "claude-code", &claudeCodeCommand },
+	{ "codex",       &codexCommand },
+	{ "agy",         &agyCommand },
 };
 
 Response guidesRead(const Request &r)
@@ -320,7 +347,7 @@ Response guidesRead(const Request &r)
 	                   !login_bridge::passwordOwed();
 
 	Response out = okJson();
-	Json j(out.body, 768);
+	Json j(out.body, 1536);
 	j.beginObject();
 	j.key("mcp_url");
 	j.value("");
@@ -332,6 +359,8 @@ Response guidesRead(const Request &r)
 	j.key("tunnels");
 	j.beginArray();
 	j.endArray();
+	j.key("token_variable");
+	j.value(kTokenVariable);
 	j.key("clients");
 	j.beginArray();
 	for (size_t i = 0; i < sizeof(kClientGuides) / sizeof(kClientGuides[0]); ++i)
@@ -344,7 +373,7 @@ Response guidesRead(const Request &r)
 		j.key("url");
 		j.value(url);
 		j.key("command");
-		j.value(kClientGuides[i].has_command ? claudeCodeCommand(url) : std::string());
+		j.value(kClientGuides[i].command != NULL ? kClientGuides[i].command(url) : std::string());
 		j.key("ready");
 		j.value(ready);
 		j.endObject();
@@ -640,13 +669,18 @@ const Endpoint kAiEndpoints[] = {
 	  HTTPD_PARAMS(kSettingsParams), &kSettingsChangeSchema, &settingsWrite, false,
 	  Answers200, HTTPD_REFUSALS_AND_BODY(kSettingsRefusals, "{\"enabled\":true,\"allow_lan\":true}") },
 	{ Method::Get, "/api/v1/ai/guides", AuthLevel::System,
-	  "what a client in the home network is set up with: the address of /mcp and, for Claude Code, the command that adds the box",
+	  "what a client in the home network is set up with: the address of /mcp and, for Claude Code, Codex CLI and agy, the command that adds the box",
 	  "Answers what a person sets an AI client up with. `lan_mcp_url` is the address of `/mcp` under "
 	  "the name and port this request reached the box by, and empty where the request named none. "
-	  "`clients` holds one guide per client the box writes a guide for, which is `claude-code`: the "
-	  "address the client is given and the command that adds the box, in which `YOUR-TOKEN` stands "
-	  "for a token made with `POST /api/v1/ai/clients`; where the request named no address, "
-	  "`BOX-ADDRESS` stands for the box. `ready` says whether `/mcp` answers the client now: the "
+	  "`clients` holds one guide per client the box writes a guide for, which are `claude-code` "
+	  "(Claude Code), `codex` (Codex CLI) and `agy` (Antigravity CLI): the address the client is "
+	  "given and the command that adds the box, for a shell on Linux or macOS; where the request "
+	  "named no address, `BOX-ADDRESS` stands for the box. No command holds a token, which is one "
+	  "made with `POST /api/v1/ai/clients`: the commands take it from the environment variable "
+	  "`token_variable` names, `NEUTRINO_MCP_TOKEN`. Claude Code and agy are given the header "
+	  "`Authorization: Bearer $NEUTRINO_MCP_TOKEN`, which the shell fills in, and keep it, token "
+	  "included, in their own configuration; Codex is given the name of the variable and reads "
+	  "the token from it each time it runs. `ready` says whether `/mcp` answers the client now: the "
 	  "access is switched on, the home network list (`lan_read` in `nhttpd-access.conf`) takes an "
 	  "address at all, the request named the box's address, and no password is owed: `/mcp` turns "
 	  "every client away while that list is empty, and while the box still opens to a password it "

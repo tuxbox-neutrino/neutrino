@@ -197,6 +197,54 @@ Answer ask(httpd::Method m, const std::string &path, const std::string &body = s
 	return a;
 }
 
+// The clients the guides are for, in their order.
+const char *const kGuideIds[] = { "claude-code", "codex", "agy" };
+const size_t kGuides = sizeof(kGuideIds) / sizeof(kGuideIds[0]);
+
+// The command each guide gives for an address of /mcp, in the order of kGuideIds.
+std::vector<std::string> commandsFor(const std::string &url)
+{
+	std::vector<std::string> out;
+	out.push_back("claude mcp add --transport http neutrino \"" + url +
+	              "\" --header \"Authorization: Bearer $NEUTRINO_MCP_TOKEN\"");
+	out.push_back("codex mcp add neutrino --url \"" + url + "\" --bearer-token-env-var NEUTRINO_MCP_TOKEN");
+	out.push_back("agy mcp add --header \"Authorization: Bearer $NEUTRINO_MCP_TOKEN\" neutrino \"" + url + "\"");
+	return out;
+}
+
+/* Every guide of an answer, each for the address url with its own command, and ready as
+   given; the variable the commands take the token from, and no placeholder YOUR-TOKEN that a
+   person would replace by the token on a command line. */
+void checkGuides(const Answer &a, const std::string &url, bool ready)
+{
+	CHECK(a.doc["token_variable"] == "NEUTRINO_MCP_TOKEN");
+	CHECK(a.body.find("YOUR-TOKEN") == std::string::npos);
+	REQUIRE(a.doc["clients"].size() == kGuides);
+	const std::vector<std::string> commands = commandsFor(url);
+	for (size_t i = 0; i < kGuides; ++i)
+	{
+		INFO("the guide for " << kGuideIds[i]);
+		const ::Json::Value &c = a.doc["clients"][(::Json::ArrayIndex) i];
+		CHECK(c["id"] == kGuideIds[i]);
+		CHECK(membersOf(c) == named(kGuideMembers));
+		CHECK(c["needs"] == "token");
+		CHECK(c["url"] == url);
+		CHECK(c["command"] == commands[i]);
+		CHECK(c["ready"] == ready);
+	}
+}
+
+// ready as every guide of an answer says it
+void checkReady(const Answer &a, bool ready)
+{
+	REQUIRE(a.doc["clients"].size() == kGuides);
+	for (size_t i = 0; i < kGuides; ++i)
+	{
+		INFO("the guide for " << kGuideIds[i]);
+		CHECK(a.doc["clients"][(::Json::ArrayIndex) i]["ready"] == ready);
+	}
+}
+
 Answer made(const std::string &body)
 {
 	const Answer a = ask(httpd::Post, "/api/v1/ai/clients", body);
@@ -347,7 +395,7 @@ TEST_CASE("the routes under /api/v1/ai answer the shapes their clients read, mem
 	const Shape shapes[] = {
 		{ httpd::Get,   "/api/v1/ai/settings",     "ai-settings",        kSettingsMembers, httpd::Answers200 },
 		{ httpd::Put,   "/api/v1/ai/settings",     "ai-settings-change", "ai restarting", httpd::Answers200 },
-		{ httpd::Get,   "/api/v1/ai/guides",       "ai-guides",          "mcp_url lan_mcp_url paths tunnels clients",
+		{ httpd::Get,   "/api/v1/ai/guides",       "ai-guides",          "mcp_url lan_mcp_url paths tunnels token_variable clients",
 		  httpd::Answers200 },
 		{ httpd::Get,   "/api/v1/ai/clients",      "ai-client-list",     "clients", httpd::Answers200 },
 		{ httpd::Post,  "/api/v1/ai/clients",      "ai-client-created",  kCreatedMembers, httpd::Answers201 },
@@ -964,8 +1012,7 @@ TEST_CASE("a guide is not ready while the box owes a password of the owner's own
 	const Answer a = ask(httpd::Get, "/api/v1/ai/guides", std::string(), "192.0.2.20:8080");
 	REQUIRE(a.code == 200);
 	CHECK(a.doc["lan_mcp_url"] == "http://192.0.2.20:8080/mcp");
-	REQUIRE(a.doc["clients"].size() == 1u);
-	CHECK(a.doc["clients"][0]["ready"] == false);
+	checkReady(a, false);
 	CHECK(a.body.find(first) == std::string::npos);
 }
 
@@ -988,10 +1035,9 @@ TEST_CASE("a guide is not ready while the home network list takes nobody", "[mcp
 	Answer a = ask(httpd::Get, "/api/v1/ai/guides", std::string(), "192.0.2.20:8080");
 	REQUIRE(a.code == 200);
 	CHECK(a.doc["lan_mcp_url"] == "http://192.0.2.20:8080/mcp");
-	REQUIRE(a.doc["clients"].size() == 1u);
-	CHECK(a.doc["clients"][0]["ready"] == false);
+	checkReady(a, false);
 
-	// one network in the list, and the same guide is ready
+	// one network in the list, and the same guides are ready
 	httpd::WebConfig c = httpd::config();
 	httpd::NetPrefix net;
 	REQUIRE(httpd::parsePrefix("192.0.2.0/24", &net));
@@ -999,16 +1045,13 @@ TEST_CASE("a guide is not ready while the home network list takes nobody", "[mcp
 	httpd::setConfigForTest(c);
 	a = ask(httpd::Get, "/api/v1/ai/guides", std::string(), "192.0.2.20:8080");
 	REQUIRE(a.code == 200);
-	REQUIRE(a.doc["clients"].size() == 1u);
-	CHECK(a.doc["clients"][0]["ready"] == true);
+	checkReady(a, true);
 }
 
-TEST_CASE("the guides give the address of /mcp in the home network and the command that adds the box", "[mcp][airoutes]")
+TEST_CASE("the guides give the address of /mcp in the home network and the commands that add the box", "[mcp][airoutes]")
 {
 	AiBox box;
 	httpd::setNameSourcesForTest("box", box.dir + "/no-resolv.conf");
-	const char kCommand[] = "claude mcp add --transport http neutrino http://192.0.2.20:8080/mcp "
-	                        "--header \"Authorization: Bearer YOUR-TOKEN\"";
 
 	Answer a = ask(httpd::Get, "/api/v1/ai/guides", std::string(), "192.0.2.20:8080");
 	REQUIRE(a.code == 200);
@@ -1017,16 +1060,9 @@ TEST_CASE("the guides give the address of /mcp in the home network and the comma
 	CHECK(a.doc["lan_mcp_url"] == "http://192.0.2.20:8080/mcp");
 	CHECK(a.doc["paths"].size() == 0u);
 	CHECK(a.doc["tunnels"].size() == 0u);
-	// one guide: a client is guided only where its owner can give it the box's token
-	REQUIRE(a.doc["clients"].size() == 1u);
-	const ::Json::Value c = a.doc["clients"][0];
-	CHECK(c["id"] == "claude-code");
-	CHECK(membersOf(c) == named(kGuideMembers));
-	CHECK(c["needs"] == "token");
-	CHECK(c["url"] == "http://192.0.2.20:8080/mcp");
-	CHECK(c["command"] == kCommand);
-	// switched off on a box nobody switched it on at
-	CHECK(c["ready"] == false);
+	/* one guide per client whose owner can give it the box's token, each with its own command,
+	   none with a token in it; switched off on a box nobody switched it on at */
+	checkGuides(a, "http://192.0.2.20:8080/mcp", false);
 
 	// ready while both switches are on, and not while the home network is not let in
 	httpd::mcp::SwitchChange on;
@@ -1034,22 +1070,39 @@ TEST_CASE("the guides give the address of /mcp in the home network and the comma
 	on.enabled = true;
 	REQUIRE(httpd::mcp::changeAccessSwitches(on).ok());
 	a = ask(httpd::Get, "/api/v1/ai/guides", std::string(), "192.0.2.20:8080");
-	CHECK(a.doc["clients"][0]["ready"] == true);
+	checkReady(a, true);
 	httpd::mcp::SwitchChange lan;
 	lan.set_allow_lan = true;
 	lan.allow_lan = false;
 	REQUIRE(httpd::mcp::changeAccessSwitches(lan).ok());
 	a = ask(httpd::Get, "/api/v1/ai/guides", std::string(), "192.0.2.20:8080");
-	CHECK(a.doc["clients"][0]["ready"] == false);
+	checkReady(a, false);
 	lan.allow_lan = true;
 	REQUIRE(httpd::mcp::changeAccessSwitches(lan).ok());
 
-	a = ask(httpd::Get, "/api/v1/ai/guides", std::string(), "[2001:db8::20]:8080");
-	CHECK(a.doc["lan_mcp_url"] == "http://[2001:db8::20]:8080/mcp");
-	CHECK(a.doc["clients"][0]["ready"] == true);
+	// every name and address the box goes by, in every command
+	struct Named
+	{
+		const char *host;
+		const char *url;
+	};
+	const Named names[] = {
+		{ "192.0.2.20:8080",     "http://192.0.2.20:8080/mcp" },
+		{ "[2001:db8::20]:8080", "http://[2001:db8::20]:8080/mcp" },
+		{ "box:8080",            "http://box:8080/mcp" },
+		{ "box.local",           "http://box.local/mcp" },
+	};
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+	{
+		INFO("Host '" << names[i].host << "'");
+		a = ask(httpd::Get, "/api/v1/ai/guides", std::string(), names[i].host);
+		REQUIRE(a.code == 200);
+		CHECK(a.doc["lan_mcp_url"] == names[i].url);
+		checkGuides(a, names[i].url, true);
+	}
 
 	/* No address where the request named none or one the box does not go by: what a caller
-	   writes into Host never reaches the command a person pastes. */
+	   writes into Host never reaches a command a person pastes, whichever client it is for. */
 	struct Unnamed
 	{
 		const char *host;
@@ -1059,6 +1112,8 @@ TEST_CASE("the guides give the address of /mcp in the home network and the comma
 		{ "",                            NULL },
 		{ "tv.example.org:8080",         "tv.example.org" },
 		{ "box\" --header \"X-Other: 1", "X-Other" },
+		{ "box$(id)",                    "$(id)" },
+		{ "192.0.2.20:8080 --scope user", "--scope" },
 	};
 	for (size_t i = 0; i < sizeof(unnamed) / sizeof(unnamed[0]); ++i)
 	{
@@ -1066,11 +1121,7 @@ TEST_CASE("the guides give the address of /mcp in the home network and the comma
 		a = ask(httpd::Get, "/api/v1/ai/guides", std::string(), unnamed[i].host);
 		REQUIRE(a.code == 200);
 		CHECK(a.doc["lan_mcp_url"] == "");
-		REQUIRE(a.doc["clients"].size() == 1u);
-		CHECK(a.doc["clients"][0]["url"] == "http://BOX-ADDRESS/mcp");
-		CHECK(a.doc["clients"][0]["ready"] == false);
-		CHECK(a.doc["clients"][0]["command"] ==
-		      "claude mcp add --transport http neutrino http://BOX-ADDRESS/mcp --header \"Authorization: Bearer YOUR-TOKEN\"");
+		checkGuides(a, "http://BOX-ADDRESS/mcp", false);
 		if (unnamed[i].mark != NULL)
 			CHECK(a.body.find(unnamed[i].mark) == std::string::npos);
 	}
