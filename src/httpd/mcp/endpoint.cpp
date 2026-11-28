@@ -2,6 +2,7 @@
  * endpoint.cpp - the MCP endpoint at /mcp
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (log of calls that change something)
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -346,6 +347,14 @@ bool offered(const Caller &c, const ToolDef &d)
 	return (d.group & c.groups) != 0;
 }
 
+/* A call of a tool that changes something, the write level or above, said on the standard
+   error once it has run or runs on: the client and the tool, never the arguments. */
+void sayChange(const Caller &c, const ToolDef &d)
+{
+	if (reaches(d.level, AuthLevel::Write))
+		std::fprintf(stderr, "httpd: /mcp: client %s called %s\n", c.client_id.c_str(), d.name.c_str());
+}
+
 std::string groupKeyOf(unsigned bit)
 {
 	const std::vector<std::string> k = groupKeys(bit);
@@ -613,12 +622,18 @@ Response callTool(const Head &h, const Message &m, Era era, const Admission &a, 
 	d.timeout_ms = l.call_timeout_ms;
 	d.tools = tools;
 	if (later == NULL)
-		return callAnswer(d, runCall(tools, a.caller, def->name, args, l.call_timeout_ms, l.max_running_calls));
+	{
+		const CallAnswer ran = runCall(tools, a.caller, def->name, args, l.call_timeout_ms, l.max_running_calls);
+		if (ran.outcome != CallOutcome::Busy)
+			sayChange(a.caller, *def);
+		return callAnswer(d, ran);
+	}
 
 	if (later->finished != NULL &&
 	    startCall(tools, a.caller, def->name, args, l.call_timeout_ms, l.max_running_calls,
 	              later->finished, later->cls))
 	{
+		sayChange(a.caller, *def);
 		later->started = true;
 		return Response();
 	}

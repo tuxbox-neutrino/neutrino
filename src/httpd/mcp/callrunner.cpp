@@ -26,6 +26,7 @@
 
 #include <atomic>
 #include <cerrno>
+#include <cstdio>
 #include <new>
 
 #include <pthread.h>
@@ -226,6 +227,9 @@ CallAnswer await(ToolSource *tools, const Caller &c, const std::string &name,
 
 	CallAnswer out;
 	out.outcome = CallOutcome::TimedOut;
+	if (!done)
+		std::fprintf(stderr, "httpd: /mcp gave up on the tool %s of client %s after %u ms, and it runs on alone\n",
+		             name.c_str(), c.client_id.c_str(), timeout_ms);
 	if (done)
 	{
 		try

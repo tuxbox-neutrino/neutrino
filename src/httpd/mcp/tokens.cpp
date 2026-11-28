@@ -119,6 +119,15 @@ struct WrongTokens
 
 typedef std::map<std::string, WrongTokens> Senders;
 
+// How many senders were named since when, for the ceiling on them (kMaxHoldLines, tokens.h).
+struct HoldLines
+{
+	time_t   since;
+	unsigned said;
+
+	HoldLines() : since(0), said(0) {}
+};
+
 /* Held around the clients, the senders and the test clock, briefly, and nothing holding it
    takes AccountLock: a writer takes AccountLock first and this one inside it, a verification
    this one alone. */
@@ -138,6 +147,12 @@ Senders &senders()
 {
 	static Senders s;
 	return s;
+}
+
+HoldLines &holdLines()
+{
+	static HoldLines h;
+	return h;
 }
 
 AccessSwitches &switches()
@@ -556,6 +571,33 @@ bool quietLocked(const WrongTokens &w, time_t now)
 	return now - w.last >= (time_t) kWrongTokenForget;
 }
 
+// Caller holds stateLock().
+bool heldLocked(const WrongTokens &w, time_t now)
+{
+	return w.count >= kFreeWrongTokens && now < w.last + (time_t) kWrongTokenHold;
+}
+
+/* The line that says a sender is held back from now on: its address and nothing it sent, or
+   the line that says the rest go unnamed, or empty once that is said too. Caller holds
+   stateLock(). */
+std::string holdLineLocked(const std::string &peer, time_t now)
+{
+	HoldLines &h = holdLines();
+	if (h.said == 0 || now - h.since >= (time_t) kHoldLineWindow)
+	{
+		h.since = now;
+		h.said = 0;
+	}
+	if (h.said > kMaxHoldLines)
+		return std::string();
+	++h.said;
+	if (h.said > kMaxHoldLines)
+		return "httpd: /mcp holds back more senders than it names in an hour, and names no more of them "
+		       "until the hour is over";
+	return "httpd: /mcp holds back " + peer + " for " + decimal(kWrongTokenHold) +
+	       " s: too many tokens from there did not count";
+}
+
 /* Room for one more sender: the quiet ones go, and then while the table is still full the one
    quiet longest. Caller holds stateLock(). */
 void makeRoomLocked(time_t now)
@@ -879,24 +921,33 @@ bool senderHeldBack(const std::string &peer, unsigned *retry_after)
 
 void noteWrongToken(const std::string &peer)
 {
-	OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
-	const time_t now = monotonicNowLocked();
-	Senders &s = senders();
-	Senders::iterator it = s.find(peer);
-	// a sender quiet long enough to be forgotten starts over
-	if (it != s.end() && quietLocked(it->second, now))
+	std::string line;
 	{
-		s.erase(it);
-		it = s.end();
+		OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
+		const time_t now = monotonicNowLocked();
+		Senders &s = senders();
+		Senders::iterator it = s.find(peer);
+		// a sender quiet long enough to be forgotten starts over
+		if (it != s.end() && quietLocked(it->second, now))
+		{
+			s.erase(it);
+			it = s.end();
+		}
+		if (it == s.end())
+		{
+			makeRoomLocked(now);
+			it = s.insert(std::make_pair(peer, WrongTokens())).first;
+		}
+		const bool was_held = heldLocked(it->second, now);
+		if (it->second.count < kWrongTokenCeiling)
+			++it->second.count;
+		it->second.last = now;
+		// said once a hold begins, and not again for each token that makes it longer
+		if (!was_held && heldLocked(it->second, now))
+			line = holdLineLocked(peer, now);
 	}
-	if (it == s.end())
-	{
-		makeRoomLocked(now);
-		it = s.insert(std::make_pair(peer, WrongTokens())).first;
-	}
-	if (it->second.count < kWrongTokenCeiling)
-		++it->second.count;
-	it->second.last = now;
+	if (!line.empty())
+		std::fprintf(stderr, "%s\n", line.c_str());
 }
 
 void noteRightToken(const std::string &peer)
@@ -1054,6 +1105,7 @@ void forgetAccessForTest()
 	OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
 	entries().clear();
 	senders().clear();
+	holdLines() = HoldLines();
 	switches() = AccessSwitches();
 	testClock() = 0;
 }

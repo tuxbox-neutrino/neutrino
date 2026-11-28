@@ -1007,6 +1007,53 @@ TEST_CASE("the lock on wrong tokens remembers a bounded number of senders", "[mc
 	httpd::mcp::forgetAccessForTest();
 }
 
+TEST_CASE("a sender held back is named once per hold by its address alone, and the box names a bounded number an hour",
+          "[mcp][tokens]")
+{
+	httpd::mcp::forgetAccessForTest();
+	httpd::mcp::setTokenClocksForTest(1000);
+	mcpfake::StderrLines said;
+	REQUIRE(said.ok());
+
+	const std::string peer = "192.0.2.10";
+	for (unsigned i = 1; i < httpd::mcp::kFreeWrongTokens; ++i)
+		httpd::mcp::noteWrongToken(peer);
+	CHECK(said.count("holds back") == 0u);
+	httpd::mcp::noteWrongToken(peer);
+	CHECK(said.count("httpd: /mcp holds back 192.0.2.10 for 60 s") == 1u);
+	// a wrong token that makes the hold longer begins none
+	httpd::mcp::setTokenClocksForTest(1030);
+	httpd::mcp::noteWrongToken(peer);
+	CHECK(said.count("holds back 192.0.2.10 for") == 1u);
+	// one after the hold is over begins another
+	httpd::mcp::setTokenClocksForTest(1030 + httpd::mcp::kWrongTokenHold);
+	httpd::mcp::noteWrongToken(peer);
+	CHECK(said.count("holds back 192.0.2.10 for") == 2u);
+
+	// senders that keep changing their address are named up to the ceiling, and then once together
+	for (unsigned s = 0; s < 2 * httpd::mcp::kMaxHoldLines; ++s)
+	{
+		char other[32];
+		std::snprintf(other, sizeof(other), "198.51.100.%u", s + 1);
+		for (unsigned i = 0; i < httpd::mcp::kFreeWrongTokens; ++i)
+			httpd::mcp::noteWrongToken(other);
+		CHECK(httpd::mcp::senderHeldBack(other, NULL));
+	}
+	CHECK(said.count("holds back 198.51.100.") == httpd::mcp::kMaxHoldLines - 2);
+	CHECK(said.count("holds back more senders than it names in an hour") == 1u);
+
+	// once the hour since the first of them is over, the next is named again
+	httpd::mcp::setTokenClocksForTest(1000 + httpd::mcp::kHoldLineWindow);
+	for (unsigned i = 0; i < httpd::mcp::kFreeWrongTokens; ++i)
+		httpd::mcp::noteWrongToken("203.0.113.5");
+	CHECK(said.count("holds back 203.0.113.5 for") == 1u);
+	CHECK(said.count("holds back more senders") == 1u);
+
+	// what a line says is the address and the hold, and nothing a sender sent
+	CHECK(said.count("holds back") == said.count("holds back", "s: too many tokens from there did not count") + 1u);
+	httpd::mcp::forgetAccessForTest();
+}
+
 TEST_CASE("the access of AI clients is off at first and on only while both switches are", "[mcp][switches]")
 {
 	AccessBox box;

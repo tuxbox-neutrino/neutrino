@@ -189,11 +189,19 @@ coreapi::Result<Caller> verifyHomeToken(const std::string &bearer, Origin origin
    kMaxWrongTokenSenders at most are remembered: a new one makes room by forgetting the quiet
    ones and then the one quiet longest, so no number of senders grows the table. Timed on a
    monotonic clock: the box sets its wall clock after it has started, and that jump must
-   neither let a sender go nor hold one longer. */
+   neither let a sender go nor hold one longer.
+
+   A hold that begins is said on the standard error, with the sender's address and nothing it
+   sent, once per hold and for no more than kMaxHoldLines senders in kHoldLineWindow seconds on
+   the whole box, the window counted from the first of them; one line more then says the rest
+   go unnamed, so a sender that keeps changing its address cannot fill the log. No refusal of a
+   token is said on its own. */
 const unsigned kFreeWrongTokens      = 10;
 const unsigned kWrongTokenHold       = 60;
 const unsigned kWrongTokenForget     = 600;
 const size_t   kMaxWrongTokenSenders = 256;
+const unsigned kMaxHoldLines         = 16;
+const unsigned kHoldLineWindow       = 3600;
 
 // Whether peer is held back now; retry_after, where not NULL, gets the seconds left, 0 when not.
 bool senderHeldBack(const std::string &peer, unsigned *retry_after);

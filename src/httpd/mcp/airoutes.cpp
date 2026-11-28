@@ -32,6 +32,7 @@
 #include "coreapi/base/result.h"
 
 #include <cstddef>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -61,6 +62,40 @@ const char kNotWritten[] = "the access file could not be written";
 // What a guide gives where the request named no address of the box, and where the token goes.
 const char kBoxPlaceholder[] = "http://BOX-ADDRESS";
 const char kTokenPlaceholder[] = "YOUR-TOKEN";
+
+/* THE LOG. Each change of the access says on the standard error what it changed, who made it
+   and from which address: the client by its id, its name and its scopes, never by its token or
+   anything that finds the token again. Who is a session of the box's account, or a token of the
+   API, which a line has nothing to name by; never the session or the token itself. */
+std::string wordsJoined(const std::vector<std::string> &words)
+{
+	std::string out;
+	for (size_t i = 0; i < words.size(); ++i)
+		out += (i == 0 ? "" : " ") + words[i];
+	return out.empty() ? std::string("none") : out;
+}
+
+std::string clientSaid(const Client &c)
+{
+	return c.id + " \"" + c.name + "\" with the scopes " + wordsJoined(scopeWords(c.scopes));
+}
+
+void sayChange(const Request &r, const std::string &what, bool written)
+{
+	const char *const who = r.admittingSession().empty() ? "a token of the API" : "a session";
+	std::fprintf(stderr, "httpd: %s by %s from %s%s\n", what.c_str(), who, r.peer().c_str(),
+	             written ? "" : ", in effect until a restart: the access file could not be written");
+}
+
+const Client *clientById(const std::vector<Client> &all, const std::string &id)
+{
+	for (size_t i = 0; i < all.size(); ++i)
+	{
+		if (all[i].id == id)
+			return &all[i];
+	}
+	return NULL;
+}
 
 void writeWords(Json &j, const std::vector<std::string> &words)
 {
@@ -198,7 +233,13 @@ Response settingsWrite(const Request &r)
 	change.enabled = r.asBool("enabled");
 	change.set_allow_lan = r.has("allow_lan");
 	change.allow_lan = r.asBool("allow_lan");
+	const AccessSwitches was = accessSwitches();
 	const coreapi::Result<AccessSwitches> now = changeAccessSwitches(change);
+	const AccessSwitches in_effect = accessSwitches();
+	if (in_effect.enabled != was.enabled || in_effect.allow_lan != was.allow_lan)
+		sayChange(r, std::string("the access of AI clients switched to enabled ") +
+		          (in_effect.enabled ? "true" : "false") + ", allow_lan " + (in_effect.allow_lan ? "true" : "false"),
+		          now.ok());
 	if (!now.ok())
 		return problemFor(now.error());
 
@@ -407,6 +448,7 @@ Response clientCreate(const Request &r)
 	if (!made.ok())
 		return problemFor(made.error());
 	const Client &c = made.value().client;
+	sayChange(r, "AI client " + clientSaid(c) + " made, offered " + wordsJoined(groupKeys(c.groups)), true);
 
 	Response out = createdJson();
 	Json j(out.body, 384);
@@ -431,7 +473,11 @@ Response clientCreate(const Request &r)
 
 Response clientRevoke(const Request &r)
 {
+	const std::vector<Client> before = listClients();
+	const Client *was = clientById(before, r.asString("id"));
 	const coreapi::Result<void> done = revokeClient(r.asString("id"));
+	if (was != NULL && clientById(listClients(), was->id) == NULL)
+		sayChange(r, "AI client " + clientSaid(*was) + " revoked", done.ok());
 	if (!done.ok())
 		return problemFor(done.error());
 	return noContent();
@@ -445,7 +491,14 @@ Response clientRegroup(const Request &r)
 	if (!readOfferedGroups(r.asString("groups"), &groups))
 		return problemResponse(StatusBadRequest, coreapi::ErrorCode::UnknownGroup, kGroupRefused);
 
+	const std::vector<Client> before = listClients();
+	const Client *was = clientById(before, r.asString("id"));
 	const coreapi::Result<Client> now = setClientGroups(r.asString("id"), groups);
+	const std::vector<Client> after = listClients();
+	const Client *is = (was != NULL) ? clientById(after, was->id) : NULL;
+	if (is != NULL && is->groups != was->groups)
+		sayChange(r, "AI client " + clientSaid(*is) + " offered " + wordsJoined(groupKeys(is->groups)) +
+		          " in place of " + wordsJoined(groupKeys(was->groups)), now.ok());
 	if (!now.ok())
 		return problemFor(now.error());
 	Response out = okJson();

@@ -31,6 +31,7 @@
 #include "httpd/webconfig.h"
 #include "httpd/mcp/contract.h"
 #include "httpd/mcp/endpoint.h"
+#include "httpd/mcp/mcpfakes.h"
 #include "httpd/mcp/tokens.h"
 #include "httpd/mcp/toolgroups.h"
 #include "httpd/mcp/toolguard.h"
@@ -825,6 +826,54 @@ TEST_CASE("what takes access away is out of effect at once, also where the file 
 		CHECK(groupsOf(b_token) == httpd::mcp::kDefaultGroups);
 		CHECK(httpd::mcp::accessSwitches().enabled);
 	}
+}
+
+TEST_CASE("each change of the access is said with what it changed, by whom and from where, and no line carries a token",
+          "[mcp][airoutes]")
+{
+	AiBox box;
+	mcpfake::StderrLines said;
+	REQUIRE(said.ok());
+
+	const Answer a = made("{\"name\":\"Kitchen display\",\"scopes\":\"read write\"}");
+	const std::string id = a.doc["id"].asString();
+	const std::string token = a.doc["token"].asString();
+	const std::string digest = digestInFile(box.path, id);
+	const std::string client = "httpd: AI client " + id + " \"Kitchen display\" with the scopes read write";
+	CHECK(said.count(client.c_str(), " made, offered programme status", "by a token of the API from 198.51.100.7") == 1u);
+
+	REQUIRE(ask(httpd::Patch, "/api/v1/ai/clients/" + id, "{\"groups\":\"timers\"}").code == 200);
+	CHECK(said.count(client.c_str(), " offered timers in place of programme status", "from 198.51.100.7") == 1u);
+	// groups as they were change nothing, and nothing is said
+	REQUIRE(ask(httpd::Patch, "/api/v1/ai/clients/" + id, "{\"groups\":\"timers\"}").code == 200);
+	CHECK(said.count(client.c_str(), " in place of ") == 1u);
+
+	REQUIRE(ask(httpd::Put, "/api/v1/ai/settings", "{\"enabled\":true}").code == 200);
+	CHECK(said.count("httpd: the access of AI clients switched to enabled true, allow_lan true",
+	                 "by a token of the API from 198.51.100.7") == 1u);
+	REQUIRE(ask(httpd::Put, "/api/v1/ai/settings", "{\"enabled\":true}").code == 200);
+	CHECK(said.count("the access of AI clients switched") == 1u);
+
+	REQUIRE(ask(httpd::Delete, "/api/v1/ai/clients/" + id).code == 204);
+	CHECK(said.count(client.c_str(), " revoked by a token of the API from 198.51.100.7") == 1u);
+	CHECK(said.count(" revoked", "until a restart") == 0u);
+
+	// a revocation the file refuses is in effect all the same, and said as such
+	const Answer b = made("{\"name\":\"Home Assistant\",\"scopes\":\"read\"}");
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailDup);
+	CHECK(ask(httpd::Delete, "/api/v1/ai/clients/" + b.doc["id"].asString()).code == 500);
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailNone);
+	CHECK(said.count(("httpd: AI client " + b.doc["id"].asString()).c_str(), " revoked",
+	                 "in effect until a restart: the access file could not be written") == 1u);
+	// and one that found no client says nothing
+	CHECK(ask(httpd::Delete, std::string("/api/v1/ai/clients/") + kNobody).code == 404);
+	CHECK(said.count(kNobody) == 0u);
+
+	// never a token, nor what finds one again
+	const std::string all = said.text();
+	CHECK(all.find(token) == std::string::npos);
+	CHECK(all.find(b.doc["token"].asString()) == std::string::npos);
+	CHECK(all.find(digest) == std::string::npos);
 }
 
 TEST_CASE("the group list names the groups this build offers tools in, with what each costs a model", "[mcp][airoutes]")

@@ -2,6 +2,7 @@
  * test_mcp_tools.cpp - tests for calling tools through the MCP endpoint
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (log cases)
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -288,6 +289,42 @@ TEST_CASE("a call that runs too long is answered before it ends", "[mcp]")
 	// Answered at the 100 ms deadline, well inside the tool's own 600 ms.
 	REQUIRE(elapsed.count() < 400);
 	REQUIRE(mcpfake::waitForCalls());
+}
+
+TEST_CASE("a call of a tool that changes something is said with the client and the tool, never its arguments",
+          "[mcp]")
+{
+	mcpfake::Wired wired;
+	mcpfake::StderrLines said;
+	REQUIRE(said.ok());
+
+	REQUIRE(callModern("echo", "{\"note\":\"kept out of the log\"}").code == 200);
+	CHECK(said.count("/mcp: client") == 0u);
+
+	REQUIRE(callModern("standby", "{\"note\":\"kept out of the log\"}", "tok-write").code == 200);
+	CHECK(said.count("httpd: /mcp: client client-main called standby") == 1u);
+	REQUIRE(callModern("reboot_like", "{\"note\":\"kept out of the log\"}", "tok-system").code == 200);
+	CHECK(said.count("httpd: /mcp: client client-main called reboot_like") == 1u);
+	// refused before it ran, it is not said
+	REQUIRE(callModern("reboot_like", "{}", "tok-write").code == 403);
+	CHECK(said.count("called reboot_like") == 1u);
+	CHECK(said.text().find("kept out of the log") == std::string::npos);
+	REQUIRE(mcpfake::waitForCalls());
+}
+
+TEST_CASE("a tool given up on after its time is said, and runs on alone", "[mcp]")
+{
+	mcpfake::Wired wired;
+	mcpfake::StderrLines said;
+	REQUIRE(said.ok());
+	httpd::mcp::Limits l = httpd::mcp::limits();
+	l.call_timeout_ms = 50;
+	httpd::mcp::setLimits(l);
+	mcpfake::slowMs() = 300;
+	REQUIRE(isError(parsed(callModern("slow", "").body)));
+	CHECK(said.count("httpd: /mcp gave up on the tool slow of client client-main after 50 ms") == 1u);
+	REQUIRE(mcpfake::waitForCalls());
+	CHECK(said.count("gave up") == 1u);
 }
 
 TEST_CASE("while earlier calls still run a new one is turned away", "[mcp]")

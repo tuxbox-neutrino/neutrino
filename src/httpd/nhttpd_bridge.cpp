@@ -571,6 +571,7 @@ const httpd::carry::Carrier kMcpCallCarrier = { NULL, &carryMcpCall, NULL, NULL 
 /* What a start of the server does for /mcp: the carrier of its calls, then
    the wiring, the box's tools and the verifier of the tokens of the home
    network, but only where the tool table is one the endpoint can answer from.
+   A wiring is said on the standard error with how many tools it offers.
    Unwired, /mcp answers every request with 404. */
 void startMcp()
 {
@@ -584,7 +585,10 @@ void startMcp()
 			return;
 		}
 		const httpd::mcp::Wiring w = { &httpd::mcp::boxTools(), &httpd::mcp::verifyHomeToken };
-		httpd::mcp::install(w);
+		// once the program ends nothing is wired again, and nothing is said
+		if (httpd::mcp::install(w))
+			std::fprintf(stderr, "httpd: /mcp wired with %u tools\n",
+			             (unsigned) httpd::mcp::boxTools().list().size());
 	}
 	catch (...)
 	{

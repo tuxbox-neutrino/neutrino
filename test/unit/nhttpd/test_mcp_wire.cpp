@@ -1609,9 +1609,12 @@ TEST_CASE("a start of the web server after the drain at the end of the program l
 	{
 		~Reopen() { httpd::mcp::reopenCallsForTest(); }
 	} reopen;
+	mcpfake::StderrLines said;
+	REQUIRE(said.ok());
 	{
 		WireServer serving;
 		REQUIRE(httpd::mcp::installed(NULL));
+		CHECK(said.count("httpd: /mcp wired with ", " tools") == 1u);
 		REQUIRE(httpd::mcp::drain(1000));
 		CHECK_FALSE(httpd::mcp::installed(NULL));
 		const Reply r = ask(serving.port, post(modern("tools/list", access.token), listing()));
@@ -1621,6 +1624,7 @@ TEST_CASE("a start of the web server after the drain at the end of the program l
 	// the stop and the start the server takes, as a change of its settings does while the program ends
 	WireServer again;
 	CHECK_FALSE(httpd::mcp::installed(NULL));
+	CHECK(said.count("httpd: /mcp wired with ") == 1u);
 	const Reply r = ask(again.port, post(modern("tools/list", access.token), listing()));
 	CHECK(r.code == 404);
 	CHECK(problemOf(r.body) == "no-such-route");

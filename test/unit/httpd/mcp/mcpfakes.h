@@ -39,6 +39,8 @@
 #include <OpenThreads/Mutex>
 #include <OpenThreads/ScopedLock>
 
+#include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -441,6 +443,85 @@ inline httpd::mcp::JsonValue calledTool(const std::string &name, const std::stri
 	return parsed(roundTrip(modernHead("tools/call", name),
 	                        modernBody("1", "tools/call", "\"name\":\"" + name + "\",\"arguments\":" + arguments)).body);
 }
+
+/* What the process writes to its standard error while one of these lives, for the cases about
+   the lines the access writes there. Other threads may write there meanwhile, so a case counts
+   the lines that hold what it looks for and not all of them. */
+class StderrLines
+{
+	public:
+		StderrLines() : saved_(-1), fd_(-1)
+		{
+			char path[] = "/tmp/test_mcp_stderr_XXXXXX";
+			fd_ = ::mkstemp(path);
+			if (fd_ < 0)
+				return;
+			::unlink(path);
+			std::fflush(stderr);
+			saved_ = ::dup(STDERR_FILENO);
+			if (saved_ >= 0)
+				::dup2(fd_, STDERR_FILENO);
+		}
+
+		~StderrLines()
+		{
+			if (saved_ >= 0)
+			{
+				std::fflush(stderr);
+				::dup2(saved_, STDERR_FILENO);
+				::close(saved_);
+			}
+			if (fd_ >= 0)
+				::close(fd_);
+		}
+
+		bool ok() const { return fd_ >= 0 && saved_ >= 0; }
+
+		std::string text() const
+		{
+			std::fflush(stderr);
+			std::string out;
+			char buf[4096];
+			off_t at = 0;
+			for (;;)
+			{
+				const ssize_t n = (fd_ >= 0) ? ::pread(fd_, buf, sizeof(buf), at) : -1;
+				if (n <= 0)
+					break;
+				out.append(buf, (size_t) n);
+				at += n;
+			}
+			return out;
+		}
+
+		// The lines that hold every one of the texts given, NULL ending the list.
+		size_t count(const char *first, const char *second = NULL, const char *third = NULL) const
+		{
+			const std::string all = text();
+			size_t n = 0;
+			size_t at = 0;
+			while (at < all.size())
+			{
+				size_t end = all.find('\n', at);
+				if (end == std::string::npos)
+					end = all.size();
+				const std::string line = all.substr(at, end - at);
+				at = end + 1;
+				if (line.find(first) != std::string::npos &&
+				    (second == NULL || line.find(second) != std::string::npos) &&
+				    (third == NULL || line.find(third) != std::string::npos))
+					++n;
+			}
+			return n;
+		}
+
+	private:
+		int saved_;
+		int fd_;
+
+		StderrLines(const StderrLines &);
+		StderrLines &operator=(const StderrLines &);
+};
 
 } // namespace mcpfake
 
