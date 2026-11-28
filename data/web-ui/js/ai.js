@@ -66,6 +66,7 @@ var aiSettings = null;	// the settings in effect, as last read or written
 var aiGroups = null;	// the groups the box offers, once read
 var aiClients = null;	// the connections as last read: never a token
 var aiClientsRead = 0;	// counts the reads of the list, so only the newest is drawn
+var aiSwitching = false;	// a write of the switch is under way
 
 // ---- words ----------------------------------------------------------------
 
@@ -181,14 +182,22 @@ function aiShowAccess() {
 /* Switched on, both switches go on, so the switch means what it says; switched
    off, only enabled goes off. A refusal says why, and the switch shows what is
    in effect then, read again. Switched off where the file could not be
-   written, the access is off all the same: the note offers to write it again. */
-async function aiSwitch(ev) {
+   written, the access is off all the same: the note offers to write it again
+   (again, the button that does). One write at a time: the switch is a field
+   and is disabled meanwhile, the button says it is unavailable, and a press
+   while a write is under way does nothing. */
+async function aiSwitch(ev, again) {
+	if (aiSwitching)
+		return;
+	aiSwitching = true;
 	var input = document.getElementById('aiEnabled');
 	var want = ev ? input.checked : false;
 	// the button that writes it again goes with its note: the switch takes the focus
 	var focused = document.activeElement === input || !ev;
 	var note = document.getElementById('aiSwitchSaid');
 	input.disabled = true;
+	if (again)
+		again.setAttribute('aria-disabled', 'true');
 	try {
 		var answer = await webuiV1('PUT', '/ai/settings', {body: want ? {enabled: true, allow_lan: true} : {enabled: false}});
 		if (answer && answer.ai)
@@ -200,11 +209,14 @@ async function aiSwitch(ev) {
 			aiSay(note, aiWords(e, want ? null : 'off'));
 			if (!want && e.status === 500 && aiStillInEffect(e))
 				note.appendChild(webuiEl('button', {type: 'button', className: 'webui-btn',
-					on: {click: function() { aiSwitch(null); }}}, webuiL('ai.write_again', 'Write it again')));
+					on: {click: function(e) { aiSwitch(null, e.currentTarget); }}}, webuiL('ai.write_again', 'Write it again')));
 		}
 		await aiReadSettings(true);
 	} finally {
+		aiSwitching = false;
 		input.disabled = false;
+		if (again)
+			again.removeAttribute('aria-disabled');
 		if (aiSettings)
 			aiShowAccess();
 		if (focused)
@@ -373,6 +385,20 @@ async function aiReadClients(quiet) {
 	}
 }
 
+/* The Groups button of the row of a connection, which a list drawn anew may have
+   replaced: the row is found by comparing its id, and where it went, the focus
+   goes where aiFocusAfter puts it */
+function aiFocusRow(id) {
+	var row = Array.prototype.filter.call(document.querySelectorAll('#aiClients > li'), function(li) {
+		return li.dataset.id === id;
+	})[0];
+	var btn = row ? row.querySelector('[data-act="groups"]') : null;
+	if (btn)
+		btn.focus();
+	else
+		aiFocusAfter();
+}
+
 // Where the focus goes when what had it went with the list drawn anew
 function aiFocusAfter() {
 	var at = document.activeElement;
@@ -472,7 +498,9 @@ async function aiNew() {
    copies it. It is held by this dialog alone: its field is emptied and the
    reference let go when the dialog closes, and the dialog leaves the page.
    A click beside the dialog leaves it open, as the token cannot be shown
-   again; Escape, its close button and Done close it. */
+   again; Escape, its close button and Done close it. Opened from the list's
+   empty state, the button it came from is gone with the list's first row, and
+   the focus goes on from there (aiFocusAfter). */
 function aiShowToken(made) {
 	var token = made.token;
 	made.token = '';
@@ -505,6 +533,7 @@ function aiShowToken(made) {
 		onClose: function() {
 			field.value = '';
 			token = '';
+			aiFocusAfter();
 		}
 	});
 }
@@ -542,9 +571,13 @@ function aiRegroup(id) {
 						busy = false;
 						sheet.close('saved');
 						aiWritten('clients');
-						if (now && now.id)
+						if (now && now.id) {
+							// newer than any read of the list still on its way, which is not drawn over it
+							++aiClientsRead;
 							aiClients = (aiClients || []).map(function(x) { return x.id === now.id ? now : x; });
+						}
 						aiShowClients();
+						aiFocusRow(c.id);
 						webuiShowToast(webuiL('ai.groups_saved', 'Groups of %s saved').replace('%s', c.name));
 					} catch (e) {
 						busy = false;
@@ -584,8 +617,12 @@ function aiRevoke(id) {
 				if (e.cancelled)
 					throw e;
 				if (aiStillInEffect(e) || e.code === 'no-such-name') {
+					// the token counts no longer, or the connection was gone: its row goes at once
+					aiClients = (aiClients || []).filter(function(x) { return x.id !== c.id; });
+					aiShowClients();
 					aiSay(document.getElementById('aiClientsSaid'), aiWords(e, e.code === 'no-such-name' ? null : 'revoke'));
-					aiReadClients(true).then(aiFocusAfter);
+					setTimeout(aiFocusAfter, 0);
+					aiReadClients(true);
 					return;
 				}
 				var words = aiWords(e);

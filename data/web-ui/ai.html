@@ -114,6 +114,12 @@
 		margin: 0.5rem 0 0;
 	}
 
+	/* a button whose write is under way: it takes no press until it is done */
+	.webui-ai-said .webui-btn[aria-disabled="true"] {
+		opacity: 0.6;
+		cursor: not-allowed;
+	}
+
 	/* the connections */
 	.webui-ai-clients {
 		list-style: none;
