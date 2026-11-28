@@ -3,11 +3,17 @@
 #  1. ExitRun() drains them right after it has taken up a waiting setting and
 #     before the first thing it takes down (OnShutDown): a tool still running
 #     reaches what is taken down after it;
-#  2. a stop of the web server (CApiBridge::stopStreams) unwires /mcp and
+#  2. so do the other ways the program ends, each before the first thing it
+#     takes down: the handler of SIGTERM and SIGINT before OnShutDown, with a
+#     bound that takes no lock (defaultLimits and never limits, which locks:
+#     the handler runs on whichever thread the signal interrupted), the flash
+#     as the first thing stopDaemonsForFlash does, and the restart once it is
+#     sure to happen (a recording refuses it) and before it stops anything;
+#  3. a stop of the web server (CApiBridge::stopStreams) unwires /mcp and
 #     closes its calls before it stops the carried answers and the event
 #     streams, and waits for all of them together last;
-#  3. both stand under ENABLE_MCP, so a build without the endpoint carries
-#     none of it.
+#  4. all of it stands under ENABLE_MCP, so a build without the endpoint
+#     carries none of it.
 # The program cannot be linked into the test binary, so it is checked as text,
 # in every build.
 set -e
@@ -37,6 +43,10 @@ awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/$B" | awk -f "$HERE/bla
 
 body() {
 	awk -v start="$2" 'index($0, start) == 1 && $0 !~ /;[[:blank:]]*$/ { f = 1 } f { print } f && /^}/ { exit }' "$1"
+}
+# The lines from the first carrying one text to the first after it carrying another.
+region() {
+	awk -v from="$2" -v to="$3" 'index($0, from) > 0 { f = 1 } f { print } f && index($0, to) > 0 { exit }' "$1"
 }
 first() {
 	grep -n -F -- "$2" "$1" | head -1 | cut -d: -f1
@@ -72,6 +82,13 @@ guarded() {
 		END { if (!found) print "no" }
 	' "$1"
 }
+# The lines strictly between the first carrying one text and the first carrying another
+# that are more than blank, a brace or a preprocessor line.
+between() {
+	a=`first "$1" "$2"`
+	b=`first "$1" "$3"`
+	sed -n "$((a + 1)),$((b - 1))p" "$1" | grep -v -E '^[[:blank:]]*([#{].*)?$' || true
+}
 
 # 1. ExitRun: taken up, drained, then taken down.
 drain='httpd::mcp::drain(httpd::mcp::limits().call_timeout_ms)'
@@ -90,10 +107,47 @@ else
 		fail=1
 	fi
 fi
-[ "`guarded "$tmp/neutrino" "$drain"`" = yes ] ||
-	{ echo "$F: the drain of the calls of AI clients does not stand under ENABLE_MCP" >&2; fail=1; }
+[ "`guarded "$tmp/exitrun" "$drain"`" = yes ] ||
+	{ echo "$F: ExitRun drains the calls of AI clients outside ENABLE_MCP" >&2; fail=1; }
 
-# 2. stopStreams: unwired and closed, then stopped, then waited for.
+# 2a. The handler of SIGTERM and SIGINT: drained once the teardown is its own, before OnShutDown,
+# with a bound that takes no lock.
+sigdrain='httpd::mcp::drain(httpd::mcp::defaultLimits().call_timeout_ms)'
+body "$tmp/neutrino" 'void sighandler (' > "$tmp/signal"
+inOrder "$tmp/signal" 'shutdown_in_progress = 1;' "$sigdrain" 'OnShutDown();' ||
+	{ echo "$F: sighandler does not drain the calls of AI clients, with defaultLimits(), before OnShutDown()" >&2; fail=1; }
+[ "`guarded "$tmp/signal" "$sigdrain"`" = yes ] ||
+	{ echo "$F: sighandler drains the calls of AI clients outside ENABLE_MCP" >&2; fail=1; }
+if grep -q -F 'httpd::mcp::limits()' "$tmp/signal"; then
+	echo "$F: sighandler reads httpd::mcp::limits(), which takes a lock the interrupted thread may hold" >&2
+	fail=1
+fi
+
+# 2b. The flash: drained as the first thing stopDaemonsForFlash does.
+body "$tmp/neutrino" 'void CNeutrinoApp::stopDaemonsForFlash(' > "$tmp/flash"
+if ! inOrder "$tmp/flash" 'stopDaemonsForFlash(' "$drain" 'stop_daemons(false, true);'; then
+	echo "$F: stopDaemonsForFlash does not drain the calls of AI clients before stop_daemons()" >&2
+	fail=1
+else
+	ahead=`between "$tmp/flash" 'stopDaemonsForFlash(' "$drain"`
+	if [ -n "$ahead" ]; then
+		echo "$F: stopDaemonsForFlash runs something before the drain of the calls:" >&2
+		printf '%s\n' "$ahead" | sed 's/^/  /' >&2
+		fail=1
+	fi
+fi
+[ "`guarded "$tmp/flash" "$drain"`" = yes ] ||
+	{ echo "$F: stopDaemonsForFlash drains the calls of AI clients outside ENABLE_MCP" >&2; fail=1; }
+
+# 2c. The restart: drained once no recording refuses it, before it stops anything.
+region "$tmp/neutrino" 'OnBeforeRestart();' 'execvp(global_argv[0], global_argv);' > "$tmp/restart"
+inOrder "$tmp/restart" 'if (recordingstatus)' "$drain" 'StopLCD4l();' 'StopSubtitles();' 'stopPlayBack();' \
+	'carryWaitingSettings();' 'stop_daemons(true);' ||
+	{ echo "$F: the restart does not drain the calls of AI clients after the recording check and before it stops anything" >&2; fail=1; }
+[ "`guarded "$tmp/restart" "$drain"`" = yes ] ||
+	{ echo "$F: the restart drains the calls of AI clients outside ENABLE_MCP" >&2; fail=1; }
+
+# 3. stopStreams: unwired and closed, then stopped, then waited for.
 body "$tmp/bridge" 'void CApiBridge::stopStreams(' > "$tmp/stop"
 inOrder "$tmp/stop" 'httpd::mcp::uninstall();' 'httpd::mcp::closeCalls(true);' \
 	'httpd::carry::beginStop();' 'httpd::events::stop();' \
@@ -102,5 +156,5 @@ inOrder "$tmp/stop" 'httpd::mcp::uninstall();' 'httpd::mcp::closeCalls(true);' \
 [ "`guarded "$tmp/stop" 'httpd::mcp::uninstall();'`" = yes ] ||
 	{ echo "$B: stopStreams unwires /mcp outside ENABLE_MCP" >&2; fail=1; }
 
-[ $fail -eq 0 ] && echo "check-mcp-stop-order.sh: the calls of AI clients are closed first at a stop and drained before the first teardown at the end"
+[ $fail -eq 0 ] && echo "check-mcp-stop-order.sh: the calls of AI clients are closed first at a stop and drained before the first teardown on every way the program ends"
 exit $fail

@@ -1542,6 +1542,32 @@ TEST_CASE("after a restart of the web server /mcp is wired to the box's tools ag
 	}
 }
 
+TEST_CASE("a start of the web server after the drain at the end of the program leaves /mcp shut",
+          "[mcp][mcp-wire][mcp-drain]")
+{
+	HomeAccess access(httpd::mcp::ScopeRead);
+	// on a box the end is for good; the cases after this one need /mcp back
+	struct Reopen
+	{
+		~Reopen() { httpd::mcp::reopenCallsForTest(); }
+	} reopen;
+	{
+		WireServer serving;
+		REQUIRE(httpd::mcp::installed(NULL));
+		REQUIRE(httpd::mcp::drain(1000));
+		CHECK_FALSE(httpd::mcp::installed(NULL));
+		const Reply r = ask(serving.port, post(modern("tools/list", access.token), listing()));
+		CHECK(r.code == 404);
+		CHECK(problemOf(r.body) == "no-such-route");
+	}
+	// the stop and the start the server takes, as a change of its settings does while the program ends
+	WireServer again;
+	CHECK_FALSE(httpd::mcp::installed(NULL));
+	const Reply r = ask(again.port, post(modern("tools/list", access.token), listing()));
+	CHECK(r.code == 404);
+	CHECK(problemOf(r.body) == "no-such-route");
+}
+
 TEST_CASE("nothing but the token of an AI client lets a request into /mcp, and only a wrong one counts",
           "[mcp][mcp-wire]")
 {

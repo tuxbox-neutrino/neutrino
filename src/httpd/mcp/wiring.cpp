@@ -2,6 +2,7 @@
  * wiring.cpp - what the MCP endpoint is connected to
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (drain for good, without a lock)
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -27,7 +28,7 @@
 
 #include <cstddef>
 
-#include <unistd.h>
+#include <time.h>
 
 namespace httpd
 {
@@ -55,12 +56,24 @@ void set(const Wiring &w)
 	current() = w;
 }
 
+/* Milliseconds on the monotonic clock, wide enough for a box that has run for months;
+   clock_gettime may be called by a signal handler. */
+long long msNow()
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (long long) t.tv_sec * 1000LL + t.tv_nsec / 1000000L;
+}
+
 } // namespace
 
-void install(const Wiring &w)
+bool install(const Wiring &w)
 {
+	if (callsEnded())
+		return false;
 	set(w);
 	closeCalls(false);
+	return true;
 }
 
 void uninstall()
@@ -71,6 +84,9 @@ void uninstall()
 
 bool installed(Wiring *out)
 {
+	// The end is marked without this lock, so it is read first and on its own.
+	if (callsEnded())
+		return false;
 	OpenThreads::ScopedLock<OpenThreads::Mutex> held(wiringLock());
 	const Wiring &w = current();
 	if (w.tools == NULL || w.verify == NULL)
@@ -80,13 +96,27 @@ bool installed(Wiring *out)
 	return true;
 }
 
+/* The end marked in the call runner is what unwires: installed() reads it before the wiring,
+   so nothing here needs the lock the wiring is kept under. */
 bool drain(unsigned bound_ms)
 {
-	uninstall();
-	closeCalls(true);
-	for (unsigned waited = 0; runningCalls() > 0 && waited < bound_ms; waited += 10)
-		usleep(10000);
+	endCalls();
+	const long long start = msNow();
+	while (runningCalls() > 0 && msNow() - start < (long long) bound_ms)
+	{
+		// nanosleep and not usleep: a signal handler may be the caller
+		const struct timespec nap = { 0, 10 * 1000000L };
+		nanosleep(&nap, NULL);
+	}
 	return runningCalls() == 0;
+}
+
+void holdWiringLockForTest(bool hold)
+{
+	if (hold)
+		wiringLock().lock();
+	else
+		wiringLock().unlock();
 }
 
 } // namespace mcp

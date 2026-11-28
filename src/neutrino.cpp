@@ -6836,6 +6836,13 @@ int CNeutrinoApp::exec(CMenuTarget* parent, const std::string & actionKey)
 			CHint * hint = new CHint(LOCALE_SERVICEMENU_RESTART_HINT);
 			hint->paint();
 
+#ifdef ENABLE_MCP
+			/* The restart takes down what a tool an AI client called reaches, as
+			   ExitRun does, and the process image goes with it: drained first,
+			   as there. */
+			if (!httpd::mcp::drain(httpd::mcp::limits().call_timeout_ms))
+				printf("[neutrino] calls of AI clients still running at restart\n");
+#endif
 #ifdef ENABLE_LCD4LINUX
 			CLCD4l::getInstance()->StopLCD4l();
 #endif
@@ -6927,6 +6934,13 @@ bool CNeutrinoApp::changeNotify(const neutrino_locale_t OptionName, void * /*dat
 
 void CNeutrinoApp::stopDaemonsForFlash()
 {
+#ifdef ENABLE_MCP
+	/* The flash takes the daemons down and the box does not come back to them:
+	   what a tool an AI client called still reaches is drained first, as in
+	   ExitRun. */
+	if (!httpd::mcp::drain(httpd::mcp::limits().call_timeout_ms))
+		printf("[neutrino] calls of AI clients still running before the flash\n");
+#endif
 	stop_daemons(false, true);
 }
 
@@ -7072,6 +7086,14 @@ void sighandler (int signum)
 		}
 		shutdown_in_progress = 1;
 		CVFD::getInstance()->ShowText("Exiting ...");
+#ifdef ENABLE_MCP
+		/* Drained before the first thing taken down, as in ExitRun. This runs on
+		   whichever thread the signal interrupted, so the drain asks for no lock,
+		   and its bound comes from defaultLimits(): limits() takes a lock, and
+		   nothing on a box sets other limits. */
+		if (!httpd::mcp::drain(httpd::mcp::defaultLimits().call_timeout_ms))
+			printf("[neutrino] calls of AI clients still running at shutdown\n");
+#endif
 		CNeutrinoApp::getInstance()->OnShutDown();
 		CProgressBarCache::pbcClear();
 		delete cHddStat::getInstance();

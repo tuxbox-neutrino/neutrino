@@ -2,6 +2,7 @@
  * callrunner.h - tool calls with a deadline
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (calls ended for good)
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -66,7 +67,23 @@ bool startCall(ToolSource *tools, const Caller &c, const std::string &name, cons
 // While closed every new call is Busy; running ones go on.
 void closeCalls(bool close);
 
+/* Closed for good, as the program ends: every new call is Busy from here on, and
+   closeCalls(false) opens nothing again. Asks for no lock, so the handler of a signal may
+   call it whatever lock the thread it interrupted holds. A call let in at this very moment
+   is counted by runningCalls all the same. */
+void endCalls();
+
+// Whether endCalls has run.
+bool callsEnded();
+
+// The calls running, abandoned ones included; read without a lock, for the same reason.
 size_t runningCalls();
+
+// Takes endCalls and closeCalls back, for the cases after a drain.
+void reopenCallsForTest();
+
+// Takes the lock calls are counted under, or lets it go, as the thread a signal interrupts may hold it.
+void holdCallLockForTest(bool hold);
 
 } // namespace mcp
 } // namespace httpd

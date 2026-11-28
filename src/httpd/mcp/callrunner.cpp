@@ -2,6 +2,7 @@
  * callrunner.cpp - tool calls with a deadline
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (calls ended for good)
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -23,6 +24,7 @@
 #include <OpenThreads/Mutex>
 #include <OpenThreads/ScopedLock>
 
+#include <atomic>
 #include <cerrno>
 #include <new>
 
@@ -43,9 +45,11 @@ OpenThreads::Mutex &countLock()
 	return m;
 }
 
-size_t &running()
+/* Changed under countLock and read without it: the drain at the end of the program reads it
+   on whatever thread a signal interrupted, and that thread may hold the lock. */
+std::atomic<size_t> &running()
 {
-	static size_t n = 0;
+	static std::atomic<size_t> n(0);
 	return n;
 }
 
@@ -53,6 +57,13 @@ bool &closed()
 {
 	static bool c = false;
 	return c;
+}
+
+// Set for good by endCalls and read without a lock, for the same reason.
+std::atomic<bool> &ended()
+{
+	static std::atomic<bool> e(false);
+	return e;
 }
 
 void finished()
@@ -142,9 +153,16 @@ struct timespec deadlineAfter(unsigned ms)
 bool admit(unsigned max_running)
 {
 	OpenThreads::ScopedLock<OpenThreads::Mutex> held(countLock());
-	if (closed() || running() >= max_running)
+	if (closed() || ended() || running() >= max_running)
 		return false;
 	++running();
+	/* Counted before the end is read again: endCalls marks the end before the count is read,
+	   so a drain either counts this call or this call sees the end and goes. */
+	if (ended())
+	{
+		--running();
+		return false;
+	}
 	return true;
 }
 
@@ -317,10 +335,34 @@ void closeCalls(bool close)
 	closed() = close;
 }
 
+void endCalls()
+{
+	ended() = true;
+}
+
+bool callsEnded()
+{
+	return ended();
+}
+
 size_t runningCalls()
 {
-	OpenThreads::ScopedLock<OpenThreads::Mutex> held(countLock());
 	return running();
+}
+
+void reopenCallsForTest()
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> held(countLock());
+	ended() = false;
+	closed() = false;
+}
+
+void holdCallLockForTest(bool hold)
+{
+	if (hold)
+		countLock().lock();
+	else
+		countLock().unlock();
 }
 
 } // namespace mcp

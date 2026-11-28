@@ -2,6 +2,7 @@
  * test_mcp_callrunner.cpp - tests for running tool calls with a deadline
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (drain cases)
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -24,6 +25,10 @@
 #include "httpd/mcp/mcpfakes.h"
 #include "httpd/mcp/wiring.h"
 
+#include <atomic>
+#include <chrono>
+#include <thread>
+
 #include <time.h>
 
 namespace
@@ -43,15 +48,37 @@ struct SlowFor
 	~SlowFor() { mcpfake::slowMs() = 0; }
 };
 
-// Leaves calls admitted again for the cases after a drain.
+/* Takes a drain back for the cases after it: on a box the end it marks is for good, and
+   nothing in the product takes it back. */
 struct Reopened
 {
 	~Reopened()
 	{
-		const httpd::mcp::Wiring w = { &mcpfake::tools(), &mcpfake::verify };
-		httpd::mcp::install(w);
+		httpd::mcp::reopenCallsForTest();
 		httpd::mcp::uninstall();
 	}
+};
+
+// Lets go of the locks a case took, however it ends.
+struct LocksHeld
+{
+	LocksHeld()
+	{
+		httpd::mcp::holdCallLockForTest(true);
+		httpd::mcp::holdWiringLockForTest(true);
+	}
+	~LocksHeld() { release(); }
+
+	void release()
+	{
+		if (!held)
+			return;
+		httpd::mcp::holdWiringLockForTest(false);
+		httpd::mcp::holdCallLockForTest(false);
+		held = false;
+	}
+
+	bool held = true;
 };
 
 void ignoreAnswer(void *, const httpd::mcp::CallAnswer &)
@@ -164,12 +191,14 @@ TEST_CASE("a drain gives up at its bound on a call that hangs", "[mcp][mcp-drain
 	REQUIRE(mcpfake::waitForCalls());
 }
 
-TEST_CASE("no call starts after a drain until the next install", "[mcp][mcp-drain]")
+TEST_CASE("a drain is for good: no call starts after it, not even once the wiring is installed again",
+          "[mcp][mcp-drain]")
 {
 	Reopened after;
 	const httpd::mcp::Wiring w = { &mcpfake::tools(), &mcpfake::verify };
-	httpd::mcp::install(w);
+	REQUIRE(httpd::mcp::install(w));
 	REQUIRE(httpd::mcp::drain(1000));
+	CHECK(httpd::mcp::callsEnded());
 	CHECK_FALSE(httpd::mcp::installed(NULL));
 
 	const int before = mcpfake::tools().calls();
@@ -177,11 +206,50 @@ TEST_CASE("no call starts after a drain until the next install", "[mcp][mcp-drai
 	CHECK(a.outcome == httpd::mcp::CallOutcome::Busy);
 	CHECK_FALSE(httpd::mcp::startCall(&mcpfake::tools(), reader(), "echo", "{}", 2000, 4,
 	                                         &ignoreAnswer, NULL));
-	CHECK(mcpfake::tools().calls() == before);
 
-	httpd::mcp::install(w);
+	// a start of the web server while the program ends, and the stop and start around it
+	CHECK_FALSE(httpd::mcp::install(w));
+	CHECK_FALSE(httpd::mcp::installed(NULL));
+	httpd::mcp::closeCalls(true);
+	httpd::mcp::closeCalls(false);
 	const httpd::mcp::CallAnswer again = httpd::mcp::runCall(&mcpfake::tools(), reader(), "echo", "{}", 2000, 4);
-	CHECK(again.outcome == httpd::mcp::CallOutcome::Done);
-	httpd::mcp::uninstall();
+	CHECK(again.outcome == httpd::mcp::CallOutcome::Busy);
+	CHECK(mcpfake::tools().calls() == before);
+	REQUIRE(mcpfake::waitForCalls());
+}
+
+TEST_CASE("a drain waits for no lock, so the thread a signal interrupted may run it, and stops at its bound",
+          "[mcp][mcp-drain]")
+{
+	Reopened after;
+	SlowFor slow(1500);
+	const httpd::mcp::CallAnswer a = httpd::mcp::runCall(&mcpfake::tools(), reader(), "slow", "{}", 20, 4);
+	REQUIRE(a.outcome == httpd::mcp::CallOutcome::TimedOut);
+
+	/* Both locks held for as long as the case waits, as by a thread that never lets go of
+	   them. The drain runs on a thread of its own, so a drain that asked for one of them
+	   would only be late here and not stop the run. */
+	LocksHeld locks;
+	std::atomic<bool> done(false);
+	std::atomic<bool> drained(true);
+	std::atomic<long> took(-1);
+	std::thread drainer([&done, &drained, &took]() {
+		struct timespec start;
+		clock_gettime(CLOCK_MONOTONIC, &start);
+		drained = httpd::mcp::drain(200);
+		took = msSince(start);
+		done = true;
+	});
+	for (int waited = 0; waited < 3000 && !done; waited += 10)
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	const bool over = done.load();
+	locks.release();
+	drainer.join();
+
+	CHECK(over);
+	CHECK_FALSE(drained.load());
+	CHECK(took.load() >= 200);
+	CHECK(took.load() < 1000);
+	CHECK(httpd::mcp::runningCalls() == 1);
 	REQUIRE(mcpfake::waitForCalls());
 }
