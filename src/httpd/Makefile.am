@@ -303,15 +303,25 @@ openapi-dump: openapi.json
 #
 # Run by make check and never by a plain build. API_DOC_UNFIT names the first
 # reason this build cannot speak for the file, and both targets ask it before
-# they make the dump: a build compiled with one of the three switches below
-# writes a different document by design (no prose, Basic instead of sessions,
-# no legacy counter); the dump of a cross build is a program of the target and
-# does not run here; a tree without doc/api, such as a release archive, has
-# nothing to compare; and the layout needs python3. The check then says so and
-# passes, and the refresh refuses, so a reduced document never reaches the tree.
+# they make the dump: a build with --enable-mcp writes the document with the
+# routes for AI clients, which the file leaves out; a build compiled with one
+# of the three switches below writes a different document by design (no
+# prose, Basic instead of sessions, no legacy counter); the dump of a cross
+# build is a program of the target and does not run here; a tree without
+# doc/api, such as a release archive, has nothing to compare; and the layout
+# needs python3. The check then says so and passes, and the refresh refuses,
+# so no document but the standard build's ever reaches the tree.
+# --enable-mcp is asked of the automake conditional: the switch is in
+# config.h, and none of the flags the case below reads carries it.
 API_DOC = $(top_srcdir)/doc/api/openapi.json
 API_DOC_FORMAT = $(top_srcdir)/doc/api/format-openapi.py
+if ENABLE_MCP
+API_DOC_WITH_AI = yes
+endif
 API_DOC_UNFIT = \
+	if test -n "$(API_DOC_WITH_AI)"; then \
+		echo "this build writes the document with the AI routes"; \
+	else \
 	case " $(DEFS) $(CPPFLAGS) $(AM_CPPFLAGS) $(CXXFLAGS) $(AM_CXXFLAGS) " in \
 	*DISABLE_API_DOC*|*HTTPD_AUTH_LEGACY_BASIC*|*DISABLE_LEGACY_API*) \
 		echo "this build writes a reduced document";; \
@@ -323,7 +333,8 @@ API_DOC_UNFIT = \
 		elif ! command -v python3 >/dev/null 2>&1; then \
 			echo "this host has no python3"; \
 		fi;; \
-	esac
+	esac; \
+	fi
 
 check-api-doc:
 	@why=`$(API_DOC_UNFIT)`; \
