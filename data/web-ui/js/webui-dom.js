@@ -190,14 +190,18 @@ function webuiSync(list, items, keyOf, render, update) {
 	}
 }
 
-// webuiSheet({title, body, actions, onClose})
+// webuiSheet({title, body, actions, onClose, keepOnClickBeside})
 //   -> {dialog, body, close(result)}: a modal sheet on top of the page.
 //   title is text; body is a node or an array of nodes (webuiEl); actions are
 //   buttons in the footer: {label, value, primary, danger, keepOpen,
 //   onClick(sheet, event)}. A button closes the sheet with its value, unless
 //   keepOpen is set or onClick returns false. onClose(result) is called once,
 //   with the value of the button, or 'cancel' for Escape, the close button or
-//   a click beside the sheet.
+//   a click beside the sheet. keepOnClickBeside leaves the sheet open on a
+//   click beside it, for a sheet whose content is gone once it closes: a
+//   stray click, such as one that only brings the browser window to the
+//   front, then throws nothing away. Escape, the close button and the
+//   actions still close it.
 //   The sheet is a native <dialog> opened modally, so the rest of the page
 //   takes no clicks and no focus; Tab and Shift+Tab also wrap inside it.
 //   A browser without modal dialogs gets it opened in place instead.
@@ -262,7 +266,10 @@ function webuiSheet(opts) {
 	// Escape: closed through the same path, so the dialog is removed too
 	dialog.addEventListener('cancel', function(ev) { ev.preventDefault(); sheet.close('cancel'); });
 	// a click on the dialog itself and not on its content is a click beside it
-	dialog.addEventListener('click', function(ev) { if (ev.target === dialog) sheet.close('cancel'); });
+	dialog.addEventListener('click', function(ev) {
+		if (ev.target === dialog && !opts.keepOnClickBeside)
+			sheet.close('cancel');
+	});
 	dialog.addEventListener('keydown', function(ev) {
 		if (ev.key === 'Escape') {
 			ev.preventDefault();

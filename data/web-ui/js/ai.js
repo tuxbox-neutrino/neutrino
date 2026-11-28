@@ -470,7 +470,9 @@ async function aiNew() {
 
 /* The token of a connection just made, shown this once with a button that
    copies it. It is held by this dialog alone: its field is emptied and the
-   reference let go when the dialog closes, and the dialog leaves the page. */
+   reference let go when the dialog closes, and the dialog leaves the page.
+   A click beside the dialog leaves it open, as the token cannot be shown
+   again; Escape, its close button and Done close it. */
 function aiShowToken(made) {
 	var token = made.token;
 	made.token = '';
@@ -499,6 +501,7 @@ function aiShowToken(made) {
 			webuiEl('p', {className: 'webui-text-muted'}, webuiL('ai.token_use', 'The client sends it with every request, in the header Authorization: Bearer and the token, from the home network only. It opens nothing but /mcp.'))
 		],
 		actions: [{label: webuiL('ai.token_done', 'Done'), value: 'done', primary: true}],
+		keepOnClickBeside: true,
 		onClose: function() {
 			field.value = '';
 			token = '';
