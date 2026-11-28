@@ -36,6 +36,7 @@
 
 #include "coreapi/base/errors.h"
 
+#include <atomic>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -50,7 +51,9 @@ namespace mcp
 namespace
 {
 
-FileHeldBack file_held_back = NULL;
+/* Set by the bridge at every start of the server, while a tool that outlived the last stop
+   may still read it: an atomic, read once for each picture. */
+std::atomic<FileHeldBack> file_held_back(NULL);
 
 coreapi::Error badArg(coreapi::ErrorCode code, const std::string &name, const char *says)
 {
@@ -287,7 +290,8 @@ coreapi::Result<JsonText> pictureFrom(Response &r)
 	   leads to a file that holds who may reach the box, or into /proc, /sys or /dev, goes
 	   out of no tool either. Answered as a picture that cannot be read, which says nothing
 	   about why. */
-	if (r.fd >= 0 && (file_held_back == NULL || file_held_back(r.fd, r.fd_own_unnamed)))
+	const FileHeldBack held_back = file_held_back.load();
+	if (r.fd >= 0 && (held_back == NULL || held_back(r.fd, r.fd_own_unnamed)))
 	{
 		::close(r.fd);
 		r.fd = -1;
@@ -482,7 +486,7 @@ coreapi::Result<JsonText> RouteTools::call(const Caller &c, const std::string &n
 
 void setFileHeldBack(FileHeldBack f)
 {
-	file_held_back = f;
+	file_held_back.store(f);
 }
 
 } // namespace mcp
