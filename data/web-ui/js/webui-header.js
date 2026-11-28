@@ -155,7 +155,8 @@ function webuiAboutHTML() {
    click on the area leads; the home stands first in the row. settings.html
    belongs to Files or System for three of its categories. An area that
    names needs is drawn only where the box has what it names: 'ai' the
-   access of AI clients, which a build may leave out (_webuiNavAiKept). */
+   access of AI clients, which a build may leave out and which the box's
+   system information names (ai_access, _webuiNavAiKept). */
 const WEBUI_AREAS = [
 	{id: 'now', key: 'nav.area_now', en: 'Dashboard', icon: 'dashboard', tab: true,
 	 pages: [{page: 'dashboard', href: '/dashboard.html', key: 'nav.sub_overview', en: 'Dashboard', icon: 'dashboard'},
@@ -227,14 +228,15 @@ function _webuiNavExtsKept() {
 	return [];
 }
 
-/* Whether the box has the access of AI clients: a build that has it answers
-   GET /api/v1/ai/settings, a caller without the system level with a
-   refusal, and one without it answers that path 404, as any path it does
-   not have. Asked once per page, without a sign-in, once the page is drawn;
-   what the last ask in this browser tab found is drawn at once, so the
-   navigation does not jump when the answer comes in. A request that got no
-   answer keeps what was known. */
-var _webuiNavAi = null;		// what this page's ask found, null before
+/* Whether the box has the access of AI clients, as its system information
+   says it (ai_access, read off the build): taken from the one reading of
+   GET /api/v1/system/info a page makes (webuiSystemInfoOnce), so the
+   navigation asks nothing of its own. Read once the page is drawn; what the
+   last reading in this browser tab found is drawn at once, so the
+   navigation does not jump when the answer comes in. A reading that got no
+   answer or was refused keeps what was known; an answer without the member
+   is a box without the access. */
+var _webuiNavAi = null;		// what this page's reading found, null before
 var _webuiNavAiAsked = false;
 
 function _webuiNavAiKept() {
@@ -252,13 +254,15 @@ async function _webuiNavAiAsk(pageName) {
 		return;
 	_webuiNavAiAsked = true;
 	var before = _webuiNavAiKept();
-	var resp;
+	var sys = null;
 	try {
-		resp = await webuiFetchBox('/api/v1/ai/settings', {credentials: 'same-origin', cache: 'no-store'});
+		sys = await webuiSystemInfoOnce();
 	} catch (e) {
 		return;
 	}
-	_webuiNavAi = resp.status !== 404;
+	if (!sys || !sys.info)
+		return;
+	_webuiNavAi = sys.info.ai_access === true;
 	try { sessionStorage.setItem('webui-nav-ai', _webuiNavAi ? '1' : '0'); } catch (e) { /* asked again on the next page */ }
 	if (_webuiNavAi !== before)
 		webuiRenderNav(_webuiNavShown || pageName);
