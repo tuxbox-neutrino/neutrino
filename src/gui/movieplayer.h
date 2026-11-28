@@ -343,8 +343,8 @@ class CMoviePlayerGui : public CMenuTarget
 	static webtv_error_reason_t classifyWebtvOpenError(int code, bool dns_ok);
 	static bool classifyWebtvDnsErrorText(const std::string &text, const std::string &source_url, webtv_error_reason_t &reason, std::string &host);
 	bool selectLivestream(std::vector<livestream_info_t> &streamList, int res, livestream_info_t* info);
-	bool luaGetUrl(const std::string &script, const std::string &file, std::vector<livestream_info_t> &streamList, std::string *error_string = NULL, const std::string &display_name = std::string());
-	bool getLiveUrlDetailed(const std::string &url, const std::string &script, std::string &realUrl, std::string &_pretty_name, std::string &info1, std::string &info2, std::string &header, std::string &url2, webtv_error_reason_t *failure_reason = NULL, std::string *failure_host = NULL, std::string *failure_message = NULL);
+	bool scriptGetUrl(const std::string &script, const std::string &file, std::vector<livestream_info_t> &streamList, std::string *error_string = NULL, const std::string &display_name = std::string(), bool show_hint = true);
+	bool getLiveUrlDetailed(const std::string &url, const std::string &script, std::string &realUrl, std::string &_pretty_name, std::string &info1, std::string &info2, std::string &header, std::string &url2, webtv_error_reason_t *failure_reason = NULL, std::string *failure_host = NULL, std::string *failure_message = NULL, bool show_hint = true);
 #if HAVE_CST_HARDWARE
 	bool fh_mediafile_id(const char *fname);
 #endif
@@ -407,6 +407,9 @@ class CMoviePlayerGui : public CMenuTarget
 	bool getBlockedFromPlugin() { return blockedFromPlugin; };
 	void setLuaInfoFunc(lua_State* L, bool func) { luaState = L; haveLuaInfoFunc = func; };
 	void getLivestreamInfo(std::string *i1, std::string *i2) { *i1=livestreamInfo1; *i2=livestreamInfo2; };
+	/* for the stream server and recordings, which work in the background:
+	   without the "Stream wird geladen" hint, which would land on whatever
+	   the user is looking at */
 	bool getLiveUrl(const std::string &url, const std::string &script, std::string &realUrl, std::string &_pretty_name, std::string &info1, std::string &info2, std::string &header, std::string &url2);
 	bool IsAudioPlaying() { return is_audio_playing; };
 	bool IsLive() { return is_live; };

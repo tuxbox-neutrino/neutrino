@@ -2254,20 +2254,23 @@ bool CMoviePlayerGui::sortStreamList(livestream_info_t info1, livestream_info_t 
 	return (info1.res1 < info2.res1);
 }
 
-bool CMoviePlayerGui::luaGetUrl(const std::string &script, const std::string &file, std::vector<livestream_info_t> &streamList, std::string *error_string, const std::string &display_name)
+bool CMoviePlayerGui::scriptGetUrl(const std::string &script, const std::string &file, std::vector<livestream_info_t> &streamList, std::string *error_string, const std::string &display_name, bool show_hint)
 {
-	std::string hint_text = g_Locale->getText(LOCALE_LIVESTREAM_READ_DATA);
-	if (!display_name.empty()) {
-		hint_text += "\n";
-		hint_text += display_name;
-	}
+	CHint* box = NULL;
+	if (show_hint) {
+		std::string hint_text = g_Locale->getText(LOCALE_LIVESTREAM_READ_DATA);
+		if (!display_name.empty()) {
+			hint_text += "\n";
+			hint_text += display_name;
+		}
 
-	CHint* box = new CHint(hint_text.c_str(), true, NEUTRINO_ICON_LOADER);
-	box->paint();
-	/* the hint covers the data fetch only: while the script shows a
-	 * menu or message of its own, the hint and its loader animation
-	 * would otherwise keep painting over it */
-	CLuaInstance::setScriptUiListener(&CMoviePlayerGui::liveUrlHintToggle, box);
+		box = new CHint(hint_text.c_str(), true, NEUTRINO_ICON_LOADER);
+		box->paint();
+		/* the hint covers the data fetch only: while the script shows a
+		 * menu or message of its own, the hint and its loader animation
+		 * would otherwise keep painting over it */
+		CLuaInstance::setScriptUiListener(&CMoviePlayerGui::liveUrlHintToggle, box);
+	}
 
 	std::string result_code = "";
 	std::string result_string = "";
@@ -2281,7 +2284,8 @@ bool CMoviePlayerGui::luaGetUrl(const std::string &script, const std::string &fi
 	lua->runScript(lua_script.c_str(), &args, &result_code, &result_string, &lua_error);
 	delete lua;
 #endif
-	CLuaInstance::setScriptUiListener(NULL, NULL);
+	if (box)
+		CLuaInstance::setScriptUiListener(NULL, NULL);
 	if ((result_code != "0") || result_string.empty()) {
 		if (error_string) {
 			if (!lua_error.empty())
@@ -2454,7 +2458,7 @@ bool CMoviePlayerGui::selectLivestream(std::vector<livestream_info_t> &streamLis
 	return false;
 }
 
-bool CMoviePlayerGui::getLiveUrlDetailed(const std::string &url, const std::string &script, std::string &realUrl, std::string &_pretty_name, std::string &info1, std::string &info2, std::string &header, std::string &url2, webtv_error_reason_t *failure_reason, std::string *failure_host, std::string *failure_message)
+bool CMoviePlayerGui::getLiveUrlDetailed(const std::string &url, const std::string &script, std::string &realUrl, std::string &_pretty_name, std::string &info1, std::string &info2, std::string &header, std::string &url2, webtv_error_reason_t *failure_reason, std::string *failure_host, std::string *failure_message, bool show_hint)
 {
 	std::vector<livestream_info_t> liveStreamList;
 	livestream_info_t info;
@@ -2520,7 +2524,7 @@ bool CMoviePlayerGui::getLiveUrlDetailed(const std::string &url, const std::stri
 		printf(">>>>> [%s:%s:%d] script error\n", __file__, __func__, __LINE__);
 		return false;
 	}
-	if (!luaGetUrl(_script, url, liveStreamList, &script_error, _pretty_name)) {
+	if (!scriptGetUrl(_script, url, liveStreamList, &script_error, _pretty_name, show_hint)) {
 		printf(">>>>> [%s:%s:%d] lua script error\n", __file__, __func__, __LINE__);
 		if (!script_error.empty()) {
 			webtv_error_reason_t script_reason = WEBTV_ERROR_NONE;
@@ -2578,7 +2582,7 @@ bool CMoviePlayerGui::getLiveUrlDetailed(const std::string &url, const std::stri
 
 bool CMoviePlayerGui::getLiveUrl(const std::string &url, const std::string &script, std::string &realUrl, std::string &_pretty_name, std::string &info1, std::string &info2, std::string &header, std::string &url2)
 {
-	return getLiveUrlDetailed(url, script, realUrl, _pretty_name, info1, info2, header, url2, NULL, NULL, NULL);
+	return getLiveUrlDetailed(url, script, realUrl, _pretty_name, info1, info2, header, url2, NULL, NULL, NULL, false);
 }
 
 bool CMoviePlayerGui::PlayBackgroundStart(const std::string &file, const std::string &name, t_channel_id chan, const std::string &script)
