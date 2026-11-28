@@ -75,11 +75,16 @@ MCP_TOOL_TESTS = \
 MCP_GROUP_TESTS = \
 	httpd/mcp/test_mcp_groups.cpp
 
+# The routes under /api/v1/ai the owner manages the access with.
+MCP_ROUTE_TESTS = \
+	httpd/mcp/test_mcp_airoutes.cpp
+
 MCP_TEST_SOURCES = \
 	httpd/mcp/test_mcp_contract.cpp \
 	$(MCP_CORE_TESTS) \
 	$(MCP_TOOL_TESTS) \
-	$(MCP_GROUP_TESTS)
+	$(MCP_GROUP_TESTS) \
+	$(MCP_ROUTE_TESTS)
 
 if ENABLE_MCP
 MCP_TESTS = $(MCP_TEST_SOURCES)

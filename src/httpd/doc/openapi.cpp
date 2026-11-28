@@ -1617,6 +1617,12 @@ const TagDoc kTags[] = {
 	  "on, the one account it takes a password under, who reads from it without presenting one, "
 	  "and whether it hands channel pictures over. The only part of this box that can cut the "
 	  "way it is being changed through." },
+#ifdef ENABLE_MCP
+	{ "ai",
+	  "The access AI clients have to this box at /mcp, from the home network only: switching it on "
+	  "and off, the tokens the clients present and the tool groups each one is offered, and what a "
+	  "client is set up with." },
+#endif
 	{ "webui",
 	  "What the web interface keeps of its own beside the box's settings: the start page, the "
 	  "box's name and colour as the pages show them, the devices it wakes, and which extensions it "

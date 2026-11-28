@@ -221,6 +221,8 @@ const Walked kWalked[] = {
 	CODE(ExtensionRefused),
 	CODE(UnknownGroup),
 	CODE(GroupNotEnabled),
+	CODE(AiPublicUrlRefused),
+	CODE(AiTrustedProxiesRefused),
 	CODE(CommandNotStarted),
 	CODE(CommandOutputUnreadable),
 	CODE(Timeout),

@@ -481,6 +481,12 @@ enum class ErrorCode
 	UnknownGroup,
 	// The tool exists and its group is off for this connection.
 	GroupNotEnabled,
+	/* A public address, or proxies in front of the box, for the access of AI
+	   clients: neither is taken, those clients reaching the box from the home
+	   network only. A code for each, so a page can say it beside the field it
+	   is about. */
+	AiPublicUrlRefused,
+	AiTrustedProxiesRefused,
 
 	// A command this layer ran, and what became of it.
 	CommandNotStarted,
@@ -693,6 +699,8 @@ inline const char *codeString(ErrorCode c)
 		case ErrorCode::ExtensionRefused: return "extension-refused";
 		case ErrorCode::UnknownGroup: return "unknown-group";
 		case ErrorCode::GroupNotEnabled: return "group-not-enabled";
+		case ErrorCode::AiPublicUrlRefused: return "ai-public-url-refused";
+		case ErrorCode::AiTrustedProxiesRefused: return "ai-trusted-proxies-refused";
 		case ErrorCode::CommandNotStarted: return "command-not-started";
 		case ErrorCode::CommandOutputUnreadable: return "command-output-unreadable";
 		case ErrorCode::Timeout: return "timeout";

@@ -18,6 +18,8 @@
  * Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
+#include <config.h>
+
 #include "router.h"
 
 #include "endpoint.h"
@@ -26,6 +28,9 @@
 #include "livestream.h"
 #include "webtv.h"
 #include "doc/openapi.h"
+#ifdef ENABLE_MCP
+#include "mcp/airoutes.h"
+#endif
 
 #include <cstddef>
 
@@ -67,6 +72,9 @@ const RouteTable *const kTables[] = {
 	&settingsTable,
 	&systemTable,
 	&webserverTable,
+#ifdef ENABLE_MCP
+	&mcp::aiTable,
+#endif
 	&webuiTable,
 	&networkTable,
 	&storageTable,

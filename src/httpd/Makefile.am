@@ -72,11 +72,16 @@ MCP_TOOL_SOURCES = \
 MCP_GROUP_SOURCES = \
 	mcp/toolgroups.cpp
 
+# The routes under /api/v1/ai the owner manages the access with.
+MCP_ROUTE_SOURCES = \
+	mcp/airoutes.cpp
+
 # Empty on purpose: a _HEADERS variable needs an install directory named after it, and
 # these only ever feed noinst_HEADERS below, never install on their own.
 MCP_COREdir =
 MCP_TOOLdir =
 MCP_GROUPdir =
+MCP_ROUTEdir =
 MCPdir =
 
 MCP_CORE_HEADERS = \
@@ -104,9 +109,12 @@ MCP_TOOL_HEADERS = \
 MCP_GROUP_HEADERS = \
 	mcp/toolgroups.h
 
-MCP_SOURCES = $(MCP_CORE_SOURCES) $(MCP_TOOL_SOURCES) $(MCP_GROUP_SOURCES)
+MCP_ROUTE_HEADERS = \
+	mcp/airoutes.h
 
-MCP_HEADERS = mcp/contract.h $(MCP_CORE_HEADERS) $(MCP_TOOL_HEADERS) $(MCP_GROUP_HEADERS)
+MCP_SOURCES = $(MCP_CORE_SOURCES) $(MCP_TOOL_SOURCES) $(MCP_GROUP_SOURCES) $(MCP_ROUTE_SOURCES)
+
+MCP_HEADERS = mcp/contract.h $(MCP_CORE_HEADERS) $(MCP_TOOL_HEADERS) $(MCP_GROUP_HEADERS) $(MCP_ROUTE_HEADERS)
 
 if ENABLE_MCP
 MCP_ENABLED_SOURCES = $(MCP_SOURCES)
@@ -267,7 +275,11 @@ EXTRA_DIST = check-answer-sets.sh nhttpd.conf.in
 # The document without a server: the same tables, the same bytes. Built on
 # request (make openapi-dump), used by the unit tests and by the type
 # generator under test/web. libtimerdclient answers the announce time the
-# timer layer fills in.
+# timer layer fills in. With --enable-mcp the routes under /api/v1/ai list
+# the tools, which reaches the code that encodes a tool's picture with libjpeg.
+if ENABLE_MCP
+OPENAPI_DUMP_MCP_LIBS = -ljpeg
+endif
 EXTRA_PROGRAMS = openapi_dump
 openapi_dump_SOURCES = doc/openapi-dump.cpp doc/openapi-dump-stubs.cpp doc/openapi-dump-globals.cpp
 openapi_dump_LDADD = \
@@ -284,6 +296,7 @@ openapi_dump_LDADD = \
 	-lOpenThreads \
 	-lcurl \
 	-lcrypto \
+	$(OPENAPI_DUMP_MCP_LIBS) \
 	-lz \
 	-lpthread
 

@@ -15,6 +15,8 @@
 
 #include "support/catch.hpp"
 
+#include <config.h>
+
 #include "httpd/doc/openapi.h"
 #include "httpd/endpoint.h"
 #include "httpd/router.h"
@@ -56,7 +58,11 @@ TEST_CASE("the groups of this slice are declared in the order somebody meets thi
 	   last), for the groups this tree serves. */
 	static const char *const meant[] = {
 		"auth", "channels", "epg", "timers", "recordings", "playback", "osd",
-		"settings", "system", "webserver", "webui", "network", "daemons", "storage", "netfs",
+		"settings", "system", "webserver",
+#ifdef ENABLE_MCP
+		"ai",
+#endif
+		"webui", "network", "daemons", "storage", "netfs",
 		"tuner", "plugins", "stream", "webtv", "config", "events", "openapi",
 	};
 	const size_t count = sizeof(meant) / sizeof(meant[0]);
