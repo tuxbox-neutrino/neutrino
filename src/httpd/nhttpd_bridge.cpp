@@ -398,25 +398,27 @@ THandleStatus refuseMcp(CyhookHandler *hh, const httpd::Response &r)
       has, so an endpoint that did not start says nothing else about itself;
    2. the home network rule (mcp/homenet.h): 403 not-permitted;
    3. the switches of the access (mcp/tokens.h, accessOn): 403 not-permitted;
-   4. a password the owner still owes (login_bridge::passwordOwed): 403
-      password-change-required, as the router answers such a caller;
-   5. the lock on wrong tokens of this sender, read here and answered once
-      the endpoint's admission (7) has decided;
-   6. a body above the endpoint's limit (mcp::maxBodyBytes): 413
+   4. the lock on wrong tokens of this sender, read here and answered once
+      the endpoint's admission (6) has decided;
+   5. a body above the endpoint's limit (mcp::maxBodyBytes): 413
       body-too-large, whoever sends it, a sender held back as well;
-   7. the endpoint's admission (mcp::admit), which holds the request to its
+   6. the endpoint's admission (mcp::admit), which holds the request to its
       Origin, to POST, to a valid token, to the rate of its client and to a
-      JSON body, and answers in its own words. A sender held back (5) is let
+      JSON body, and answers in its own words. A sender held back (4) is let
       in by a token that counts and by nothing else: whatever else the
       endpoint refuses it is answered 429 too-many-attempts with Retry-After,
       so a client behind the same address as one presenting wrong tokens
-      still gets in.
-   The refusals of 1 to 6 are problem documents, as the endpoint's refusals of
-   a credential are. A bearer token the endpoint refused as invalid counts
-   against the sender, the address of the connection and never a header, and
-   holds a sender held back for longer; one it took clears the sender's
-   record. What was decided stays on the handler for the send pass, which asks
-   none of it again. */
+      still gets in;
+   7. a password the owner still owes (login_bridge::passwordOwed): 403
+      password-change-required, as the router answers such a caller. Asked
+      last, so only a caller whose token counts learns that the box still
+      opens to a password it shipped with or set for itself.
+   The refusals of 1 to 5 and of 7 are problem documents, as the endpoint's
+   refusals of a credential are. A bearer token the endpoint refused as
+   invalid counts against the sender, the address of the connection and never
+   a header, and holds a sender held back for longer; one it took clears the
+   sender's record, the password owed or not. What was decided stays on the
+   handler for the send pass, which asks none of it again. */
 THandleStatus admitMcp(CyhookHandler *hh, const std::string &peer, bool over_limit)
 {
 	try
@@ -431,11 +433,6 @@ THandleStatus admitMcp(CyhookHandler *hh, const std::string &peer, bool over_lim
 			return refuseMcp(hh, httpd::problemResponse(httpd::StatusForbidden, coreapi::ErrorCode::NotPermitted,
 			                                            "the access of AI clients is switched off at this box; its "
 			                                            "owner switches it on with PUT /api/v1/ai/settings"));
-
-		if (login_bridge::passwordOwed())
-			return refuseMcp(hh, httpd::problemResponse(httpd::StatusForbidden,
-			                                            coreapi::ErrorCode::PasswordChangeRequired,
-			                                            httpd::passwordChangeRequiredDetail()));
 
 		// held back or not, the request goes on to its token: one that counts lets it in
 		unsigned retry_after = 0;
@@ -466,6 +463,11 @@ THandleStatus admitMcp(CyhookHandler *hh, const std::string &peer, bool over_lim
 			return refuseMcp(hh, httpd::mcp::heldBackAnswer(retry_after));
 		}
 		httpd::mcp::noteRightToken(peer);
+
+		if (login_bridge::passwordOwed())
+			return refuseMcp(hh, httpd::problemResponse(httpd::StatusForbidden,
+			                                            coreapi::ErrorCode::PasswordChangeRequired,
+			                                            httpd::passwordChangeRequiredDetail()));
 
 		std::unique_ptr<McpCall> kept(new McpCall);
 		kept->head = head;

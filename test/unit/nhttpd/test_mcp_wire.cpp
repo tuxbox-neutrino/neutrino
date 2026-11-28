@@ -812,16 +812,6 @@ TEST_CASE("the admission asks its own questions first, in their order, and the e
 	}
 	switchAccess(true);
 	{
-		Asked a(M_POST, none, peer);
-		CHECK(a.admit(true) == HANDLED_ERROR);
-		CHECK(a.code() == 403);
-		CHECK(a.problem() == "password-change-required");
-	}
-	httpd::WebConfig owned = home;
-	owned.password_hash = httpd::hashSecret("a password of the owner's own", 2000);
-	httpd::setConfigForTest(owned);
-	REQUIRE_FALSE(login_bridge::passwordOwed());
-	{
 		// held back, and the body too long: a body too long is too long whoever sends it
 		Asked a(M_POST, none, peer);
 		CHECK(a.admit(true) == HANDLED_ERROR);
@@ -830,7 +820,7 @@ TEST_CASE("the admission asks its own questions first, in their order, and the e
 		CHECK(a.hh.yresult.find("65536 bytes") != std::string::npos);
 	}
 	{
-		// held back: what the endpoint refuses is answered as the hold
+		// held back: what the endpoint refuses is answered as the hold, the password unsaid
 		Asked a(M_POST, none, peer);
 		CHECK(a.admit(false) == HANDLED_ERROR);
 		CHECK(a.code() == 429);
@@ -839,22 +829,34 @@ TEST_CASE("the admission asks its own questions first, in their order, and the e
 	}
 	CHECK(verified() == 0);
 	{
-		// and a token that counts lets the request in, held back or not, and clears the sender
+		// a token that counts gets past the hold and clears the sender, and then meets the password
 		Asked a(M_POST, modern("server/discover"), peer);
-		CHECK(a.admit(false) == HANDLED_CONTINUE);
-		CHECK(a.hh.Admitted != NULL);
-		CHECK(a.hh.yresult.empty());
+		CHECK(a.admit(false) == HANDLED_ERROR);
+		CHECK(a.code() == 403);
+		CHECK(a.problem() == "password-change-required");
+		CHECK(a.hh.Admitted == NULL);
 	}
 	CHECK(verified() == 1);
 	CHECK_FALSE(httpd::mcp::senderHeldBack(peer, NULL));
 	{
-		// the endpoint's own questions, of which the token is one
+		// the endpoint's own questions, of which the token is one, come before the password
 		Asked a(M_POST, none, peer);
 		CHECK(a.admit(false) == HANDLED_ERROR);
 		CHECK(a.code() == 401);
 		CHECK(a.field("WWW-Authenticate") == "Bearer");
 	}
 	CHECK(verified() == 1);
+	httpd::WebConfig owned = home;
+	owned.password_hash = httpd::hashSecret("a password of the owner's own", 2000);
+	httpd::setConfigForTest(owned);
+	REQUIRE_FALSE(login_bridge::passwordOwed());
+	{
+		Asked a(M_POST, modern("server/discover"), peer);
+		CHECK(a.admit(false) == HANDLED_CONTINUE);
+		CHECK(a.hh.Admitted != NULL);
+		CHECK(a.hh.yresult.empty());
+	}
+	CHECK(verified() == 2);
 	httpd::setConfigForTest(shipped);
 }
 
@@ -1137,7 +1139,7 @@ TEST_CASE("the Host of a request to /mcp is the request boundary's: another box,
 	}
 }
 
-TEST_CASE("switched off, or while the owner still owes a password, /mcp turns every client away before the body",
+TEST_CASE("switched off /mcp turns every client away before the body, and while the owner still owes a password every client whose token counts",
           "[mcp][mcp-wire]")
 {
 	for (size_t m = 0; m < kModeCount; ++m)
@@ -1153,16 +1155,24 @@ TEST_CASE("switched off, or while the owner still owes a password, /mcp turns ev
 		CHECK(problemOf(r.body) == "not-permitted");
 		CHECK(r.body.find("switched off") != std::string::npos);
 		switchAccess(true);
+		CHECK(verified() == 0);
 
 		httpd::WebConfig owed = shipped;
 		owed.username = "owner";
 		owed.password_hash = httpd::hashSecret(httpd::kShippedPassword, 2000);
 		httpd::setConfigForTest(owed);
+		// a caller without a token that counts is not told what the password is like
+		r = ask(serving.port, withheld(modern("server/discover", ""), 64));
+		CHECK(refusedUnread(r, 401));
+		CHECK(r.body.find("password") == std::string::npos);
+		r = ask(serving.port, withheld(modern("server/discover", "tok-wrong"), 64));
+		CHECK(refusedUnread(r, 401));
+		CHECK(r.body.find("password") == std::string::npos);
 		r = ask(serving.port, withheld(modern("server/discover"), 64));
 		CHECK(refusedUnread(r, 403));
 		CHECK(problemOf(r.body) == "password-change-required");
 		httpd::setConfigForTest(shipped);
-		CHECK(verified() == 0);
+		CHECK(verified() == 2);
 
 		CHECK(ask(serving.port, post(modern("server/discover"), discover())).code == 200);
 	}
