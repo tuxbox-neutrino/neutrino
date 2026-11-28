@@ -635,6 +635,15 @@ TEST_CASE("the written file names every key it does not write and none of them t
 		INFO("key " << named[i]);
 		REQUIRE(written.find(named[i]) != std::string::npos);
 	}
+#ifdef ENABLE_MCP
+	// and the lines of the AI access in a build that has it
+	static const char *const ai[] = { "mcp_tokens", "mcp_enabled", "mcp_allow_lan" };
+	for (size_t i = 0; i < sizeof(ai) / sizeof(ai[0]); ++i)
+	{
+		INFO("key " << ai[i]);
+		REQUIRE(written.find(ai[i]) != std::string::npos);
+	}
+#endif
 
 	/* And every one of them inert. A key named on a line the parser reads
 	   would be the default of today written into a box that will never see
@@ -652,6 +661,11 @@ TEST_CASE("the written file names every key it does not write and none of them t
 	REQUIRE(httpd::config().legacy_enabled == d.legacy_enabled);
 	REQUIRE(httpd::config().channel_logos == d.channel_logos);
 	REQUIRE(httpd::config().control_without_asking == d.control_without_asking);
+#ifdef ENABLE_MCP
+	REQUIRE(httpd::mcp::listClients().empty());
+	REQUIRE_FALSE(httpd::mcp::accessSwitches().enabled);
+	REQUIRE(httpd::mcp::accessSwitches().allow_lan);
+#endif
 }
 
 TEST_CASE("the first thing in a written file is the login", "[webconf]")
@@ -2828,11 +2842,11 @@ TEST_CASE("a key the file named twice is one line after a save", "[webconf]")
 	REQUIRE(fileHasLine(after, "lan_read=10.0.0.0/8"));
 }
 
-TEST_CASE("the line of the AI clients is known to every build and every writer leaves it as it stands", "[webconf]")
+TEST_CASE("the lines of the AI access are known to every build and every writer leaves them as they stand", "[webconf]")
 {
-	/* A build without that access reads nothing out of the line and must neither complain
-	   about it nor take it out: the same file serves a build with the access after the next
-	   update, and one built with it again after a step back. */
+	/* A build without that access reads nothing out of the lines and must neither complain
+	   about them nor take them out: the same file serves a build with the access after the
+	   next update, and one built with it again after a step back. */
 	Restore back;
 #ifdef ENABLE_MCP
 	struct Forget
@@ -2842,11 +2856,15 @@ TEST_CASE("the line of the AI clients is known to every build and every writer l
 #endif
 	const std::string lines =
 		"mcp_tokens=0123456789abcdef;Living%20room;read+write;programme+status;1764288000;89abcdef;"
-		"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\n";
+		"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\n"
+		"mcp_enabled=true\n"
+		"mcp_allow_lan=false\n";
 	Box box("ailines", std::string(kFileOnABox) + lines);
 	CHECK(httpd::configProblems().empty());
 #ifdef ENABLE_MCP
 	CHECK(httpd::mcp::listClients().size() == 1u);
+	CHECK(httpd::mcp::accessSwitches().enabled);
+	CHECK_FALSE(httpd::mcp::accessSwitches().allow_lan);
 #endif
 
 	// the switch of the old interface
@@ -2871,11 +2889,15 @@ TEST_CASE("the line of the AI clients is known to every build and every writer l
 	const std::string after = readFile(box.conf.path());
 	CHECK(after.find(lines) != std::string::npos);
 	CHECK(linesNaming(after, "mcp_tokens") == 1);
+	CHECK(linesNaming(after, "mcp_enabled") == 1);
+	CHECK(linesNaming(after, "mcp_allow_lan") == 1);
 
 	REQUIRE(httpd::load(box.conf.path(), box.server.path()));
 	CHECK(httpd::configProblems().empty());
 #ifdef ENABLE_MCP
 	CHECK(httpd::mcp::listClients().size() == 1u);
+	CHECK(httpd::mcp::accessSwitches().enabled);
+	CHECK_FALSE(httpd::mcp::accessSwitches().allow_lan);
 #endif
 
 	// the file taken over from the name it had before, whole

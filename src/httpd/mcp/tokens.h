@@ -1,5 +1,5 @@
 /*
- * tokens.h - the tokens AI clients of the home network present, kept as digests
+ * tokens.h - the tokens and the switches of the AI access from the home network
  *
  * Copyright (C) 2026 Thilo Graf
  *
@@ -191,6 +191,46 @@ void noteRightToken(const std::string &peer);
 // The answer to a sender held back: 429 too-many-attempts, with the seconds left as Retry-After.
 Response heldBackAnswer(unsigned retry_after);
 
+/* THE SWITCHES of the access, two lines of the access file beside the tokens, kept in memory
+   and read there whenever a request is admitted: mcp_enabled, off on a box nobody switched
+   it on at, and mcp_allow_lan, on unless the owner turned it off. /mcp answers only while
+   both are on.
+
+   A line naming either that load cannot read, or one saying anything but true, 1, false or
+   0, is that switch off, the least it can mean; a file load cannot read at all turns both
+   off until one can be read. */
+struct AccessSwitches
+{
+	bool enabled;
+	bool allow_lan;
+
+	AccessSwitches() : enabled(false), allow_lan(true) {}
+};
+
+// The switches in effect: what the last load read, or what a change wrote since.
+AccessSwitches accessSwitches();
+
+// Whether /mcp answers at all: both switches on.
+bool accessOn();
+
+// Which switches a change writes, and to what; one it does not name keeps its line as it stands.
+struct SwitchChange
+{
+	bool set_enabled;
+	bool enabled;
+	bool set_allow_lan;
+	bool allow_lan;
+
+	SwitchChange() : set_enabled(false), enabled(false), set_allow_lan(false), allow_lan(false) {}
+};
+
+/* Writes the switches a change names into the access file in use and puts them in effect
+   without a restart, answering the switches as they then stand. A switch turned off is off
+   before the file says so, one turned on is on only once it does; where the file could not
+   be written both stay as they were. A change naming neither writes nothing. Refused as
+   createClient is, for the same reasons and under the same lock. */
+coreapi::Result<AccessSwitches> changeAccessSwitches(const SwitchChange &change);
+
 /* What the access file holds under a key this module reads, as httpd::load hands it over:
    the key not named; named on a line load cannot read (the rule in webconfig.h for a value
    that cannot be used); or named with a value. */
@@ -214,11 +254,21 @@ struct FileLine
    from it then. */
 std::vector<std::string> takeTokensLine(const FileLine &line);
 
+/* Puts the switches of the mcp_enabled and mcp_allow_lan lines in effect, for httpd::load: a
+   key not named is its default, and one named on a line load cannot read or with another
+   word than true, 1, false and 0 is off. Answers what it found to say, one line each. */
+std::vector<std::string> takeSwitchLines(const FileLine &enabled, const FileLine &allow_lan);
+
+/* Both switches off, for httpd::load where it cannot read the access file at all, until a
+   load can. Answers the line to say. */
+std::string accessFileUnreadable();
+
 /* The wall clock created and last_used are read off and the monotonic clock the lock is timed
    on, both standing at now; nought gives the real ones back. */
 void setTokenClocksForTest(time_t now);
 
-// Forgets every client and every sender, and gives the real clocks back.
+/* Forgets every client and every sender, puts the switches back to what a box nobody switched
+   on has, and gives the real clocks back. */
 void forgetAccessForTest();
 
 // How many senders the lock remembers.

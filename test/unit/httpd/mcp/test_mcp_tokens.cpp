@@ -1,5 +1,5 @@
 /*
- * test_mcp_tokens.cpp - the tokens AI clients of the home network present
+ * test_mcp_tokens.cpp - the tokens and the switches of the AI access
  *
  * Copyright (C) 2026 Thilo Graf
  *
@@ -7,8 +7,9 @@
  *
  * Every case writes the access file of a directory of its own, loads it the
  * way the program does on its way up, and makes, changes and revokes clients
- * through the functions the management routes call. What a token is checked
- * against is read back out of that file by the reader the program uses.
+ * through the functions the management routes call, and switches the access
+ * on and off the same way. What a token is checked against and what a switch
+ * says are read back out of that file by the reader the program uses.
  */
 
 #include "support/catch.hpp"
@@ -950,4 +951,218 @@ TEST_CASE("the lock on wrong tokens remembers a bounded number of senders", "[mc
 	CHECK(httpd::mcp::senderHeldBack("192.0.2.200", NULL));
 	CHECK(httpd::mcp::wrongTokenSendersForTest() == httpd::mcp::kMaxWrongTokenSenders);
 	httpd::mcp::forgetAccessForTest();
+}
+
+TEST_CASE("the access of AI clients is off at first and on only while both switches are", "[mcp][switches]")
+{
+	AccessBox box;
+	const httpd::mcp::AccessSwitches first = httpd::mcp::accessSwitches();
+	CHECK_FALSE(first.enabled);
+	CHECK(first.allow_lan);
+	CHECK_FALSE(httpd::mcp::accessOn());
+
+	// on without a restart, and only the switch named is written
+	httpd::mcp::SwitchChange on;
+	on.set_enabled = true;
+	on.enabled = true;
+	const coreapi::Result<httpd::mcp::AccessSwitches> now = httpd::mcp::changeAccessSwitches(on);
+	REQUIRE(now.ok());
+	CHECK(now.value().enabled);
+	CHECK(now.value().allow_lan);
+	CHECK(httpd::mcp::accessOn());
+	std::string text = textOf(box.path);
+	CHECK(text == std::string(kLines) + "mcp_enabled=true\n");
+
+	// the home network turned off, and both read back as they were written
+	httpd::mcp::SwitchChange lan;
+	lan.set_allow_lan = true;
+	lan.allow_lan = false;
+	REQUIRE(httpd::mcp::changeAccessSwitches(lan).ok());
+	CHECK_FALSE(httpd::mcp::accessOn());
+	text = textOf(box.path);
+	CHECK(text == std::string(kLines) + "mcp_enabled=true\nmcp_allow_lan=false\n");
+	REQUIRE(httpd::load(box.path));
+	CHECK(httpd::configProblems().empty());
+	CHECK(httpd::mcp::accessSwitches().enabled);
+	CHECK_FALSE(httpd::mcp::accessSwitches().allow_lan);
+
+	// both at once, each in place of the line naming it
+	httpd::mcp::SwitchChange both;
+	both.set_enabled = true;
+	both.enabled = false;
+	both.set_allow_lan = true;
+	both.allow_lan = true;
+	REQUIRE(httpd::mcp::changeAccessSwitches(both).ok());
+	CHECK(textOf(box.path) == std::string(kLines) + "mcp_enabled=false\nmcp_allow_lan=true\n");
+	CHECK_FALSE(httpd::mcp::accessOn());
+
+	// a change naming neither writes nothing and answers what stands
+	const std::string before = textOf(box.path);
+	const coreapi::Result<httpd::mcp::AccessSwitches> none = httpd::mcp::changeAccessSwitches(httpd::mcp::SwitchChange());
+	REQUIRE(none.ok());
+	CHECK_FALSE(none.value().enabled);
+	CHECK(none.value().allow_lan);
+	CHECK(textOf(box.path) == before);
+
+	// the words the other switches of the file are read by
+	writeText(box.path, std::string(kLines) + "mcp_enabled=1\nmcp_allow_lan=0\n");
+	REQUIRE(httpd::load(box.path));
+	CHECK(httpd::configProblems().empty());
+	CHECK(httpd::mcp::accessSwitches().enabled);
+	CHECK_FALSE(httpd::mcp::accessSwitches().allow_lan);
+}
+
+TEST_CASE("a switch on a line the reader cannot use is off", "[mcp][switches]")
+{
+	AccessBox box;
+	struct Line
+	{
+		const char *text;
+		const char *key;
+	};
+	const Line lines[] = {
+		{ "mcp_enabled=true # on\n", "mcp_enabled" },
+		{ "MCP_ENABLED=true\n", "mcp_enabled" },
+		{ "mcp_enabled = true\n", "mcp_enabled" },
+		{ "mcp_enabled=yes\n", "mcp_enabled" },
+		{ "mcp_enabled=\n", "mcp_enabled" },
+		{ "mcp_enabled=true\nmcp_allow_lan=#\n", "mcp_allow_lan" },
+		{ "mcp_enabled=true\nmcp_allow_lan=maybe\n", "mcp_allow_lan" },
+		{ "mcp_enabled=true\nMcp_Allow_Lan=true\n", "mcp_allow_lan" },
+	};
+	for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); ++i)
+	{
+		INFO("line " << i);
+		writeText(box.path, std::string(kLines) + lines[i].text);
+		REQUIRE(httpd::load(box.path));
+		CHECK_FALSE(httpd::mcp::accessOn());
+		CHECK(anyProblemMentions(lines[i].key));
+		if (std::string(lines[i].key) == "mcp_enabled")
+			CHECK_FALSE(httpd::mcp::accessSwitches().enabled);
+		else
+			CHECK_FALSE(httpd::mcp::accessSwitches().allow_lan);
+	}
+
+	// read again as they should be written, the access is on
+	writeText(box.path, std::string(kLines) + "mcp_enabled=true\nmcp_allow_lan=true\n");
+	REQUIRE(httpd::load(box.path));
+	CHECK(httpd::configProblems().empty());
+	CHECK(httpd::mcp::accessOn());
+
+	// a file the reader cannot read at all turns the access off until it can
+	REQUIRE_FALSE(httpd::load(box.dir + "/there-is-no-such-file"));
+	CHECK_FALSE(httpd::mcp::accessOn());
+	CHECK(anyProblemMentions("AI clients"));
+	REQUIRE(httpd::load(box.path));
+	CHECK(httpd::mcp::accessOn());
+}
+
+TEST_CASE("the switches are not written while settings wait for the restart, nor through a link, nor half", "[mcp][switches]")
+{
+	AccessBox box(std::string(kLines) + "mcp_enabled=true\n");
+	REQUIRE(httpd::mcp::accessOn());
+	const std::string before = textOf(box.path);
+	httpd::mcp::SwitchChange off;
+	off.set_enabled = true;
+	off.enabled = false;
+	{
+		Frozen frozen;
+		const coreapi::Result<httpd::mcp::AccessSwitches> r = httpd::mcp::changeAccessSwitches(off);
+		REQUIRE_FALSE(r.ok());
+		CHECK(r.error().status == coreapi::Status::Conflict);
+		CHECK(r.error().code == coreapi::ErrorCode::WebserverNotConfigured);
+	}
+	CHECK(textOf(box.path) == before);
+	CHECK(httpd::mcp::accessOn());
+
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailDup);
+	const coreapi::Result<httpd::mcp::AccessSwitches> refused = httpd::mcp::changeAccessSwitches(off);
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailNone);
+	REQUIRE_FALSE(refused.ok());
+	CHECK(refused.error().status == coreapi::Status::Internal);
+	CHECK(textOf(box.path) == before);
+	CHECK(httpd::mcp::accessOn());
+
+	const std::string link = box.dir + "/link.conf";
+	REQUIRE(::symlink(box.path.c_str(), link.c_str()) == 0);
+	REQUIRE(httpd::load(link));
+	const coreapi::Result<httpd::mcp::AccessSwitches> linked = httpd::mcp::changeAccessSwitches(off);
+	::unlink(link.c_str());
+	REQUIRE_FALSE(linked.ok());
+	CHECK(linked.error().message.find("link") != std::string::npos);
+	CHECK(textOf(box.path) == before);
+	CHECK(httpd::mcp::accessOn());
+}
+
+namespace
+{
+
+// What another thread was answered while a change of the switches stood at its write.
+int access_at_the_write = -1;
+
+void lookAtTheSwitches(const std::string &)
+{
+	std::atomic<bool> done(false);
+	std::atomic<int> on(-1);
+	std::thread other([&done, &on]() {
+		on = httpd::mcp::accessOn() ? 1 : 0;
+		done = true;
+	});
+	for (int i = 0; i < 200 && !done; ++i)
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	const bool answered = done.load();
+	other.join();
+	access_at_the_write = answered ? on.load() : -2;
+}
+
+} // namespace
+
+TEST_CASE("a switch turned off is off before the file says so, one turned on only after", "[mcp][switches]")
+{
+	AccessBox box;
+	httpd::setBeforeReplaceForTest(lookAtTheSwitches);
+	httpd::mcp::SwitchChange change;
+	change.set_enabled = true;
+
+	change.enabled = true;
+	access_at_the_write = -1;
+	REQUIRE(httpd::mcp::changeAccessSwitches(change).ok());
+	CHECK(access_at_the_write == 0);
+	CHECK(httpd::mcp::accessOn());
+
+	change.enabled = false;
+	access_at_the_write = -1;
+	REQUIRE(httpd::mcp::changeAccessSwitches(change).ok());
+	CHECK(access_at_the_write == 0);
+	CHECK_FALSE(httpd::mcp::accessOn());
+	httpd::setBeforeReplaceForTest(NULL);
+}
+
+TEST_CASE("the writers of the tokens and of the switches leave each other's lines as they stand", "[mcp][switches]")
+{
+	AccessBox box;
+	httpd::mcp::SwitchChange on;
+	on.set_enabled = true;
+	on.enabled = true;
+	on.set_allow_lan = true;
+	on.allow_lan = true;
+	REQUIRE(httpd::mcp::changeAccessSwitches(on).ok());
+	const NewClient a = made("Claude Code");
+	const NewClient b = made("Home Assistant");
+	std::string text = textOf(box.path);
+	CHECK(text.find("mcp_enabled=true\nmcp_allow_lan=true\nmcp_tokens=") != std::string::npos);
+	const std::string tokens = tokensValue(text);
+
+	httpd::mcp::SwitchChange lan;
+	lan.set_allow_lan = true;
+	lan.allow_lan = false;
+	REQUIRE(httpd::mcp::changeAccessSwitches(lan).ok());
+	CHECK(tokensValue(textOf(box.path)) == tokens);
+	REQUIRE(httpd::mcp::revokeClient(a.client.id).ok());
+	text = textOf(box.path);
+	CHECK(text.find("mcp_enabled=true\nmcp_allow_lan=false\nmcp_tokens=") != std::string::npos);
+	REQUIRE(httpd::load(box.path));
+	CHECK(httpd::configProblems().empty());
+	CHECK(counts(b.token));
+	CHECK_FALSE(httpd::mcp::accessOn());
 }

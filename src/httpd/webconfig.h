@@ -176,6 +176,12 @@ bool writeControlWithoutAsking(const std::string &path, bool on);
    written only by one built with it. */
 extern const char kMcpTokensKey[];
 
+/* The two switches of that access beside it (mcp/tokens.h): whether it answers at
+   all, and whether it is open to the home network. Known to every build for the
+   same reason. */
+extern const char kMcpEnabledKey[];
+extern const char kMcpAllowLanKey[];
+
 // One line of this file as writeAccessLines writes it: a key load reads and its value.
 struct AccessLine
 {
@@ -274,7 +280,9 @@ bool usernameAcceptable(const std::string &name, std::string *why);
    reload of a file somebody deleted does not empty the policy. What is in
    effect then counts a proxy as configured (proxiesConfigured) until a load
    reads the file, as an unreadable trusted_proxies line does: the file may name
-   one, and the exemptions a box with nothing in front of it has are off.
+   one, and the exemptions a box with nothing in front of it has are off. The
+   access of AI clients, in a build that has it, is off until then as well
+   (mcp/tokens.h).
 
    True when the file was read, whatever it did not hold and whatever in it could
    not be used. Every unusable value is named in configProblems below.
@@ -317,7 +325,10 @@ bool usernameAcceptable(const std::string &name, std::string *why);
                          asks
      api_tokens          none, which is also what the key absent means
      mcp_tokens          no AI client, which is also what the key absent means;
-                         read only by a build with that access (mcp/tokens.h)
+                         read only by a build with that access (mcp/tokens.h),
+                         as the two below
+     mcp_enabled         off, which is also what the key absent means
+     mcp_allow_lan       off, where the key absent means on
 
    port and bind_address are not keys of this file any more. Where the server
    answers is read out of server_path, nhttpd.conf on a box, the way nhttpd

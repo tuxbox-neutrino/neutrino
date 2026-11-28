@@ -62,6 +62,8 @@ namespace httpd
 {
 
 const char kMcpTokensKey[] = "mcp_tokens";
+const char kMcpEnabledKey[] = "mcp_enabled";
+const char kMcpAllowLanKey[] = "mcp_allow_lan";
 
 namespace
 {
@@ -90,7 +92,7 @@ const char *const kKnownKeys[] =
 	kKeyUser, kKeyHash, kKeyFirst, kKeyLanRead,
 	kKeyTrustedProxies, kKeyAllowedHosts, kKeyDocroot, kKeySessionLifetime,
 	kKeySseMaxStreams, kKeyLegacy, kKeyLogos, kKeyAsking, kKeyApiTokens,
-	kMcpTokensKey
+	kMcpTokensKey, kMcpEnabledKey, kMcpAllowLanKey
 };
 
 /* Two keys this file held once and holds no longer. Where the server answers
@@ -1674,6 +1676,12 @@ void appendKeyDocs(std::string &text)
 		     "as an id, a name, what it may reach and a digest of its token, never the token itself. "
 		     "The box writes the line when a client is made or revoked and reads it when it starts",
 		     "none");
+	const mcp::AccessSwitches off;
+	appendKeyDoc(text, kMcpEnabledKey, "whether AI clients of the home network reach the box at all, true "
+		     "or false. The box writes the line when the access is switched while it runs, and a "
+		     "line written by hand counts from the next start", off.enabled ? "true" : "false");
+	appendKeyDoc(text, kMcpAllowLanKey, "whether that access is open to the home network, true or false. "
+		     "It answers only while both lines say true", off.allow_lan ? "true" : "false");
 #endif
 }
 
@@ -2569,6 +2577,9 @@ bool unreadable()
 	held().trusted_proxies_named = true;
 	complain("a proxy in front of the server counts as configured until the file can be read: "
 		 "nobody reads without a password, and the box itself is asked for the login");
+#ifdef ENABLE_MCP
+	complain(mcp::accessFileUnreadable());
+#endif
 	return false;
 }
 
@@ -2776,9 +2787,14 @@ bool load(const std::string &path, const std::string &server_path)
 
 #ifdef ENABLE_MCP
 	/* The tokens of the AI clients go to the table those are answered out of,
-	   which is never the one above: such a token is worth nothing at /api/v1. */
+	   which is never the one above: such a token is worth nothing at /api/v1.
+	   The two switches of that access go with them and not into the structure
+	   either, because they change while the server runs. */
 	{
-		const std::vector<std::string> said = mcp::takeTokensLine(fileLineOf(m, cut, kMcpTokensKey));
+		std::vector<std::string> said = mcp::takeTokensLine(fileLineOf(m, cut, kMcpTokensKey));
+		const std::vector<std::string> switches =
+			mcp::takeSwitchLines(fileLineOf(m, cut, kMcpEnabledKey), fileLineOf(m, cut, kMcpAllowLanKey));
+		said.insert(said.end(), switches.begin(), switches.end());
 		for (size_t i = 0; i < said.size(); ++i)
 			complain(said[i]);
 	}

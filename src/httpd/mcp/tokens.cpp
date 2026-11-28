@@ -1,5 +1,5 @@
 /*
- * tokens.cpp - the tokens AI clients of the home network present, kept as digests
+ * tokens.cpp - the tokens and the switches of the AI access from the home network
  *
  * Copyright (C) 2026 Thilo Graf
  *
@@ -130,6 +130,12 @@ Entries &entries()
 Senders &senders()
 {
 	static Senders s;
+	return s;
+}
+
+AccessSwitches &switches()
+{
+	static AccessSwitches s;
 	return s;
 }
 
@@ -563,6 +569,26 @@ void makeRoomLocked(time_t now)
 	}
 }
 
+/* A switch read as the file's other switches are: true or 1, false or 0. A line naming the key
+   that load cannot read and one saying another word are off, the least a switch can mean; a key
+   the file does not name keeps out as it is. */
+void readSwitch(const FileLine &line, const char *key, bool &out, std::vector<std::string> &said)
+{
+	if (!line.named)
+		return;
+	if (line.readable && (line.value == "true" || line.value == "1"))
+	{
+		out = true;
+		return;
+	}
+	out = false;
+	if (line.readable && (line.value == "false" || line.value == "0"))
+		return;
+	said.push_back(std::string(key) + ": " +
+	               (line.readable ? "the value is neither true nor false" : "the line carries a word this cannot read") +
+	               ", and the switch is off, which is the least it can mean");
+}
+
 } // namespace
 
 bool readScopeWords(const std::string &space_separated, unsigned *bits)
@@ -935,6 +961,83 @@ std::vector<std::string> takeTokensLine(const FileLine &line)
 	return said;
 }
 
+AccessSwitches accessSwitches()
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
+	return switches();
+}
+
+bool accessOn()
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
+	return switches().enabled && switches().allow_lan;
+}
+
+coreapi::Result<AccessSwitches> changeAccessSwitches(const SwitchChange &change)
+{
+	coreapi::SettingsWrite may;
+	if (!may.allowed())
+		return coreapi::fail<AccessSwitches>(coreapi::Status::Conflict, coreapi::ErrorCode::WebserverNotConfigured,
+		                                     kRestoring);
+
+	AccountLock account;
+	const AccessSwitches was = accessSwitches();
+	AccessSwitches want = was;
+	std::vector<AccessLine> lines;
+	if (change.set_enabled)
+	{
+		want.enabled = change.enabled;
+		AccessLine line = { kMcpEnabledKey, change.enabled ? "true" : "false" };
+		lines.push_back(line);
+	}
+	if (change.set_allow_lan)
+	{
+		want.allow_lan = change.allow_lan;
+		AccessLine line = { kMcpAllowLanKey, change.allow_lan ? "true" : "false" };
+		lines.push_back(line);
+	}
+	if (lines.empty())
+		return coreapi::ok(was);
+
+	// A switch turned off is off before the file says so, one turned on only after it does.
+	{
+		OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
+		switches().enabled = was.enabled && want.enabled;
+		switches().allow_lan = was.allow_lan && want.allow_lan;
+	}
+	if (!writeAccessLines(configPath(), lines))
+	{
+		{
+			OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
+			switches() = was;
+		}
+		return coreapi::fail(notWritten());
+	}
+	OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
+	switches() = want;
+	return coreapi::ok(want);
+}
+
+std::vector<std::string> takeSwitchLines(const FileLine &enabled, const FileLine &allow_lan)
+{
+	std::vector<std::string> said;
+	AccessSwitches s;
+	readSwitch(enabled, kMcpEnabledKey, s.enabled, said);
+	readSwitch(allow_lan, kMcpAllowLanKey, s.allow_lan, said);
+	OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
+	switches() = s;
+	return said;
+}
+
+std::string accessFileUnreadable()
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
+	switches().enabled = false;
+	switches().allow_lan = false;
+	return "the access of AI clients is off until the access file can be read, which is the least a file "
+	       "nobody can read can mean";
+}
+
 void setTokenClocksForTest(time_t now)
 {
 	OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
@@ -946,6 +1049,7 @@ void forgetAccessForTest()
 	OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
 	entries().clear();
 	senders().clear();
+	switches() = AccessSwitches();
 	testClock() = 0;
 }
 
