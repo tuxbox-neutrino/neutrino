@@ -566,10 +566,12 @@ TEST_CASE("a client is made only with a name, scopes and groups it can have", "[
 	CHECK(httpd::mcp::levelOfScopes(0) == httpd::AuthLevel::Public);
 }
 
-TEST_CASE("nothing is written while settings put back from an archive wait for the restart", "[mcp][tokens]")
+TEST_CASE("nothing is written while settings put back from an archive wait for the restart, and what takes access away is gone all the same",
+          "[mcp][tokens]")
 {
 	AccessBox box;
 	const NewClient a = made("Claude Code");
+	const NewClient b = made("Home Assistant");
 	const std::string before = textOf(box.path);
 	{
 		Frozen frozen;
@@ -577,16 +579,47 @@ TEST_CASE("nothing is written while settings put back from an archive wait for t
 		REQUIRE_FALSE(make.ok());
 		CHECK(make.error().status == coreapi::Status::Conflict);
 		CHECK(make.error().code == coreapi::ErrorCode::WebserverNotConfigured);
+		CHECK(httpd::mcp::listClients().size() == 2u);
+
+		// a group added waits for the file
+		const coreapi::Result<Client> added =
+			httpd::mcp::setClientGroups(b.client.id, httpd::mcp::kDefaultGroups | httpd::mcp::GroupTimers);
+		REQUIRE_FALSE(added.ok());
+		CHECK(added.error().status == coreapi::Status::Conflict);
+		CHECK(added.error().message.find("restart would") == std::string::npos);
+		CHECK(groupsOf(b.token) == httpd::mcp::kDefaultGroups);
+
+		// what is taken away goes at once, and the answer says the file still names it
+		const coreapi::Result<Client> narrowed = httpd::mcp::setClientGroups(a.client.id, httpd::mcp::GroupTimers);
+		REQUIRE_FALSE(narrowed.ok());
+		CHECK(narrowed.error().status == coreapi::Status::Conflict);
+		CHECK(narrowed.error().code == coreapi::ErrorCode::WebserverNotConfigured);
+		CHECK(narrowed.error().message.find("a restart would give them back") != std::string::npos);
+		CHECK(groupsOf(a.token) == 0u);
+
 		const coreapi::Result<void> revoke = httpd::mcp::revokeClient(a.client.id);
 		REQUIRE_FALSE(revoke.ok());
 		CHECK(revoke.error().status == coreapi::Status::Conflict);
-		const coreapi::Result<Client> groups = httpd::mcp::setClientGroups(a.client.id, httpd::mcp::GroupTimers);
-		REQUIRE_FALSE(groups.ok());
-		CHECK(groups.error().status == coreapi::Status::Conflict);
+		CHECK(revoke.error().code == coreapi::ErrorCode::WebserverNotConfigured);
+		CHECK(revoke.error().message.find("a restart would let it count again") != std::string::npos);
+		CHECK_FALSE(counts(a.token));
+		REQUIRE(httpd::mcp::listClients().size() == 1u);
+		CHECK(httpd::mcp::listClients()[0].id == b.client.id);
+
+		// an id no client has is refused as before, and nothing is said of a token
+		const coreapi::Result<void> nobody = httpd::mcp::revokeClient("0123456789abcdef");
+		REQUIRE_FALSE(nobody.ok());
+		CHECK(nobody.error().status == coreapi::Status::Conflict);
+		CHECK(nobody.error().message.find("restart would") == std::string::npos);
 	}
 	CHECK(textOf(box.path) == before);
-	CHECK(httpd::mcp::listClients().size() == 1u);
+	CHECK_FALSE(counts(a.token));
+	CHECK(counts(b.token));
+
+	// the file still names what was taken away, and the restart reads it back
+	REQUIRE(httpd::load(box.path));
 	CHECK(groupsOf(a.token) == httpd::mcp::kDefaultGroups);
+	CHECK(groupsOf(b.token) == httpd::mcp::kDefaultGroups);
 }
 
 TEST_CASE("nothing is written through a link, nor without a file in use", "[mcp][tokens]")
@@ -763,15 +796,19 @@ TEST_CASE("what a write takes away is out of effect before the file says so, wha
 	CHECK(httpd::mcp::listClients().size() == 2u);
 }
 
-TEST_CASE("a write the file refuses gives back what it took out of effect", "[mcp][tokens]")
+TEST_CASE("a write the file refuses adds nothing, and what it takes away stays out of effect", "[mcp][tokens]")
 {
 	AccessBox box;
 	const NewClient a = made("Claude Code", httpd::mcp::ScopeRead, httpd::mcp::kDefaultGroups);
+	const NewClient b = made("Home Assistant", httpd::mcp::ScopeRead, httpd::mcp::GroupProgramme);
 	const std::string before = textOf(box.path);
 
 	// the working file cannot be kept, as with a table of descriptors that is full
 	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailDup);
 	const coreapi::Result<Client> narrowed = httpd::mcp::setClientGroups(a.client.id, httpd::mcp::GroupProgramme);
+	const coreapi::Result<Client> widened =
+		httpd::mcp::setClientGroups(b.client.id, httpd::mcp::GroupProgramme | httpd::mcp::GroupTimers);
+	const unsigned narrowed_to = groupsOf(a.token);
 	const coreapi::Result<void> revoked = httpd::mcp::revokeClient(a.client.id);
 	const coreapi::Result<NewClient> another = httpd::mcp::createClient("another", httpd::mcp::ScopeRead, 0);
 	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailNone);
@@ -779,11 +816,28 @@ TEST_CASE("a write the file refuses gives back what it took out of effect", "[mc
 	REQUIRE_FALSE(narrowed.ok());
 	CHECK(narrowed.error().status == coreapi::Status::Internal);
 	CHECK(narrowed.error().code == coreapi::ErrorCode::WebserverNotConfigured);
+	CHECK(narrowed.error().message.find("a restart would give them back") != std::string::npos);
+	CHECK(narrowed_to == httpd::mcp::GroupProgramme);
+	REQUIRE_FALSE(widened.ok());
+	CHECK(widened.error().status == coreapi::Status::Internal);
+	CHECK(widened.error().message.find("restart would") == std::string::npos);
 	REQUIRE_FALSE(revoked.ok());
+	CHECK(revoked.error().status == coreapi::Status::Internal);
+	CHECK(revoked.error().code == coreapi::ErrorCode::WebserverNotConfigured);
+	CHECK(revoked.error().message.find("a restart would let it count again") != std::string::npos);
 	REQUIRE_FALSE(another.ok());
 	CHECK(textOf(box.path) == before);
-	CHECK(groupsOf(a.token) == httpd::mcp::kDefaultGroups);
-	CHECK(httpd::mcp::listClients().size() == 1u);
+	CHECK_FALSE(counts(a.token));
+	CHECK(groupsOf(b.token) == httpd::mcp::GroupProgramme);
+	REQUIRE(httpd::mcp::listClients().size() == 1u);
+	CHECK(httpd::mcp::listClients()[0].id == b.client.id);
+
+	// the next write that goes through puts what is in effect into the file
+	REQUIRE(httpd::mcp::setClientGroups(b.client.id, httpd::mcp::GroupProgramme | httpd::mcp::GroupTimers).ok());
+	CHECK(textOf(box.path).find(a.client.id) == std::string::npos);
+	REQUIRE(httpd::load(box.path));
+	CHECK_FALSE(counts(a.token));
+	CHECK(groupsOf(b.token) == (httpd::mcp::GroupProgramme | httpd::mcp::GroupTimers));
 }
 
 TEST_CASE("every way a token is not one gets the same answer, and never the box's fault", "[mcp][tokens]")
@@ -1057,7 +1111,8 @@ TEST_CASE("a switch on a line the reader cannot use is off", "[mcp][switches]")
 	CHECK(httpd::mcp::accessOn());
 }
 
-TEST_CASE("the switches are not written while settings wait for the restart, nor through a link, nor half", "[mcp][switches]")
+TEST_CASE("the switches are not written while settings wait for the restart, nor through a link, nor half, and one turned off is off all the same",
+          "[mcp][switches]")
 {
 	AccessBox box(std::string(kLines) + "mcp_enabled=true\n");
 	REQUIRE(httpd::mcp::accessOn());
@@ -1065,33 +1120,48 @@ TEST_CASE("the switches are not written while settings wait for the restart, nor
 	httpd::mcp::SwitchChange off;
 	off.set_enabled = true;
 	off.enabled = false;
+	httpd::mcp::SwitchChange on = off;
+	on.enabled = true;
 	{
 		Frozen frozen;
 		const coreapi::Result<httpd::mcp::AccessSwitches> r = httpd::mcp::changeAccessSwitches(off);
 		REQUIRE_FALSE(r.ok());
 		CHECK(r.error().status == coreapi::Status::Conflict);
 		CHECK(r.error().code == coreapi::ErrorCode::WebserverNotConfigured);
+		CHECK(r.error().message.find("a restart would switch it on again") != std::string::npos);
+		CHECK_FALSE(httpd::mcp::accessOn());
+
+		// one turned on waits for the file
+		const coreapi::Result<httpd::mcp::AccessSwitches> back = httpd::mcp::changeAccessSwitches(on);
+		REQUIRE_FALSE(back.ok());
+		CHECK(back.error().status == coreapi::Status::Conflict);
+		CHECK(back.error().message.find("restart would") == std::string::npos);
+		CHECK_FALSE(httpd::mcp::accessOn());
 	}
 	CHECK(textOf(box.path) == before);
-	CHECK(httpd::mcp::accessOn());
+	// the file still has it on, which the restart reads
+	REQUIRE(httpd::load(box.path));
+	REQUIRE(httpd::mcp::accessOn());
 
 	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailDup);
 	const coreapi::Result<httpd::mcp::AccessSwitches> refused = httpd::mcp::changeAccessSwitches(off);
 	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailNone);
 	REQUIRE_FALSE(refused.ok());
 	CHECK(refused.error().status == coreapi::Status::Internal);
+	CHECK(refused.error().message.find("a restart would switch it on again") != std::string::npos);
 	CHECK(textOf(box.path) == before);
-	CHECK(httpd::mcp::accessOn());
+	CHECK_FALSE(httpd::mcp::accessOn());
 
 	const std::string link = box.dir + "/link.conf";
 	REQUIRE(::symlink(box.path.c_str(), link.c_str()) == 0);
 	REQUIRE(httpd::load(link));
+	REQUIRE(httpd::mcp::accessOn());
 	const coreapi::Result<httpd::mcp::AccessSwitches> linked = httpd::mcp::changeAccessSwitches(off);
 	::unlink(link.c_str());
 	REQUIRE_FALSE(linked.ok());
 	CHECK(linked.error().message.find("link") != std::string::npos);
 	CHECK(textOf(box.path) == before);
-	CHECK(httpd::mcp::accessOn());
+	CHECK_FALSE(httpd::mcp::accessOn());
 }
 
 namespace

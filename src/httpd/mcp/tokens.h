@@ -126,14 +126,23 @@ coreapi::Result<NewClient> createClient(const std::string &name, unsigned scopes
 // Every client in effect, in the order they were made.
 std::vector<Client> listClients();
 
-/* Takes the client of this id out of effect and its entry out of the file. Its token stops
-   counting before the file loses it, and counts again where the file could not be written.
-   NotFound no-such-name for an id no client has; refused as createClient is otherwise. */
+/* WHAT TAKES ACCESS AWAY does not wait for the file: a revocation, groups taken from a client
+   and a switch turned off are out of effect before the file is written, and stay out of
+   effect where it cannot be, or while settings put back from an archive wait for the
+   restart. Such a change is refused all the same, with the status and code createClient
+   gives for the same reason, and the message adds that the change is in effect while the
+   file still names what was taken away, which a restart would bring back. The next write
+   that goes through puts what is in effect into the file. What adds access counts only
+   once the file says so. */
+
+/* Takes the client of this id out of effect and its entry out of the file; its token stops
+   counting before the file loses it (above). NotFound no-such-name for an id no client has;
+   refused as createClient is otherwise. */
 coreapi::Result<void> revokeClient(const std::string &id);
 
 /* Gives the client of this id these groups and answers it as it then stands. What is taken
-   away is out of effect before the file says so and what is added only once it does; where
-   the file could not be written the client keeps the groups it had. InvalidArgument
+   away goes before the file says so (above), what is added only once it does: where the file
+   could not be written, the client has what it had less what was taken away. InvalidArgument
    unknown-group for a bit the table does not carry, NotFound no-such-name for an id no
    client has, and refused as createClient is otherwise. */
 coreapi::Result<Client> setClientGroups(const std::string &id, unsigned groups);
@@ -226,9 +235,10 @@ struct SwitchChange
 
 /* Writes the switches a change names into the access file in use and puts them in effect
    without a restart, answering the switches as they then stand. A switch turned off is off
-   before the file says so, one turned on is on only once it does; where the file could not
-   be written both stay as they were. A change naming neither writes nothing. Refused as
-   createClient is, for the same reasons and under the same lock. */
+   before the file says so, and stays off where the file could not be written (what takes
+   access away, above); one turned on is on only once the file says so. A change naming
+   neither writes nothing. Refused as createClient is, for the same reasons and under the
+   same lock. */
 coreapi::Result<AccessSwitches> changeAccessSwitches(const SwitchChange &change);
 
 /* What the access file holds under a key this module reads, as httpd::load hands it over:

@@ -65,6 +65,15 @@ const char kNotValid[] = "the token is not valid here";
 const char kRestoring[] = "settings put back from an archive wait for the restart that reads them, "
                           "and nothing is written until then";
 
+/* What a refused write adds where it took access away all the same: in effect at once, while
+   the file still names what was taken away and a restart would read it back. */
+const char kRevokedAnyway[] = "; the token counts no longer all the same, but the access file still names "
+                              "it, and a restart would let it count again";
+const char kNarrowedAnyway[] = "; the groups taken away are gone all the same, but the access file still "
+                               "names them, and a restart would give them back";
+const char kSwitchedOffAnyway[] = "; what was switched off is off all the same, but the access file still "
+                                  "has it on, and a restart would switch it on again";
+
 struct ScopeWord
 {
 	const char *word;
@@ -91,10 +100,8 @@ struct Entry
 	std::string   prefix;
 	unsigned char digest[kDigestBytes];
 	time_t        last_used;
-	// Out of effect already, while the write that takes it out of the file is under way.
-	bool          leaving;
 
-	Entry() : scopes(0), groups(0), created(0), last_used(0), leaving(false)
+	Entry() : scopes(0), groups(0), created(0), last_used(0)
 	{
 		std::memset(digest, 0, sizeof(digest));
 	}
@@ -500,12 +507,16 @@ bool writeEntries(const Entries &all, coreapi::Error &why)
 	return false;
 }
 
-void setLeaving(const std::string &id, bool leaving)
+/* The client of this id out of effect at once and for good, whatever the file does after: the
+   next write that goes through leaves it out of the file as well. False for an id no client has. */
+bool takeOut(const std::string &id)
 {
 	OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
 	const size_t at = indexOf(entries(), id);
-	if (at != entries().size())
-		entries()[at].leaving = leaving;
+	if (at == entries().size())
+		return false;
+	entries().erase(entries().begin() + (Entries::difference_type) at);
+	return true;
 }
 
 void setGroupsInEffect(const std::string &id, unsigned groups)
@@ -730,39 +741,33 @@ std::vector<Client> listClients()
 	OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
 	const Entries &all = entries();
 	for (size_t i = 0; i < all.size(); ++i)
-	{
-		if (!all[i].leaving)
-			out.push_back(clientOf(all[i]));
-	}
+		out.push_back(clientOf(all[i]));
 	return out;
 }
 
 coreapi::Result<void> revokeClient(const std::string &id)
 {
 	coreapi::SettingsWrite may;
-	if (!may.allowed())
-		return coreapi::fail(coreapi::Status::Conflict, coreapi::ErrorCode::WebserverNotConfigured, kRestoring);
-
 	AccountLock account;
 	Entries all = snapshot();
 	const size_t at = indexOf(all, id);
+
+	/* Out of effect before the file loses it, and for good: what takes access away does not wait
+	   for the file. */
+	if (!may.allowed())
+	{
+		const bool taken = (at != all.size()) && takeOut(id);
+		return coreapi::fail(coreapi::Status::Conflict, coreapi::ErrorCode::WebserverNotConfigured,
+		                     taken ? std::string(kRestoring) + kRevokedAnyway : std::string(kRestoring));
+	}
 	if (at == all.size())
 		return coreapi::fail(coreapi::Status::NotFound, coreapi::ErrorCode::NoSuchName, "no client has that id");
 
-	// Out of effect before the file loses it.
-	setLeaving(id, true);
+	takeOut(id);
 	all.erase(all.begin() + (Entries::difference_type) at);
 	coreapi::Error why;
 	if (!writeEntries(all, why))
-	{
-		setLeaving(id, false);
-		return coreapi::fail(why);
-	}
-
-	OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
-	const size_t gone = indexOf(entries(), id);
-	if (gone != entries().size())
-		entries().erase(entries().begin() + (Entries::difference_type) gone);
+		return coreapi::fail(why.status, why.code, why.message + kRevokedAnyway);
 	return coreapi::ok();
 }
 
@@ -773,27 +778,26 @@ coreapi::Result<Client> setClientGroups(const std::string &id, unsigned groups)
 		                             "a group asked for is not one this box has");
 
 	coreapi::SettingsWrite may;
-	if (!may.allowed())
-		return coreapi::fail<Client>(coreapi::Status::Conflict, coreapi::ErrorCode::WebserverNotConfigured,
-		                             kRestoring);
-
 	AccountLock account;
 	Entries all = snapshot();
 	const size_t at = indexOf(all, id);
+
+	/* What is taken away goes before the file says so, and for good: it does not wait for the
+	   file. What is added counts only once the file says so. */
+	const bool narrows = (at != all.size()) && (all[at].groups & ~groups) != 0;
+	if (narrows)
+		setGroupsInEffect(id, all[at].groups & groups);
+	if (!may.allowed())
+		return coreapi::fail<Client>(coreapi::Status::Conflict, coreapi::ErrorCode::WebserverNotConfigured,
+		                             narrows ? std::string(kRestoring) + kNarrowedAnyway : std::string(kRestoring));
 	if (at == all.size())
 		return coreapi::fail<Client>(coreapi::Status::NotFound, coreapi::ErrorCode::NoSuchName,
 		                             "no client has that id");
 
-	// What is taken away goes before the file says so, what is added after it does.
-	const unsigned was = all[at].groups;
-	setGroupsInEffect(id, was & groups);
 	all[at].groups = groups;
 	coreapi::Error why;
 	if (!writeEntries(all, why))
-	{
-		setGroupsInEffect(id, was);
-		return coreapi::fail<Client>(why.status, why.code, why.message);
-	}
+		return coreapi::fail<Client>(why.status, why.code, narrows ? why.message + kNarrowedAnyway : why.message);
 
 	OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
 	const size_t in_effect = indexOf(entries(), id);
@@ -828,7 +832,7 @@ coreapi::Result<Caller> verifyHomeToken(const std::string &bearer, Origin origin
 		for (size_t i = 0; i < all.size(); ++i)
 		{
 			const bool digest = CRYPTO_memcmp(all[i].digest, presented, kDigestBytes) == 0;
-			if (digest && all[i].prefix == prefix && !all[i].leaving && found == all.size())
+			if (digest && all[i].prefix == prefix && found == all.size())
 				found = i;
 		}
 		if (found == all.size())
@@ -976,10 +980,6 @@ bool accessOn()
 coreapi::Result<AccessSwitches> changeAccessSwitches(const SwitchChange &change)
 {
 	coreapi::SettingsWrite may;
-	if (!may.allowed())
-		return coreapi::fail<AccessSwitches>(coreapi::Status::Conflict, coreapi::ErrorCode::WebserverNotConfigured,
-		                                     kRestoring);
-
 	AccountLock account;
 	const AccessSwitches was = accessSwitches();
 	AccessSwitches want = was;
@@ -996,22 +996,27 @@ coreapi::Result<AccessSwitches> changeAccessSwitches(const SwitchChange &change)
 		AccessLine line = { kMcpAllowLanKey, change.allow_lan ? "true" : "false" };
 		lines.push_back(line);
 	}
-	if (lines.empty())
-		return coreapi::ok(was);
-
-	// A switch turned off is off before the file says so, one turned on only after it does.
+	/* A switch turned off is off before the file says so, and for good: it does not wait for
+	   the file. One turned on is on only once the file says so. */
+	const bool narrows = (was.enabled && !want.enabled) || (was.allow_lan && !want.allow_lan);
 	{
 		OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
 		switches().enabled = was.enabled && want.enabled;
 		switches().allow_lan = was.allow_lan && want.allow_lan;
 	}
+	if (!may.allowed())
+		return coreapi::fail<AccessSwitches>(coreapi::Status::Conflict, coreapi::ErrorCode::WebserverNotConfigured,
+		                                     narrows ? std::string(kRestoring) + kSwitchedOffAnyway
+		                                             : std::string(kRestoring));
+	if (lines.empty())
+		return coreapi::ok(was);
+
 	if (!writeAccessLines(configPath(), lines))
 	{
-		{
-			OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
-			switches() = was;
-		}
-		return coreapi::fail(notWritten());
+		coreapi::Error why = notWritten();
+		if (narrows)
+			why.message += kSwitchedOffAnyway;
+		return coreapi::fail(why);
 	}
 	OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
 	switches() = want;

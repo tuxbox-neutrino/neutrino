@@ -250,10 +250,21 @@ private:
 	AiBox &operator=(const AiBox &);
 };
 
+// Thaws what it froze however a case ends; frozen for false is nothing.
 struct Frozen
 {
-	Frozen() { coreapi::SettingsWrite::freeze(); }
-	~Frozen() { coreapi::SettingsWrite::thaw(); }
+	explicit Frozen(bool frozen = true) : frozen_(frozen)
+	{
+		if (frozen_)
+			coreapi::SettingsWrite::freeze();
+	}
+	~Frozen()
+	{
+		if (frozen_)
+			coreapi::SettingsWrite::thaw();
+	}
+
+	const bool frozen_;
 };
 
 // The digest the file keeps for the client of this id: the last field of its entry.
@@ -705,6 +716,19 @@ TEST_CASE("a name or scopes the store would not keep are refused before a client
 	CHECK(httpd::mcp::listClients()[0].scopes == httpd::mcp::ScopeRead);
 }
 
+namespace
+{
+
+// A write of one of these routes, for the cases that send several alike.
+struct Write
+{
+	httpd::Method method;
+	std::string   path;
+	const char   *body;
+};
+
+} // namespace
+
 TEST_CASE("nothing is written while settings from an archive wait for the restart, nor where the file cannot be", "[mcp][airoutes]")
 {
 	AiBox box;
@@ -713,16 +737,10 @@ TEST_CASE("nothing is written while settings from an archive wait for the restar
 	const std::string token = a.doc["token"].asString();
 	const std::string before = textOf(box.path);
 
-	struct Write
-	{
-		httpd::Method method;
-		std::string   path;
-		const char   *body;
-	};
+	// what adds access waits for the file, so nothing of it is in effect either
 	const Write writes[] = {
 		{ httpd::Post,   "/api/v1/ai/clients",         "{\"name\":\"another\",\"scopes\":\"read\"}" },
-		{ httpd::Patch,  "/api/v1/ai/clients/" + id,   "{\"groups\":\"timers\"}" },
-		{ httpd::Delete, "/api/v1/ai/clients/" + id,   "" },
+		{ httpd::Patch,  "/api/v1/ai/clients/" + id,   "{\"groups\":\"programme status timers\"}" },
 		{ httpd::Put,    "/api/v1/ai/settings",        "{\"enabled\":true}" },
 	};
 	const size_t n = sizeof(writes) / sizeof(writes[0]);
@@ -734,6 +752,7 @@ TEST_CASE("nothing is written while settings from an archive wait for the restar
 			const Answer r = ask(writes[i].method, writes[i].path, writes[i].body);
 			CHECK(r.code == 409);
 			CHECK(r.refusal() == "webserver-not-configured");
+			CHECK(r.doc["detail"].asString().find("restart would") == std::string::npos);
 		}
 	}
 	CHECK(textOf(box.path) == before);
@@ -753,6 +772,59 @@ TEST_CASE("nothing is written while settings from an archive wait for the restar
 	CHECK(httpd::mcp::listClients().size() == 1u);
 	CHECK(groupsOf(token) == httpd::mcp::kDefaultGroups);
 	CHECK_FALSE(httpd::mcp::accessSwitches().enabled);
+}
+
+TEST_CASE("what takes access away is out of effect at once, also where the file is not written, and the refusal says a restart brings it back",
+          "[mcp][airoutes]")
+{
+	AiBox box("username=owner\nmcp_enabled=true\n");
+	const Answer a = made("{\"name\":\"Claude Code\",\"scopes\":\"read\"}");
+	const Answer b = made("{\"name\":\"Home Assistant\",\"scopes\":\"read\"}");
+	const std::string a_token = a.doc["token"].asString();
+	const std::string b_token = b.doc["token"].asString();
+	const std::string before = textOf(box.path);
+	REQUIRE(httpd::mcp::accessSwitches().enabled);
+
+	const Write writes[] = {
+		{ httpd::Patch,  "/api/v1/ai/clients/" + a.doc["id"].asString(), "{\"groups\":\"timers\"}" },
+		{ httpd::Delete, "/api/v1/ai/clients/" + b.doc["id"].asString(), "" },
+		{ httpd::Put,    "/api/v1/ai/settings",                          "{\"enabled\":false}" },
+	};
+	const char *const says[] = {
+		"a restart would give them back", "a restart would let it count again", "a restart would switch it on again"
+	};
+	const size_t n = sizeof(writes) / sizeof(writes[0]);
+	for (int round = 0; round < 2; ++round)
+	{
+		const char *const why = (round == 0) ? "settings wait for the restart" : "the working file cannot be kept";
+		INFO(why);
+		{
+			Frozen frozen(round == 0);
+			if (round == 1)
+				coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailDup);
+			for (size_t i = 0; i < n; ++i)
+			{
+				INFO(httpd::methodName(writes[i].method) << " " << writes[i].path);
+				const Answer r = ask(writes[i].method, writes[i].path, writes[i].body);
+				CHECK(r.code == ((round == 0) ? 409 : 500));
+				CHECK(r.refusal() == "webserver-not-configured");
+				CHECK(r.doc["detail"].asString().find(says[i]) != std::string::npos);
+			}
+			coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailNone);
+		}
+		// gone from what is in effect, and only from there
+		CHECK(groupsOf(a_token) == 0u);
+		CHECK(groupsOf(b_token) == ~0u);
+		CHECK_FALSE(httpd::mcp::accessSwitches().enabled);
+		CHECK(ask(httpd::Get, "/api/v1/ai/clients").doc["clients"].size() == 1u);
+		CHECK(textOf(box.path) == before);
+
+		// a restart reads the file, which still names all of it
+		REQUIRE(httpd::load(box.path));
+		CHECK(groupsOf(a_token) == httpd::mcp::kDefaultGroups);
+		CHECK(groupsOf(b_token) == httpd::mcp::kDefaultGroups);
+		CHECK(httpd::mcp::accessSwitches().enabled);
+	}
 }
 
 TEST_CASE("the group list names the groups this build offers tools in, with what each costs a model", "[mcp][airoutes]")

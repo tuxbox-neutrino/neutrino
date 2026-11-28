@@ -6,8 +6,10 @@
  * License: GPL-2.0-or-later
  *
  * Every write goes through the store in tokens.h, which takes AccountLock
- * itself and keeps the access file and what is in effect together; nothing
- * here holds a lock while it calls one.
+ * itself and keeps the access file and what is in effect together, but for
+ * what takes access away: that is in effect before the file says so, and stays
+ * in effect where the file cannot be written. Nothing here holds a lock while
+ * it calls one.
  */
 
 #include "httpd/mcp/airoutes.h"
@@ -572,9 +574,10 @@ const Endpoint kAiEndpoints[] = {
 	{ Method::Put, "/api/v1/ai/settings", AuthLevel::System,
 	  "switches the access of AI clients on or off, in effect from the next request on and without a restart",
 	  "Changes the switches of the access AI clients have to this box, naming only those to change; "
-	  "one left out keeps its value. The file is written first, and the change is in effect from the "
-	  "next request on without a restart, so `restarting` is always `false`; a switch turned off is "
-	  "off before the file says so. `public_url` and `trusted_proxies` are taken only empty, the value "
+	  "one left out keeps its value. The change is in effect from the next request on without a "
+	  "restart, so `restarting` is always `false`. A switch turned on is on once the file says so; one "
+	  "turned off is off at once, and stays off even where the file cannot be written. "
+	  "`public_url` and `trusted_proxies` are taken only empty, the value "
 	  "they always have here: AI clients reach this box from the home network only, never through a "
 	  "public address or a proxy. The answer carries the settings in effect under `ai`.\n\n"
 	  "**Side effects:** rewrites the lines `mcp_enabled` and `mcp_allow_lan` of `nhttpd-access.conf`.\n\n"
@@ -583,8 +586,10 @@ const Endpoint kAiEndpoints[] = {
 	  "- `400 ai-public-url-refused`: `public_url` is not empty.\n"
 	  "- `400 ai-trusted-proxies-refused`: `trusted_proxies` is not empty.\n"
 	  "- `409 webserver-not-configured`: settings put back from an archive wait for the restart "
-	  "that reads them; nothing was written.\n"
-	  "- `500 webserver-not-configured`: the file could not be written; nothing was changed.\n\n"
+	  "that reads them; nothing was written. A switch turned off is off all the same, but the file "
+	  "still has it on, and a restart would switch it on again.\n"
+	  "- `500 webserver-not-configured`: the file could not be written. A switch turned off is off "
+	  "all the same, as above; nothing else changed.\n\n"
 	  "**Related:** `GET /api/v1/ai/settings`.",
 	  HTTPD_PARAMS(kSettingsParams), &kSettingsChangeSchema, &settingsWrite, false,
 	  Answers200, HTTPD_REFUSALS_AND_BODY(kSettingsRefusals, "{\"enabled\":true,\"allow_lan\":true}") },
@@ -641,13 +646,16 @@ const Endpoint kAiEndpoints[] = {
 	  "revokes the token of an AI client",
 	  "Takes the client's token out of effect and its entry out of `nhttpd-access.conf`: from the "
 	  "next request on `/mcp` turns the token down. The client needs a new token to reach the box "
-	  "again.\n\n"
+	  "again. The token stops counting before the file is written, and stays out of effect even "
+	  "where the file cannot be.\n\n"
 	  "**Side effects:** rewrites the clients' line of `nhttpd-access.conf`.\n\n"
 	  "**Refusals:**\n"
 	  "- `404 no-such-name`: no client has that `id`.\n"
 	  "- `409 webserver-not-configured`: settings put back from an archive wait for the restart "
-	  "that reads them; the token still counts.\n"
-	  "- `500 webserver-not-configured`: the file could not be written; the token still counts.\n\n"
+	  "that reads them, and nothing was written. The token counts no longer all the same, but the "
+	  "file still names it, and a restart would let it count again.\n"
+	  "- `500 webserver-not-configured`: the file could not be written. The token counts no longer "
+	  "all the same, as above.\n\n"
 	  "**Related:** `GET /api/v1/ai/clients`.",
 	  HTTPD_PARAMS(kClientIdParams), NULL, &clientRevoke, false,
 	  Answers204, HTTPD_REFUSALS(kRevokeRefusals) },
@@ -655,17 +663,19 @@ const Endpoint kAiEndpoints[] = {
 	  "sets the tool groups an AI client is offered",
 	  "Sets the tool groups one client is offered, by the keys `GET /api/v1/ai/groups` lists, "
 	  "separated by spaces; empty offers none. The client is offered the new groups from its next "
-	  "request on, with the token it has. A group taken away is gone before the file says so, and "
-	  "where the file could not be written the client keeps the groups it had. Answers the client as "
-	  "`GET /api/v1/ai/clients` lists it.\n\n"
+	  "request on, with the token it has. A group added is offered once the file says so; one taken "
+	  "away is gone at once, and stays gone even where the file cannot be written. Answers the client "
+	  "as `GET /api/v1/ai/clients` lists it.\n\n"
 	  "**Side effects:** rewrites the clients' line of `nhttpd-access.conf`.\n\n"
 	  "**Refusals:**\n"
 	  "- `400 missing-parameter`: the body names no `groups`.\n"
 	  "- `400 unknown-group`: `groups` names a group this box offers no tool in.\n"
 	  "- `404 no-such-name`: no client has that `id`.\n"
 	  "- `409 webserver-not-configured`: settings put back from an archive wait for the restart "
-	  "that reads them; nothing was written.\n"
-	  "- `500 webserver-not-configured`: the file could not be written; the groups are as they were.\n\n"
+	  "that reads them; nothing was written, and no group was added. A group taken away is gone all "
+	  "the same, but the file still names it, and a restart would give it back.\n"
+	  "- `500 webserver-not-configured`: the file could not be written, and no group was added. A "
+	  "group taken away is gone all the same, as above.\n\n"
 	  "**Related:** `GET /api/v1/ai/clients`, `GET /api/v1/ai/groups`.",
 	  HTTPD_PARAMS(kRegroupParams), &kClientSchema, &clientRegroup, false,
 	  Answers200, HTTPD_REFUSALS_AND_BODY(kRegroupRefusals, "{\"groups\":\"programme status timers\"}") },
