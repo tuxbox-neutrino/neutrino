@@ -31,6 +31,10 @@
 #include "httpd/server.h"
 #include "httpd/server_control.h"
 
+#ifdef ENABLE_MCP
+#include "httpd/mcp/tokens.h"
+#endif
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -2822,6 +2826,116 @@ TEST_CASE("a key the file named twice is one line after a save", "[webconf]")
 	REQUIRE(linesNaming(after, "username") == 1);
 	REQUIRE(fileHasLine(after, "username=root"));
 	REQUIRE(fileHasLine(after, "lan_read=10.0.0.0/8"));
+}
+
+TEST_CASE("the line of the AI clients is known to every build and every writer leaves it as it stands", "[webconf]")
+{
+	/* A build without that access reads nothing out of the line and must neither complain
+	   about it nor take it out: the same file serves a build with the access after the next
+	   update, and one built with it again after a step back. */
+	Restore back;
+#ifdef ENABLE_MCP
+	struct Forget
+	{
+		~Forget() { httpd::mcp::forgetAccessForTest(); }
+	} forget;
+#endif
+	const std::string lines =
+		"mcp_tokens=0123456789abcdef;Living%20room;read+write;programme+status;1764288000;89abcdef;"
+		"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\n";
+	Box box("ailines", std::string(kFileOnABox) + lines);
+	CHECK(httpd::configProblems().empty());
+#ifdef ENABLE_MCP
+	CHECK(httpd::mcp::listClients().size() == 1u);
+#endif
+
+	// the switch of the old interface
+	{
+		httpd::AccountLock held;
+		REQUIRE(httpd::writeControlWithoutAsking(box.conf.path(), true));
+	}
+	CHECK(readFile(box.conf.path()).find(lines) != std::string::npos);
+
+	// a save of everything, with a new password
+	httpd::WebSettings s = httpd::currentWebSettings();
+	s.change_password = true;
+	s.password = "a password of its own";
+	REQUIRE(httpd::saveWebSettings(box.conf.path(), s));
+	CHECK(readFile(box.conf.path()).find(lines) != std::string::npos);
+
+	// a save of the account alone, the way the box and the old pages change it
+	httpd::WebSettings account = httpd::currentWebSettings();
+	account.account_only = true;
+	account.username = "somebody";
+	REQUIRE(httpd::saveWebSettings(box.conf.path(), account));
+	const std::string after = readFile(box.conf.path());
+	CHECK(after.find(lines) != std::string::npos);
+	CHECK(linesNaming(after, "mcp_tokens") == 1);
+
+	REQUIRE(httpd::load(box.conf.path(), box.server.path()));
+	CHECK(httpd::configProblems().empty());
+#ifdef ENABLE_MCP
+	CHECK(httpd::mcp::listClients().size() == 1u);
+#endif
+
+	// the file taken over from the name it had before, whole
+	Temp old("aiold"), out("aiout"), former("aiformer");
+	writeFile(former.path(), std::string(kFileOnABox) + lines);
+	REQUIRE(httpd::ensureConfigFile(old.path(), out.path(), former.path()));
+	CHECK(readFile(out.path()).find(lines) != std::string::npos);
+}
+
+TEST_CASE("the writer of single lines writes only the lines it may, and only values that read back", "[webconf]")
+{
+	Restore back;
+	Box box("singlelines");
+	const std::string before = readFile(box.conf.path());
+	httpd::AccountLock held;
+	std::vector<httpd::AccessLine> lines(1);
+
+	// the account's lines are the save's, a key this file does not have is none, and a value
+	// has to read back as it was written
+	const struct
+	{
+		const char *key;
+		const char *value;
+	} refused[] = {
+		{ "username", "somebody" },
+		{ "password_hash", "" },
+		{ "first_password", "abcdefghjk" },
+		{ "no_such_key", "1" },
+		{ "control_without_asking", "true # on" },
+		{ "control_without_asking", " true" },
+		{ "control_without_asking", "tr\nue" },
+	};
+	for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); ++i)
+	{
+		INFO("line " << i);
+		lines[0].key = refused[i].key;
+		lines[0].value = refused[i].value;
+		CHECK_FALSE(httpd::writeAccessLines(box.conf.path(), lines));
+		CHECK(readFile(box.conf.path()) == before);
+	}
+	lines[0].key = NULL;
+	lines[0].value = "true";
+	CHECK_FALSE(httpd::writeAccessLines(box.conf.path(), lines));
+
+	// one key twice in one write
+	lines.resize(2);
+	lines[0].key = "control_without_asking";
+	lines[0].value = "true";
+	lines[1].key = "control_without_asking";
+	lines[1].value = "false";
+	CHECK_FALSE(httpd::writeAccessLines(box.conf.path(), lines));
+	CHECK(readFile(box.conf.path()) == before);
+
+	// two keys in one write, each in place of the line naming it or after the rest
+	writeFile(box.conf.path(), before + "Control_Without_Asking=yes\n");
+	lines[1].key = httpd::kMcpTokensKey;
+	lines[1].value = "";
+	REQUIRE(httpd::writeAccessLines(box.conf.path(), lines));
+	CHECK(readFile(box.conf.path()) == before + "control_without_asking=true\nmcp_tokens=\n");
+	CHECK(modeOf(box.conf.path()) == 0600);
 }
 
 TEST_CASE("a value that cannot be used leaves both files exactly as they were", "[webconf]")

@@ -52,6 +52,7 @@ MCP_CORE_SOURCES = \
 	mcp/jsonrpc.cpp \
 	mcp/limits.cpp \
 	mcp/ratelimit.cpp \
+	mcp/tokens.cpp \
 	mcp/toolerror.cpp \
 	mcp/wiring.cpp
 
@@ -85,6 +86,7 @@ MCP_CORE_HEADERS = \
 	mcp/jsonrpc.h \
 	mcp/limits.h \
 	mcp/ratelimit.h \
+	mcp/tokens.h \
 	mcp/toolerror.h \
 	mcp/wiring.h
 

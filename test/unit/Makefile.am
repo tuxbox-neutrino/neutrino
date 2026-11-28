@@ -52,6 +52,7 @@ MCP_CORE_TESTS = \
 	httpd/mcp/test_mcp_jsonrpc.cpp \
 	httpd/mcp/test_mcp_protocol.cpp \
 	httpd/mcp/test_mcp_ratelimit.cpp \
+	httpd/mcp/test_mcp_tokens.cpp \
 	httpd/mcp/test_mcp_toolerror.cpp \
 	httpd/mcp/test_mcp_tools.cpp
 

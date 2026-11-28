@@ -54,8 +54,14 @@
 #include <unistd.h>
 #include "coreapi/base/settingswrites.h"
 
+#ifdef ENABLE_MCP
+#include "httpd/mcp/tokens.h"
+#endif
+
 namespace httpd
 {
+
+const char kMcpTokensKey[] = "mcp_tokens";
 
 namespace
 {
@@ -83,7 +89,8 @@ const char *const kKnownKeys[] =
 {
 	kKeyUser, kKeyHash, kKeyFirst, kKeyLanRead,
 	kKeyTrustedProxies, kKeyAllowedHosts, kKeyDocroot, kKeySessionLifetime,
-	kKeySseMaxStreams, kKeyLegacy, kKeyLogos, kKeyAsking, kKeyApiTokens
+	kKeySseMaxStreams, kKeyLegacy, kKeyLogos, kKeyAsking, kKeyApiTokens,
+	kMcpTokensKey
 };
 
 /* Two keys this file held once and holds no longer. Where the server answers
@@ -801,6 +808,21 @@ Reading reading(const Pairs &m, const CutShort &cut, const char *key, std::strin
 	out = it->second;
 	return KeyPresent;
 }
+
+#ifdef ENABLE_MCP
+// What the file said about a key the access of AI clients reads, in that module's terms.
+mcp::FileLine fileLineOf(const Pairs &m, const CutShort &cut, const char *key)
+{
+	mcp::FileLine line;
+	std::string raw;
+	const Reading r = reading(m, cut, key, raw);
+	line.named = (r != KeyAbsent);
+	line.readable = (r == KeyPresent);
+	if (r == KeyPresent)
+		line.value = raw;
+	return line;
+}
+#endif
 
 /* Reads one list of networks and answers what the file said about the key.
 
@@ -1647,6 +1669,12 @@ void appendKeyDocs(std::string &text)
 	appendKeyDoc(text, kKeyApiTokens, "tokens a program presents in place of a password, separated by "
 		     "commas, each one a level and a token with a colon between them, the level being "
 		     "read, write or system", "none");
+#ifdef ENABLE_MCP
+	appendKeyDoc(text, kMcpTokensKey, "the AI clients of the home network, separated by commas, each kept "
+		     "as an id, a name, what it may reach and a digest of its token, never the token itself. "
+		     "The box writes the line when a client is made or revoked and reads it when it starts",
+		     "none");
+#endif
 }
 
 /* What went wrong, in the file rather than only on the standard error.
@@ -2156,7 +2184,7 @@ bool readControlWithoutAsking(const std::string &path, bool &out)
 	return true;
 }
 
-bool writeControlWithoutAsking(const std::string &path, bool on)
+bool writeAccessLines(const std::string &path, const std::vector<AccessLine> &lines)
 {
 	// settings put back from an archive wait for the restart that reads them
 	coreapi::SettingsWrite may;
@@ -2164,6 +2192,40 @@ bool writeControlWithoutAsking(const std::string &path, bool on)
 	{
 		complain(path + ": settings are being put back, and nothing is written until the restart");
 		return false;
+	}
+
+	/* Each key once, one of this file's, and not one of the account's: those go with the
+	   paragraphs about the login and with what a load waits for, which is saveWebSettings'
+	   to keep. A value is held to the rule a save holds a name to, so that what is written
+	   is what the next load reads. */
+	std::vector<OwnedLine> owned;
+	for (size_t i = 0; i < lines.size(); ++i)
+	{
+		const char *key = lines[i].key;
+		bool twice = false;
+		for (size_t k = 0; k < owned.size() && key != NULL; ++k)
+			twice = twice || std::strcmp(owned[k].key, key) == 0;
+		if (key == NULL || !isKnownKey(key) || twice || std::strcmp(key, kKeyUser) == 0 ||
+		    std::strcmp(key, kKeyHash) == 0 || std::strcmp(key, kKeyFirst) == 0)
+		{
+			const std::string which = (key != NULL && isKnownKey(key)) ? std::string(key)
+										  : std::string("a key this file does not have");
+			complain(path + ": " + which + " is not written this way or is named twice, and nothing "
+				 "is written");
+			return false;
+		}
+		if (!survivesTheFile(lines[i].value))
+		{
+			complain(std::string(key) + ": the value carries a byte that does not read back as it "
+				 "was written, and nothing is written");
+			return false;
+		}
+		OwnedLine one;
+		one.key = key;
+		one.value = lines[i].value;
+		one.written = false;
+		one.drop = false;
+		owned.push_back(one);
 	}
 
 	/* The rules saveWebSettings writes this file by: never through a link, and only
@@ -2184,14 +2246,8 @@ bool writeControlWithoutAsking(const std::string &path, bool on)
 	if (!isReadableRegularFile(path, "configuration"))
 		return false;
 
-	std::vector<OwnedLine> owned(1);
-	owned[0].key = kKeyAsking;
-	owned[0].value = on ? "true" : "false";
-	owned[0].written = false;
-	owned[0].drop = false;
-
-	// Every line as it stands but those naming the key: the first of them takes the
-	// value, as a save writes its own keys, and the others go.
+	// Every line as it stands but those naming one of the keys: the first of them takes
+	// the value, as a save writes its own keys, and the others go.
 	std::string text = wholeFile(path);
 	std::string out;
 	out.reserve(text.size() + 32);
@@ -2203,25 +2259,37 @@ bool writeControlWithoutAsking(const std::string &path, bool on)
 		const std::string line = last ? text.substr(at) : text.substr(at, end - at);
 		at = last ? text.size() : end + 1;
 
-		if (ownedLineFor(line, owned) == owned.size())
+		const size_t which = ownedLineFor(line, owned);
+		if (which == owned.size())
 		{
 			out += line;
 			out += '\n';
 		}
-		else if (!owned[0].written)
+		else if (!owned[which].written)
 		{
-			appendPair(out, owned[0].key, owned[0].value);
-			owned[0].written = true;
+			appendPair(out, owned[which].key, owned[which].value);
+			owned[which].written = true;
 		}
 	}
-	if (!owned[0].written)
-		appendPair(out, owned[0].key, owned[0].value);
+	for (size_t i = 0; i < owned.size(); ++i)
+	{
+		if (!owned[i].written)
+			appendPair(out, owned[i].key, owned[i].value);
+	}
 
 	// the file holds the account's stored form and may hold a first password
 	forget(text);
 	const bool replaced = replaceFile(path, out);
 	forget(out);
 	return replaced;
+}
+
+bool writeControlWithoutAsking(const std::string &path, bool on)
+{
+	std::vector<AccessLine> lines(1);
+	lines[0].key = kKeyAsking;
+	lines[0].value = on ? "true" : "false";
+	return writeAccessLines(path, lines);
 }
 
 bool proxiesConfigured(const WebConfig &c)
@@ -2705,6 +2773,16 @@ bool load(const std::string &path, const std::string &server_path)
 	   header is answered out of. Everything above describes the box; this
 	   names who may talk to it. */
 	readApiTokens(m, cut);
+
+#ifdef ENABLE_MCP
+	/* The tokens of the AI clients go to the table those are answered out of,
+	   which is never the one above: such a token is worth nothing at /api/v1. */
+	{
+		const std::vector<std::string> said = mcp::takeTokensLine(fileLineOf(m, cut, kMcpTokensKey));
+		for (size_t i = 0; i < said.size(); ++i)
+			complain(said[i]);
+	}
+#endif
 
 	held() = c;
 	/* What changed the account since the last read is a save waiting for this one,

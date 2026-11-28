@@ -170,6 +170,37 @@ bool readControlWithoutAsking(const std::string &path, bool &out);
    it was and the reason in configProblems, where it could not be written. */
 bool writeControlWithoutAsking(const std::string &path, bool on);
 
+/* The key the tokens of the AI clients of the home network stand under
+   (mcp/tokens.h). Known to every build, so that one built without that access
+   neither complains about the line nor takes it for another key; read and
+   written only by one built with it. */
+extern const char kMcpTokensKey[];
+
+// One line of this file as writeAccessLines writes it: a key load reads and its value.
+struct AccessLine
+{
+	const char *key;
+	std::string value;
+};
+
+/* Writes each of lines into path in place of every line load reads as naming its
+   key, and leaves every other line where it stands, comments included: the first
+   line naming a key takes the value, the others naming it go, and a key no line
+   names is added at the end.
+
+   By the rules saveWebSettings writes this file by: nothing while settings put back
+   from an archive wait for the restart (coreapi::SettingsWrite), never through a
+   link, only into a file that is there, and the new content committed under a name
+   of its own before it takes the place of path in one step, readable and writable
+   by its owner alone. The caller holds AccountLock, which every writer of this file
+   holds.
+
+   False, with the file as it was and the reason in configProblems, where it could
+   not be written, and for a key that is not one of this file's, one of the account's
+   (saveWebSettings writes those), a key named twice, and a value that would not
+   read back as it was written. */
+bool writeAccessLines(const std::string &path, const std::vector<AccessLine> &lines);
+
 /* Whether something in front of this server is configured, which is the switch
    that turns the read exemption off.
 
@@ -285,6 +316,8 @@ bool usernameAcceptable(const std::string &name, std::string *why);
                          off, which is also what the key absent means: the box
                          asks
      api_tokens          none, which is also what the key absent means
+     mcp_tokens          no AI client, which is also what the key absent means;
+                         read only by a build with that access (mcp/tokens.h)
 
    port and bind_address are not keys of this file any more. Where the server
    answers is read out of server_path, nhttpd.conf on a box, the way nhttpd
