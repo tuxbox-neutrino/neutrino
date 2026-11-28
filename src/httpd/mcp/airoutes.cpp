@@ -280,7 +280,7 @@ const FieldDesc kClientGuideFields[] = {
 	HTTPD_MEMBER("command", FieldType::String,
 		"the command that adds the box to the client, YOUR-TOKEN standing for the token; empty for a client that has none"),
 	HTTPD_MEMBER("ready", FieldType::Bool,
-		"whether /mcp answers this client now: the access is switched on and the request named the box's address"),
+		"whether /mcp answers this client now: the access is switched on, the request named the box's address, and no password is owed"),
 };
 const Schema kClientGuideSchema = { "ai-client-guide", HTTPD_FIELDS(kClientGuideFields) };
 
@@ -311,7 +311,9 @@ Response guidesRead(const Request &r)
 	const std::string lan = lanMcpUrl(r.host());
 	const std::string url = lan.empty() ? std::string(kBoxPlaceholder) + "/mcp" : lan;
 	const AccessSwitches s = accessSwitches();
-	const bool ready = s.enabled && s.allow_lan && !lan.empty();
+	/* What /mcp asks before it answers a client whose token counts: the switches, and no
+	   password owed, which turns every client away (the admission in nhttpd_bridge.cpp). */
+	const bool ready = s.enabled && s.allow_lan && !lan.empty() && !login_bridge::passwordOwed();
 
 	Response out = okJson();
 	Json j(out.body, 768);
@@ -641,7 +643,9 @@ const Endpoint kAiEndpoints[] = {
 	  "address the client is given and the command that adds the box, in which `YOUR-TOKEN` stands "
 	  "for a token made with `POST /api/v1/ai/clients`; where the request named no address, "
 	  "`BOX-ADDRESS` stands for the box. `ready` says whether `/mcp` answers the client now: the "
-	  "access is switched on and the request named the box's address. AI clients reach this box "
+	  "access is switched on, the request named the box's address, and no password is owed: "
+	  "`/mcp` turns every client away while the box still opens to a password it shipped with or "
+	  "set for itself (`default_password` in `GET /api/v1/ai/settings`). AI clients reach this box "
 	  "from the home network only, so `mcp_url` is always empty, and `paths` and `tunnels` are "
 	  "always empty lists.\n\n"
 	  "**Related:** `GET /api/v1/ai/settings`, `POST /api/v1/ai/clients`.",

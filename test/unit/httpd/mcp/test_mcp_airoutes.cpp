@@ -946,6 +946,29 @@ TEST_CASE("a build with the access for AI clients says so in its system info", "
 	CHECK(a.doc["ai_access"].asBool() == true);
 }
 
+TEST_CASE("a guide is not ready while the box owes a password of the owner's own", "[mcp][airoutes]")
+{
+	const std::string first = httpd::drawFirstPassword();
+	REQUIRE_FALSE(first.empty());
+	AiBox box("username=owner\npassword_hash=" + httpd::hashSecret(first, 2000) + "\nfirst_password=" + first + "\n");
+	REQUIRE(login_bridge::passwordOwed());
+	httpd::setNameSourcesForTest("box", box.dir + "/no-resolv.conf");
+
+	// both switches on and the address named: what keeps /mcp shut is the password alone
+	httpd::mcp::SwitchChange on;
+	on.set_enabled = true;
+	on.enabled = true;
+	REQUIRE(httpd::mcp::changeAccessSwitches(on).ok());
+	REQUIRE(httpd::mcp::accessOn());
+
+	const Answer a = ask(httpd::Get, "/api/v1/ai/guides", std::string(), "192.0.2.20:8080");
+	REQUIRE(a.code == 200);
+	CHECK(a.doc["lan_mcp_url"] == "http://192.0.2.20:8080/mcp");
+	REQUIRE(a.doc["clients"].size() == 1u);
+	CHECK(a.doc["clients"][0]["ready"] == false);
+	CHECK(a.body.find(first) == std::string::npos);
+}
+
 TEST_CASE("the guides give the address of /mcp in the home network and the command that adds the box", "[mcp][airoutes]")
 {
 	AiBox box;
