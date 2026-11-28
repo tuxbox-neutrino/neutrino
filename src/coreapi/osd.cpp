@@ -24,8 +24,12 @@
 #include "coreapi/base/deps.h"
 #include "coreapi/base/eventbus.h"
 
+#include <cerrno>
 #include <cstdio>
 #include <utility>
+
+#include <fcntl.h>
+#include <unistd.h>
 
 #include <OpenThreads/Mutex>
 #include <OpenThreads/ScopedLock>
@@ -248,7 +252,7 @@ class Held
 
 } // anonymous namespace
 
-Result<std::string> screenshot(bool osd, bool video, PictureFormat format)
+Result<std::string> screenshot(bool osd, bool video, PictureFormat format, int *opened)
 {
 	const std::string path = screenPictureFor(format);
 
@@ -290,25 +294,51 @@ Result<std::string> screenshot(bool osd, bool video, PictureFormat format)
 		return fail(Status::Internal, ErrorCode::ScreenNotCaptured,
 			    "the picture the box took could not be put in place");
 	}
+	/* Opened while the lock is still held, so that the caller reads the picture this
+	   call took: the next capture may rename its own over the name, asked for other
+	   halves of the screen, as soon as this one has let go. */
+	if (opened != NULL)
+	{
+		*opened = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+		if (*opened < 0)
+			return fail(Status::Internal, ErrorCode::ScreenNotCaptured,
+				    "the picture the box took could not be read");
+	}
 	return ok(path);
 }
 
 Result<std::string> screenshotBytes(bool osd, bool video, PictureFormat format, size_t max_bytes)
 {
-	Result<std::string> taken = screenshot(osd, video, format);
+	int fd = -1;
+	Result<std::string> taken = screenshot(osd, video, format, &fd);
 	if (!taken.ok())
 		return taken;
 
+	/* Whole or not at all. One byte more than the most is asked for, so that a picture
+	   larger than that is told from one of exactly that size; a read that fails is not a
+	   picture that ended early. */
 	std::string bytes;
-	FILE *f = std::fopen(taken.value().c_str(), "rb");
-	if (f == NULL)
+	char buf[65536];
+	ssize_t n = 0;
+	for (;;)
+	{
+		const size_t left = max_bytes - bytes.size();
+		n = ::read(fd, buf, left < sizeof(buf) ? left + 1 : sizeof(buf));
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0)
+			break;
+		bytes.append(buf, (size_t) n);
+		if (bytes.size() > max_bytes)
+			break;
+	}
+	::close(fd);
+	if (n < 0)
 		return fail(Status::Internal, ErrorCode::ScreenNotCaptured,
 			    "the picture the box took could not be read");
-	char buf[65536];
-	size_t n = 0;
-	while (bytes.size() < max_bytes && (n = std::fread(buf, 1, sizeof(buf), f)) > 0)
-		bytes.append(buf, n);
-	std::fclose(f);
+	if (bytes.size() > max_bytes)
+		return fail(Status::Internal, ErrorCode::OutputTooLarge,
+			    "the picture the box took is too large to be read whole");
 	return ok(std::move(bytes));
 }
 

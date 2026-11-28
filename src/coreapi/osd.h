@@ -117,12 +117,18 @@ Result<void> setLocked(bool on);
 
    Refused with PasswordOnScreen, a conflict, while the television shows a
    password: the capture is refused or lets go of what it read, and the name
-   keeps the picture it held. */
-Result<std::string> screenshot(bool osd, bool video, PictureFormat format);
+   keeps the picture it held.
 
-/* The same picture as bytes, at most max_bytes. Read by its name once the capture let go:
-   a capture renames a whole picture over the name, so what is read is always a whole
-   picture, at worst one a later capture took. */
+   With opened, the picture is also opened before the capture lets go, and
+   *opened is a descriptor on the picture this call took, for the caller to
+   close: the next capture may put its own picture, of other halves of the
+   screen, under the name the moment this one has let go. */
+Result<std::string> screenshot(bool osd, bool video, PictureFormat format, int *opened = NULL);
+
+/* The same picture as bytes, read through the descriptor opened before the capture let go,
+   so they are the picture this call took and never one a later capture put under the name.
+   Whole or not at all: a picture larger than max_bytes is refused with OutputTooLarge and a
+   read that fails with ScreenNotCaptured, never answered as the part that was read. */
 Result<std::string> screenshotBytes(bool osd, bool video, PictureFormat format, size_t max_bytes);
 
 // One of the displays on the front of the box that can be pictured.

@@ -254,6 +254,123 @@ TEST_CASE("while the television shows a password nothing is kept and the last pi
 	REQUIRE(osd::screenshot(true, true, PictureFormat::Png).value() == path);
 	REQUIRE(readPath(path) == "the picture after");
 }
+
+namespace
+{
+
+// A capture whose picture says which halves of the screen it was asked for.
+struct HalvesShown : public FakeScreenshotSource
+{
+	coreapi::Status captureScreen(bool osd, bool video, coreapi::PictureFormat format,
+				      const std::string &path)
+	{
+		content = std::string(osd ? "menus" : "no menus") + (video ? " with video" : " without video");
+		return FakeScreenshotSource::captureScreen(osd, video, format, path);
+	}
+};
+
+/* A capture that leaves a directory under the name instead of a picture. It opens
+   as a file does and its first read fails, which is how a case reaches a read
+   that fails. */
+struct DirectoryLeft : public FakeScreenshotSource
+{
+	coreapi::Status captureScreen(bool, bool, coreapi::PictureFormat, const std::string &path)
+	{
+		screen_shots++;
+		last_path = path;
+		return ::mkdir(path.c_str(), 0700) == 0 ? coreapi::Status::Ok : coreapi::Status::Internal;
+	}
+};
+
+// A descriptor closed whichever line a case leaves through.
+struct OpenedPicture
+{
+	int fd;
+	explicit OpenedPicture(int f) : fd(f) {}
+	~OpenedPicture() { if (fd >= 0) ::close(fd); }
+
+	private:
+		OpenedPicture(const OpenedPicture &);
+		OpenedPicture &operator=(const OpenedPicture &);
+};
+
+// A directory taken away whichever line a case leaves through.
+struct DirectoryGone
+{
+	std::string path;
+	explicit DirectoryGone(const std::string &p) : path(p) {}
+	~DirectoryGone() { ::rmdir(path.c_str()); }
+};
+
+} // namespace
+
+/* The lock is given back before the caller reads the picture, and the next capture,
+   asked for other halves of the screen, may rename its own over the name at once.
+   What the first call answers is still its own picture: it was opened before the
+   lock went. */
+TEST_CASE("a capture's descriptor holds its own picture once the next is put under the name", "[screenshot]")
+{
+	HalvesShown source;
+	InstalledScreenshotSource installed(&source);
+
+	int fd = -1;
+	const Result<std::string> first = osd::screenshot(true, false, PictureFormat::Jpeg, &fd);
+	REQUIRE(first.ok());
+	REQUIRE(fd >= 0);
+	OpenedPicture held(fd);
+
+	REQUIRE(osd::screenshot(true, true, PictureFormat::Jpeg).value() == first.value());
+	REQUIRE(source.last_video);
+	REQUIRE(readPath(first.value()) == "menus with video");
+	REQUIRE(readFrom(fd) == "menus without video");
+}
+
+TEST_CASE("the bytes of a capture are the whole picture or a refusal", "[screenshot]")
+{
+	FakeScreenshotSource source;
+	InstalledScreenshotSource installed(&source);
+
+	// Across several reads, up to exactly the most.
+	source.content = std::string(200000, 'p');
+	const Result<std::string> whole = osd::screenshotBytes(true, true, PictureFormat::Jpeg, 200000);
+	REQUIRE(whole.ok());
+	REQUIRE(whole.value() == source.content);
+
+	// One byte more is refused rather than cut to the most.
+	const Result<std::string> larger = osd::screenshotBytes(true, true, PictureFormat::Jpeg, 199999);
+	REQUIRE_FALSE(larger.ok());
+	REQUIRE(larger.error().code == ErrorCode::OutputTooLarge);
+	REQUIRE(larger.error().status == Status::Internal);
+
+	source.content = "eleven byte";
+	REQUIRE(osd::screenshotBytes(true, true, PictureFormat::Jpeg, 10).error().code == ErrorCode::OutputTooLarge);
+	REQUIRE(osd::screenshotBytes(true, true, PictureFormat::Jpeg, 11).value() == "eleven byte");
+}
+
+TEST_CASE("a capture that cannot be read is refused, not answered as what was read of it", "[screenshot]")
+{
+	std::string path;
+	{
+		FakeScreenshotSource plain;
+		InstalledScreenshotSource installed(&plain);
+		path = osd::screenshot(true, true, PictureFormat::Jpeg).value();
+	}
+	// A directory takes the name only where nothing holds it.
+	REQUIRE(std::remove(path.c_str()) == 0);
+	DirectoryGone gone(path);
+
+	DirectoryLeft source;
+	InstalledScreenshotSource installed(&source);
+	const Result<std::string> got = osd::screenshotBytes(true, true, PictureFormat::Jpeg, 1024);
+	REQUIRE(source.screen_shots == 1);
+	struct stat st;
+	REQUIRE(::stat(path.c_str(), &st) == 0);
+	REQUIRE(S_ISDIR(st.st_mode));
+	REQUIRE_FALSE(got.ok());
+	REQUIRE(got.error().code == ErrorCode::ScreenNotCaptured);
+	REQUIRE(got.error().status == Status::Internal);
+}
+
 /* The two drivers run side by side, so the list is built from what each says
    and the settings of the one that has them. */
 struct DisplaysOn
