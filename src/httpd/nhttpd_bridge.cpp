@@ -30,6 +30,7 @@
 #include "httpd/mcp/contract.h"
 #include "httpd/mcp/endpoint.h"
 #include "httpd/mcp/homenet.h"
+#include "httpd/mcp/routetools.h"
 #include "httpd/mcp/tokens.h"
 #include "httpd/mcp/wiring.h"
 #endif
@@ -693,6 +694,8 @@ void CApiBridge::registerPrefixes()
 #ifdef ENABLE_MCP
 	// asked before its body and held to the endpoint's own limit
 	CyhookHandler::registerApiTarget(kMcpTarget, httpd::mcp::maxBodyBytes(), &admitMcp);
+	// a picture tool hands out no file that a file answer holds back
+	httpd::mcp::setFileHeldBack(&nhttpd_bridge::heldBack);
 #endif
 	// a caller signed in with a shipped or a first password sets its own before anything else
 	httpd::setPasswordOwed(&login_bridge::passwordOwed);

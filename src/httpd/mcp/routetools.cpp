@@ -50,6 +50,8 @@ namespace mcp
 namespace
 {
 
+FileHeldBack file_held_back = NULL;
+
 coreapi::Error badArg(coreapi::ErrorCode code, const std::string &name, const char *says)
 {
 	return coreapi::Error(coreapi::Status::InvalidArgument, code, name + " " + says);
@@ -281,6 +283,17 @@ coreapi::Result<JsonText> pictureFrom(Response &r)
 		return coreapi::fail(coreapi::Status::NotFound, coreapi::ErrorCode::NoSuchLogo,
 		                     "the picture could not be read");
 	}
+	/* Asked as the server asks of every file it answers with, so that a picture whose name
+	   leads to a file that holds who may reach the box, or into /proc, /sys or /dev, goes
+	   out of no tool either. Answered as a picture that cannot be read, which says nothing
+	   about why. */
+	if (r.fd >= 0 && (file_held_back == NULL || file_held_back(r.fd, r.fd_own_unnamed)))
+	{
+		::close(r.fd);
+		r.fd = -1;
+		return coreapi::fail(coreapi::Status::NotFound, coreapi::ErrorCode::NoSuchLogo,
+		                     "the picture could not be read");
+	}
 	const size_t most = kMaxImageText / 4 * 3;
 	std::string bytes;
 	bool read_failed = false;
@@ -465,6 +478,11 @@ coreapi::Result<JsonText> RouteTools::call(const Caller &c, const std::string &n
 	Response r = dispatchIn(one, e->route->method, path, query, body, std::string(), c.level,
 	                        std::string(), std::string(), std::string(), std::string());
 	return resultFrom(r, *e->route, e->flag != NULL && e->flag->image);
+}
+
+void setFileHeldBack(FileHeldBack f)
+{
+	file_held_back = f;
 }
 
 } // namespace mcp

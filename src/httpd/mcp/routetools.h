@@ -63,6 +63,13 @@ class RouteTools : public ToolSource
 		std::string        refusal_;
 };
 
+/* Whether a file a route answers with is held back from a tool's answer: what the server
+   asks of every file it answers with (nhttpd_bridge::heldBack), installed by the bridge
+   because this layer cannot ask it itself. A picture tool asks it before it reads a byte
+   of the file, and hands out no file at all while none is installed. */
+typedef bool (*FileHeldBack)(int fd, bool own_unnamed);
+void setFileHeldBack(FileHeldBack f);
+
 } // namespace mcp
 } // namespace httpd
 

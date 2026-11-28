@@ -23,6 +23,8 @@
 
 #include "httpd/endpoint.h"
 #include "httpd/http.h"
+#include "httpd/nhttpd_bridge.h"
+#include "httpd/router.h"
 #include "httpd/mcp/composed.h"
 #include "httpd/mcp/contract.h"
 #include "httpd/mcp/picture.h"
@@ -33,11 +35,15 @@
 #include "mcpfakes.h"
 #include "toolcaller.h"
 
+#include "yhook.h"
+#include "yprotect.h"
+
 #include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <vector>
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -47,6 +53,13 @@ using namespace httpd;
 
 namespace
 {
+
+// The gate the bridge installs, put in for a case and taken out again however it ends.
+struct GateInstalled
+{
+	GateInstalled() { mcp::setFileHeldBack(&nhttpd_bridge::heldBack); }
+	~GateInstalled() { mcp::setFileHeldBack(NULL); }
+};
 
 // A JPEG of that size; noisy pictures stay large after scaling, flat ones shrink.
 std::string jpegOf(unsigned w, unsigned h, bool noisy)
@@ -135,6 +148,7 @@ mcp::RouteTools &tools()
 
 TEST_CASE("an image flag is a tool with no output schema that answers a picture", "[image]")
 {
+	GateInstalled gate;
 	REQUIRE(tools().refusal().empty());
 	const std::vector<mcp::ToolDef> all = tools().list();
 	const mcp::ToolDef *d = NULL;
@@ -155,6 +169,7 @@ TEST_CASE("an image flag is a tool with no output schema that answers a picture"
 
 TEST_CASE("a vector logo and a picture over the cap are refused", "[image]")
 {
+	GateInstalled gate;
 	pictureFile() = writeTemp("<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
 	pictureType() = "image/svg+xml";
 	coreapi::Result<mcp::JsonText> svg = tools().call(callerAt(AuthLevel::Read), "thing_logo", "{\"id\":\"283d\"}");
@@ -172,6 +187,7 @@ TEST_CASE("a vector logo and a picture over the cap are refused", "[image]")
 
 TEST_CASE("a content type other than png jpeg or gif is refused and so is an empty file", "[image]")
 {
+	GateInstalled gate;
 	pictureFile() = writeTemp("not a picture at all");
 	pictureType() = "application/octet-stream";
 	coreapi::Result<mcp::JsonText> odd = tools().call(callerAt(AuthLevel::Read), "thing_logo", "{\"id\":\"283d\"}");
@@ -185,6 +201,157 @@ TEST_CASE("a content type other than png jpeg or gif is refused and so is an emp
 	REQUIRE_FALSE(empty.ok());
 	REQUIRE(empty.error().code == coreapi::ErrorCode::NoSuchLogo);
 	unlink(pictureFile().c_str());
+}
+
+namespace
+{
+
+// What the bridge installs as the server starts, taken back however a case ends.
+struct BridgeStarted
+{
+	BridgeStarted()
+	{
+		mcp::setFileHeldBack(NULL);
+		CyhookHandler::clearApiPrefixes();
+		CApiBridge::registerPrefixes();
+	}
+	~BridgeStarted()
+	{
+		CyhookHandler::clearApiPrefixes();
+		httpd::setPasswordOwed(NULL);
+		mcp::setFileHeldBack(NULL);
+	}
+};
+
+// The descriptors this process holds, so that a case can tell a refusal gave its file back.
+size_t openDescriptors()
+{
+	size_t n = 0;
+	DIR *d = opendir("/proc/self/fd");
+	if (d == NULL)
+		return 0;
+	while (readdir(d) != NULL)
+		n++;
+	closedir(d);
+	return n;
+}
+
+void putBytes(const std::string &path, const std::string &bytes)
+{
+	const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+	REQUIRE(fd >= 0);
+	const ssize_t n = ::write(fd, bytes.data(), bytes.size());
+	::close(fd);
+	REQUIRE(n == (ssize_t) bytes.size());
+}
+
+const char kPng[] = "\x89PNG\r\n\x1a\n" "data";
+
+std::string png()
+{
+	return std::string(kPng, sizeof(kPng) - 1);
+}
+
+/* A directory of channel pictures beside an access file that is held back by its name:
+   channel 1 has a plain picture, and the pictures of channels 2 to 4 lead out of the
+   directory, by a symbolic and a hard link to the access file and by a symbolic link
+   into /proc. Removed however a case ends. */
+struct LogoDir
+{
+	std::string dir;
+	std::string store;
+	std::string plain;
+	std::string linked;
+	std::string hard;
+	std::string kernel;
+
+	explicit LogoDir(FakeLogoSource &logos)
+	{
+		char made[] = "/tmp/test_mcp_image_XXXXXX";
+		REQUIRE(::mkdtemp(made) != NULL);
+		dir = made;
+		store = dir + "/nhttpd-access.conf";
+		plain = dir + "/1.png";
+		linked = dir + "/2.png";
+		hard = dir + "/3.png";
+		kernel = dir + "/4.png";
+		putBytes(store, "api_tokens=SECRET-TOKEN\n");
+		putBytes(plain, png());
+		REQUIRE(::symlink(store.c_str(), linked.c_str()) == 0);
+		REQUIRE(::link(store.c_str(), hard.c_str()) == 0);
+		REQUIRE(::symlink("/proc/self/status", kernel.c_str()) == 0);
+		yprotect::setFiles(std::vector<std::string>(1, store));
+		logos.put(1, plain);
+		logos.put(2, linked);
+		logos.put(3, hard);
+		logos.put(4, kernel);
+	}
+
+	~LogoDir()
+	{
+		yprotect::setFiles(std::vector<std::string>());
+		::unlink(kernel.c_str());
+		::unlink(hard.c_str());
+		::unlink(linked.c_str());
+		::unlink(plain.c_str());
+		::unlink(store.c_str());
+		::rmdir(dir.c_str());
+	}
+
+	private:
+		LogoDir(const LogoDir &);
+		LogoDir &operator=(const LogoDir &);
+};
+
+coreapi::Result<mcp::JsonText> logoOf(const char *id)
+{
+	return mcp::boxTools().call(callerAt(AuthLevel::Read), "channel_logo", std::string("{\"id\":\"") + id + "\"}");
+}
+
+// Refused in the words of a picture that cannot be read, its file given back.
+void refusedLogo(const char *id)
+{
+	INFO("channel " << id);
+	const size_t before = openDescriptors();
+	const coreapi::Result<mcp::JsonText> r = logoOf(id);
+	REQUIRE_FALSE(r.ok());
+	REQUIRE(r.error().code == coreapi::ErrorCode::NoSuchLogo);
+	REQUIRE(r.error().status == coreapi::Status::NotFound);
+	REQUIRE(r.error().message == "the picture could not be read");
+	REQUIRE(openDescriptors() == before);
+}
+
+} // namespace
+
+TEST_CASE("channel_logo hands out no file that a file answer holds back", "[image]")
+{
+	InstalledDependencies box;
+	LogoDir logos(box.logos);
+	GateInstalled gate;
+
+	const coreapi::Result<mcp::JsonText> plain = logoOf("1");
+	REQUIRE(plain.ok());
+	REQUIRE(mcpfake::parsed(plain.value())["data"].asString() == mcp::encodeBase64(png()));
+	refusedLogo("2");
+	refusedLogo("3");
+	refusedLogo("4");
+}
+
+TEST_CASE("a picture tool without the gate hands out no file at all", "[image]")
+{
+	InstalledDependencies box;
+	LogoDir logos(box.logos);
+	mcp::setFileHeldBack(NULL);
+	refusedLogo("1");
+}
+
+TEST_CASE("the bridge installs the gate a picture tool asks", "[image]")
+{
+	InstalledDependencies box;
+	LogoDir logos(box.logos);
+	BridgeStarted started;
+	REQUIRE(logoOf("1").ok());
+	refusedLogo("2");
 }
 
 namespace
