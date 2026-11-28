@@ -659,6 +659,28 @@ Response changedAnswer(uint32_t id, const coreapi::TimerInfo &t, bool replaced)
 	return out;
 }
 
+bool listHolds(const coreapi::TimerList &timers, uint32_t id)
+{
+	for (size_t i = 0; i < timers.size(); ++i)
+	{
+		if (timers[i].id == id)
+			return true;
+	}
+	return false;
+}
+
+/* Neither timer is taken away when the list cannot be read after the old one's removal
+   failed: the removal may have been carried out, and the new timer would then be all
+   that is left of what the user asked for. */
+coreapi::Error bothMayStand(const coreapi::Error &unread, uint32_t made, uint32_t old)
+{
+	char text[160];
+	std::snprintf(text, sizeof(text),
+	              "the box took the new timer %lu, but whether timer %lu is gone could not be read; "
+	              "list_timers may show both", (unsigned long) made, (unsigned long) old);
+	return coreapi::Error(unread.status, coreapi::ErrorCode::TimerListUnavailable, text);
+}
+
 Response changeTimer(const Request &r)
 {
 	const uint32_t id = (uint32_t) r.asUInt("id");
@@ -681,6 +703,11 @@ Response changeTimer(const Request &r)
 	if (!record && (r.has("end") || r.has("pad_before") || r.has("pad_after")))
 		return problemResponse(StatusBadRequest, coreapi::ErrorCode::NoSuchParameter,
 		                       "only a recording has an end and padding");
+	/* The daemon keeps a reminder's words and no channel, so a channel named here would
+	   always read as a move and make the reminder anew without its message. */
+	if (std::string(kind) == "reminder" && r.has("channel"))
+		return problemResponse(StatusBadRequest, coreapi::ErrorCode::NoSuchParameter,
+		                       "a reminder has no channel to change");
 	if (!r.has("start") && !r.has("end") && !r.has("channel") && !r.has("repeat") &&
 	    !r.has("pad_before") && !r.has("pad_after"))
 		return problemResponse(StatusBadRequest, coreapi::ErrorCode::MissingParameter,
@@ -695,6 +722,19 @@ Response changeTimer(const Request &r)
 		now.start -= (time_t) r.asUInt("pad_before") * 60;
 	if (r.has("pad_after"))
 		now.stop += (time_t) r.asUInt("pad_after") * 60;
+	/* The announcement keeps its lead on a start that moves: the layer below keeps an
+	   announce time that still lies before the start, so one left where it was would
+	   announce the timer at the old time. A move that does not fit a time_t gives the
+	   announce time up, and the layer below fills in the default lead. */
+	if (now.start != was.start && was.announce > 0)
+	{
+		time_t shift = 0;
+		time_t moved = 0;
+		if (__builtin_sub_overflow(now.start, was.start, &shift) ||
+		    __builtin_add_overflow(was.announce, shift, &moved))
+			moved = 0;
+		now.announce = moved;
+	}
 	if (r.has("repeat"))
 	{
 		for (size_t i = 0; i < sizeof(kRepeats) / sizeof(kRepeats[0]); ++i)
@@ -728,8 +768,18 @@ Response changeTimer(const Request &r)
 			coreapi::Result<void> gone = coreapi::timers::remove(was.id);
 			if (!gone.ok())
 			{
-				(void) coreapi::timers::remove(made.value());
-				return problemFor(gone.error());
+				/* A removal that answers an error may still have been carried out: it
+				   is confirmed by reading the list back, and that read failing says
+				   nothing about the timer. So the list is read once more, and the new
+				   timer is taken back only where the old one is still there. */
+				coreapi::Result<coreapi::TimerList> after = coreapi::timers::list();
+				if (!after.ok())
+					return problemFor(bothMayStand(after.error(), made.value(), was.id));
+				if (listHolds(after.value(), was.id))
+				{
+					(void) coreapi::timers::remove(made.value());
+					return problemFor(gone.error());
+				}
 			}
 			return changedAnswer(made.value(), now, true);
 		}
@@ -856,7 +906,8 @@ const Param kChangeTimerParams[] = {
 	HTTPD_SEGMENT_IN("id", ParamType::UInt, "the timer, by the id list_timers gives it", 1, kMaxTimerId),
 	HTTPD_BODY("start", ParamType::Time, "the new moment it fires, seconds since the epoch"),
 	HTTPD_BODY("end", ParamType::Time, "the new end of a recording, seconds since the epoch; record only"),
-	HTTPD_BODY_TEXT("channel", "another channel by its name as the box lists it, or its hexadecimal id", kMaxNameBytes),
+	HTTPD_BODY_TEXT("channel",
+		"another channel by its name as the box lists it, or its hexadecimal id; record and zap only", kMaxNameBytes),
 	HTTPD_BODY_FROM_SET("repeat", "how the timer repeats from now on", kRepeatNames, kRepeatNameDocs),
 	HTTPD_BODY_IN("pad_before", ParamType::UInt, "minutes to start earlier; record only", 0, 120),
 	HTTPD_BODY_IN("pad_after", ParamType::UInt, "minutes to end later; record only", 0, 120),
@@ -867,12 +918,18 @@ const RouteRefusal kChangeTimerRefusals[] = {
 	HTTPD_REFUSES(Denied, NotPermitted,
 		"only a record, zap or reminder timer can be changed here; the user changes the others on the box or in the web interface"),
 	HTTPD_REFUSES(InvalidArgument, MissingParameter, "name at least one thing to change"),
-	HTTPD_REFUSES(InvalidArgument, NoSuchParameter, "only a recording has an end and padding"),
+	// One row per status and code is stated, so the two refusals share it.
+	HTTPD_REFUSES(InvalidArgument, NoSuchParameter,
+		"only a recording has an end and padding, and a reminder has no channel to change"),
 	HTTPD_REFUSES(Conflict, RecordingRunning, "a recording that is running keeps its channel"),
 	HTTPD_REFUSES(InvalidArgument, AmbiguousChannel, kAmbiguousSample),
 	HTTPD_REFUSES(NotFound, NoSuchChannel, "no channel is called arte"),
 	HTTPD_REFUSES(InvalidArgument, TimerInThePast, "a timer that runs once cannot begin before now"),
 	HTTPD_REFUSES(InvalidArgument, RecordingWithoutDuration, "a recording has to end after it begins"),
+	HTTPD_REFUSES(Internal, TimerListUnavailable,
+		"the timer list could not be read. After a move to another channel the box may hold the new "
+		"timer beside the old one: read list_timers before you change anything again, and remove the one "
+		"that is not wanted with remove_timer"),
 };
 
 const FieldDesc kScreenshotFields[] = {
@@ -983,7 +1040,8 @@ const Endpoint kComposedEndpoints[] = {
 	{ Method::Patch, "/mcp/tools/change_timer/{id}", AuthLevel::Write,
 	  "changes one record, zap or reminder timer by its id",
 	  "Changes one timer by the id list_timers gives it, if it is a record, zap or reminder timer: start, "
-	  "end (record only), repeat, or the channel. pad_before and pad_after widen a recording by minutes. "
+	  "end (record only), repeat, or the channel (record and zap only). pad_before and pad_after widen a "
+	  "recording by minutes. "
 	  "Moving a timer to another channel makes it anew and answers its new id with replaced true; a "
 	  "recording that is running keeps its channel. Times are seconds since the epoch. Ask the user "
 	  "before you move a timer to another channel, which removes it and makes a new one, or change the "

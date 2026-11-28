@@ -24,6 +24,7 @@
 #include "toolcaller.h"
 
 #include <cstring>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -571,4 +572,136 @@ TEST_CASE("a channel move whose removal fails takes the new timer back", "[mcp-c
 	REQUIRE(deps.timers.timers.size() == before);
 	REQUIRE(deps.timers.timers[0].id == 4);
 	REQUIRE(deps.timers.timers[0].channel_id == ERSTE);
+}
+
+// The removal of the old timer is read back, and here that read fails.
+TEST_CASE("a channel move whose removal was carried out but not confirmed answers the new timer",
+          "[mcp-composed-write][change]")
+{
+	Box box(T0 - 7200);
+	InstalledDependencies &deps = box.deps;
+	deps.timers.timers.push_back(timer(4, coreapi::TimerType::Record, "Tatort"));
+	deps.timers.lists_lost_after_remove = 1;
+	const ::Json::Value v = ok("change_timer", "{\"id\":4,\"channel\":\"Das Erste HD\"}",
+		"/mcp/tools/change_timer/{id}");
+	REQUIRE(v["replaced"].asBool());
+	REQUIRE(deps.timers.timers.size() == 1);
+	REQUIRE(deps.timers.timers[0].id == v["timer_id"].asUInt());
+	REQUIRE(deps.timers.timers[0].channel_id == ERSTE_HD);
+	REQUIRE(deps.timers.removals == 1);
+}
+
+TEST_CASE("a channel move whose removal was neither carried out nor confirmed takes the new timer back",
+          "[mcp-composed-write][change]")
+{
+	Box box(T0 - 7200);
+	InstalledDependencies &deps = box.deps;
+	deps.timers.timers.push_back(timer(4, coreapi::TimerType::Record, "Tatort"));
+	deps.timers.ignore_next_remove = true;
+	deps.timers.lists_lost_after_remove = 1;
+	(void) refused("change_timer", "{\"id\":4,\"channel\":\"Das Erste HD\"}");
+	REQUIRE(deps.timers.timers.size() == 1);
+	REQUIRE(deps.timers.timers[0].id == 4);
+	REQUIRE(deps.timers.timers[0].channel_id == ERSTE);
+	REQUIRE(deps.timers.removals == 2);
+}
+
+TEST_CASE("a channel move whose list cannot be read after the removal keeps both timers and says so",
+          "[mcp-composed-write][change]")
+{
+	for (int carried = 0; carried < 2; ++carried)
+	{
+		INFO("the removal was " << (carried != 0 ? "" : "not ") << "carried out");
+		Box box(T0 - 7200);
+		InstalledDependencies &deps = box.deps;
+		deps.timers.timers.push_back(timer(4, coreapi::TimerType::Record, "Tatort"));
+		deps.timers.lists_lost_after_remove = 2;
+		deps.timers.ignore_next_remove = carried == 0;
+		const coreapi::Error e = refused("change_timer", "{\"id\":4,\"channel\":\"Das Erste HD\"}");
+		REQUIRE(e.code == coreapi::ErrorCode::TimerListUnavailable);
+		REQUIRE(e.status == coreapi::Status::Internal);
+		REQUIRE(deps.timers.removals == 1);
+		REQUIRE(deps.timers.timers.size() == (carried != 0 ? 1u : 2u));
+		const coreapi::TimerInfo &made = deps.timers.timers.back();
+		REQUIRE(made.channel_id == ERSTE_HD);
+		INFO(e.message);
+		REQUIRE(e.message.find("the new timer " + std::to_string(made.id) + ",") != std::string::npos);
+		REQUIRE(e.message.find("whether timer 4 is gone could not be read") != std::string::npos);
+		REQUIRE(e.message.find("list_timers may show both") != std::string::npos);
+	}
+}
+
+TEST_CASE("change_timer refuses a channel for a reminder and keeps its message", "[mcp-composed-write][change]")
+{
+	Box box(T0 - 7200);
+	InstalledDependencies &deps = box.deps;
+	deps.timers.timers.push_back(timer(7, coreapi::TimerType::Remind, "Tatort beginnt"));
+	static const char *const kArgs[] = {
+		"{\"id\":7,\"channel\":\"Das Erste HD\"}",
+		"{\"id\":7,\"channel\":\"Das Erste\"}",
+		"{\"id\":7,\"channel\":\"Das Erste HD\",\"start\":1790000600}",
+	};
+	for (size_t i = 0; i < sizeof(kArgs) / sizeof(kArgs[0]); ++i)
+	{
+		INFO(kArgs[i]);
+		const coreapi::Error e = refused("change_timer", kArgs[i]);
+		REQUIRE(e.code == coreapi::ErrorCode::NoSuchParameter);
+		REQUIRE(e.status == coreapi::Status::InvalidArgument);
+	}
+	REQUIRE(deps.timers.timers.size() == 1);
+	REQUIRE(deps.timers.timers[0].id == 7);
+	REQUIRE(deps.timers.timers[0].start == T0);
+	REQUIRE(deps.timers.timers[0].title == "Tatort beginnt");
+	REQUIRE(deps.timers.removals == 0);
+
+	// Its start still moves, and its message with it stays.
+	(void) ok("change_timer", "{\"id\":7,\"start\":" + std::to_string(T0 + 600) + "}", "/mcp/tools/change_timer/{id}");
+	REQUIRE(deps.timers.timers.size() == 1);
+	REQUIRE(deps.timers.timers[0].start == T0 + 600);
+	REQUIRE(deps.timers.timers[0].title == "Tatort beginnt");
+}
+
+TEST_CASE("change_timer moves a timer's announcement with its start", "[mcp-composed-write][change]")
+{
+	const time_t day = 24 * 60 * 60;
+	Box box(T0 - 7200);
+	InstalledDependencies &deps = box.deps;
+	coreapi::TimerInfo t = timer(4, coreapi::TimerType::Record, "Tatort");
+	t.announce = T0 - 180;
+	const std::string a_day_later =
+		"\"start\":" + std::to_string(T0 + day) + ",\"end\":" + std::to_string(T0 + day + 3600);
+
+	SECTION("in place")
+	{
+		deps.timers.timers.push_back(t);
+		(void) ok("change_timer", "{\"id\":4," + a_day_later + "}", "/mcp/tools/change_timer/{id}");
+		REQUIRE(deps.timers.timers.size() == 1);
+		REQUIRE(deps.timers.timers[0].start == T0 + day);
+		REQUIRE(deps.timers.timers[0].announce == T0 - 180 + day);
+	}
+	SECTION("by the minutes it starts earlier")
+	{
+		deps.timers.timers.push_back(t);
+		(void) ok("change_timer", "{\"id\":4,\"pad_before\":10}", "/mcp/tools/change_timer/{id}");
+		REQUIRE(deps.timers.timers[0].start == T0 - 600);
+		REQUIRE(deps.timers.timers[0].announce == T0 - 180 - 600);
+	}
+	SECTION("onto another channel")
+	{
+		deps.timers.timers.push_back(t);
+		const ::Json::Value v = ok("change_timer", "{\"id\":4,\"channel\":\"Das Erste HD\"," + a_day_later + "}",
+			"/mcp/tools/change_timer/{id}");
+		REQUIRE(v["replaced"].asBool());
+		REQUIRE(deps.timers.timers.size() == 1);
+		REQUIRE(deps.timers.timers[0].channel_id == ERSTE_HD);
+		REQUIRE(deps.timers.timers[0].announce == T0 - 180 + day);
+	}
+	SECTION("past what a time_t holds, to the default lead")
+	{
+		t.start = std::numeric_limits<time_t>::min() + 1;
+		deps.timers.timers.push_back(t);
+		(void) ok("change_timer", "{\"id\":4," + a_day_later + "}", "/mcp/tools/change_timer/{id}");
+		REQUIRE(deps.timers.timers[0].start == T0 + day);
+		REQUIRE(deps.timers.timers[0].announce == T0 + day - 180);
+	}
 }

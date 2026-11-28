@@ -305,6 +305,8 @@ TEST_CASE("the shipped tools carry their routes' refusals", "[mcp-refusals]")
 		!= std::string::npos);
 	REQUIRE(described["remove_timer"].find("- not-permitted: only a record, zap or reminder timer can be removed here; "
 		"the user removes the others on the box or in the web interface.\n") != std::string::npos);
+	REQUIRE(described["change_timer"].find("- timer-list-unavailable: the timer list could not be read. After a move "
+		"to another channel the box may hold the new timer beside the old one: read list_timers") != std::string::npos);
 	for (size_t i = 0; i < all.size(); ++i)
 	{
 		INFO(all[i].name);
@@ -446,6 +448,20 @@ void timerRunning(InstalledDependencies &d)
 			d.timers.timers[i].state = (int) CTimerd::TIMERSTATE_ISRUNNING;
 }
 
+// A recording moved to another channel, whose list fails twice after the old one's removal.
+void moveUnconfirmed(InstalledDependencies &d)
+{
+	base(d);
+	coreapi::TimerInfo rec;
+	rec.id = 4;
+	rec.type = (int) coreapi::TimerType::Record;
+	rec.channel_id = ERSTE;
+	rec.start = T0;
+	rec.stop = T0 + 3600;
+	d.timers.timers.push_back(rec);
+	d.timers.lists_lost_after_remove = 2;
+}
+
 void zapHeld(InstalledDependencies &d)
 {
 	base(d);
@@ -511,6 +527,7 @@ const Case kCases[] = {
 	{ "change_timer", "{\"id\":4,\"channel\":\"arte\"}", &timersHeld },
 	{ "change_timer", "{\"id\":6,\"start\":1}", &zapHeld },
 	{ "change_timer", "{\"id\":4,\"start\":500,\"end\":400}", &timersHeld },
+	{ "change_timer", "{\"id\":4,\"channel\":\"Das Erste HD\"}", &moveUnconfirmed },
 	{ "screenshot", "{}", &screenNotCaptured },
 	{ "screenshot", "{}", &screenTooLarge },
 };

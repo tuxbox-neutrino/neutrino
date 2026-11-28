@@ -878,6 +878,17 @@ struct FakeTimerSource : public coreapi::TimerSource
 	   meant to undo failed. */
 	bool fail_next_remove;
 
+	/* Takes the next removal and does nothing, as ignore_removals does, then
+	   clears itself: a removal that follows it, such as a rollback, is
+	   carried out. */
+	bool ignore_next_remove;
+
+	/* How many reads of the list fail once the next removal has been taken,
+	   cleared by that removal: 1 fails the read the removal is confirmed by,
+	   2 the read after it as well. A daemon whose list stops answering right
+	   after a removal it may or may not have carried out. */
+	unsigned lists_lost_after_remove;
+
 	// Counted, because a removal that was refused before it got here and one
 	// that got here and did nothing both leave the list unchanged.
 	mutable unsigned list_reads;
@@ -889,13 +900,19 @@ struct FakeTimerSource : public coreapi::TimerSource
 	FakeTimerSource()
 		: clock(0), status(coreapi::Status::Ok), now_status(coreapi::Status::Ok),
 		  add_status(coreapi::Status::Ok), ignore_removals(false), fail_next_remove(false),
-		  list_reads(0), removals(0), modifications(0), next_id(1) {}
+		  ignore_next_remove(false), lists_lost_after_remove(0),
+		  list_reads(0), removals(0), modifications(0), next_id(1), lists_failing(0) {}
 
 	coreapi::Status list(coreapi::TimerList &out) const
 	{
 		list_reads++;
 		if (status != coreapi::Status::Ok)
 			return status;
+		if (lists_failing > 0)
+		{
+			lists_failing--;
+			return coreapi::Status::Internal;
+		}
 		out = timers;
 		return coreapi::Status::Ok;
 	}
@@ -936,10 +953,17 @@ struct FakeTimerSource : public coreapi::TimerSource
 		removals++;
 		if (status != coreapi::Status::Ok)
 			return status;
+		lists_failing = lists_lost_after_remove;
+		lists_lost_after_remove = 0;
 		if (fail_next_remove)
 		{
 			fail_next_remove = false;
 			return coreapi::Status::Internal;
+		}
+		if (ignore_next_remove)
+		{
+			ignore_next_remove = false;
+			return coreapi::Status::Ok;
 		}
 		if (ignore_removals)
 			return coreapi::Status::Ok;
@@ -961,6 +985,10 @@ struct FakeTimerSource : public coreapi::TimerSource
 		out = clock;
 		return coreapi::Status::Ok;
 	}
+
+	private:
+		// The reads still to fail, armed by a removal from lists_lost_after_remove.
+		mutable unsigned lists_failing;
 };
 
 struct InstalledEventSink
