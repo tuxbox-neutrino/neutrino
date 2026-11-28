@@ -304,7 +304,8 @@ const Endpoint kPlaybackEndpoints[] = {
 const ToolFlag kPlaybackTools[] = {
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/playback", "now_playing",
 		"What the television shows now: a live channel, a recording of the archive with its id, or another file, "
-		"with how far it has played and whether it is paused; none in standby. Ask this before current_channel."),
+		"with how far it has played and whether it is paused; none in standby. Ask this before current_channel. "
+		HTTPD_TOOL_GUIDE_TEXTS),
 };
 
 } // namespace

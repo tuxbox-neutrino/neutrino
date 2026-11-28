@@ -123,13 +123,15 @@ const char kMetaVersion[] = "io.modelcontextprotocol/protocolVersion";
 const char kMetaCapabilities[] = "io.modelcontextprotocol/clientCapabilities";
 const char kMetaServerInfo[] = "io.modelcontextprotocol/serverInfo";
 
-// Shared by every tool, so stated here and in no tool description.
+/* The argument checks are shared by every tool, so they are stated here and in no tool
+   description. The sentence on guide texts is said here and again by each tool that answers
+   them, since a client may show a model the one without the other. */
 const char kInstructions[] =
 	"Every tool checks its arguments against its input schema before it acts. An argument that does "
 	"not fit is refused with one of missing-parameter, no-such-parameter, duplicate-parameter, "
 	"bad-string, bad-int, bad-bool, bad-enum, out-of-range, value-too-long or value-has-zero-byte, "
 	"and the message names the argument: correct it and call again. A tool's description lists "
-	"only the refusals beyond these.";
+	"only the refusals beyond these. " HTTPD_TOOL_GUIDE_TEXTS;
 
 // The tool set changes with the firmware, not while the box runs.
 const unsigned kListTtlMs = 300000;

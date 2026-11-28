@@ -928,7 +928,8 @@ const Endpoint kRecordingEndpoints[] = {
 
 const ToolFlag kRecordingTools[] = {
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/recordings", "list_recordings",
-		"What the box is recording at this moment, with the file each recording is written to."),
+		"What the box is recording at this moment, with the file each recording is written to. "
+		HTTPD_TOOL_GUIDE_TEXTS),
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/recordings/archive", "list_archive",
 		"Finished recordings in the media library, the directories the box's movie browser looks in, "
 		"newest first, 15 to a page: id, title, channel, start, length, size and the source directory. "
@@ -936,11 +937,11 @@ const ToolFlag kRecordingTools[] = {
 		"another order; pass next_offset back as offset for the next page. partial true means a directory "
 		"is still being read and its recordings are missing; ask again in a few seconds before saying "
 		"something is not there. A file copied onto the box by other means can take up to 30 seconds to "
-		"appear."),
+		"appear. " HTTPD_TOOL_GUIDE_TEXTS),
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/recordings/archive/{id}", "recording_details",
 		"One finished recording in full, by the id list_archive gives it: the list's members plus the "
 		"guide's short and long text, genre, series, country, year, rating, age, sound tracks and whether "
-		"it has a cover. Details the box never noted are left out."),
+		"it has a cover. Details the box never noted are left out. " HTTPD_TOOL_GUIDE_TEXTS),
 };
 
 } // namespace

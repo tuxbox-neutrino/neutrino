@@ -936,21 +936,21 @@ const Endpoint kComposedEndpoints[] = {
 	  "What is on now and next. Name a channel (its name as the box lists it, for example \"Das "
 	  "Erste HD\", or its hexadecimal id) or a bouquet; with neither, the channel the box is "
 	  "playing, which is refused with no-running-channel in standby and while a recording or a file plays. at asks about another moment, in seconds since the epoch. Each programme carries "
-	  "the id and start that record_programme and programme_details take.",
+	  "the id and start that record_programme and programme_details take. " HTTPD_TOOL_GUIDE_TEXTS,
 	  HTTPD_PARAMS(kWhatsOnParams), &kWhatsOnSchema, &whatsOn, false,
 	  Answers200, HTTPD_REFUSALS(kWhatsOnRefusals) },
 	{ Method::Get, "/mcp/tools/find_programme", AuthLevel::Read,
 	  "programmes whose title or text matches, earliest first",
 	  "Searches the programme guide for words from a title or description, from now (or from) for "
 	  "fourteen days (or until to), optionally on one channel only. Each hit carries the id and "
-	  "start that record_programme and programme_details take.",
+	  "start that record_programme and programme_details take. " HTTPD_TOOL_GUIDE_TEXTS,
 	  HTTPD_PARAMS(kFindParams), &kFindSchema, &findProgramme, false,
 	  Answers200, HTTPD_REFUSALS(kFindRefusals) },
 	{ Method::Put, "/mcp/tools/record_programme", AuthLevel::Write,
 	  "records one programme by the id and start the guide gives it",
 	  "Records one programme, named by the id and start that whats_on or find_programme returned. "
 	  "A programme already running is recorded from now to its end. Asking again for the same "
-	  "programme records it once; already_scheduled says so.",
+	  "programme records it once; already_scheduled says so. " HTTPD_TOOL_GUIDE_TEXTS,
 	  HTTPD_PARAMS(kRecordParams), &kRecordSchema, &recordProgramme, false,
 	  Answers200, HTTPD_REFUSALS(kRecordRefusals) },
 	{ Method::Put, "/mcp/tools/switch_channel", AuthLevel::Write,
@@ -976,8 +976,8 @@ const Endpoint kComposedEndpoints[] = {
 	  "removes one record, zap or reminder timer by its id",
 	  "Removes one timer by the id list_timers gives it, if it is a record, zap or reminder timer; "
 	  "a timer of any other kind is refused with not-permitted and stays. Removing the timer of a "
-	  "recording that is running stops that recording. A repeating timer is removed with all its "
-	  "future runs.",
+	  "recording that is running stops that recording. Ask the user before you remove such a timer. "
+	  "A repeating timer is removed with all its future runs. " HTTPD_TOOL_GUIDE_TEXTS,
 	  HTTPD_PARAMS(kRemoveTimerParams), &kRemoveTimerSchema, &removeTimer, false,
 	  Answers200, HTTPD_REFUSALS(kRemoveTimerRefusals) },
 	{ Method::Patch, "/mcp/tools/change_timer/{id}", AuthLevel::Write,
@@ -985,7 +985,9 @@ const Endpoint kComposedEndpoints[] = {
 	  "Changes one timer by the id list_timers gives it, if it is a record, zap or reminder timer: start, "
 	  "end (record only), repeat, or the channel. pad_before and pad_after widen a recording by minutes. "
 	  "Moving a timer to another channel makes it anew and answers its new id with replaced true; a "
-	  "recording that is running keeps its channel. Times are seconds since the epoch.",
+	  "recording that is running keeps its channel. Times are seconds since the epoch. Ask the user "
+	  "before you move a timer to another channel, which removes it and makes a new one, or change the "
+	  "end of a recording that is running.",
 	  HTTPD_PARAMS(kChangeTimerParams), &kChangeTimerSchema, &changeTimer, false,
 	  Answers200, HTTPD_REFUSALS_AND_BODY(kChangeTimerRefusals, "{\"start\":2000000600,\"pad_after\":10}") },
 	{ Method::Get, "/mcp/tools/screenshot", AuthLevel::Read,
