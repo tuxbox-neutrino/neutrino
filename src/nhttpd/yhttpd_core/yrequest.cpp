@@ -105,6 +105,24 @@ bool CWebserverRequest::headerRefused() {
 	return false;
 }
 
+//-----------------------------------------------------------------------------
+// A refusal the hook handler holds, sent before a byte of the body is read:
+// whole where the refusal is one (HANDLED_ERROR), its head alone to a HEAD,
+// and nothing where not even that could be made. The body is still on its
+// way in, so the connection closes by lingering.
+//-----------------------------------------------------------------------------
+bool CWebserverRequest::refusedUnread(THandleStatus refusal) {
+	CyhookHandler &hh = Connection->HookHandler;
+	if (refusal == HANDLED_ERROR) {
+		Connection->Response.Write(hh.BuildHeader());
+		if (Connection->Method != M_HEAD)
+			Connection->Response.Write(hh.yresult);
+	}
+	Connection->sock->linger_on_close = true;
+	Connection->RequestCanceled = true;
+	return false;
+}
+
 // A character a field name may carry (RFC 9110, 5.6.2: tchar).
 static bool nameChar(unsigned char c) {
 	if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))
@@ -118,11 +136,17 @@ static bool nameChar(unsigned char c) {
 	}
 }
 
-// The fields the rules about where a request came from read, each one value a
-// request has (User-Agent, Origin, Referer, Sec-Fetch-*), lower-cased.
-static bool provenanceField(const std::string &lower) {
+// The fields a request carries once at most, lower-cased: those the rules
+// about where a request came from read (User-Agent, Origin, Referer,
+// Sec-Fetch-*), the credential (Authorization), the type of the body
+// (Content-Type), and those of the HTTP transport of the Model Context
+// Protocol (MCP-Protocol-Version, Mcp-Method, Mcp-Name). Each of them is one
+// value by its definition, and the reader keeps one value of a name.
+static bool singleValueField(const std::string &lower) {
 	return lower == "user-agent" || lower == "origin" || lower == "referer" ||
-	       lower.compare(0, 10, "sec-fetch-") == 0;
+	       lower.compare(0, 10, "sec-fetch-") == 0 ||
+	       lower == "authorization" || lower == "content-type" ||
+	       lower == "mcp-protocol-version" || lower == "mcp-method" || lower == "mcp-name";
 }
 
 //-----------------------------------------------------------------------------
@@ -132,9 +156,9 @@ static bool provenanceField(const std::string &lower) {
 // the one before it (obs-fold, a space or a tab first), a space before the
 // colon and a line without a colon are refused, as HTTP asks of a server
 // (RFC 9112, 5.1 and 5.2), rather than read as something the line does not say.
-// A field the rules about a request's origin read is one value: named twice,
-// in any spelling, the header is refused too, as the reader keeps only one of
-// them and a proxy in front may keep the other.
+// A field a request carries once at most (singleValueField) named twice, in
+// any spelling, is refused too, as the reader keeps only one of them and a
+// proxy in front may keep the other.
 //-----------------------------------------------------------------------------
 bool CWebserverRequest::headerWellFormed(const std::string &raw_header) {
 	std::vector<std::string> named;
@@ -159,7 +183,7 @@ bool CWebserverRequest::headerWellFormed(const std::string &raw_header) {
 				return false;
 		}
 		const std::string name = string_tolower(raw_header.substr(from, colon - from));
-		if (provenanceField(name)) {
+		if (singleValueField(name)) {
 			if (std::find(named.begin(), named.end(), name) != named.end())
 				return false;
 			named.push_back(name);
@@ -510,6 +534,9 @@ bool CWebserverRequest::HandlePost() {
 // everywhere. A body this server will not frame ends the request with 400;
 // one above the ceiling is not read and left for the hook to refuse with
 // 413; one that stops arriving ends at the deadline with 408.
+// An exact target registered with rules of its own (TApiAdmission, yhook.h)
+// is asked before its body instead: the Host, its admission and its limit,
+// each refusal sent with the body unread.
 //-----------------------------------------------------------------------------
 #define API_BODY_LIMIT		(1024 * 1024)
 // a form outside the API takes as much as an API body does (yconfig.h)
@@ -523,6 +550,9 @@ bool CWebserverRequest::HandlePost() {
 bool CWebserverRequest::HandleApiRequest() {
 	RawBody.clear();
 	RawBodyTooLarge = false;
+	CyhookHandler &hh = Connection->HookHandler;
+	// what an admission left for an earlier request on this handler, if any
+	hh.dropAdmitted();
 
 	if (Connection->Method == M_TRACE) {
 		Connection->Response.SendError(HTTP_NOT_IMPLEMENTED);
@@ -538,17 +568,65 @@ bool CWebserverRequest::HandleApiRequest() {
 		return headerRefused();
 	ParseHeader(raw_header);
 
+	// An exact target with rules of its own: a limit that can only be lower
+	// than the API's, and an admission (TApiAdmission, yhook.h).
+	size_t own_limit = 0;
+	TApiAdmission admission = NULL;
+	const bool ruled = CyhookHandler::apiTargetRules(UrlData["url"], own_limit, admission);
+	const long long limit = (ruled && own_limit < (size_t) API_BODY_LIMIT) ? (long long) own_limit : API_BODY_LIMIT;
+
+	// The request boundary's question first, as for a form outside the API:
+	// no admission is asked about a request that names another box.
+	if (ruled && !httpd::hostHeaderAccepted(HeaderList)) {
+		log_level_printf(1, "HandleApiRequest: Host names another box, body left unread\n");
+		hh.session_init(ParameterList, UrlData, HeaderList, Cyhttpd::ConfigList, Connection->Method, false);
+		return refusedUnread(CAuthorityGate::refuse(&hh));
+	}
+
 	long long length = 0;
-	switch (apiBodyDecision(Connection->Method, raw_header, length)) {
-	case API_BODY_BAD:
+	const ApiBodyDecision decision = apiBodyDecision(Connection->Method, raw_header, length, limit);
+	if (decision == API_BODY_BAD) {
 		Connection->Response.SendError(HTTP_BAD_REQUEST);
 		// the body this refuses to frame is still on its way in
 		Connection->sock->linger_on_close = true;
 		Connection->RequestCanceled = true;
 		return false;
+	}
+
+	if (admission != NULL) {
+		hh.session_init(ParameterList, UrlData, HeaderList, Cyhttpd::ConfigList, Connection->Method, false);
+		const THandleStatus asked = admission(&hh, UrlData["clientaddr"], decision == API_BODY_TOO_LARGE);
+		if (asked != HANDLED_CONTINUE) {
+			log_level_printf(1, "HandleApiRequest: refused by the target's admission, body left unread\n");
+			hh.dropAdmitted();
+			return refusedUnread(asked);
+		}
+		// An admission that lets a request in writes no answer; what a hook
+		// would add to is left as a fresh handler has it, whatever it did.
+		hh.api_mode = false;
+		hh.yresult.clear();
+		hh.ResponseMimeType.clear();
+		hh.ResponseHeaders.clear();
+	}
+
+	switch (decision) {
+	case API_BODY_BAD:
+		// refused above
+		return false;
 	case API_BODY_NONE:
 		return true;
 	case API_BODY_TOO_LARGE:
+		if (ruled) {
+			// Refused with the body unread, as every refusal before it: the
+			// lingering close afterwards keeps the answer from the reset.
+			log_level_printf(1, "HandleApiRequest: body of %lld bytes over the target's %lld refused unread\n",
+					length, limit);
+			hh.dropAdmitted();
+			Connection->Response.SendError(HTTP_REQUEST_ENTITY_TOO_LARGE);
+			Connection->sock->linger_on_close = true;
+			Connection->RequestCanceled = true;
+			return false;
+		}
 		// answered 413 by the hook; drained first, because a close with the
 		// body still unread resets the connection and takes the answer with it
 		RawBodyTooLarge = true;
@@ -566,6 +644,8 @@ bool CWebserverRequest::HandleApiRequest() {
 
 	if (!Connection->sock->ReceiveExact(RawBody, (size_t) length, API_BODY_TIMEOUT_MS)) {
 		log_level_printf(1, "HandleApiRequest: body of %lld bytes did not arrive\n", length);
+		// the request ends here, and what its admission left with it
+		hh.dropAdmitted();
 		Connection->Response.SendError(HTTP_REQUEST_TIMEOUT);
 		Connection->RequestCanceled = true;
 		return false;
@@ -680,6 +760,11 @@ bool CWebserverRequest::readLegacyHeader(CySocket &sock, std::string &raw_header
 // a body left on the socket is the next thing somebody reads.
 //-----------------------------------------------------------------------------
 CWebserverRequest::ApiBodyDecision CWebserverRequest::apiBodyDecision(THttp_Method method, const std::string &raw_header, long long &length) {
+	return apiBodyDecision(method, raw_header, length, API_BODY_LIMIT);
+}
+
+CWebserverRequest::ApiBodyDecision CWebserverRequest::apiBodyDecision(THttp_Method method, const std::string &raw_header, long long &length,
+		long long limit) {
 	length = 0;
 	long long declared = 0;
 	const ApiBody framing = apiContentLength(raw_header, declared);
@@ -690,7 +775,7 @@ CWebserverRequest::ApiBodyDecision CWebserverRequest::apiBodyDecision(THttp_Meth
 		return API_BODY_NONE;
 	if (!takes_body)
 		return API_BODY_BAD;
-	if (declared > API_BODY_LIMIT) {
+	if (declared > limit) {
 		length = declared;
 		return API_BODY_TOO_LARGE;
 	}

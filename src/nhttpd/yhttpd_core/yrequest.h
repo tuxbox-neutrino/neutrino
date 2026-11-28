@@ -13,6 +13,7 @@
 // yhttpd
 #include <yconfig.h>
 #include "ytypes_globals.h"
+#include "yhook.h"
 
 // forward declaration
 class CWebserver;
@@ -35,6 +36,10 @@ private:
 	int headTimeLeft() const;
 	bool headRefused(HttpResponseType over_limit);
 	bool headerRefused();
+	// A refusal out of the hook handler before the body of an API target is
+	// read: the handler's answer where it holds one (HANDLED_ERROR), nothing
+	// otherwise, and the connection closes by lingering.
+	bool refusedUnread(THandleStatus refusal);
 
 protected:
 	std::string rawbuffer;
@@ -68,6 +73,10 @@ public:
 	// none), or too large to keep.
 	enum ApiBodyDecision { API_BODY_NONE, API_BODY_READ, API_BODY_BAD, API_BODY_TOO_LARGE };
 	static ApiBodyDecision apiBodyDecision(THttp_Method method, const std::string &raw_header, long long &length);
+	// The same against a limit of the caller's, which may be lower than the
+	// API's own (an exact target's rules, TApiAdmission in yhook.h).
+	static ApiBodyDecision apiBodyDecision(THttp_Method method, const std::string &raw_header, long long &length,
+			long long limit);
 
 	// The header of an API request, up to and including the empty line, off
 	// the socket and nothing past it; false on EOF, past limit bytes, or

@@ -33,6 +33,8 @@ CyhookHandler::CyhookHandler()
 	LengthUnknown = false;
 	Carried = NULL;
 	CarriedRelease = NULL;
+	Admitted = NULL;
+	AdmittedRelease = NULL;
 	StreamLength = -1;
 	cached = false;
 	keep_alive = 0;
@@ -57,6 +59,7 @@ CyhookHandler::~CyhookHandler()
 	dropPublicFd();
 	dropSendFileFd();
 	dropCarried();
+	dropAdmitted();
 }
 
 // Both members cleared before the release runs, so a release that ends up
@@ -69,6 +72,17 @@ void CyhookHandler::dropCarried()
 	CarriedRelease = NULL;
 	if (carried != NULL && release != NULL)
 		release(carried);
+}
+
+// The same way as a carried answer: cleared first, released once.
+void CyhookHandler::dropAdmitted()
+{
+	void *admitted = Admitted;
+	void (*release)(void *) = AdmittedRelease;
+	Admitted = NULL;
+	AdmittedRelease = NULL;
+	if (admitted != NULL && release != NULL)
+		release(admitted);
 }
 
 //=============================================================================
@@ -220,6 +234,8 @@ void CyhookHandler::session_init(CStringList _ParamList, CStringList _UrlData,
 	ReloadAfter.clear();
 	// an answer a broken-off exchange parked and no stream pass took
 	dropCarried();
+	// Admitted is not touched: the request reader filled it for this very
+	// request, before this runs for the answer
 	StreamLength = -1;
 	ResponseHeaders.clear();
 	status = HANDLED_NONE;
@@ -695,7 +711,7 @@ void CyhookHandler::SendResult(std::string _content) {
 // API namespace
 //=============================================================================
 std::vector<std::string> CyhookHandler::ApiPrefixes;
-std::vector<std::string> CyhookHandler::ApiTargets;
+std::vector<CyhookHandler::TApiTarget> CyhookHandler::ApiTargets;
 
 void CyhookHandler::registerApiPrefix(const std::string &prefix) {
 	if (prefix.empty() || prefix[0] != '/')
@@ -706,15 +722,38 @@ void CyhookHandler::registerApiPrefix(const std::string &prefix) {
 	ApiPrefixes.push_back(prefix);
 }
 
+// The one entry of a target, its rules those of the latest registration.
+void CyhookHandler::putApiTarget(const TApiTarget &target) {
+	for (size_t i = 0; i < ApiTargets.size(); i++)
+		if (ApiTargets[i].path == target.path) {
+			ApiTargets[i] = target;
+			return;
+		}
+	ApiTargets.push_back(target);
+}
+
 // One exact target and nothing below it: a document, not a directory. What
 // lies under its name stays legacy ground, with the legacy authentication.
 void CyhookHandler::registerApiTarget(const std::string &target) {
 	if (target.empty() || target[0] != '/')
 		return;
-	for (size_t i = 0; i < ApiTargets.size(); i++)
-		if (ApiTargets[i] == target)
-			return;
-	ApiTargets.push_back(target);
+	TApiTarget t;
+	t.path = target;
+	t.ruled = false;
+	t.body_limit = 0;
+	t.admission = NULL;
+	putApiTarget(t);
+}
+
+void CyhookHandler::registerApiTarget(const std::string &target, size_t body_limit, TApiAdmission admission) {
+	if (target.empty() || target[0] != '/')
+		return;
+	TApiTarget t;
+	t.path = target;
+	t.ruled = true;
+	t.body_limit = body_limit;
+	t.admission = admission;
+	putApiTarget(t);
 }
 
 void CyhookHandler::clearApiPrefixes() {
@@ -722,10 +761,21 @@ void CyhookHandler::clearApiPrefixes() {
 	ApiTargets.clear();
 }
 
+bool CyhookHandler::apiTargetRules(const std::string &raw_target, size_t &body_limit, TApiAdmission &admission) {
+	const std::string path = raw_target.substr(0, raw_target.find('?'));
+	for (size_t i = 0; i < ApiTargets.size(); i++)
+		if (ApiTargets[i].ruled && path == ApiTargets[i].path) {
+			body_limit = ApiTargets[i].body_limit;
+			admission = ApiTargets[i].admission;
+			return true;
+		}
+	return false;
+}
+
 bool CyhookHandler::isApiTarget(const std::string &raw_target) {
 	const std::string path = raw_target.substr(0, raw_target.find('?'));
 	for (size_t i = 0; i < ApiTargets.size(); i++)
-		if (path == ApiTargets[i])
+		if (path == ApiTargets[i].path)
 			return true;
 	for (size_t i = 0; i < ApiPrefixes.size(); i++) {
 		const std::string &p = ApiPrefixes[i];

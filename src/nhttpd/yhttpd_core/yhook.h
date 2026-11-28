@@ -86,6 +86,55 @@ typedef enum
 typedef std::list<Cyhook *> THookList;
 
 //-----------------------------------------------------------------------------
+// The admission of an exact API target, asked before a byte of its body
+//-----------------------------------------------------------------------------
+/* What an exact API target registered with rules of its own
+   (CyhookHandler::registerApiTarget with a limit and an admission) has asked
+   of every request to it, once the request's head is read and checked and
+   before a byte of its body is read. No other target is asked anything of
+   the kind, and the request reader treats it as before.
+
+   For such a target the request reader (CWebserverRequest::HandleApiRequest)
+   1. refuses a request whose Host names another box, with the answer of the
+      request boundary (CAuthorityGate::refuse), and one whose body it will
+      not frame (two lengths, a length that is no number, any
+      Transfer-Encoding, a body on a method that takes none), with 400;
+   2. asks the admission, where the target has one, with hh filled as
+      session_init fills it (ParamList, UrlData, HeaderList, Method and the
+      configuration), peer the address of the connection's far end as the
+      server noted it when it took the connection (UrlData["clientaddr"],
+      never a header), and over_limit whether the length the request
+      declares for its body is above the target's limit;
+   3. refuses a body above the limit with 413 where the admission did not
+      refuse the request first;
+   4. reads the body, never more than the limit, after a 100 Continue where
+      the caller asked for one, and hands the request to the hooks.
+   Every refusal of 1 to 3 is sent while the body is still unread on the
+   socket, without a 100 Continue before it, and the connection then closes
+   by lingering (linger_on_close): what the caller still sends is dropped,
+   for at most 2 seconds, so the answer is not lost to the reset a close
+   with unread bytes provokes.
+
+   The admission answers with
+   - HANDLED_CONTINUE: the request goes on. It wrote nothing of an answer
+     into hh then; what it wants a hook to have of its decision it leaves in
+     the slot, CyhookHandler::Admitted, and nowhere else.
+   - HANDLED_ERROR: refused, and hh holds the finished answer, as a hook
+     leaves one (httpStatus, ResponseMimeType, ResponseHeaders, yresult,
+     api_mode), which the reader sends as it is, its head alone to a HEAD.
+   - anything else: refused, with nothing to send; the connection closes.
+   A target that refuses a body above its limit in words of its own does so
+   in its admission, at the point of its own checks where that refusal
+   belongs; the reader's own 413 is nhttpd's plain error page.
+
+   It runs on the connection's thread, which without connection threads
+   (webserver.threading=false) is the one thread that accepts every
+   connection: the whole server waits for it. It decides from what it is
+   handed and from state it can read at once, it never touches the socket,
+   and it lets no exception out, as the reader is built without them. */
+typedef THandleStatus (*TApiAdmission)(CyhookHandler *hh, const std::string &peer, bool over_limit);
+
+//-----------------------------------------------------------------------------
 // Output Tyoe.
 //-----------------------------------------------------------------------------
 typedef enum
@@ -131,7 +180,16 @@ class CyhookHandler
 protected:
 	static THookList HookList;
 	static std::vector<std::string> ApiPrefixes;
-	static std::vector<std::string> ApiTargets;
+	// an exact target, and what it asks of a request before its body
+	struct TApiTarget
+	{
+		std::string	path;
+		bool		ruled;		// registered with a limit of its own
+		size_t		body_limit;
+		TApiAdmission	admission;	// NULL for none
+	};
+	static std::vector<TApiTarget> ApiTargets;
+	static void putApiTarget(const TApiTarget &target);
 public:
 	CyhookHandler();
 	~CyhookHandler();
@@ -180,6 +238,22 @@ public:
 	// pass releases it exactly once. Opaque here. NULL = none.
 	void		*Carried;
 	void		(*CarriedRelease)(void *);
+	// What the admission of an exact API target (TApiAdmission) leaves for
+	// the hooks of a request it let in: an object of the target's, opaque
+	// here, NULL = none. Only the admission writes it. From then on the
+	// handler owns it and hands it to AdmittedRelease exactly once, at
+	// whichever end the request comes to: a refusal in the reader once the
+	// admission was asked (its own, a body above the limit, a body that did
+	// not arrive), the end of the connection
+	// (CWebserverConnection::EndConnection, behind the end-of-connection
+	// hooks, whether the answer went out, failed or never began), or the
+	// handler's destructor. session_init leaves it alone, because
+	// the reader fills it before the answer's session_init runs. A hook
+	// that takes it sets both members to NULL and owns it from then on,
+	// wherever it hands it, a thread of its own included. Written, read and
+	// released on the connection's thread.
+	void		*Admitted;
+	void		(*AdmittedRelease)(void *);
 	// The length the header of a HANDLED_STREAM answer states, -1 for none:
 	// such an answer runs until the connection closes unless its hook knows
 	// how many bytes it is.
@@ -216,8 +290,19 @@ public:
 	// is not part of the match.
 	static void	registerApiPrefix(const std::string &prefix);
 	static void	registerApiTarget(const std::string &target);
+	// An exact target with rules of its own (TApiAdmission): at most
+	// body_limit bytes of body, and never more than the API's own limit of
+	// 1 MiB, and an admission, NULL for none. A target registered again keeps
+	// its one entry and takes the rules of the latest registration, which
+	// for the plain form above are none. Prefixes and targets are registered
+	// before the server takes a connection (Cyhttpd::hooks_attach) and read
+	// by every connection thread from then on.
+	static void	registerApiTarget(const std::string &target, size_t body_limit, TApiAdmission admission);
 	static void	clearApiPrefixes();
 	static bool	isApiTarget(const std::string &raw_target);
+	// Whether the decoded url, the query not part of it, is an exact target
+	// registered with rules of its own; its limit and admission then.
+	static bool	apiTargetRules(const std::string &raw_target, size_t &body_limit, TApiAdmission &admission);
 
 	// hook slot handler
 	static void 	attach(Cyhook *yh)	// attach a Hook-Class to HookHandler
@@ -272,6 +357,8 @@ public:
 	void dropPublicFd()				{if (PublicFd >= 0) close(PublicFd); PublicFd = -1;}
 	// Releases a carried answer the stream pass did not take.
 	void dropCarried();
+	// Releases what an admission left that no hook took (Admitted).
+	void dropAdmitted();
 	void SendRedirect(const std::string& url)	{httpStatus=HTTP_MOVED_TEMPORARILY; NewURL = url; status = HANDLED_REDIRECTION;}
 	void SendRewrite(const std::string& url)	{NewURL = url; status = HANDLED_REWRITE;}
 

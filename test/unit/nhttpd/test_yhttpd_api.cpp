@@ -10,7 +10,9 @@
  * the API header carries the hook's own headers and the true body length,
  * the socket delivers and receives exact byte counts, and the API body reader
  * refuses what it cannot frame. The legacy header is checked too, so a change
- * that leaks into it is caught here rather than on a box.
+ * that leaks into it is caught here rather than on a box. So is what an exact
+ * target registered with rules of its own is asked before its body: the Host,
+ * its admission, its limit, and the slot its admission leaves on the handler.
  */
 
 #include "support/catch.hpp"
@@ -1197,11 +1199,15 @@ struct Posted
 	// whether the reader left the connection to close by lingering
 	bool lingered;
 	CStringList params;
+	// an API target's body as the reader kept it, and whether it refused it unread
+	std::string raw_body;
+	bool too_large;
 };
 
 Posted postWhole(const std::string &request)
 {
 	Posted out;
+	out.too_large = false;
 	out.handled = false;
 	out.unread = -1;
 	out.lingered = false;
@@ -1249,6 +1255,8 @@ Posted postWhole(const std::string &request)
 	ioctl(fd[0], FIONREAD, &out.unread);
 	out.params = con->Request.ParameterList;
 	out.lingered = s->linger_on_close;
+	out.raw_body = con->Request.RawBody;
+	out.too_large = con->Request.RawBodyTooLarge;
 	delete con;
 	s->close();
 	delete s;
@@ -2291,4 +2299,774 @@ TEST_CASE("a reader that stops taking is let go at the send limit, not before, a
 		}
 	}
 	CySocket::setSendIdleMsForTest(0);
+}
+
+//=============================================================================
+// An exact API target with rules of its own: the Host, its admission and its
+// limit, asked before a byte of its body is read
+//=============================================================================
+
+namespace
+{
+
+const char   kRuledTarget[] = "/api/ruled";
+const size_t kRuledLimit    = 4096;
+
+// What the case's admission was handed, what it is to answer, and how often
+// what it left in the slot was released.
+struct AdmissionProbe
+{
+	int           asked;
+	std::string   peer;
+	bool          over_limit;
+	THttp_Method  method;
+	CStringList   headers;
+	// leave an object in the slot, whatever the answer
+	bool          fill;
+	// HANDLED_CONTINUE lets the request in, HANDLED_ERROR refuses it with an
+	// answer, anything else refuses it without one
+	THandleStatus answer;
+	// a body above the limit refused with a 413 in the target's own words
+	bool          own_413;
+	void         *left;
+	int           released;
+
+	AdmissionProbe()
+		: asked(0), over_limit(false), method(M_UNKNOWN), fill(false), answer(HANDLED_CONTINUE),
+		  own_413(false), left(NULL), released(0)
+	{
+	}
+};
+
+AdmissionProbe probe;
+
+void releaseAdmitted(void *p)
+{
+	++probe.released;
+	delete (int *) p;
+}
+
+THandleStatus probeAdmission(CyhookHandler *hh, const std::string &peer, bool over_limit)
+{
+	++probe.asked;
+	probe.peer = peer;
+	probe.over_limit = over_limit;
+	probe.method = hh->Method;
+	probe.headers = hh->HeaderList;
+	if (probe.fill)
+	{
+		int *mine = new int(7);
+		probe.left = mine;
+		hh->Admitted = mine;
+		hh->AdmittedRelease = &releaseAdmitted;
+	}
+	if (over_limit && probe.own_413)
+	{
+		hh->api_mode = true;
+		hh->httpStatus = HTTP_REQUEST_ENTITY_TOO_LARGE;
+		hh->ResponseMimeType = "application/problem+json";
+		hh->yresult = "{\"refused\":\"above the target's own limit\"}";
+		return HANDLED_ERROR;
+	}
+	if (probe.answer == HANDLED_ERROR)
+	{
+		hh->api_mode = true;
+		hh->httpStatus = HTTP_FORBIDDEN;
+		hh->ResponseMimeType = "application/problem+json";
+		hh->ResponseHeaders.push_back(std::make_pair(std::string("X-Refused-By"), std::string("admission")));
+		hh->yresult = "{\"refused\":\"by the admission\"}";
+	}
+	else if (probe.answer == HANDLED_CONTINUE)
+	{
+		// what an admission that lets the request in must not pass on to the answer
+		hh->api_mode = true;
+		hh->yresult = "left over";
+	}
+	return probe.answer;
+}
+
+// The ruled target beside whatever is registered already, with a fresh probe.
+void registerRuled(size_t limit = kRuledLimit, TApiAdmission admission = &probeAdmission)
+{
+	probe = AdmissionProbe();
+	CyhookHandler::registerApiTarget(kRuledTarget, limit, admission);
+}
+
+// The API's own prefix and document and the ruled target, none of them left
+// registered at the end.
+struct RuledTarget
+{
+	explicit RuledTarget(size_t limit = kRuledLimit, TApiAdmission admission = &probeAdmission)
+	{
+		CyhookHandler::clearApiPrefixes();
+		CyhookHandler::registerApiPrefix("/api/v1");
+		CyhookHandler::registerApiTarget("/api/openapi.json");
+		registerRuled(limit, admission);
+	}
+	~RuledTarget() { CyhookHandler::clearApiPrefixes(); }
+};
+
+// A POST to the ruled target: the case's lines, the length of body, the body
+// and whatever follows it on the connection.
+std::string ruledPost(const std::string &lines, const std::string &body, const std::string &after = "")
+{
+	return std::string("POST ") + kRuledTarget + " HTTP/1.1\r\n" + lines +
+	       "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body + after;
+}
+
+// The send pass of the ruled target: what it found in the slot and in the
+// answer, the slot taken where the case says so, the body's length answered.
+struct SlotHook : public Cyhook
+{
+	void       *seen;
+	std::string result_seen;
+	bool        take;
+	void       *taken;
+	void      (*taken_release)(void *);
+
+	SlotHook() : seen(NULL), take(false), taken(NULL), taken_release(NULL) {}
+	virtual std::string getHookName(void) { return "slot probe"; }
+	virtual THandleStatus Hook_SendResponse(CyhookHandler *hh)
+	{
+		if (hh->UrlData["url"] != kRuledTarget)
+			return HANDLED_NONE;
+		seen = hh->Admitted;
+		result_seen = hh->yresult;
+		if (take)
+		{
+			taken = hh->Admitted;
+			taken_release = hh->AdmittedRelease;
+			hh->Admitted = NULL;
+			hh->AdmittedRelease = NULL;
+		}
+		hh->SetHeader(HTTP_OK, "text/plain");
+		hh->yresult = "body of " + std::to_string(hh->RawBody.size());
+		return HANDLED_READY;
+	}
+};
+
+struct AttachedHook
+{
+	Cyhook *hook;
+	explicit AttachedHook(Cyhook *h) : hook(h) { CyhookHandler::attach(hook); }
+	~AttachedHook() { CyhookHandler::detach(hook); }
+};
+
+// How far a request to the ruled target is taken, over a socket pair.
+enum RuledServe
+{
+	// HandleRequest() alone: what the reader decided and left on the socket
+	ReaderOnly,
+	// HandleConnection(): the reader, the hooks and the end of the connection
+	WholeExchange,
+	// the same with the caller gone before the answer, so that writing it fails
+	GoneBeforeAnswer
+};
+
+struct RuledRun
+{
+	bool        handled;
+	std::string answer;
+	// what the reader left on the socket, and of the body in memory (ReaderOnly)
+	int         unread;
+	std::string raw_body;
+	bool        too_large;
+	bool        lingered;
+	// the slot as the reader left it, and the releases by then (ReaderOnly)
+	bool        slot_after_reader;
+	int         released_after_reader;
+	// the releases once HandleConnection() returned, the handler still there
+	int         released_after_exchange;
+	// and once the connection, its handler with it, is gone
+	int         released_in_all;
+	// the socket broke while the answer was written
+	bool        answer_failed;
+};
+
+RuledRun runRuled(const std::string &request, RuledServe how)
+{
+	RuledRun out;
+	out.handled = false;
+	out.unread = -1;
+	out.too_large = false;
+	out.lingered = false;
+	out.slot_after_reader = false;
+	out.released_after_reader = -1;
+	out.released_after_exchange = -1;
+	out.released_in_all = -1;
+	out.answer_failed = false;
+
+	int fd[2];
+	REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, fd) == 0);
+	// the whole request is in the pair before the server reads a byte of it
+	REQUIRE(send(fd[1], request.data(), request.size(), MSG_NOSIGNAL) == (ssize_t) request.size());
+	if (how == GoneBeforeAnswer)
+	{
+		close(fd[1]);
+		fd[1] = -1;
+	}
+	else
+		shutdown(fd[1], SHUT_WR);
+
+	CySocket *s = new CySocket(fd[0]);
+	s->isOpened = true;
+	s->isValid = true;
+	CWebserver ws;
+	CWebserverConnection *con = new CWebserverConnection(&ws);
+	con->Request.UrlData["clientaddr"] = "192.0.2.20";
+	con->Request.UrlData["localaddr"] = "192.0.2.5:80";
+	con->sock = s;
+	if (how == ReaderOnly)
+	{
+		out.handled = con->Request.HandleRequest();
+		ioctl(fd[0], FIONREAD, &out.unread);
+		out.raw_body = con->Request.RawBody;
+		out.too_large = con->Request.RawBodyTooLarge;
+		out.lingered = s->linger_on_close;
+		out.slot_after_reader = con->HookHandler.Admitted != NULL;
+		out.released_after_reader = probe.released;
+	}
+	else
+	{
+		con->HandleConnection();
+		out.answer_failed = !s->isValid;
+		out.released_after_exchange = probe.released;
+	}
+	delete con;
+	out.released_in_all = probe.released;
+	s->close();
+	delete s;
+
+	if (fd[1] >= 0)
+	{
+		fcntl(fd[1], F_SETFL, O_NONBLOCK);
+		char buf[4096];
+		ssize_t n;
+		while ((n = read(fd[1], buf, sizeof(buf))) > 0)
+			out.answer.append(buf, (size_t) n);
+		close(fd[1]);
+	}
+	return out;
+}
+
+} // namespace
+
+TEST_CASE("a field a request carries once, named twice in any spelling, is refused before any hook and before its body", "[nhttpd][head]")
+{
+	/* Authorization, Content-Type and the fields of the transport of the Model
+	   Context Protocol are one value each, as User-Agent, Origin, Referer and
+	   Sec-Fetch-* are: the reader keeps one value of a name, and a proxy in
+	   front may keep the other. Named twice, the request is refused on every
+	   path the reader has, its body unread, and the admission of a target
+	   with rules of its own is never asked. */
+	RuledTarget ruled;
+	struct Twice
+	{
+		const char *first;
+		const char *second;
+	};
+	const Twice twice[] = {
+		{ "Authorization: Bearer one", "Authorization: Bearer two" },
+		{ "Authorization: Basic YTpi", "authorization: Basic YTpi" },
+		{ "Content-Type: application/json", "CONTENT-TYPE: application/json" },
+		{ "Content-Type: application/x-www-form-urlencoded", "content-type: text/plain" },
+		{ "MCP-Protocol-Version: 2025-06-18", "mcp-protocol-version: 2025-11-25" },
+		{ "Mcp-Method: tools/call", "Mcp-Method: tools/call" },
+		{ "Mcp-Name: list_timers", "MCP-NAME: set_timer" },
+	};
+	const std::string body = "a=b&c=d";
+	struct Path
+	{
+		const char *what;
+		std::string start;
+		bool        with_body;
+	};
+	const Path paths[] = {
+		{ "a GET of the old interface", "GET /control/info HTTP/1.0\r\nHost: box\r\n", false },
+		{ "a form of the old interface", "POST /control/info HTTP/1.1\r\nHost: box\r\n", true },
+		{ "a GET of the API", "GET /api/v1/session HTTP/1.0\r\nHost: box\r\n", false },
+		{ "a PUT of the API", "PUT /api/v1/session HTTP/1.1\r\nHost: box\r\n", true },
+		{ "a POST to a target with rules of its own", std::string("POST ") + kRuledTarget + " HTTP/1.1\r\nHost: box\r\n", true },
+	};
+	for (size_t p = 0; p < sizeof(paths) / sizeof(paths[0]); ++p)
+		for (size_t t = 0; t < sizeof(twice) / sizeof(twice[0]); ++t)
+			for (int order = 0; order < 2; ++order)
+			{
+				const char *a = (order == 0) ? twice[t].first : twice[t].second;
+				const char *b = (order == 0) ? twice[t].second : twice[t].first;
+				INFO(paths[p].what << ": " << a << " | " << b);
+				// the two apart, as well as next to each other
+				std::string request = paths[p].start + a + "\r\n" + (order == 0 ? "Accept: */*\r\n" : "") + b + "\r\n";
+				if (paths[p].with_body)
+					request += "Content-Length: " + std::to_string(body.size()) + "\r\nExpect: 100-continue\r\n\r\n" + body;
+				else
+					request += "\r\n";
+				probe = AdmissionProbe();
+				const HeadRun r = runHead(request);
+				CHECK_FALSE(r.handled);
+				CHECK(r.answer.compare(0, 13, "HTTP/1.0 400 ") == 0);
+				CHECK(r.answer.find("100 Continue") == std::string::npos);
+				CHECK(r.left == (paths[p].with_body ? body : std::string()));
+				CHECK(probe.asked == 0);
+			}
+
+	// each of them once is a head like any other
+	const std::string once = "Authorization: Bearer one\r\nContent-Type: application/json\r\n"
+		"MCP-Protocol-Version: 2025-06-18\r\nMcp-Method: tools/call\r\nMcp-Name: list_timers\r\n";
+	const HeadRun legacy = runHead("GET /control/info HTTP/1.0\r\nHost: box\r\n" + once + "\r\n");
+	CHECK(legacy.handled);
+	CHECK(legacy.answer.empty());
+	HeadRun api = runHead("GET /api/v1/session HTTP/1.0\r\nHost: box\r\n" + once + "\r\n");
+	CHECK(api.handled);
+	CHECK(api.headers["Mcp-Name"] == "list_timers");
+	probe = AdmissionProbe();
+	const HeadRun target = runHead(ruledPost("Host: box\r\n" + once, "{}"));
+	CHECK(target.handled);
+	CHECK(target.left.empty());
+	CHECK(probe.asked == 1);
+	CHECK(probe.headers["Authorization"] == "Bearer one");
+}
+
+TEST_CASE("a Host named twice is refused with 400, at a target with rules of its own before its admission and its body", "[nhttpd][authority]")
+{
+	/* The reader keeps a second Host line with the first, as one list, and no
+	   name reads that way: the request boundary refuses it on every path. A
+	   target with rules of its own is asked that before its body, so its
+	   admission never sees such a request and its body stays unread. */
+	const char *const twice[] = {
+		"Host: box\r\nHost: box\r\n",
+		"Host: box\r\nhost: 192.0.2.5\r\n",
+		"HOST: 192.0.2.5\r\nX-Between: 1\r\nHost: box\r\n",
+	};
+	const std::string body = "{\"jsonrpc\":\"2.0\"}";
+	{
+		WireServer serving(1, 5000, WireServer::Serial);
+		registerRuled();
+		for (size_t i = 0; i < sizeof(twice) / sizeof(twice[0]); ++i)
+		{
+			INFO(twice[i]);
+			const int legacy = headPeer(serving.port, std::string("GET /control/info HTTP/1.0\r\n") + twice[i] + "\r\n");
+			const std::string legacy_answer = headAnswer(legacy, 5000);
+			close(legacy);
+			CHECK(legacy_answer.compare(0, 13, "HTTP/1.0 400 ") == 0);
+
+			const int api = headPeer(serving.port, std::string("GET /api/v1/session HTTP/1.0\r\n") + twice[i] + "\r\n");
+			const std::string api_answer = headAnswer(api, 5000);
+			close(api);
+			CHECK(api_answer.compare(0, 13, "HTTP/1.0 400 ") == 0);
+			CHECK(api_answer.find("no-authority") != std::string::npos);
+
+			const int ruled = headPeer(serving.port, ruledPost(twice[i], body));
+			const std::string ruled_answer = headAnswer(ruled, 5000);
+			close(ruled);
+			CHECK(ruled_answer.compare(0, 13, "HTTP/1.0 400 ") == 0);
+			CHECK(ruled_answer.find("no-authority") != std::string::npos);
+			CHECK(probe.asked == 0);
+		}
+	}
+
+	RuledTarget ruled;
+	for (size_t i = 0; i < sizeof(twice) / sizeof(twice[0]); ++i)
+	{
+		INFO(twice[i]);
+		probe = AdmissionProbe();
+		const RuledRun r = runRuled(ruledPost(twice[i], body), ReaderOnly);
+		CHECK_FALSE(r.handled);
+		CHECK(r.answer.compare(0, 13, "HTTP/1.0 400 ") == 0);
+		CHECK(r.answer.find("no-authority") != std::string::npos);
+		CHECK(r.unread == (int) body.size());
+		CHECK(r.raw_body.empty());
+		CHECK(r.lingered);
+		CHECK(probe.asked == 0);
+	}
+}
+
+TEST_CASE("a target with rules of its own refuses before its body without reading a byte of it", "[nhttpd]")
+{
+	/* Whatever refuses the request - the Host, a body the reader will not
+	   frame, the admission, the limit - answers while the body is still on the
+	   socket: nothing of it is read into memory, no 100 Continue invites it,
+	   and the connection is left to close by lingering, so the answer is not
+	   lost to a reset. */
+	NamedSources names;
+	RuledTarget ruled;
+	const std::string body(1000, 'b');
+	const std::string over(kRuledLimit + 1, 'o');
+	const std::string asks = "Host: box\r\nX-Probe: 1\r\nExpect: 100-continue\r\n";
+
+	SECTION("its admission refuses, and its answer goes out as it left it")
+	{
+		probe.answer = HANDLED_ERROR;
+		const RuledRun r = runRuled(ruledPost(asks + "X-Forwarded-For: 198.51.100.7\r\n", body), ReaderOnly);
+		CHECK_FALSE(r.handled);
+		CHECK(r.answer.compare(0, 13, "HTTP/1.0 403 ") == 0);
+		CHECK(r.answer.find("X-Refused-By: admission\r\n") != std::string::npos);
+		CHECK(r.answer.find("Content-Type: application/problem+json\r\n") != std::string::npos);
+		const std::string said = "{\"refused\":\"by the admission\"}";
+		CHECK(r.answer.find("Content-Length: " + std::to_string(said.size()) + "\r\n") != std::string::npos);
+		CHECK(r.answer.size() > said.size());
+		CHECK(r.answer.substr(r.answer.size() - said.size()) == said);
+		CHECK(r.answer.find("100 Continue") == std::string::npos);
+		CHECK(r.unread == (int) body.size());
+		CHECK(r.raw_body.empty());
+		CHECK(r.lingered);
+		// asked once, about this request, with the socket's far end as the sender
+		CHECK(probe.asked == 1);
+		CHECK(probe.peer == "192.0.2.20");
+		CHECK_FALSE(probe.over_limit);
+		CHECK(probe.method == M_POST);
+		CHECK(probe.headers["X-Probe"] == "1");
+	}
+	SECTION("a HEAD it refuses gets the head of the answer alone")
+	{
+		probe.answer = HANDLED_ERROR;
+		const RuledRun r = runRuled(std::string("HEAD ") + kRuledTarget + " HTTP/1.0\r\nHost: box\r\n\r\n", ReaderOnly);
+		CHECK_FALSE(r.handled);
+		CHECK(r.answer.compare(0, 13, "HTTP/1.0 403 ") == 0);
+		CHECK(r.answer.size() > 4);
+		CHECK(r.answer.substr(r.answer.size() - 4) == "\r\n\r\n");
+		CHECK(r.answer.find("by the admission") == std::string::npos);
+		CHECK(probe.method == M_HEAD);
+	}
+	SECTION("its admission refuses with nothing to send")
+	{
+		probe.answer = HANDLED_ABORT;
+		const RuledRun r = runRuled(ruledPost(asks, body), ReaderOnly);
+		CHECK_FALSE(r.handled);
+		CHECK(r.answer.empty());
+		CHECK(r.unread == (int) body.size());
+		CHECK(r.raw_body.empty());
+		CHECK(r.lingered);
+		CHECK(probe.asked == 1);
+	}
+	SECTION("a Host that names another box, before the admission is asked")
+	{
+		const RuledRun r = runRuled(ruledPost("Host: evil.example\r\nExpect: 100-continue\r\n", body), ReaderOnly);
+		CHECK_FALSE(r.handled);
+		CHECK(r.answer.compare(0, 13, "HTTP/1.0 400 ") == 0);
+		CHECK(r.answer.find("no-authority") != std::string::npos);
+		CHECK(r.answer.find("100 Continue") == std::string::npos);
+		CHECK(r.unread == (int) body.size());
+		CHECK(r.raw_body.empty());
+		CHECK(r.lingered);
+		CHECK(probe.asked == 0);
+	}
+	SECTION("a body the reader will not frame, before the admission is asked")
+	{
+		const RuledRun r = runRuled(ruledPost(asks + "Content-Length: 1000\r\n", body), ReaderOnly);
+		CHECK_FALSE(r.handled);
+		CHECK(r.answer.compare(0, 13, "HTTP/1.0 400 ") == 0);
+		CHECK(r.unread == (int) body.size());
+		CHECK(r.raw_body.empty());
+		CHECK(r.lingered);
+		CHECK(probe.asked == 0);
+	}
+	SECTION("a body above the limit, refused by the admission in its own words")
+	{
+		probe.own_413 = true;
+		const RuledRun r = runRuled(ruledPost(asks, over), ReaderOnly);
+		CHECK_FALSE(r.handled);
+		CHECK(r.answer.compare(0, 13, "HTTP/1.0 413 ") == 0);
+		CHECK(r.answer.find("above the target's own limit") != std::string::npos);
+		CHECK(r.answer.find("100 Continue") == std::string::npos);
+		CHECK(r.unread == (int) over.size());
+		CHECK(r.raw_body.empty());
+		CHECK_FALSE(r.too_large);
+		CHECK(r.lingered);
+		CHECK(probe.over_limit);
+	}
+	SECTION("a body above the limit that its admission lets through is refused by the reader")
+	{
+		const RuledRun r = runRuled(ruledPost(asks, over), ReaderOnly);
+		CHECK_FALSE(r.handled);
+		CHECK(r.answer.compare(0, 13, "HTTP/1.0 413 ") == 0);
+		// nothing the admission left in the handler: no length of it, none of its text
+		CHECK(r.answer.find("Content-Length") == std::string::npos);
+		CHECK(r.answer.find("left over") == std::string::npos);
+		CHECK(r.answer.find("100 Continue") == std::string::npos);
+		CHECK(r.unread == (int) over.size());
+		CHECK(r.raw_body.empty());
+		CHECK_FALSE(r.too_large);
+		CHECK(r.lingered);
+		CHECK(probe.asked == 1);
+		CHECK(probe.over_limit);
+	}
+	SECTION("a body above the limit of a target without an admission")
+	{
+		registerRuled(kRuledLimit, NULL);
+		const RuledRun r = runRuled(ruledPost(asks, over), ReaderOnly);
+		CHECK_FALSE(r.handled);
+		CHECK(r.answer.compare(0, 13, "HTTP/1.0 413 ") == 0);
+		CHECK(r.unread == (int) over.size());
+		CHECK(r.raw_body.empty());
+		CHECK(r.lingered);
+		CHECK(probe.asked == 0);
+	}
+	SECTION("a limit above the API's own is the API's own")
+	{
+		registerRuled(4u << 20);
+		// declared and never sent: a reader that took the length for one it may
+		// read would wait for the body and meet the end of the connection instead
+		const RuledRun r = runRuled(std::string("POST ") + kRuledTarget + " HTTP/1.1\r\nHost: box\r\n"
+			"Content-Length: 1048577\r\n\r\n", ReaderOnly);
+		CHECK_FALSE(r.handled);
+		CHECK(r.answer.compare(0, 13, "HTTP/1.0 413 ") == 0);
+		CHECK(probe.over_limit);
+	}
+	SECTION("a body within the limit is read, and nothing after it")
+	{
+		const std::string whole(kRuledLimit, 'w');
+		const RuledRun r = runRuled(ruledPost(asks, whole, "SENTINEL"), ReaderOnly);
+		CHECK(r.handled);
+		CHECK(r.answer == "HTTP/1.1 100 Continue\r\n\r\n");
+		CHECK(r.raw_body == whole);
+		CHECK(r.unread == 8);
+		CHECK_FALSE(r.lingered);
+		CHECK(probe.asked == 1);
+		CHECK_FALSE(probe.over_limit);
+	}
+}
+
+TEST_CASE("what the admission of a target leaves is released exactly once, at every end of the request", "[nhttpd]")
+{
+	RuledTarget ruled;
+	SlotHook hook;
+	AttachedHook attached(&hook);
+	const std::string body = "{\"jsonrpc\":\"2.0\"}";
+	const std::string host = "Host: box\r\n";
+
+	SECTION("refused by the admission after it left something")
+	{
+		probe.fill = true;
+		probe.answer = HANDLED_ERROR;
+		const RuledRun r = runRuled(ruledPost(host, body), ReaderOnly);
+		CHECK_FALSE(r.handled);
+		CHECK_FALSE(r.slot_after_reader);
+		CHECK(r.released_after_reader == 1);
+		CHECK(r.released_in_all == 1);
+	}
+	SECTION("refused with nothing to send after it left something")
+	{
+		probe.fill = true;
+		probe.answer = HANDLED_ABORT;
+		const RuledRun r = runRuled(ruledPost(host, body), WholeExchange);
+		CHECK(r.answer.empty());
+		CHECK(hook.seen == NULL);
+		CHECK(r.released_after_exchange == 1);
+		CHECK(r.released_in_all == 1);
+	}
+	SECTION("let in with a body above the limit")
+	{
+		probe.fill = true;
+		const RuledRun r = runRuled(ruledPost(host, std::string(kRuledLimit + 1, 'o')), ReaderOnly);
+		CHECK(r.answer.compare(0, 13, "HTTP/1.0 413 ") == 0);
+		CHECK_FALSE(r.slot_after_reader);
+		CHECK(r.released_after_reader == 1);
+		CHECK(r.released_in_all == 1);
+	}
+	SECTION("let in, and the body does not arrive")
+	{
+		probe.fill = true;
+		const RuledRun r = runRuled(std::string("POST ") + kRuledTarget + " HTTP/1.1\r\nHost: box\r\n"
+			"Content-Length: 100\r\n\r\nshort", ReaderOnly);
+		CHECK_FALSE(r.handled);
+		CHECK(r.answer.compare(0, 13, "HTTP/1.0 408 ") == 0);
+		CHECK_FALSE(r.slot_after_reader);
+		CHECK(r.released_after_reader == 1);
+		CHECK(r.released_in_all == 1);
+	}
+	SECTION("let in and answered: the hooks have it, the end of the connection releases it")
+	{
+		probe.fill = true;
+		const RuledRun r = runRuled(ruledPost(host, body), WholeExchange);
+		CHECK(r.answer.compare(0, 13, "HTTP/1.0 200 ") == 0);
+		CHECK(r.answer.find("body of " + std::to_string(body.size())) != std::string::npos);
+		CHECK_FALSE(r.answer_failed);
+		CHECK(hook.seen == probe.left);
+		// nothing of the admission's handler reached the answer
+		CHECK(hook.result_seen.empty());
+		CHECK(r.released_after_exchange == 1);
+		CHECK(r.released_in_all == 1);
+	}
+	SECTION("let in, and the answer fails")
+	{
+		probe.fill = true;
+		const RuledRun r = runRuled(ruledPost(host, body), GoneBeforeAnswer);
+		CHECK(r.answer_failed);
+		CHECK(hook.seen == probe.left);
+		CHECK(r.released_after_exchange == 1);
+		CHECK(r.released_in_all == 1);
+	}
+	SECTION("let in, and a hook takes it: from then on it is the hook's")
+	{
+		probe.fill = true;
+		hook.take = true;
+		const RuledRun r = runRuled(ruledPost(host, body), WholeExchange);
+		CHECK(r.answer.compare(0, 13, "HTTP/1.0 200 ") == 0);
+		CHECK(hook.taken == probe.left);
+		CHECK(r.released_in_all == 0);
+		REQUIRE(hook.taken_release != NULL);
+		hook.taken_release(hook.taken);
+		CHECK(probe.released == 1);
+	}
+	SECTION("let in and read, then the handler's end releases it")
+	{
+		probe.fill = true;
+		const RuledRun r = runRuled(ruledPost(host, body), ReaderOnly);
+		CHECK(r.handled);
+		CHECK(r.slot_after_reader);
+		CHECK(r.released_after_reader == 0);
+		CHECK(r.released_in_all == 1);
+	}
+}
+
+TEST_CASE("a fresh handler holds no admission, and session_init leaves one alone", "[nhttpd]")
+{
+	CStringList none, config;
+	probe = AdmissionProbe();
+	{
+		CyhookHandler hh;
+		CHECK(hh.Admitted == NULL);
+		CHECK(hh.AdmittedRelease == NULL);
+		hh.Admitted = new int(1);
+		hh.AdmittedRelease = &releaseAdmitted;
+		// the answer's session_init runs after the reader filled the slot
+		hh.session_init(none, none, none, config, M_POST, false);
+		CHECK(hh.Admitted != NULL);
+		CHECK(probe.released == 0);
+		hh.dropAdmitted();
+		hh.dropAdmitted();
+		CHECK(probe.released == 1);
+		CHECK(hh.Admitted == NULL);
+		CHECK(hh.AdmittedRelease == NULL);
+		hh.Admitted = new int(2);
+		hh.AdmittedRelease = &releaseAdmitted;
+	}
+	// the handler's end releases what is left
+	CHECK(probe.released == 2);
+}
+
+TEST_CASE("the rules of an exact target are found by its path and are those of its latest registration", "[nhttpd]")
+{
+	RuledTarget ruled;
+	size_t limit = 0;
+	TApiAdmission admission = NULL;
+	CHECK(CyhookHandler::isApiTarget(kRuledTarget));
+	REQUIRE(CyhookHandler::apiTargetRules(kRuledTarget, limit, admission));
+	CHECK(limit == kRuledLimit);
+	CHECK(admission == &probeAdmission);
+	// the query is not part of the path
+	CHECK(CyhookHandler::apiTargetRules(std::string(kRuledTarget) + "?x=1", limit, admission));
+	// nothing below it, and no other target
+	CHECK_FALSE(CyhookHandler::apiTargetRules(std::string(kRuledTarget) + "/below", limit, admission));
+	CHECK_FALSE(CyhookHandler::apiTargetRules("/api/rule", limit, admission));
+	CHECK_FALSE(CyhookHandler::apiTargetRules("/api/v1/session", limit, admission));
+	CHECK_FALSE(CyhookHandler::apiTargetRules("/api/openapi.json", limit, admission));
+	// registered again: one entry, the latest rules
+	CyhookHandler::registerApiTarget(kRuledTarget, 100, NULL);
+	REQUIRE(CyhookHandler::apiTargetRules(kRuledTarget, limit, admission));
+	CHECK(limit == 100);
+	CHECK(admission == NULL);
+	CyhookHandler::registerApiTarget(kRuledTarget);
+	CHECK_FALSE(CyhookHandler::apiTargetRules(kRuledTarget, limit, admission));
+	CHECK(CyhookHandler::isApiTarget(kRuledTarget));
+	CyhookHandler::clearApiPrefixes();
+	CHECK_FALSE(CyhookHandler::isApiTarget(kRuledTarget));
+}
+
+TEST_CASE("a target without rules of its own is read as before", "[nhttpd]")
+{
+	/* Only an exact target registered with rules is asked anything before its
+	   body. Every other API target reads as it did: the Host is the request
+	   boundary's to ask once the request is read, a body up to 1 MiB is read,
+	   and one above it is drained, up to 16 MiB, for the hook's 413. */
+	NamedSources names;
+	RuledTarget ruled;
+
+	SECTION("a body above 1 MiB is drained for the hook's answer")
+	{
+		const std::string big(1024 * 1024 + 1, 'x');
+		const Posted p = postWhole("POST /api/v1/system/info HTTP/1.1\r\nHost: box\r\nContent-Length: " +
+			std::to_string(big.size()) + "\r\n\r\n" + big);
+		CHECK(p.handled);
+		CHECK(p.too_large);
+		CHECK(p.raw_body.empty());
+		CHECK(p.unread == 0);
+		CHECK(p.lingered);
+		CHECK(p.answer.empty());
+		CHECK(probe.asked == 0);
+	}
+	SECTION("a body above the ruled target's limit is read, under a Host the boundary refuses later")
+	{
+		const std::string over(kRuledLimit + 1, 'o');
+		const Posted p = postWhole("POST /api/v1/system/info HTTP/1.1\r\nHost: evil.example\r\nContent-Length: " +
+			std::to_string(over.size()) + "\r\n\r\n" + over);
+		CHECK(p.handled);
+		CHECK_FALSE(p.too_large);
+		CHECK(p.raw_body == over);
+		CHECK(p.unread == 0);
+		CHECK_FALSE(p.lingered);
+		CHECK(probe.asked == 0);
+	}
+	SECTION("the API's document")
+	{
+		const HeadRun r = runHead("GET /api/openapi.json HTTP/1.0\r\nHost: box\r\n\r\n");
+		CHECK(r.handled);
+		CHECK(r.answer.empty());
+		CHECK(probe.asked == 0);
+	}
+	SECTION("the ruled target registered again without rules")
+	{
+		CyhookHandler::registerApiTarget(kRuledTarget);
+		const std::string over(kRuledLimit + 1, 'o');
+		const Posted p = postWhole(ruledPost("Host: evil.example\r\n", over));
+		CHECK(p.handled);
+		CHECK(p.raw_body == over);
+		CHECK_FALSE(p.lingered);
+		CHECK(probe.asked == 0);
+	}
+}
+
+TEST_CASE("a refusal before the body reaches a caller that is still sending it", "[nhttpd]")
+{
+	/* Over TCP, where a close with bytes unread resets the connection: the
+	   caller of a target with rules of its own is still writing its body when
+	   the refusal goes out, and the lingering close lets it finish and read
+	   the answer. */
+	WireServer serving(1, 5000, WireServer::Serial);
+	registerRuled();
+	// far above the limit, and more than the two sockets hold
+	const size_t size = 2u << 20;
+	struct Case
+	{
+		const char   *what;
+		THandleStatus answer;
+		const char   *status;
+	};
+	const Case cases[] = {
+		{ "its admission refuses", HANDLED_ERROR, "HTTP/1.0 403 " },
+		{ "its admission lets it through, the reader refuses the length", HANDLED_CONTINUE, "HTTP/1.0 413 " },
+	};
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+	{
+		INFO(cases[i].what);
+		probe.answer = cases[i].answer;
+		const int fd = headPeer(serving.port, std::string("POST ") + kRuledTarget + " HTTP/1.1\r\nHost: box\r\n"
+			"Content-Length: " + std::to_string(size) + "\r\n\r\n");
+		std::atomic<bool> sent_all(false);
+		std::thread sender([fd, size, &sent_all]() {
+			const std::string chunk(65536, 'x');
+			for (size_t done = 0; done < size; done += chunk.size())
+				if (send(fd, chunk.data(), chunk.size(), MSG_NOSIGNAL) != (ssize_t) chunk.size())
+					return;
+			sent_all = true;
+			shutdown(fd, SHUT_WR);
+		});
+		const std::string answer = headAnswer(fd, 8000);
+		sender.join();
+		close(fd);
+		CHECK(sent_all.load());
+		CHECK(answer.compare(0, 13, cases[i].status) == 0);
+		CHECK(probe.over_limit);
+	}
 }

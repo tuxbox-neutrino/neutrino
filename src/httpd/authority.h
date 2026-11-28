@@ -79,8 +79,9 @@ bool hostAccepted(const std::string &host);
    entry per spelling of a name, the later of two equal spellings in it: the Host
    header named in more than one spelling is refused, so every later reader of
    it reads the value checked here. The request boundary asks this of every
-   request (CAuthorityGate), and the reader once more of a POST before its body
-   is read. */
+   request (CAuthorityGate), and the reader once more before the body is read
+   of a POST outside the API and of a request to an exact API target with rules
+   of its own (yhook.h, TApiAdmission). */
 bool hostHeaderAccepted(const std::map<std::string, std::string> &headers);
 
 /* The domains a resolver configuration names under search and domain, in

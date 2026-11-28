@@ -66,6 +66,9 @@ void CWebserverConnection::EndConnection() {
 	HookHandler.HookVarList["enlapsed_response"] = itoa(enlapsed_response
 			/ 1000);
 	HookHandler.Hooks_EndConnection(); // Handle Hooks
+	// what an API target's admission left for this request and no hook took,
+	// whether the answer went out, failed or never began
+	HookHandler.dropAdmitted();
 	if (RequestCanceled) // Canceled
 		keep_alive = false;
 	RequestCanceled = true;
