@@ -22,21 +22,6 @@
 
 #include "httpd/mcp/contract.h"
 
-#include <type_traits>
-
-// Unevaluated, so neither definition has to be linked yet.
-static_assert(std::is_same<httpd::mcp::VerifyToken, decltype(&httpd::oauth::verifyAccessToken)>::value,
-	      "VerifyToken and verifyAccessToken disagree");
-
-TEST_CASE("the resource and its metadata are named off one base", "[contract]")
-{
-	REQUIRE(httpd::mcp::resourceOf("https://tv.example.org") == "https://tv.example.org/mcp");
-	REQUIRE(httpd::mcp::resourceMetadataOf("https://tv.example.org")
-		== "https://tv.example.org/.well-known/oauth-protected-resource/mcp");
-	REQUIRE(httpd::mcp::resourceOf("").empty());
-	REQUIRE(httpd::mcp::resourceMetadataOf("").empty());
-}
-
 TEST_CASE("a caller and a tool start at the least they may do", "[contract]")
 {
 	const httpd::mcp::Caller c;

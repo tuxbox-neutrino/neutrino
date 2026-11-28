@@ -1,5 +1,5 @@
 /*
- * contract.h - what the MCP endpoint, the OAuth server and the tools agree on
+ * contract.h - what the MCP endpoint and the tools agree on
  *
  * Copyright (C) 2026 NI-Team
  *
@@ -87,31 +87,14 @@ class ToolSource
 		virtual std::string hint(const std::string &name, coreapi::ErrorCode code) const = 0;
 };
 
+// resource is what a token is bound to; no token of the home network is, and it stays empty.
 typedef coreapi::Result<Caller> (*VerifyToken)(const std::string &bearer, Origin origin,
                                                const std::string &resource);
-
-inline std::string resourceOf(const std::string &base)
-{
-	return base.empty() ? std::string() : base + "/mcp";
-}
-
-inline std::string resourceMetadataOf(const std::string &base)
-{
-	return base.empty() ? std::string() : base + "/.well-known/oauth-protected-resource/mcp";
-}
 
 ToolSource &boxTools();
 const std::string &boxToolsRefusal();
 
 } // namespace mcp
-
-namespace oauth
-{
-
-coreapi::Result<mcp::Caller> verifyAccessToken(const std::string &bearer, Origin origin,
-                                               const std::string &resource);
-
-} // namespace oauth
 } // namespace httpd
 
 #endif

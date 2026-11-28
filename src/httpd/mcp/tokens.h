@@ -162,7 +162,7 @@ coreapi::Result<Client> setClientGroups(const std::string &id, unsigned groups);
    Every way of not being such a token, a revoked one among them, has one answer, Denied
    not-permitted with one message, which admit() turns into 401 invalid_token. Internal only
    where the digest could not be taken. resource is not read: a token of the home network is
-   bound to no address.
+   bound to no address, and the endpoint hands it over empty.
 
    Called by several threads at once, while a client is being made or revoked as well: it
    holds this module's lock for the lookup alone and never AccountLock. */

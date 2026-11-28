@@ -87,13 +87,14 @@ Response problem(int http_code, coreapi::ErrorCode code, const char *detail)
 	return r;
 }
 
-Response challenge(int http_code, const std::string &metadata_url, const char *error,
-                   const std::string &scope)
+/* The plain Bearer challenge: a token of the home network is made at the box, never fetched
+   from a server a challenge would name. */
+Response challenge(int http_code, const char *error)
 {
 	Response r = problem(http_code, coreapi::ErrorCode::NotPermitted,
 	                     "a valid access token for this endpoint is required");
 	r.headers.push_back(std::make_pair(std::string("WWW-Authenticate"),
-	                                   bearerChallenge(metadata_url, error, scope)));
+	                                   bearerChallenge(std::string(), error, std::string())));
 	return r;
 }
 
@@ -426,12 +427,12 @@ Response listTools(const Message &m, Era era, const Admission &a, ToolSource *to
 	return jsonAnswer(StatusOk, resultResponse(m.id, result));
 }
 
-Response insufficientScope(const JsonValue &id, const std::string &metadata_url, AuthLevel need)
+Response insufficientScope(const JsonValue &id, AuthLevel need)
 {
 	const std::string scope = scopeFor(need);
 	Response r = rpcError(StatusForbidden, id, kInsufficientScope, "This tool needs the " + scope + " scope");
 	r.headers.push_back(std::make_pair(std::string("WWW-Authenticate"),
-	                                   bearerChallenge(metadata_url, "insufficient_scope", scope)));
+	                                   bearerChallenge(std::string(), "insufficient_scope", scope)));
 	return r;
 }
 
@@ -610,7 +611,7 @@ Response callTool(const Head &h, const Message &m, Era era, const Admission &a, 
 		return jsonAnswer(StatusOk, resultResponse(m.id, toolResult(errorText(e, std::string()), true, NULL, era)));
 	}
 	if (!reaches(a.caller.level, def->level))
-		return insufficientScope(m.id, a.metadata_url, def->level);
+		return insufficientScope(m.id, def->level);
 
 	const Limits l = limits();
 	Deferred own;
@@ -713,11 +714,6 @@ Admission admit(const Head &h)
 		return refused(problem(StatusServiceUnavailable, coreapi::ErrorCode::WebserverNotConfigured,
 		                       "no address is configured for this endpoint"));
 
-	const bool tunnel = (h.origin == Origin::Tunnel);
-	const std::string resource = tunnel ? resourceOf(h.base) : std::string();
-	const std::string metadata_url = tunnel ? resourceMetadataOf(h.base) : std::string();
-	const std::string least = tunnel ? std::string("read") : std::string();
-
 	// No Origin is a client that is not a browser page; a page has to be the box's own.
 	if (h.origin_header_count == 1)
 	{
@@ -737,18 +733,18 @@ Admission admit(const Head &h)
 	}
 
 	if (h.authorization_count > 1)
-		return refused(challenge(StatusBadRequest, metadata_url, "invalid_request", least));
+		return refused(challenge(StatusBadRequest, "invalid_request"));
 	const std::string token = (h.authorization_count == 1) ? bearerToken(h.authorization) : std::string();
 	if (token.empty())
-		return refused(challenge(StatusUnauthorized, metadata_url, NULL, least));
+		return refused(challenge(StatusUnauthorized, NULL));
 
-	const coreapi::Result<Caller> who = w.verify(token, h.origin, resource);
+	const coreapi::Result<Caller> who = w.verify(token, h.origin, std::string());
 	if (!who.ok())
 	{
 		if (who.error().status == coreapi::Status::Internal)
 			return refused(problem(StatusInternalServerError, coreapi::ErrorCode::BoxUnreadable,
 			                       "the token could not be checked"));
-		return refused(challenge(StatusUnauthorized, metadata_url, "invalid_token", least));
+		return refused(challenge(StatusUnauthorized, "invalid_token"));
 	}
 
 	unsigned retry_after = 0;
@@ -762,8 +758,6 @@ Admission admit(const Head &h)
 	Admission a;
 	a.admitted = true;
 	a.caller = who.value();
-	a.resource = resource;
-	a.metadata_url = metadata_url;
 	return a;
 }
 

@@ -341,8 +341,7 @@ unsigned headerCount(const CStringList &headers, const char *name, std::string &
    holds a page's Origin to: the scheme this server speaks and the Host the
    request boundary accepted, or the address and port the connection arrived
    on where the request names no Host. Empty where there is neither, which the
-   endpoint answers with 503. What it derives from base besides is for a
-   tunnel, and stays empty here. */
+   endpoint answers with 503. */
 httpd::mcp::Head mcpHeadOf(CyhookHandler *hh)
 {
 	httpd::mcp::Head h;

@@ -195,19 +195,6 @@ inline bool waitForCalls()
 	return httpd::mcp::runningCalls() == 0;
 }
 
-struct State
-{
-	std::string token_resource;   // what the fake tunnel tokens are bound to
-
-	State() : token_resource("https://tv.example.org/mcp") {}
-};
-
-inline State &state()
-{
-	static State s;
-	return s;
-}
-
 inline httpd::Origin &seenOrigin()
 {
 	static httpd::Origin o = httpd::Origin::Refused;
@@ -238,13 +225,12 @@ inline coreapi::Result<httpd::mcp::Caller> verify(const std::string &bearer, htt
 	else
 		return coreapi::fail<httpd::mcp::Caller>(coreapi::Status::Denied, coreapi::ErrorCode::NotPermitted,
 		                                         "the token is not valid here");
-	if (origin == httpd::Origin::Refused ||
-	    (origin == httpd::Origin::Tunnel && resource != state().token_resource))
+	if (origin != httpd::Origin::Lan)
 		return coreapi::fail<httpd::mcp::Caller>(coreapi::Status::Denied, coreapi::ErrorCode::NotPermitted,
 		                                         "the token is not valid here");
 	c.client_id = (bearer == "tok-other") ? "client-other" : "client-main";
 	c.user = "root";
-	c.external = (origin == httpd::Origin::Tunnel);
+	c.external = false;
 	c.groups = ~0u;
 	return coreapi::ok(c);
 }
@@ -254,7 +240,6 @@ struct Wired
 {
 	Wired()
 	{
-		state() = State();
 		seenOrigin() = httpd::Origin::Refused;
 		seenResource().clear();
 		httpd::mcp::setLimits(httpd::mcp::defaultLimits());
@@ -298,15 +283,6 @@ inline httpd::mcp::Head modernHead(const std::string &method, const std::string 
 		h.mcp_name = name;
 		h.mcp_name_count = 1;
 	}
-	return h;
-}
-
-inline httpd::mcp::Head tunnelHead(const std::string &method, const std::string &name = std::string(),
-                                   const std::string &token = "tok-read")
-{
-	httpd::mcp::Head h = modernHead(method, name, token);
-	h.origin = httpd::Origin::Tunnel;
-	h.base = "https://tv.example.org";
 	return h;
 }
 

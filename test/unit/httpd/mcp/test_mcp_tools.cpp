@@ -54,13 +54,6 @@ httpd::Response callModern(const std::string &tool, const std::string &arguments
 	                 mcpfake::modernBody("1", "tools/call", callParams(tool, arguments)));
 }
 
-httpd::Response callTunnel(const std::string &tool, const std::string &arguments,
-                           const std::string &token = "tok-read")
-{
-	return roundTrip(mcpfake::tunnelHead("tools/call", tool, token),
-	                 mcpfake::modernBody("1", "tools/call", callParams(tool, arguments)));
-}
-
 httpd::Response callLegacy(const std::string &tool, const std::string &arguments,
                            const std::string &token = "tok-read")
 {
@@ -219,12 +212,6 @@ TEST_CASE("a tool above the caller's level asks for the scope it needs", "[mcp]"
 	REQUIRE(parsed(r.body)["id"].asInt() == 1);
 	REQUIRE(mcpfake::tools().calls() == before);
 
-	r = callTunnel("standby", "", "tok-read");
-	REQUIRE(r.code == 403);
-	REQUIRE(headerOf(r, "WWW-Authenticate") ==
-	        "Bearer resource_metadata=\"https://tv.example.org/.well-known/oauth-protected-resource/mcp\", "
-	        "error=\"insufficient_scope\", scope=\"write\"");
-
 	r = callModern("reboot_like", "", "tok-write");
 	REQUIRE(r.code == 403);
 	REQUIRE(headerOf(r, "WWW-Authenticate").find("scope=\"system\"") != std::string::npos);
@@ -349,7 +336,4 @@ TEST_CASE("the tool sees the caller as admitted", "[mcp]")
 	REQUIRE(lan_doc["result"]["structuredContent"]["client"].asString() == "client-main");
 	REQUIRE(lan_doc["result"]["structuredContent"]["external"].asBool() == false);
 	REQUIRE(lan_doc["result"]["structuredContent"]["level"].asInt() == (int) httpd::AuthLevel::Read);
-
-	const JsonValue tunnel_doc = parsed(callTunnel("whoami", "{}").body);
-	REQUIRE(tunnel_doc["result"]["structuredContent"]["external"].asBool() == true);
 }

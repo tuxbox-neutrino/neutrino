@@ -40,7 +40,7 @@ struct Head
 {
 	httpd::Method method;
 	Origin        origin;   // the gate's verdict
-	std::string   base;     // exposure::baseUrl of this request; empty when none is configured
+	std::string   base;     // the scheme and authority the request reached the box by; empty for none
 	std::string   content_type;
 	std::string   origin_header;
 	unsigned      origin_header_count;
@@ -65,8 +65,6 @@ struct Admission
 	bool        admitted;
 	Response    refusal;
 	Caller      caller;
-	std::string resource;       // empty on the LAN
-	std::string metadata_url;   // empty on the LAN
 
 	Admission() : admitted(false) {}
 };

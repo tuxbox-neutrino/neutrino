@@ -2,6 +2,7 @@
  * test_mcp_admit.cpp - tests for what the MCP endpoint decides off the head
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (home network only)
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -33,22 +34,6 @@
 using mcpfake::errorCode;
 using mcpfake::headerOf;
 using mcpfake::modernHead;
-using mcpfake::tunnelHead;
-
-namespace
-{
-
-const char kTunnelMetadata[] = "https://tv.example.org/.well-known/oauth-protected-resource/mcp";
-
-std::string tunnelChallenge(const char *error)
-{
-	std::string c = std::string("Bearer resource_metadata=\"") + kTunnelMetadata + "\"";
-	if (error != NULL)
-		c += std::string(", error=\"") + error + "\"";
-	return c + ", scope=\"read\"";
-}
-
-} // namespace
 
 TEST_CASE("the endpoint is no path at all until it is wired", "[mcp]")
 {
@@ -88,16 +73,12 @@ TEST_CASE("a refused origin meets the answer for a path nobody has", "[mcp]")
 	REQUIRE(headerOf(a.refusal, "WWW-Authenticate").empty());
 }
 
-TEST_CASE("the verifier hears the origin and the resource the transport decided", "[mcp]")
+TEST_CASE("the verifier hears the origin the transport decided, and no address a token would be bound to", "[mcp]")
 {
 	mcpfake::Wired wired;
 	REQUIRE(httpd::mcp::admit(modernHead("tools/list")).admitted);
 	REQUIRE(mcpfake::seenOrigin() == httpd::Origin::Lan);
 	REQUIRE(mcpfake::seenResource().empty());
-
-	REQUIRE(httpd::mcp::admit(tunnelHead("tools/list")).admitted);
-	REQUIRE(mcpfake::seenOrigin() == httpd::Origin::Tunnel);
-	REQUIRE(mcpfake::seenResource() == "https://tv.example.org/mcp");
 }
 
 TEST_CASE("without a configured address the endpoint says so instead of guessing one", "[mcp]")
@@ -105,15 +86,10 @@ TEST_CASE("without a configured address the endpoint says so instead of guessing
 	mcpfake::Wired wired;
 	httpd::mcp::Head h = modernHead("tools/list");
 	h.base.clear();
-	httpd::mcp::Admission a = httpd::mcp::admit(h);
+	const httpd::mcp::Admission a = httpd::mcp::admit(h);
 	REQUIRE_FALSE(a.admitted);
 	REQUIRE(a.refusal.code == 503);
 	REQUIRE(a.refusal.body.find("/errors/webserver-not-configured") != std::string::npos);
-
-	h = tunnelHead("tools/list");
-	h.base.clear();
-	a = httpd::mcp::admit(h);
-	REQUIRE(a.refusal.code == 503);
 }
 
 TEST_CASE("only POST is taken", "[mcp]")
@@ -154,21 +130,8 @@ TEST_CASE("an Origin is taken only when it is the box's own", "[mcp]")
 		REQUIRE(errorCode(a.refusal) == httpd::mcp::kInvalidRequest);
 	}
 
-	h = tunnelHead("tools/list");
-	h.origin_header = "https://TV.example.org:443";
-	h.origin_header_count = 1;
-	REQUIRE(httpd::mcp::admit(h).admitted);
-	const char *const foreign_on_tunnel[] = {
-		"https://evil.example", "http://tv.example.org", "null", "https://tv.example.org:8443", "http://box.test"
-	};
-	for (size_t i = 0; i < sizeof(foreign_on_tunnel) / sizeof(foreign_on_tunnel[0]); ++i)
-	{
-		h.origin_header = foreign_on_tunnel[i];
-		INFO(foreign_on_tunnel[i]);
-		REQUIRE(httpd::mcp::admit(h).refusal.code == 403);
-	}
-
-	h.origin_header = "https://tv.example.org";
+	// two of them, the box's own among them, are none to take
+	h.origin_header = "http://box.test";
 	h.origin_header_count = 2;
 	REQUIRE(httpd::mcp::admit(h).refusal.code == 403);
 }
@@ -183,7 +146,7 @@ TEST_CASE("a base that is no URL lets no Origin through", "[mcp]")
 	REQUIRE(httpd::mcp::admit(h).refusal.code == 403);
 }
 
-TEST_CASE("a request without a bearer token is challenged as its origin asks", "[mcp]")
+TEST_CASE("a request without a bearer token is challenged with the plain Bearer scheme", "[mcp]")
 {
 	mcpfake::Wired wired;
 	httpd::mcp::Head h = modernHead("tools/list");
@@ -198,30 +161,39 @@ TEST_CASE("a request without a bearer token is challenged as its origin asks", "
 	a = httpd::mcp::admit(h);
 	REQUIRE(a.refusal.code == 401);
 	REQUIRE(headerOf(a.refusal, "WWW-Authenticate") == "Bearer");
-
-	h = tunnelHead("tools/list");
-	h.authorization.clear();
-	h.authorization_count = 0;
-	a = httpd::mcp::admit(h);
-	REQUIRE(a.refusal.code == 401);
-	REQUIRE(headerOf(a.refusal, "WWW-Authenticate") == tunnelChallenge(NULL));
-	REQUIRE(headerOf(a.refusal, "WWW-Authenticate").find("offline_access") == std::string::npos);
 }
 
 TEST_CASE("a token that does not verify is refused as invalid", "[mcp]")
 {
 	mcpfake::Wired wired;
-	httpd::mcp::Admission a = httpd::mcp::admit(modernHead("tools/list", "", "tok-nobody"));
+	const httpd::mcp::Admission a = httpd::mcp::admit(modernHead("tools/list", "", "tok-nobody"));
 	REQUIRE(a.refusal.code == 401);
 	REQUIRE(headerOf(a.refusal, "WWW-Authenticate") == "Bearer error=\"invalid_token\"");
+}
 
-	a = httpd::mcp::admit(tunnelHead("tools/list", "", "tok-nobody"));
-	REQUIRE(a.refusal.code == 401);
-	REQUIRE(headerOf(a.refusal, "WWW-Authenticate") == tunnelChallenge("invalid_token"));
-
-	mcpfake::state().token_resource = "https://elsewhere.example/mcp";
-	a = httpd::mcp::admit(tunnelHead("tools/list"));
-	REQUIRE(a.refusal.code == 401);
+TEST_CASE("no challenge of the home network names a place a token is fetched from, nor a scope it lacks", "[mcp]")
+{
+	/* A token of the home network is made at the box and nowhere else: no refusal points a
+	   client at metadata or an authorization server, and only a tool above the token's level
+	   names the scope it needs. */
+	mcpfake::Wired wired;
+	httpd::mcp::Head none = modernHead("tools/list");
+	none.authorization.clear();
+	none.authorization_count = 0;
+	httpd::mcp::Head twice = modernHead("tools/list");
+	twice.authorization_count = 2;
+	const httpd::mcp::Head heads[] = { none, twice, modernHead("tools/list", "", "tok-nobody") };
+	for (size_t i = 0; i < sizeof(heads) / sizeof(heads[0]); ++i)
+	{
+		INFO("head " << i);
+		const httpd::mcp::Admission a = httpd::mcp::admit(heads[i]);
+		REQUIRE_FALSE(a.admitted);
+		const std::string c = headerOf(a.refusal, "WWW-Authenticate");
+		REQUIRE(c.compare(0, 6, "Bearer") == 0);
+		CHECK(c.find("resource_metadata") == std::string::npos);
+		CHECK(c.find("scope") == std::string::npos);
+		CHECK(c.find("realm") == std::string::npos);
+	}
 }
 
 TEST_CASE("the scheme of the token is read in any case", "[mcp]")
@@ -237,15 +209,9 @@ TEST_CASE("two Authorization headers are a malformed request", "[mcp]")
 	mcpfake::Wired wired;
 	httpd::mcp::Head h = modernHead("tools/list");
 	h.authorization_count = 2;
-	httpd::mcp::Admission a = httpd::mcp::admit(h);
+	const httpd::mcp::Admission a = httpd::mcp::admit(h);
 	REQUIRE(a.refusal.code == 400);
 	REQUIRE(headerOf(a.refusal, "WWW-Authenticate") == "Bearer error=\"invalid_request\"");
-
-	h = tunnelHead("tools/list");
-	h.authorization_count = 2;
-	a = httpd::mcp::admit(h);
-	REQUIRE(a.refusal.code == 400);
-	REQUIRE(headerOf(a.refusal, "WWW-Authenticate") == tunnelChallenge("invalid_request"));
 }
 
 TEST_CASE("a verifier that cannot read its store is the box's fault and not the token's", "[mcp]")
@@ -259,20 +225,12 @@ TEST_CASE("a verifier that cannot read its store is the box's fault and not the 
 TEST_CASE("the caller is who the token says from where the transport says", "[mcp]")
 {
 	mcpfake::Wired wired;
-	httpd::mcp::Admission a = httpd::mcp::admit(modernHead("tools/list", "", "tok-write"));
+	const httpd::mcp::Admission a = httpd::mcp::admit(modernHead("tools/list", "", "tok-write"));
 	REQUIRE(a.admitted);
 	REQUIRE(a.caller.client_id == "client-main");
 	REQUIRE(a.caller.user == "root");
 	REQUIRE(a.caller.level == httpd::AuthLevel::Write);
 	REQUIRE_FALSE(a.caller.external);
-	REQUIRE(a.resource.empty());
-	REQUIRE(a.metadata_url.empty());
-
-	a = httpd::mcp::admit(tunnelHead("tools/list", "", "tok-write"));
-	REQUIRE(a.admitted);
-	REQUIRE(a.caller.external);
-	REQUIRE(a.resource == "https://tv.example.org/mcp");
-	REQUIRE(a.metadata_url == kTunnelMetadata);
 }
 
 TEST_CASE("the body has to be JSON whatever its parameters and case", "[mcp]")

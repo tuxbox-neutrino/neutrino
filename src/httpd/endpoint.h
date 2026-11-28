@@ -73,11 +73,10 @@ enum class AuthLevel
 	System
 };
 
-// Where a request came from, as the exposure gate decided.
+// Where a request to /mcp came from, as the home network rule decided: only Lan is answered.
 enum class Origin
 {
 	Lan,
-	Tunnel,
 	Refused
 };
 

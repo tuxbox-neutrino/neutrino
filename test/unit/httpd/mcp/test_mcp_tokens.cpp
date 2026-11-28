@@ -883,14 +883,10 @@ TEST_CASE("every way a token is not one gets the same answer, and never the box'
 		CHECK(who.error().message == first.error().message);
 	}
 	// the right token from anywhere but the home network
-	const httpd::Origin elsewhere[] = { httpd::Origin::Tunnel, httpd::Origin::Refused };
-	for (size_t i = 0; i < sizeof(elsewhere) / sizeof(elsewhere[0]); ++i)
-	{
-		const coreapi::Result<httpd::mcp::Caller> who = verified(a.token, elsewhere[i]);
-		REQUIRE_FALSE(who.ok());
-		CHECK(who.error().status == coreapi::Status::Denied);
-		CHECK(who.error().message == first.error().message);
-	}
+	const coreapi::Result<httpd::mcp::Caller> elsewhere = verified(a.token, httpd::Origin::Refused);
+	REQUIRE_FALSE(elsewhere.ok());
+	CHECK(elsewhere.error().status == coreapi::Status::Denied);
+	CHECK(elsewhere.error().message == first.error().message);
 	REQUIRE(counts(a.token));
 
 	// and the endpoint answers each of them alike: 401 invalid_token, one body
