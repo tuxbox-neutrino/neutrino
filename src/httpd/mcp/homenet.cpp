@@ -27,20 +27,33 @@ namespace mcp
 namespace
 {
 
-// What a proxy writes about where a request came from, compared without regard to case.
+/* What a proxy, a cache or a content network writes about where a request came from or
+   how it travelled, compared without regard to case; and besides these every name that
+   begins with kForwardedPrefix, which proxies use for whatever else they pass on. */
 const char *const kForwarding[] = {
-	"X-Forwarded-For", "Forwarded", "X-Real-IP", "X-Forwarded-Host", "X-Forwarded-Proto"
+	"Forwarded", "X-Real-IP", "Via", "CF-Connecting-IP", "True-Client-IP"
 };
+const char kForwardedPrefix[] = "X-Forwarded-";
+
+bool forwardingName(const std::string &name)
+{
+	const size_t prefix = sizeof(kForwardedPrefix) - 1;
+	if (name.size() >= prefix && strncasecmp(name.c_str(), kForwardedPrefix, prefix) == 0)
+		return true;
+	for (size_t i = 0; i < sizeof(kForwarding) / sizeof(kForwarding[0]); ++i)
+	{
+		if (strcasecmp(name.c_str(), kForwarding[i]) == 0)
+			return true;
+	}
+	return false;
+}
 
 bool forwarded(const std::map<std::string, std::string> &headers)
 {
 	for (std::map<std::string, std::string>::const_iterator it = headers.begin(); it != headers.end(); ++it)
 	{
-		for (size_t i = 0; i < sizeof(kForwarding) / sizeof(kForwarding[0]); ++i)
-		{
-			if (strcasecmp(it->first.c_str(), kForwarding[i]) == 0)
-				return true;
-		}
+		if (forwardingName(it->first))
+			return true;
 	}
 	return false;
 }

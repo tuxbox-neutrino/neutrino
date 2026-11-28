@@ -93,7 +93,11 @@ TEST_CASE("a request that says it was forwarded is refused, whatever it says and
 	const httpd::WebConfig c = home();
 	const char *const names[] = {
 		"X-Forwarded-For", "x-forwarded-for", "Forwarded", "FORWARDED", "X-Real-IP", "x-real-ip",
-		"X-Forwarded-Host", "X-Forwarded-Proto", "x-FORWARDED-proto"
+		"X-Forwarded-Host", "X-Forwarded-Proto", "x-FORWARDED-proto",
+		"Via", "VIA", "X-Forwarded-Server", "x-forwarded-port", "CF-Connecting-IP", "cf-connecting-ip",
+		"True-Client-IP", "TRUE-CLIENT-IP",
+		// every name that begins as the X-Forwarded- ones do, whatever proxy wrote it
+		"X-Forwarded-Hostname", "X-Forwarded-Ssl", "x-forwarded-prefix", "X-Forwarded-"
 	};
 	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
 	{
@@ -104,11 +108,17 @@ TEST_CASE("a request that says it was forwarded is refused, whatever it says and
 		h[names[i]] = "";
 		CHECK(homeNetworkOf("192.0.2.20", h, c) == HomeNetwork::Forwarded);
 	}
-	// a header that only starts like one is none of them
-	Headers h = plain();
-	h["X-Forwarded-Hostname"] = "192.0.2.30";
-	h["Forwarded-By"] = "nobody";
-	CHECK(homeNetworkOf("192.0.2.20", h, c) == HomeNetwork::Home);
+	// a name that only looks like one of them is none
+	const char *const others[] = {
+		"Forwarded-By", "X-Forwarded", "X-Forwardedfor", "Via-Proxy", "X-Via", "CF-Ray", "True-Client"
+	};
+	for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); ++i)
+	{
+		INFO(others[i]);
+		Headers h = plain();
+		h[others[i]] = "192.0.2.30";
+		CHECK(homeNetworkOf("192.0.2.20", h, c) == HomeNetwork::Home);
+	}
 }
 
 TEST_CASE("a proxy is not the home network, and behind one the loopback is not either", "[mcp][homenet]")

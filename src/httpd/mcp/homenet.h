@@ -40,10 +40,12 @@ namespace mcp
    - Outside: peer, the address of the connection's far end and never one a
      header names, is in none of the networks of c.lan_read. An empty list,
      and one the access file named but could not be read, takes nobody.
-   - Forwarded: the request carries a header a proxy writes about where a
-     request came from (X-Forwarded-For, Forwarded, X-Real-IP,
-     X-Forwarded-Host or X-Forwarded-Proto), in any spelling and with any
-     value, an empty one included.
+   - Forwarded: the request carries a header a proxy, a cache or a content
+     network writes about where a request came from or how it travelled:
+     Forwarded, X-Real-IP, Via, CF-Connecting-IP, True-Client-IP, or any
+     whose name begins with X-Forwarded- (X-Forwarded-For, -Host, -Proto,
+     -Server, -Port and whatever else), in any spelling and with any value,
+     an empty one included.
    - Proxy: peer is one of c.trusted_proxies, or a proxy is configured
      (proxiesConfigured) and peer is the loopback: behind a proxy on the box
      every request arrives from the loopback, which lan_read holds by default.
