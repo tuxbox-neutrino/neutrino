@@ -969,6 +969,40 @@ TEST_CASE("a guide is not ready while the box owes a password of the owner's own
 	CHECK(a.body.find(first) == std::string::npos);
 }
 
+TEST_CASE("a guide is not ready while the home network list takes nobody", "[mcp][airoutes]")
+{
+	// a lan_read named empty, as one whose value cannot be read, is the empty list
+	AiBox box("username=owner\nlan_read=\n");
+	REQUIRE(httpd::config().lan_read.empty());
+	httpd::setNameSourcesForTest("box", box.dir + "/no-resolv.conf");
+
+	// both switches on, the address named and no password owed: what keeps /mcp shut is the list alone
+	httpd::mcp::SwitchChange on;
+	on.set_enabled = true;
+	on.enabled = true;
+	REQUIRE(httpd::mcp::changeAccessSwitches(on).ok());
+	REQUIRE(httpd::mcp::accessOn());
+	REQUIRE_FALSE(login_bridge::passwordOwed());
+	REQUIRE(httpd::config().lan_read.empty());
+
+	Answer a = ask(httpd::Get, "/api/v1/ai/guides", std::string(), "192.0.2.20:8080");
+	REQUIRE(a.code == 200);
+	CHECK(a.doc["lan_mcp_url"] == "http://192.0.2.20:8080/mcp");
+	REQUIRE(a.doc["clients"].size() == 1u);
+	CHECK(a.doc["clients"][0]["ready"] == false);
+
+	// one network in the list, and the same guide is ready
+	httpd::WebConfig c = httpd::config();
+	httpd::NetPrefix net;
+	REQUIRE(httpd::parsePrefix("192.0.2.0/24", &net));
+	c.lan_read.push_back(net);
+	httpd::setConfigForTest(c);
+	a = ask(httpd::Get, "/api/v1/ai/guides", std::string(), "192.0.2.20:8080");
+	REQUIRE(a.code == 200);
+	REQUIRE(a.doc["clients"].size() == 1u);
+	CHECK(a.doc["clients"][0]["ready"] == true);
+}
+
 TEST_CASE("the guides give the address of /mcp in the home network and the command that adds the box", "[mcp][airoutes]")
 {
 	AiBox box;
