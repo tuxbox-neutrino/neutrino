@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" class="webui-i18n-pending">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title data-l="nav.sub_ai_connect" data-l-prefix="Neutrino-Web-UI - ">Neutrino-Web-UI - Connect a client</title>
+	<link rel="icon" href="/favicon/favicon.ico">
+	<link rel="apple-touch-icon" href="/favicon/apple-touch-icon.png">
+	<script>
+		// Apply the stored theme before first paint: webui-header.js runs
+		// too late, and some pages never load it at all.
+		try { var m = localStorage.getItem('webui-mode'); if (m !== 'light' && m !== 'dark') m = (localStorage.getItem('webui-theme') || localStorage.getItem('yweb-theme')) === 'light' || matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; document.documentElement.setAttribute('data-theme', m); } catch (e) {}
+	</script>
+	<link rel="stylesheet" href="/css/pico.min.css?v=1">
+	<link rel="stylesheet" href="/css/webui.css?v=1">
+	<style>
+	/* How an AI client is connected: the address of /mcp across the page,
+	   the guide of each client below it, side by side where there is room. */
+	.webui-ai-guides {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+		gap: 1rem;
+		align-items: start;
+		max-width: var(--webui-page-max);
+		margin: 0 auto;
+		padding: 1rem;
+	}
+
+	@media (max-width: 760px) {
+		.webui-ai-guides {
+			padding: 0.75rem 0.5rem;
+		}
+	}
+
+	.webui-ai-guides [hidden] {
+		display: none;
+	}
+
+	.webui-ai-guides > .webui-ai-wide {
+		grid-column: 1 / -1;
+	}
+
+	.webui-ai-guides .webui-card-body p,
+	.webui-ai-guides ol {
+		font-size: var(--webui-font-sm);
+	}
+
+	.webui-ai-guides ol {
+		margin: 0 0 0.5rem;
+		padding-inline-start: 1.2rem;
+	}
+
+	.webui-ai-guides ol > li {
+		list-style: decimal;
+		margin: 0.35rem 0;
+	}
+
+	/* an address or a command, whole, wrapped where it has to be, with its
+	   copy button beside it */
+	.webui-ai-code {
+		display: flex;
+		gap: 0.5rem;
+		align-items: flex-start;
+		margin: 0.4rem 0 0.25rem;
+	}
+
+	.webui-ai-code pre {
+		flex: 1 1 auto;
+		min-width: 0;
+		margin: 0;
+		padding: 0.5rem 0.65rem;
+		border: 1px solid var(--pico-muted-border-color);
+		border-radius: var(--webui-radius);
+		background: var(--webui-bg-elevated);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		font-size: var(--webui-font-sm);
+		color: var(--pico-color);
+	}
+
+	.webui-ai-code pre code {
+		padding: 0;
+		background: none;
+		color: inherit;
+		font-size: inherit;
+	}
+
+	.webui-ai-code .webui-btn {
+		flex: none;
+		margin: 0;
+	}
+
+	.webui-ai-code .webui-btn svg {
+		width: 0.9rem;
+		height: 0.9rem;
+	}
+
+	@media (max-width: 480px) {
+		.webui-ai-code {
+			flex-direction: column;
+			align-items: stretch;
+		}
+	}
+
+	.webui-ai-copied {
+		min-height: 1.2em;
+		margin: 0 0 0.4rem;
+		font-size: var(--webui-font-sm);
+	}
+
+	/* why /mcp does not answer yet */
+	.webui-ai-said {
+		margin: 0.5rem 0;
+		padding: 0.5rem 0.75rem;
+		border-inline-start: 3px solid var(--webui-warning);
+		border-radius: var(--webui-radius);
+		background: var(--webui-bg-elevated);
+		font-size: var(--webui-font-sm);
+		color: var(--pico-color);
+	}
+
+	.webui-ai-said .webui-btn {
+		margin: 0.5rem 0 0;
+	}
+	</style>
+</head>
+<body>
+	<div class="webui-header-wrapper" data-page="ai-connect"></div>
+	<div class="webui-header-spacer"></div>
+
+	<main>
+		<div class="webui-ai-guides" id="aiGuides">
+			<section class="webui-card webui-ai-wide" aria-labelledby="ai-where-title">
+				<header class="webui-card-header">
+					<h2 class="webui-card-title" id="ai-where-title">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+						<span data-l="ai.connect_where">Address of the box for AI clients</span>
+						<span class="webui-pill" id="aiReady" hidden></span>
+					</h2>
+				</header>
+				<div class="webui-card-body">
+					<div id="aiWhereState"></div>
+					<div id="aiWhere" hidden>
+						<p id="aiUrlText" data-l="ai.connect_where_text">An AI client in the home network reaches the box at this address, with the token of a connection made for it.</p>
+						<div id="aiUrlBlock"></div>
+						<p id="aiPlaceholder" hidden data-l="ai.connect_placeholder">BOX-ADDRESS stands for the box's address in the home network: this page was opened under a name the box does not go by.</p>
+						<p data-l="ai.connect_token">YOUR-TOKEN stands for the token of a connection made under AI access: the box shows it once, when the connection is made, and this page never.</p>
+						<div class="webui-ai-said" id="aiOff" hidden>
+							<span data-l="ai.connect_off">The access is switched off, so /mcp answers no client yet.</span>
+							<a class="webui-btn" href="/ai.html" data-l="ai.connect_go_access">To the AI access</a>
+						</div>
+						<div class="webui-ai-said" id="aiPasswordOwed" hidden>
+							<span data-l="ai.password_owed_text">While the box still opens to a password it shipped with or made up for itself, /mcp turns every client away. Set a password of your own first.</span>
+							<a class="webui-btn" href="/password.html?next=%2Fai-connect.html" data-l="ai.password_set">Set a password</a>
+						</div>
+					</div>
+				</div>
+			</section>
+		</div>
+	</main>
+
+	<script src="/js/webui-i18n.js?v=1"></script>
+	<script src="/js/webui-header.js?v=1"></script>
+	<script src="/js/webui-dom.js?v=1"></script>
+	<script src="/js/webui-v1.js?v=1"></script>
+	<script src="/js/ai-connect.js?v=1"></script>
+</body>
+</html>

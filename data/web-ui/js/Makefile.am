@@ -3,6 +3,7 @@ installdir = $(PRIVATE_HTTPDDIR)/js
 install_DATA = \
 	LICENSE-Apache-2.0.txt \
 	LICENSE-mpegts.txt \
+	ai-connect.js \
 	ai.js \
 	bouquets.js \
 	dashboard.js \

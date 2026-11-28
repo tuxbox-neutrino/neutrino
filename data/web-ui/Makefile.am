@@ -18,6 +18,7 @@ nobase_install_DATA = \
 
 install_DATA = \
 	ai.html \
+	ai-connect.html \
 	bouquets.html \
 	dashboard.html \
 	epg.html \
