@@ -17,6 +17,7 @@ nobase_install_DATA = \
 	extensions/README.de.md
 
 install_DATA = \
+	ai.html \
 	bouquets.html \
 	dashboard.html \
 	epg.html \

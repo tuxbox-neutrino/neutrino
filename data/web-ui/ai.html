@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" class="webui-i18n-pending">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title data-l="nav.sub_ai" data-l-prefix="Neutrino-Web-UI - ">Neutrino-Web-UI - AI access</title>
+	<link rel="icon" href="/favicon/favicon.ico">
+	<link rel="apple-touch-icon" href="/favicon/apple-touch-icon.png">
+	<script>
+		// Apply the stored theme before first paint: webui-header.js runs
+		// too late, and some pages never load it at all.
+		try { var m = localStorage.getItem('webui-mode'); if (m !== 'light' && m !== 'dark') m = (localStorage.getItem('webui-theme') || localStorage.getItem('yweb-theme')) === 'light' || matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; document.documentElement.setAttribute('data-theme', m); } catch (e) {}
+	</script>
+	<link rel="stylesheet" href="/css/pico.min.css?v=1">
+	<link rel="stylesheet" href="/css/webui.css?v=1">
+	<style>
+	/* The AI access: the switch and what it means beside the connections
+	   that hold a token, one under the other on a narrower screen. */
+	.webui-ai {
+		display: grid;
+		grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+		gap: 1rem;
+		align-items: start;
+		max-width: var(--webui-page-max);
+		margin: 0 auto;
+		padding: 1rem;
+	}
+
+	@media (max-width: 1100px) {
+		.webui-ai {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+
+	@media (max-width: 760px) {
+		.webui-ai {
+			padding: 0.75rem 0.5rem;
+		}
+	}
+
+	.webui-ai [hidden] {
+		display: none;
+	}
+
+	.webui-ai .webui-card-header .webui-btn svg {
+		width: 0.9rem;
+		height: 0.9rem;
+	}
+
+	/* a row: its name and what it means, its control at the end */
+	.webui-ai-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem 1rem;
+		padding: 0.6rem 0;
+		border-top: 1px solid var(--pico-muted-border-color);
+	}
+
+	.webui-ai-row:first-child {
+		border-top: 0;
+	}
+
+	.webui-ai-row-name {
+		display: grid;
+		gap: 0.15rem;
+		min-width: 0;
+		flex: 1 1 12rem;
+	}
+
+	.webui-ai-row-name > :first-child {
+		margin: 0;
+		font-weight: 600;
+		color: var(--pico-color);
+	}
+
+	.webui-ai-row-name small,
+	.webui-ai-notes {
+		color: var(--pico-muted-color);
+		font-size: var(--webui-font-sm);
+	}
+
+	.webui-ai-notes {
+		margin: 0 0 0.6rem;
+		padding-inline-start: 1.1rem;
+	}
+
+	.webui-ai-notes li {
+		list-style: disc;
+		margin: 0.2rem 0;
+	}
+
+	/* what the box refused, or did only in part: a note that stays until
+	   the next change goes through */
+	.webui-ai-said {
+		margin: 0.5rem 0;
+		padding: 0.5rem 0.75rem;
+		border-inline-start: 3px solid var(--webui-warning);
+		border-radius: var(--webui-radius);
+		background: var(--webui-bg-elevated);
+		font-size: var(--webui-font-sm);
+		color: var(--pico-color);
+	}
+
+	.webui-ai-said small {
+		display: block;
+		margin-top: 0.25rem;
+		color: var(--pico-muted-color);
+		overflow-wrap: anywhere;
+	}
+
+	.webui-ai-said .webui-btn {
+		margin: 0.5rem 0 0;
+	}
+
+	/* the connections */
+	.webui-ai-clients {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+
+	.webui-ai-clients > li {
+		list-style: none;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 0.5rem 1rem;
+		margin: 0;
+		padding: 0.65rem 0;
+		border-top: 1px solid var(--pico-muted-border-color);
+	}
+
+	.webui-ai-clients > li:first-child {
+		border-top: 0;
+	}
+
+	.webui-ai-client-main {
+		flex: 1 1 16rem;
+		min-width: 0;
+	}
+
+	.webui-ai-client-name {
+		margin: 0 0 0.25rem;
+		font-size: 0.95rem;
+		overflow-wrap: anywhere;
+	}
+
+	.webui-ai-client-meta {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.35rem 0.6rem;
+		margin: 0 0 0.35rem;
+		font-size: var(--webui-font-sm);
+		color: var(--pico-muted-color);
+	}
+
+	.webui-ai-client-acts {
+		display: flex;
+		gap: 0.4rem;
+		align-items: center;
+	}
+
+	.webui-ai-client-acts .webui-btn {
+		margin: 0;
+	}
+
+	/* the dialogs: a name, a level, the groups */
+	.webui-ai-form > label,
+	.webui-ai-form legend {
+		display: block;
+		margin: 0 0 0.3rem;
+		font-weight: 600;
+		font-size: var(--webui-font-sm);
+	}
+
+	/* the hint below the name, which Pico would pull up under a field with
+	   its own spacing below it */
+	.webui-ai-form > input[type="text"] {
+		margin-bottom: 0;
+	}
+
+	.webui-ai-form > input[type="text"] + small {
+		display: block;
+		margin: 0.3rem 0 0.75rem;
+		color: var(--pico-muted-color);
+		font-size: var(--webui-font-sm);
+	}
+
+	.webui-ai-form fieldset {
+		margin: 0 0 0.75rem;
+		padding: 0;
+		border: 0;
+	}
+
+	.webui-ai-choices {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+
+	.webui-ai-choices > li {
+		list-style: none;
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		column-gap: 0.5rem;
+		align-items: start;
+		margin: 0;
+		padding: 0.3rem 0;
+	}
+
+	.webui-ai-choices input {
+		margin: 0.2rem 0 0;
+	}
+
+	.webui-ai-choices label {
+		margin: 0;
+		font-weight: 550;
+	}
+
+	.webui-ai-choices small {
+		grid-column: 2;
+		color: var(--pico-muted-color);
+		font-size: var(--webui-font-sm);
+	}
+
+	/* a group none of whose tools the level chosen reaches */
+	.webui-ai-choices small .webui-ai-short {
+		color: var(--webui-warning);
+		font-weight: 600;
+	}
+
+	.webui-ai-cost {
+		margin: 0.35rem 0 0;
+		font-size: var(--webui-font-sm);
+	}
+
+	/* the token, shown once: whole, in one block, with its copy button */
+	.webui-ai-token {
+		display: flex;
+		gap: 0.5rem;
+		align-items: stretch;
+		margin-bottom: 0.5rem;
+	}
+
+	.webui-ai-token textarea {
+		flex: 1 1 auto;
+		min-width: 0;
+		margin: 0;
+		resize: none;
+		font-family: monospace;
+		font-size: 16px;
+		word-break: break-all;
+	}
+
+	.webui-ai-token .webui-btn {
+		flex: none;
+		align-self: flex-start;
+		margin: 0;
+	}
+
+	@media (max-width: 480px) {
+		.webui-ai-token {
+			flex-direction: column;
+		}
+	}
+
+	.webui-ai-copied {
+		min-height: 1.2em;
+		margin: 0 0 0.5rem;
+		font-size: var(--webui-font-sm);
+	}
+	</style>
+</head>
+<body>
+	<div class="webui-header-wrapper" data-page="ai"></div>
+	<div class="webui-header-spacer"></div>
+
+	<main>
+		<div class="webui-ai">
+			<section class="webui-card" aria-labelledby="ai-access-title">
+				<header class="webui-card-header">
+					<h2 class="webui-card-title" id="ai-access-title">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3l1.9 5.1L17 10l-5.1 1.9L10 17l-1.9-5.1L3 10l5.1-1.9z"/><path d="M18 14l.9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9z"/></svg>
+						<span data-l="ai.access">Access</span>
+						<span class="webui-pill" id="aiState" hidden></span>
+					</h2>
+				</header>
+				<div class="webui-card-body">
+					<div id="aiAccessState"></div>
+					<div id="aiAccess" hidden>
+						<div class="webui-ai-row">
+							<span class="webui-ai-row-name">
+								<label for="aiEnabled" data-l="ai.switch">Answer AI clients</label>
+								<small id="aiEnabledHint" data-l="ai.switch_hint">While this is on, the connections on this page reach the box at /mcp.</small>
+							</span>
+							<label class="webui-toggle"><input type="checkbox" role="switch" id="aiEnabled" aria-describedby="aiEnabledHint"><span class="webui-toggle-slider"></span></label>
+						</div>
+						<p class="webui-ai-said" id="aiSwitchSaid" role="alert" hidden></p>
+						<p class="webui-ai-said" id="aiLanOff" hidden data-l="ai.lan_off">AI clients in the home network are switched off on their own (allow_lan). Switching on lets them in again.</p>
+						<ul class="webui-ai-notes">
+							<li data-l="ai.note_home">From the home network only: the box answers a client whose address is in the home network, and nothing that reaches it through a proxy.</li>
+							<li data-l="ai.note_vpn">From outside, connect to the home network through a VPN first.</li>
+							<li data-l="ai.note_ports">Never forward a port on the router to the box.</li>
+						</ul>
+						<div class="webui-ai-row">
+							<span class="webui-ai-row-name">
+								<span data-l="ai.password">Password of the box</span>
+								<small data-l="ai.password_hint">The one the pages sign in with.</small>
+							</span>
+							<span class="webui-pill" id="aiPassword"></span>
+						</div>
+						<div class="webui-ai-said" id="aiPasswordOwed" hidden>
+							<span data-l="ai.password_owed_text">While the box still opens to a password it shipped with or made up for itself, /mcp turns every client away. Set a password of your own first.</span>
+							<a class="webui-btn" href="/password.html?next=%2Fai.html" data-l="ai.password_set">Set a password</a>
+						</div>
+					</div>
+				</div>
+			</section>
+
+			<section class="webui-card" id="aiClientsCard" aria-labelledby="ai-clients-title" hidden>
+				<header class="webui-card-header">
+					<h2 class="webui-card-title" id="ai-clients-title">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3M16 7l3 3M14 9l2 2"/></svg>
+						<span data-l="ai.clients">Connections</span>
+						<span class="webui-pill" id="aiCount" hidden></span>
+					</h2>
+					<button type="button" class="webui-btn primary" id="aiNew" hidden>
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+						<span data-l="ai.new">New connection</span>
+					</button>
+				</header>
+				<div class="webui-card-body">
+					<p class="webui-ai-said" id="aiClientsSaid" role="alert" hidden></p>
+					<div id="aiClientsState"></div>
+					<ul class="webui-ai-clients" id="aiClients" hidden></ul>
+				</div>
+			</section>
+		</div>
+	</main>
+
+	<script src="/js/webui-i18n.js?v=1"></script>
+	<script src="/js/webui-header.js?v=1"></script>
+	<script src="/js/webui-dom.js?v=1"></script>
+	<script src="/js/webui-v1.js?v=1"></script>
+	<script src="/js/ai.js?v=1"></script>
+</body>
+</html>

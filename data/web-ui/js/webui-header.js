@@ -46,6 +46,7 @@ const WEBUI_ICONS = {
 	puzzle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3h4v3a2 2 0 1 0 4 0V3h3v7h-3a2 2 0 1 0 0 4h3v7H3V3h7z"/></svg>',
 	server: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>',
 	info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>',
+	ai: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3l1.9 5.1L17 10l-5.1 1.9L10 17l-1.9-5.1L3 10l5.1-1.9z"/><path d="M18 14l.9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9z"/></svg>',
 	collapse: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg>',
 	code: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>',
 	logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
@@ -151,7 +152,9 @@ function webuiAboutHTML() {
    where that is there, else its first page of the interface itself, so which
    extensions are installed and how they are called does not change where a
    click on the area leads; the home stands first in the row. settings.html
-   belongs to Files or System for three of its categories. */
+   belongs to Files or System for three of its categories. An area that
+   names needs is drawn only where the box has what it names: 'ai' the
+   access of AI clients, which a build may leave out (_webuiNavAiKept). */
 const WEBUI_AREAS = [
 	{id: 'now', key: 'nav.area_now', en: 'Dashboard', icon: 'dashboard', tab: true,
 	 pages: [{page: 'dashboard', href: '/dashboard.html', key: 'nav.sub_overview', en: 'Dashboard', icon: 'dashboard'},
@@ -171,6 +174,8 @@ const WEBUI_AREAS = [
 	 pages: [{page: 'tools', href: '/tools.html', key: 'nav.sub_boxcontrol', en: 'Box control', icon: 'power'},
 		{page: 'settings#plugins', href: '/settings.html#plugins', key: 'nav.sub_plugins', en: 'Plugins', icon: 'plug'},
 		{page: 'settings#extensions', href: '/settings.html#extensions', key: 'nav.sub_extensions', en: 'Extensions', icon: 'puzzle'}]},
+	{id: 'ai', key: 'nav.area_ai', en: 'AI access', icon: 'ai', needs: 'ai',
+	 pages: [{page: 'ai', href: '/ai.html', key: 'nav.sub_ai', en: 'AI access', icon: 'ai'}]},
 	{id: 'settings', key: 'nav.settings', en: 'Settings', icon: 'settings',
 	 pages: [{page: 'settings', href: '/settings.html', key: 'nav.settings', en: 'Settings', icon: 'settings'}]}
 ];
@@ -181,14 +186,15 @@ const WEBUI_EXT_AREAS = ['now', 'channels', 'epg', 'timers', 'recordings', 'file
    tools, which are the extensions' pages of the television areas, the file
    manager and those with an area of their own; the system with its own
    pages, the extensions that set up network shares beside Network shares,
-   and its extensions. Settings stands at the foot, About below it. core
-   names the areas whose own pages a group takes, ext those whose extension
-   pages: 'own' the areas of their own, 'files:home' the page Files opens
-   with, 'files:rest' the others there. */
+   and its extensions, then the pages of the AI access. Settings stands at
+   the foot, About below it. core names the areas whose own pages a group
+   takes first, ext those whose extension pages come next ('own' the areas
+   of their own, 'files:home' the page Files opens with, 'files:rest' the
+   others there), after those whose own pages come last. */
 const WEBUI_SIDE_GROUPS = [
 	{id: 'tv', key: 'nav.group_tv', en: 'Television', core: ['now', 'channels', 'epg', 'timers', 'recordings'], ext: []},
 	{id: 'tools', key: 'nav.group_tools', en: 'Tools', core: [], ext: ['now', 'channels', 'epg', 'timers', 'recordings', 'files:home', 'own']},
-	{id: 'system', key: 'nav.group_system', en: 'System', core: ['system', 'files'], ext: ['files:rest', 'system']}
+	{id: 'system', key: 'nav.group_system', en: 'System', core: ['system', 'files'], ext: ['files:rest', 'system'], after: ['ai']}
 ];
 
 var _webuiNavShown = '';	// the page the navigation was last drawn for
@@ -219,10 +225,52 @@ function _webuiNavExtsKept() {
 	return [];
 }
 
+/* Whether the box has the access of AI clients: a build that has it answers
+   GET /api/v1/ai/settings, a caller without the system level with a
+   refusal, and one without it answers that path 404, as any path it does
+   not have. Asked once per page, without a sign-in, once the page is drawn;
+   what the last ask in this browser tab found is drawn at once, so the
+   navigation does not jump when the answer comes in. A request that got no
+   answer keeps what was known. */
+var _webuiNavAi = null;		// what this page's ask found, null before
+var _webuiNavAiAsked = false;
+
+function _webuiNavAiKept() {
+	if (_webuiNavAi !== null)
+		return _webuiNavAi;
+	try {
+		return sessionStorage.getItem('webui-nav-ai') === '1';
+	} catch (e) {
+		return false;
+	}
+}
+
+async function _webuiNavAiAsk(pageName) {
+	if (_webuiNavAiAsked)
+		return;
+	_webuiNavAiAsked = true;
+	var before = _webuiNavAiKept();
+	var resp;
+	try {
+		resp = await webuiFetchBox('/api/v1/ai/settings', {credentials: 'same-origin', cache: 'no-store'});
+	} catch (e) {
+		return;
+	}
+	_webuiNavAi = resp.status !== 404;
+	try { sessionStorage.setItem('webui-nav-ai', _webuiNavAi ? '1' : '0'); } catch (e) { /* asked again on the next page */ }
+	if (_webuiNavAi !== before)
+		webuiRenderNav(_webuiNavShown || pageName);
+}
+
+// Whether an area is drawn: one that names needs only where the box has it
+function _webuiNavAreaShown(a) {
+	return !a.needs || (a.needs === 'ai' && _webuiNavAiKept());
+}
+
 // The areas with the extensions' pages put in, an extension with an area of
 // its own (slot nav) as one more area at the end.
 function _webuiNavAreas(exts) {
-	var areas = WEBUI_AREAS.map(function(a) {
+	var areas = WEBUI_AREAS.filter(_webuiNavAreaShown).map(function(a) {
 		return {id: a.id, label: webuiL(a.key, a.en), icon: a.icon, tab: !!a.tab, extFirst: !!a.extFirst, home: a.home || '',
 			pages: a.pages.map(function(p) {
 				return {page: p.page, href: p.href, label: webuiL(p.key, p.en), icon: p.icon || '',
@@ -654,11 +702,12 @@ function _webuiRenderSide(areas, page) {
 	host.replaceChildren();
 	WEBUI_SIDE_GROUPS.forEach(function(g) {
 		var items = [];
-		g.core.forEach(function(id) {
+		var own = function(id) {
 			((byId[id] || {}).pages || []).forEach(function(p) {
 				if (!p.ext) items.push(_webuiSideLink(p, id, page));
 			});
-		});
+		};
+		g.core.forEach(own);
 		g.ext.forEach(function(spec) {
 			var id = spec.split(':')[0], part = spec.split(':')[1] || '';
 			(id === 'own' ? areas.filter(function(a) { return a.own; }) : [byId[id]]).forEach(function(a) {
@@ -669,6 +718,7 @@ function _webuiRenderSide(areas, page) {
 				});
 			});
 		});
+		(g.after || []).forEach(own);
 		if (!items.length)
 			return;
 		var label = document.createElement('span');
@@ -2057,6 +2107,8 @@ function webuiInitHeader(pageName) {
 	// Erweiterungen in die Slots dieser Seite injizieren (async, still)
 	if (typeof webuiInjectExtensions === 'function')
 		setTimeout(function() { webuiInjectExtensions(pageName); }, 0);
+	// the areas a box may not have, once per page
+	setTimeout(function() { _webuiNavAiAsk(pageName); }, 0);
 
 	webuiCheckDefaultPassword();
 }
@@ -4616,8 +4668,11 @@ var _webuiExtensionsAsked = null;	// the finding, while and after it runs
 var _webuiExtensionsUnread = null;	// why the list could not be read, else null
 
 // The interface's own pages a start page can be: page, text key, English;
-// named as the navigation names them, its categories of settings.html aside.
+// named as the navigation names them, its categories of settings.html and
+// the areas a box may not have aside.
 var WEBUI_START_PAGES = WEBUI_AREAS.reduce(function(out, a) {
+	if (a.needs)
+		return out;
 	a.pages.forEach(function(p) {
 		if (p.href.indexOf('#') < 0)
 			out.push([p.href.substring(1), p.key, p.en]);
@@ -5171,6 +5226,10 @@ function webuiInit() {
 				webuiInjectExtensions(headerWrapper ? headerWrapper.dataset.page : null);
 			}, 0);
 		}
+		// the areas a box may not have, once per page
+		setTimeout(function() {
+			_webuiNavAiAsk(headerWrapper ? headerWrapper.dataset.page : null);
+		}, 0);
 
 		webuiCheckDefaultPassword();
 	}
