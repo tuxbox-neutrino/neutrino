@@ -25,6 +25,8 @@
 #include "coreapi/base/errors.h"
 #include "coreapi/base/accessfiles.h"
 #ifdef ENABLE_MCP
+#include <openssl/crypto.h>
+
 #include "httpd/webconfig.h"
 #include "httpd/mcp/callrunner.h"
 #include "httpd/mcp/contract.h"
@@ -388,6 +390,14 @@ THandleStatus refuseMcp(CyhookHandler *hh, const httpd::Response &r)
 	return HANDLED_ERROR;
 }
 
+// Wiped and not merely emptied, so the bytes do not stay behind in the memory a string gave back.
+void forgetSecret(std::string &secret)
+{
+	if (!secret.empty())
+		OPENSSL_cleanse(&secret[0], secret.size());
+	secret.clear();
+}
+
 /* The admission of /mcp, asked by the request reader once the head is read,
    its Host accepted and its body framed, and before a byte of the body. On the
    connection's thread, which without connection threads accepts every
@@ -418,7 +428,8 @@ THandleStatus refuseMcp(CyhookHandler *hh, const httpd::Response &r)
    invalid counts against the sender, the address of the connection and never
    a header, and holds a sender held back for longer; one it took clears the
    sender's record, the password owed or not. What was decided stays on the
-   handler for the send pass, which asks none of it again. */
+   handler for the send pass, which asks none of it again, and the head kept
+   there no longer carries the bearer token. */
 THandleStatus admitMcp(CyhookHandler *hh, const std::string &peer, bool over_limit)
 {
 	try
@@ -448,11 +459,14 @@ THandleStatus admitMcp(CyhookHandler *hh, const std::string &peer, bool over_lim
 			                                            coreapi::ErrorCode::BodyTooLarge, detail));
 		}
 
-		const httpd::mcp::Head head = mcpHeadOf(hh);
+		httpd::mcp::Head head = mcpHeadOf(hh);
 		const httpd::mcp::Admission a = httpd::mcp::admit(head);
+		const bool wrong = !a.admitted && refusedAsInvalidToken(head, a.refusal);
+		/* admit() is the one reader of the bearer token, and it has decided: the head is
+		   kept for the call without it, which lives as long as the call does */
+		forgetSecret(head.authorization);
 		if (!a.admitted)
 		{
-			const bool wrong = refusedAsInvalidToken(head, a.refusal);
 			if (wrong)
 				httpd::mcp::noteWrongToken(peer);
 			if (!held)
@@ -579,6 +593,14 @@ void startMcp()
 }
 
 } // namespace
+
+bool nhttpd_bridge::admittedAuthorizationForTest(const CyhookHandler *hh, std::string *out)
+{
+	if (hh == NULL || hh->Admitted == NULL || hh->AdmittedRelease != &releaseMcpCall)
+		return false;
+	*out = static_cast<const McpCall *>(hh->Admitted)->head.authorization;
+	return true;
+}
 #endif
 
 THandleStatus CAuthorityGate::Hook_PrepareResponse(CyhookHandler *hh)

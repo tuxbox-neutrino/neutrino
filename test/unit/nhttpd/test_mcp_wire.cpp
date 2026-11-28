@@ -975,6 +975,37 @@ TEST_CASE("the branch takes the admission off the handler, asks the home network
 	CHECK(tools().calls() == 0);
 }
 
+TEST_CASE("the head an admission keeps for the call carries no bearer token, and the call is answered without it",
+          "[mcp][mcp-wire]")
+{
+	WireServer serving;
+	CaseWiring wired;
+	{
+		Asked a(M_POST, calling("echo"));
+		REQUIRE(a.admit() == HANDLED_CONTINUE);
+		std::string kept = "not looked at";
+		REQUIRE(nhttpd_bridge::admittedAuthorizationForTest(&a.hh, &kept));
+		CHECK(kept.empty());
+		// the request itself still has it: the head is what the call keeps
+		CHECK(a.hh.HeaderList["Authorization"] == "Bearer tok-read");
+	}
+	{
+		// nothing of a refusal is kept
+		Asked a(M_POST, calling("echo", "tok-wrong"));
+		REQUIRE(a.admit() == HANDLED_ERROR);
+		std::string kept;
+		CHECK_FALSE(nhttpd_bridge::admittedAuthorizationForTest(&a.hh, &kept));
+	}
+	CHECK(verified() == 2);
+
+	// and nothing after the admission needs it: a call over the wire is answered as before
+	const Reply r = ask(serving.port, post(calling("echo"), callOf("echo", "{\"x\":1}")));
+	CHECK(r.code == 200);
+	CHECK(mcpfake::errorCode(r.body) == 0);
+	CHECK(mcpfake::parsed(r.body)["result"]["structuredContent"]["x"].asInt() == 1);
+	CHECK(verified() == 3);
+}
+
 TEST_CASE("each revision's handshake, its tool list and a call are answered over the wire", "[mcp][mcp-wire]")
 {
 	for (size_t m = 0; m < kModeCount; ++m)

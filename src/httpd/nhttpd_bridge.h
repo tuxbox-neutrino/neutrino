@@ -58,6 +58,12 @@ FdPlan planFdAnswer(int code, uint64_t file_length, const std::string &range_hea
    documents included, unless the start closed that directory; and none at all
    while the start has closed every file (coreapi::accessfiles::closeEveryFile). */
 bool heldBack(int fd, bool own_unnamed);
+
+#ifdef ENABLE_MCP
+/* What the head an admission of /mcp left on hh for the send pass still carries as its
+   Authorization header, for a case: false where hh holds no such admission. */
+bool admittedAuthorizationForTest(const CyhookHandler *hh, std::string *out);
+#endif
 }
 
 #include "httpd/server_control.h"
