@@ -678,7 +678,9 @@ const ToolFlag kEpgTools[] = {
 		"What several channels show over a window of time, 3 channels to a page unless limit says otherwise. "
 		"Name a bouquet by its number from list_bouquets or channels as hexadecimal ids separated by commas, and "
 		"from and to in seconds since the epoch. Pass next_cursor back as cursor for the next page; stop when "
-		"there is none. " HTTPD_TOOL_GUIDE_TEXTS, "limit=3"),
+		"there is none. " HTTPD_TOOL_GUIDE_TEXTS, "limit=3",
+		"limit: how many channels at most, 3 when it is left out, and fewer than this are answered where the "
+		"events of the page reach their own ceiling first"),
 };
 
 } // namespace

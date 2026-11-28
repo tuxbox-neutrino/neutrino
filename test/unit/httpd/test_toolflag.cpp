@@ -86,13 +86,18 @@ TEST_CASE("a flag says whether it answers a picture and which query it adds", "[
 	const httpd::ToolFlag plain = HTTPD_TOOL(httpd::Method::Get, "/a");
 	const httpd::ToolFlag named = HTTPD_TOOL_AS(httpd::Method::Get, "/b", "bee", "Bees.");
 	const httpd::ToolFlag image = HTTPD_TOOL_IMAGE(httpd::Method::Get, "/c", "sea", "A picture.");
-	const httpd::ToolFlag paged = HTTPD_TOOL_DEFAULTS(httpd::Method::Get, "/d", "dee", "Pages.", "limit=5");
+	const httpd::ToolFlag paged = HTTPD_TOOL_DEFAULTS(httpd::Method::Get, "/d", "dee", "Pages.", "limit=5",
+		"limit: how many, 5 when it is left out");
 	REQUIRE_FALSE(plain.image);
 	REQUIRE(plain.defaults == NULL);
+	REQUIRE(plain.argument_docs == NULL);
 	REQUIRE_FALSE(named.image);
 	REQUIRE(named.defaults == NULL);
+	REQUIRE(named.argument_docs == NULL);
 	REQUIRE(image.image);
 	REQUIRE(image.defaults == NULL);
+	REQUIRE(image.argument_docs == NULL);
 	REQUIRE_FALSE(paged.image);
 	REQUIRE(std::string(paged.defaults) == "limit=5");
+	REQUIRE(std::string(paged.argument_docs) == "limit: how many, 5 when it is left out");
 }

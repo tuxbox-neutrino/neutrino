@@ -23,6 +23,7 @@
 #include "httpd/router.h"
 #include "httpd/schema.h"
 #include "httpd/mcp/toolgen.h"
+#include "httpd/mcp/toolschema.h"
 
 #include <cstdio>
 #include <cstring>
@@ -166,6 +167,9 @@ bool flagIsSane(const RouteTable &t, const ToolFlag &f, std::string *why)
 				known = ep->params[i].in == In::Query && name == ep->params[i].name;
 			if (!known)
 				return say(why, at + " adds " + name + ", which is not one of its query arguments");
+			// The route's text for it states the route's own default.
+			if (docLine(f.argument_docs, name).empty())
+				return say(why, at + " adds " + name + " and offers it with the route's text");
 			at_pair = end + 1;
 		}
 	}

@@ -93,7 +93,8 @@ const Endpoint kProbe[] = {
 };
 
 const ToolFlag kProbeTools[] = {
-	HTTPD_TOOL_DEFAULTS(Method::Get, "/api/v1/paged", "paged", "A page of things.", "limit=5"),
+	HTTPD_TOOL_DEFAULTS(Method::Get, "/api/v1/paged", "paged", "A page of things.", "limit=5",
+		"limit: how many at most, 5 when it is left out"),
 	HTTPD_TOOL_AS(Method::Put, "/api/v1/lists/{name}/channels", "fill_list", "Fills one list."),
 	HTTPD_TOOL_AS(Method::Patch, "/api/v1/conf/{section}", "write_conf", "Writes one section."),
 	HTTPD_TOOL_AS(Method::Put, "/api/v1/lists/{name}/words", "fill_words", "Fills one word list."),
@@ -124,6 +125,22 @@ TEST_CASE("a flag adds its default only when the arguments leave it out", "[flag
 	REQUIRE(seenQuery() == "5");
 	REQUIRE(tools().call(callerAt(AuthLevel::Read), "paged", "{\"limit\":20}").ok());
 	REQUIRE(seenQuery() == "20");
+}
+
+TEST_CASE("an argument a flag fills in is offered with the flag's own text", "[flagkinds]")
+{
+	const std::vector<mcp::ToolDef> all = tools().list();
+	bool found = false;
+	for (size_t i = 0; i < all.size(); ++i)
+	{
+		if (all[i].name != "paged")
+			continue;
+		found = true;
+		const mcp::JsonValue in = mcpParsed(all[i].input);
+		REQUIRE(in["properties"]["limit"]["description"].asString() == "how many at most, 5 when it is left out");
+		REQUIRE(in["properties"]["limit"]["maximum"].asInt() == 50);
+	}
+	REQUIRE(found);
 }
 
 TEST_CASE("a whole-body list argument becomes the body", "[flagkinds]")
@@ -256,9 +273,17 @@ TEST_CASE("the guard holds a flag to one whole body and to defaults it can name"
 	REQUIRE_FALSE(mcp::toolsAreSane(ts, 1, mcp::composedTable(), &why));
 	REQUIRE(why.find("more than one whole body") != std::string::npos);
 
-	const ToolFlag bad[] = { HTTPD_TOOL_DEFAULTS(Method::Get, "/api/v1/paged", "paged", "Page.", "size=5") };
+	const ToolFlag bad[] = { HTTPD_TOOL_DEFAULTS(Method::Get, "/api/v1/paged", "paged", "Page.", "size=5",
+		"size: how large") };
 	const RouteTable tb = { HTTPD_TABLE_WITH_TOOLS("probe", kProbe, bad) };
 	const RouteTable *const tbs[] = { &tb };
 	REQUIRE_FALSE(mcp::toolsAreSane(tbs, 1, mcp::composedTable(), &why));
 	REQUIRE(why.find("size") != std::string::npos);
+
+	// A default offered with the route's text, which states the route's own.
+	const ToolFlag untold[] = { HTTPD_TOOL_DEFAULTS(Method::Get, "/api/v1/paged", "paged", "Page.", "limit=5", NULL) };
+	const RouteTable tu = { HTTPD_TABLE_WITH_TOOLS("probe", kProbe, untold) };
+	const RouteTable *const tus[] = { &tu };
+	REQUIRE_FALSE(mcp::toolsAreSane(tus, 1, mcp::composedTable(), &why));
+	REQUIRE(why.find("adds limit and offers it with the route's text") != std::string::npos);
 }

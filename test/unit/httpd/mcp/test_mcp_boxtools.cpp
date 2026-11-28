@@ -413,6 +413,38 @@ TEST_CASE("the first epg_grid page fits in eight kilobytes", "[boxtools]")
 	REQUIRE(r.value().size() <= 8192);
 }
 
+TEST_CASE("epg_grid offers its limit with the default it sends", "[boxtools]")
+{
+	const std::vector<mcp::ToolDef> all = mcp::boxTools().list();
+	bool found = false;
+	for (size_t i = 0; i < all.size(); ++i)
+	{
+		if (all[i].name != "epg_grid")
+			continue;
+		found = true;
+		::Json::Value in;
+		::Json::Reader reader;
+		REQUIRE(reader.parse(all[i].input, in));
+		const std::string said = in["properties"]["limit"]["description"].asString();
+		INFO(said);
+		REQUIRE(said.find("3 when it is left out") != std::string::npos);
+		REQUIRE(said.find("20") == std::string::npos);
+		REQUIRE(all[i].description.find("3 channels to a page unless limit says otherwise") != std::string::npos);
+	}
+	REQUIRE(found);
+
+	// And 3 is what it sends.
+	setRoutesForTest(NULL);
+	GridFixture g(20, 12);
+	coreapi::Result<mcp::JsonText> r = mcp::boxTools().call(callerAt(AuthLevel::Read), "epg_grid",
+		"{\"channels\":\"" + g.channelList() + "\",\"from\":2000000000,\"to\":2000010800}");
+	REQUIRE(r.ok());
+	::Json::Reader reader;
+	::Json::Value body;
+	REQUIRE(reader.parse(r.value(), body));
+	REQUIRE(body["items"].size() == 3);
+}
+
 TEST_CASE("epg_grid through the box keeps an explicit limit", "[boxtools]")
 {
 	setRoutesForTest(NULL);

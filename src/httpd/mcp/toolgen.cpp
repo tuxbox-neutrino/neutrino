@@ -209,7 +209,7 @@ ToolDef toolFor(const Endpoint &ep, const ToolFlag &f)
 	d.name = toolName(ep, f);
 	d.title = toolTitle(d.name);
 	d.description = describedTool(ep, f);
-	appendInputSchema(d.input, ep);
+	appendInputSchema(d.input, ep, f.argument_docs);
 	if (ep.schema != NULL)
 		appendOutputSchema(d.output, *ep.schema);
 	else

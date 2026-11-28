@@ -76,23 +76,6 @@ void appendAskedEnum(Json &j, void (*asks)(std::vector<std::string> &))
 	j.endArray();
 }
 
-// The text of value_docs for one value, or empty.
-std::string valueDoc(const char *value_docs, const std::string &value)
-{
-	for (const char *q = value_docs; q != NULL && *q != '\0';)
-	{
-		const char *nl = std::strchr(q, '\n');
-		const size_t n = (nl != NULL) ? (size_t) (nl - q) : std::strlen(q);
-		if (n > value.size() + 2 && value.compare(0, value.size(), q, value.size()) == 0 &&
-		    q[value.size()] == ':' && q[value.size() + 1] == ' ')
-			return std::string(q + value.size() + 2, n - value.size() - 2);
-		if (nl == NULL)
-			break;
-		q = nl + 1;
-	}
-	return std::string();
-}
-
 // The OpenAPI document's wording: the doc, then one line per explained value.
 std::string describedSet(const char *doc, const char *values, const char *value_docs)
 {
@@ -102,7 +85,7 @@ std::string describedSet(const char *doc, const char *values, const char *value_
 	{
 		const char *comma = std::strchr(q, ',');
 		const std::string v(q, (comma != NULL) ? (size_t) (comma - q) : std::strlen(q));
-		const std::string text = valueDoc(value_docs, v);
+		const std::string text = docLine(value_docs, v);
 		if (!text.empty())
 		{
 			out += listed ? "\n- `" : "\n\n- `";
@@ -411,7 +394,23 @@ void appendShapeBody(Json &j, const Schema &s, size_t depth)
 
 } // namespace
 
-void appendInputSchema(std::string &out, const Endpoint &ep)
+std::string docLine(const char *lines, const std::string &name)
+{
+	for (const char *q = lines; q != NULL && *q != '\0';)
+	{
+		const char *nl = std::strchr(q, '\n');
+		const size_t n = (nl != NULL) ? (size_t) (nl - q) : std::strlen(q);
+		if (n > name.size() + 2 && name.compare(0, name.size(), q, name.size()) == 0 &&
+		    q[name.size()] == ':' && q[name.size() + 1] == ' ')
+			return std::string(q + name.size() + 2, n - name.size() - 2);
+		if (nl == NULL)
+			break;
+		q = nl + 1;
+	}
+	return std::string();
+}
+
+void appendInputSchema(std::string &out, const Endpoint &ep, const char *argument_docs)
 {
 	Json j(out);
 	j.beginObject();
@@ -439,8 +438,9 @@ void appendInputSchema(std::string &out, const Endpoint &ep)
 			appendArgType(j, p);
 			if (p.doc != NULL && p.doc[0] != '\0')
 			{
+				const std::string own = docLine(argument_docs, p.name);
 				j.key("description");
-				j.value(describedSet(p.doc, p.values, p.value_docs));
+				j.value(describedSet(own.empty() ? p.doc : own.c_str(), p.values, p.value_docs));
 			}
 		}
 		j.endObject();
