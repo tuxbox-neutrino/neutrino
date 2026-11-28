@@ -1244,6 +1244,70 @@ int renameNoReplace(const char *from, const char *to)
 
 void (*afterCreate)(const std::string &working) = NULL;
 void (*beforeReplace)(const std::string &path) = NULL;
+RewriteRead rewriteRead = NULL;
+
+/* The whole of the file at path, for a writer that puts it back with lines of its own: true
+   and text only where the read reached the end of the file without an error, took as many
+   bytes as the descriptor says the file has, and stayed within the most this reads. A writer
+   handed less would put the file back without what the read did not reach, the account's
+   lines among them, so anything less is refused with the reason in configProblems, and text
+   is left empty. Unlike wholeFile, which a load reads to look at what the parse dropped. */
+bool wholeFileToRewrite(const std::string &path, std::string &text)
+{
+	text.clear();
+	const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+	{
+		complain("cannot read the configuration " + path + ": " + std::strerror(errno) +
+			 ", so nothing is written");
+		return false;
+	}
+	struct stat st;
+	if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode))
+	{
+		::close(fd);
+		complain("the configuration " + path + " is not a file that can be read whole, so nothing is "
+			 "written");
+		return false;
+	}
+
+	char buf[4096];
+	bool ended = false;
+	int failed = 0;
+	while (text.size() <= static_cast<size_t>(kMaxFileBytes))
+	{
+		const ssize_t n = (rewriteRead != NULL) ? rewriteRead(fd, buf, sizeof(buf))
+							: ::read(fd, buf, sizeof(buf));
+		if (n < 0)
+		{
+			if (errno == EINTR)
+				continue;
+			failed = errno;
+			break;
+		}
+		if (n == 0)
+		{
+			ended = true;
+			break;
+		}
+		text.append(buf, static_cast<size_t>(n));
+	}
+	::close(fd);
+	OPENSSL_cleanse(buf, sizeof(buf));
+
+	if (failed != 0)
+		complain("cannot read the configuration " + path + " to its end: " + std::strerror(failed) +
+			 ", so nothing is written");
+	else if (!ended)
+		complain("the configuration " + path + " is larger than a configuration is, and nothing is "
+			 "written");
+	else if (static_cast<off_t>(text.size()) != st.st_size)
+		complain("the configuration " + path + " did not read to the size it has, so nothing is written");
+	else
+		return true;
+	forget(text);
+	return false;
+}
 
 /* Every file the two writers below make is one of those that hold who may reach
    the box, and is kept as one from the moment it is made, before a byte of it is
@@ -2255,8 +2319,10 @@ bool writeAccessLines(const std::string &path, const std::vector<AccessLine> &li
 		return false;
 
 	// Every line as it stands but those naming one of the keys: the first of them takes
-	// the value, as a save writes its own keys, and the others go.
-	std::string text = wholeFile(path);
+	// the value, as a save writes its own keys, and the others go. Only out of the whole file.
+	std::string text;
+	if (!wholeFileToRewrite(path, text))
+		return false;
 	std::string out;
 	out.reserve(text.size() + 32);
 	size_t at = 0;
@@ -2876,6 +2942,11 @@ void setBeforeReplaceForTest(void (*hook)(const std::string &path))
 	beforeReplace = hook;
 }
 
+void setRewriteReadForTest(RewriteRead r)
+{
+	rewriteRead = r;
+}
+
 // nhttpd, built without exceptions, calls this directly: nothing leaves it
 std::string workingFile(const std::string &path)
 {
@@ -3385,7 +3456,9 @@ bool saveWebSettings(const std::string &path, const WebSettings &s, std::string 
 		if (!isReadableRegularFile(path, "configuration"))
 			return false;
 
-		text = wholeFile(path);
+		// only out of the whole file: what a short read left out would be gone from it
+		if (!wholeFileToRewrite(path, text))
+			return false;
 		if (s.change_password)
 			text = withLoginLines(text, s.first_password ? FirstLogin : OwnLogin, s.username,
 					      server_path);

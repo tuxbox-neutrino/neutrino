@@ -29,6 +29,8 @@
 #include <string>
 #include <vector>
 
+#include <sys/types.h>
+
 namespace httpd
 {
 
@@ -202,9 +204,11 @@ struct AccessLine
    holds.
 
    False, with the file as it was and the reason in configProblems, where it could
-   not be written, and for a key that is not one of this file's, one of the account's
-   (saveWebSettings writes those), a key named twice, and a value that would not
-   read back as it was written. */
+   not be read whole or written, and for a key that is not one of this file's, one of
+   the account's (saveWebSettings writes those), a key named twice, and a value that
+   would not read back as it was written. Whole means without an error, to the end of
+   the file, as many bytes as the descriptor says the file has, and within the size a
+   configuration may have: the lines past a short read would be gone from the file. */
 bool writeAccessLines(const std::string &path, const std::vector<AccessLine> &lines);
 
 /* Whether something in front of this server is configured, which is the switch
@@ -600,6 +604,13 @@ void setAfterCreateForTest(void (*hook)(const std::string &working));
    that point. */
 void setBeforeReplaceForTest(void (*hook)(const std::string &path));
 
+/* What every write of this layer that rewrites a file from what the file holds, the access
+   file's writers, reads that file through, in place of read(2); NULL, as the program runs,
+   for read(2) itself. A case hands one that fails, stops short or does not stop, which no
+   file on a disc does on cue. */
+typedef ssize_t (*RewriteRead)(int fd, void *buf, size_t count);
+void setRewriteReadForTest(RewriteRead r);
+
 /* What nhttpd.conf (serverPath) says about the above now, and nhttpd's defaults
    where it says nothing, where there is no such file, or where none was named. */
 ServerOptions currentServerOptions();
@@ -754,9 +765,10 @@ void keepSessionAtLoad(const std::string &token);
    an absolute path without a step up, any of these changing on a server never
    told which file holds them, an empty user name,
    a name carrying a byte that does not read back as it was written, a password
-   that could not be hashed, and a path that names a link rather than a file. The
-   link is refused because what replaces the file is put in place by name, which
-   would replace the link and not what it points at.
+   that could not be hashed, a path that names a link rather than a file, and a
+   file that could not be read whole, as writeAccessLines reads it. The link is
+   refused because what replaces the file is put in place by name, which would
+   replace the link and not what it points at.
 
    Nothing is half written. The new content goes to a name of its own, is
    committed there, and takes the place of path in one step. What this cannot

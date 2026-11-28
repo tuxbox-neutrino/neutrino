@@ -44,6 +44,7 @@
 #include <string>
 #include <vector>
 
+#include <cerrno>
 #include <csignal>
 #include <cstring>
 
@@ -2958,6 +2959,108 @@ TEST_CASE("the writer of single lines writes only the lines it may, and only val
 	REQUIRE(httpd::writeAccessLines(box.conf.path(), lines));
 	CHECK(readFile(box.conf.path()) == before + "control_without_asking=true\nmcp_tokens=\n");
 	CHECK(modeOf(box.conf.path()) == 0600);
+}
+
+namespace
+{
+
+// What a rewrite of the access file reads through, standing in for what a disc does rarely.
+int reads_so_far = 0;
+
+ssize_t readsOneThenFails(int fd, void *buf, size_t count)
+{
+	if (reads_so_far++ == 0)
+		return ::read(fd, buf, count < 16 ? count : 16);
+	errno = EIO;
+	return -1;
+}
+
+ssize_t endsAtOnce(int, void *, size_t)
+{
+	return 0;
+}
+
+ssize_t neverEnds(int, void *buf, size_t count)
+{
+	std::memset(buf, 'x', count);
+	return (ssize_t) count;
+}
+
+// Takes the seam back however a case ends.
+struct ReadThrough
+{
+	explicit ReadThrough(httpd::RewriteRead r)
+	{
+		reads_so_far = 0;
+		httpd::setRewriteReadForTest(r);
+	}
+	~ReadThrough() { httpd::setRewriteReadForTest(NULL); }
+};
+
+} // namespace
+
+TEST_CASE("the access file is never written from a read that did not take all of it", "[webconf]")
+{
+	/* A writer of the file puts back every line it does not own, so what its read did not
+	   reach would be gone from the file, the account's lines among them. */
+	Restore back;
+	Box box("wholeread");
+	const std::string before = readFile(box.conf.path());
+
+	struct Short
+	{
+		httpd::RewriteRead read;
+		const char        *says;
+	};
+	const Short shorts[] = {
+		{ &readsOneThenFails, "to its end" },
+		{ &endsAtOnce,        "did not read to the size it has" },
+		{ &neverEnds,         "larger than a configuration is" },
+	};
+	for (size_t i = 0; i < sizeof(shorts) / sizeof(shorts[0]); ++i)
+	{
+		INFO(shorts[i].says);
+		{
+			ReadThrough through(shorts[i].read);
+			httpd::AccountLock held;
+			CHECK_FALSE(httpd::writeControlWithoutAsking(box.conf.path(), true));
+		}
+		CHECK(readFile(box.conf.path()) == before);
+		CHECK(anyProblemMentions(shorts[i].says));
+	}
+
+	// a save of the account rewrites the same file, and is held to the same
+	{
+		ReadThrough through(&endsAtOnce);
+		httpd::WebSettings account = httpd::currentWebSettings();
+		account.account_only = true;
+		account.username = "somebody";
+		CHECK_FALSE(httpd::saveWebSettings(box.conf.path(), account));
+	}
+	CHECK(readFile(box.conf.path()) == before);
+	CHECK(httpd::currentWebSettings().username != "somebody");
+
+	// a file that cannot be opened at all, which only a user other than root can be shown
+	if (::geteuid() != 0)
+	{
+		REQUIRE(::chmod(box.conf.path().c_str(), 0) == 0);
+		bool written = true;
+		{
+			httpd::AccountLock held;
+			written = httpd::writeControlWithoutAsking(box.conf.path(), true);
+		}
+		REQUIRE(::chmod(box.conf.path().c_str(), 0600) == 0);
+		CHECK_FALSE(written);
+		CHECK(readFile(box.conf.path()) == before);
+		CHECK(anyProblemMentions("cannot read the configuration"));
+	}
+
+	// and read whole, the same write goes through
+	{
+		httpd::AccountLock held;
+		REQUIRE(httpd::writeControlWithoutAsking(box.conf.path(), true));
+	}
+	CHECK(readFile(box.conf.path()) == before + "control_without_asking=true\n");
 }
 
 TEST_CASE("a value that cannot be used leaves both files exactly as they were", "[webconf]")
