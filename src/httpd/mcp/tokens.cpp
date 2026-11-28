@@ -534,6 +534,48 @@ bool takeOut(const std::string &id)
 	return true;
 }
 
+// Whether a client of this id is in effect, and how it stands.
+bool inEffect(const std::string &id, Client *out)
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
+	const size_t at = indexOf(entries(), id);
+	if (at == entries().size())
+		return false;
+	*out = clientOf(entries()[at]);
+	return true;
+}
+
+/* Says, as the function holding it is left, what is in effect for one id now; declared after
+   the AccountLock of the change, so that it reads before that lock is given back. */
+struct ClientAfter
+{
+	ClientChange      *done;
+	const std::string &id;
+
+	ClientAfter(ClientChange *d, const std::string &i) : done(d), id(i) {}
+	~ClientAfter()
+	{
+		if (done != NULL)
+			done->now = inEffect(id, &done->after);
+	}
+
+private:
+	ClientAfter(const ClientAfter &);
+	ClientAfter &operator=(const ClientAfter &);
+};
+
+// The client of this id as the snapshot holds it, as it was before the change.
+void before(ClientChange *done, const Entries &all, size_t at)
+{
+	if (done == NULL)
+		return;
+	*done = ClientChange();
+	if (at == all.size())
+		return;
+	done->was = true;
+	done->before = clientOf(all[at]);
+}
+
 void setGroupsInEffect(const std::string &id, unsigned groups)
 {
 	OpenThreads::ScopedLock<OpenThreads::Mutex> held(stateLock());
@@ -787,12 +829,14 @@ std::vector<Client> listClients()
 	return out;
 }
 
-coreapi::Result<void> revokeClient(const std::string &id)
+coreapi::Result<void> revokeClient(const std::string &id, ClientChange *done)
 {
 	coreapi::SettingsWrite may;
 	AccountLock account;
 	Entries all = snapshot();
 	const size_t at = indexOf(all, id);
+	before(done, all, at);
+	const ClientAfter after(done, id);
 
 	/* Out of effect before the file loses it, and for good: what takes access away does not wait
 	   for the file. */
@@ -813,8 +857,10 @@ coreapi::Result<void> revokeClient(const std::string &id)
 	return coreapi::ok();
 }
 
-coreapi::Result<Client> setClientGroups(const std::string &id, unsigned groups)
+coreapi::Result<Client> setClientGroups(const std::string &id, unsigned groups, ClientChange *done)
 {
+	if (done != NULL)
+		*done = ClientChange();
 	if ((groups & ~kAllGroups) != 0)
 		return coreapi::fail<Client>(coreapi::Status::InvalidArgument, coreapi::ErrorCode::UnknownGroup,
 		                             "a group asked for is not one this box has");
@@ -823,6 +869,8 @@ coreapi::Result<Client> setClientGroups(const std::string &id, unsigned groups)
 	AccountLock account;
 	Entries all = snapshot();
 	const size_t at = indexOf(all, id);
+	before(done, all, at);
+	const ClientAfter after(done, id);
 
 	/* What is taken away goes before the file says so, and for good: it does not wait for the
 	   file. What is added counts only once the file says so. */
@@ -1028,11 +1076,32 @@ bool accessOn()
 	return switches().enabled && switches().allow_lan;
 }
 
-coreapi::Result<AccessSwitches> changeAccessSwitches(const SwitchChange &change)
+/* Says, as the function holding it is left, which switches are in effect now; declared after
+   the AccountLock of the change, so that it reads before that lock is given back. */
+struct SwitchesAfter
+{
+	SwitchesChange *done;
+
+	explicit SwitchesAfter(SwitchesChange *d) : done(d) {}
+	~SwitchesAfter()
+	{
+		if (done != NULL)
+			done->after = accessSwitches();
+	}
+
+private:
+	SwitchesAfter(const SwitchesAfter &);
+	SwitchesAfter &operator=(const SwitchesAfter &);
+};
+
+coreapi::Result<AccessSwitches> changeAccessSwitches(const SwitchChange &change, SwitchesChange *done)
 {
 	coreapi::SettingsWrite may;
 	AccountLock account;
 	const AccessSwitches was = accessSwitches();
+	if (done != NULL)
+		done->before = was;
+	const SwitchesAfter after(done);
 	AccessSwitches want = was;
 	if (change.set_enabled)
 		want.enabled = change.enabled;

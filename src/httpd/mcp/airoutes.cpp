@@ -87,15 +87,6 @@ void sayChange(const Request &r, const std::string &what, bool written)
 	             written ? "" : ", in effect until a restart: the access file could not be written");
 }
 
-const Client *clientById(const std::vector<Client> &all, const std::string &id)
-{
-	for (size_t i = 0; i < all.size(); ++i)
-	{
-		if (all[i].id == id)
-			return &all[i];
-	}
-	return NULL;
-}
 
 void writeWords(Json &j, const std::vector<std::string> &words)
 {
@@ -233,13 +224,12 @@ Response settingsWrite(const Request &r)
 	change.enabled = r.asBool("enabled");
 	change.set_allow_lan = r.has("allow_lan");
 	change.allow_lan = r.asBool("allow_lan");
-	const AccessSwitches was = accessSwitches();
-	const coreapi::Result<AccessSwitches> now = changeAccessSwitches(change);
-	const AccessSwitches in_effect = accessSwitches();
-	if (in_effect.enabled != was.enabled || in_effect.allow_lan != was.allow_lan)
+	SwitchesChange done;
+	const coreapi::Result<AccessSwitches> now = changeAccessSwitches(change, &done);
+	if (done.after.enabled != done.before.enabled || done.after.allow_lan != done.before.allow_lan)
 		sayChange(r, std::string("the access of AI clients switched to enabled ") +
-		          (in_effect.enabled ? "true" : "false") + ", allow_lan " + (in_effect.allow_lan ? "true" : "false"),
-		          now.ok());
+		          (done.after.enabled ? "true" : "false") + ", allow_lan " +
+		          (done.after.allow_lan ? "true" : "false"), now.ok());
 	if (!now.ok())
 		return problemFor(now.error());
 
@@ -473,13 +463,12 @@ Response clientCreate(const Request &r)
 
 Response clientRevoke(const Request &r)
 {
-	const std::vector<Client> before = listClients();
-	const Client *was = clientById(before, r.asString("id"));
-	const coreapi::Result<void> done = revokeClient(r.asString("id"));
-	if (was != NULL && clientById(listClients(), was->id) == NULL)
-		sayChange(r, "AI client " + clientSaid(*was) + " revoked", done.ok());
-	if (!done.ok())
-		return problemFor(done.error());
+	ClientChange done;
+	const coreapi::Result<void> revoked = revokeClient(r.asString("id"), &done);
+	if (done.was && !done.now)
+		sayChange(r, "AI client " + clientSaid(done.before) + " revoked", revoked.ok());
+	if (!revoked.ok())
+		return problemFor(revoked.error());
 	return noContent();
 }
 
@@ -491,14 +480,11 @@ Response clientRegroup(const Request &r)
 	if (!readOfferedGroups(r.asString("groups"), &groups))
 		return problemResponse(StatusBadRequest, coreapi::ErrorCode::UnknownGroup, kGroupRefused);
 
-	const std::vector<Client> before = listClients();
-	const Client *was = clientById(before, r.asString("id"));
-	const coreapi::Result<Client> now = setClientGroups(r.asString("id"), groups);
-	const std::vector<Client> after = listClients();
-	const Client *is = (was != NULL) ? clientById(after, was->id) : NULL;
-	if (is != NULL && is->groups != was->groups)
-		sayChange(r, "AI client " + clientSaid(*is) + " offered " + wordsJoined(groupKeys(is->groups)) +
-		          " in place of " + wordsJoined(groupKeys(was->groups)), now.ok());
+	ClientChange done;
+	const coreapi::Result<Client> now = setClientGroups(r.asString("id"), groups, &done);
+	if (done.was && done.now && done.after.groups != done.before.groups)
+		sayChange(r, "AI client " + clientSaid(done.after) + " offered " + wordsJoined(groupKeys(done.after.groups)) +
+		          " in place of " + wordsJoined(groupKeys(done.before.groups)), now.ok());
 	if (!now.ok())
 		return problemFor(now.error());
 	Response out = okJson();

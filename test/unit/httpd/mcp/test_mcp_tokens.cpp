@@ -1154,6 +1154,80 @@ TEST_CASE("a switch on a line the reader cannot use is off", "[mcp][switches]")
 	CHECK(httpd::mcp::accessOn());
 }
 
+TEST_CASE("a revocation and a change of groups say what they did to what is in effect", "[mcp][tokens]")
+{
+	AccessBox box;
+	const NewClient a = made("Claude Code");
+	const NewClient b = made("Home Assistant");
+
+	httpd::mcp::ClientChange done;
+	REQUIRE(httpd::mcp::setClientGroups(a.client.id, httpd::mcp::GroupTimers, &done).ok());
+	CHECK(done.was);
+	CHECK(done.now);
+	CHECK(done.before.id == a.client.id);
+	CHECK(done.before.groups == httpd::mcp::kDefaultGroups);
+	CHECK(done.after.groups == httpd::mcp::GroupTimers);
+
+	// a write that fails: what is taken away is gone all the same, what is added is not there
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailDup);
+	CHECK_FALSE(httpd::mcp::setClientGroups(b.client.id, httpd::mcp::GroupProgramme | httpd::mcp::GroupTimers,
+	                                        &done).ok());
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailNone);
+	CHECK(done.was);
+	CHECK(done.now);
+	CHECK(done.before.groups == httpd::mcp::kDefaultGroups);
+	CHECK(done.after.groups == httpd::mcp::GroupProgramme);
+
+	// a revocation leaves nothing in effect, and a second one of the same id finds nothing
+	REQUIRE(httpd::mcp::revokeClient(a.client.id, &done).ok());
+	CHECK(done.was);
+	CHECK_FALSE(done.now);
+	CHECK(done.before.name == "Claude Code");
+	CHECK_FALSE(httpd::mcp::revokeClient(a.client.id, &done).ok());
+	CHECK_FALSE(done.was);
+	CHECK_FALSE(done.now);
+	CHECK_FALSE(httpd::mcp::setClientGroups(a.client.id, httpd::mcp::GroupTimers, &done).ok());
+	CHECK_FALSE(done.was);
+	CHECK_FALSE(done.now);
+
+	// a revocation the file does not take is out of effect all the same
+	{
+		Frozen frozen;
+		CHECK_FALSE(httpd::mcp::revokeClient(b.client.id, &done).ok());
+	}
+	CHECK(done.was);
+	CHECK_FALSE(done.now);
+}
+
+TEST_CASE("a change of the switches says what was in effect before it and after it", "[mcp][switches]")
+{
+	AccessBox box(std::string(kLines) + "mcp_enabled=true\n");
+	httpd::mcp::SwitchesChange done;
+	httpd::mcp::SwitchChange lan;
+	lan.set_allow_lan = true;
+	lan.allow_lan = false;
+	REQUIRE(httpd::mcp::changeAccessSwitches(lan, &done).ok());
+	CHECK(done.before.enabled);
+	CHECK(done.before.allow_lan);
+	CHECK(done.after.enabled);
+	CHECK_FALSE(done.after.allow_lan);
+
+	// turned off and not written: off all the same; turned on and not written: still off
+	httpd::mcp::SwitchChange off;
+	off.set_enabled = true;
+	off.enabled = false;
+	httpd::mcp::SwitchChange on = lan;
+	on.allow_lan = true;
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailDup);
+	CHECK_FALSE(httpd::mcp::changeAccessSwitches(off, &done).ok());
+	CHECK(done.before.enabled);
+	CHECK_FALSE(done.after.enabled);
+	CHECK_FALSE(httpd::mcp::changeAccessSwitches(on, &done).ok());
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailNone);
+	CHECK_FALSE(done.before.allow_lan);
+	CHECK_FALSE(done.after.allow_lan);
+}
+
 TEST_CASE("the switches are not written while settings wait for the restart, nor through a link, nor half, and one turned off is off all the same",
           "[mcp][switches]")
 {

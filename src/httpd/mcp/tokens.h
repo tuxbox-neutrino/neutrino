@@ -96,6 +96,20 @@ struct Client
 	Client() : scopes(0), groups(0), created(0), last_used(0) {}
 };
 
+/* What a revocation or a change of groups did to what is in effect, read under the lock the
+   change holds, for the line the route says it in: whether a client of the id was in effect
+   before and is now, and how it stood then and stands now. Two owners changing the same
+   client at once each get what their own change did. */
+struct ClientChange
+{
+	bool   was;
+	bool   now;
+	Client before;
+	Client after;
+
+	ClientChange() : was(false), now(false) {}
+};
+
 struct NewClient
 {
 	Client      client;
@@ -137,15 +151,16 @@ std::vector<Client> listClients();
 
 /* Takes the client of this id out of effect and its entry out of the file; its token stops
    counting before the file loses it (above). NotFound no-such-name for an id no client has;
-   refused as createClient is otherwise. */
-coreapi::Result<void> revokeClient(const std::string &id);
+   refused as createClient is otherwise. done, where given, says what the call did. */
+coreapi::Result<void> revokeClient(const std::string &id, ClientChange *done = NULL);
 
 /* Gives the client of this id these groups and answers it as it then stands. What is taken
    away goes before the file says so (above), what is added only once it does: where the file
    could not be written, the client has what it had less what was taken away. InvalidArgument
    unknown-group for a bit the table does not carry, NotFound no-such-name for an id no
-   client has, and refused as createClient is otherwise. */
-coreapi::Result<Client> setClientGroups(const std::string &id, unsigned groups);
+   client has, and refused as createClient is otherwise. done, where given, says what the call
+   did. */
+coreapi::Result<Client> setClientGroups(const std::string &id, unsigned groups, ClientChange *done = NULL);
 
 /* The verifier /mcp is wired with (VerifyToken, contract.h): the client whose token bearer
    is, presented from the home network.
@@ -245,14 +260,22 @@ struct SwitchChange
 	SwitchChange() : set_enabled(false), enabled(false), set_allow_lan(false), allow_lan(false) {}
 };
 
+// The switches in effect before a change and after it, read under the lock the change holds.
+struct SwitchesChange
+{
+	AccessSwitches before;
+	AccessSwitches after;
+};
+
 /* Puts the switches a change names in effect without a restart and writes both switches, as
    the change leaves them, into the access file in use, answering the switches as they then
    stand. A switch turned off is off before the file says so, and stays off where the file
    could not be written (what takes access away, above); one turned on is on only once the
    file says so. Both lines go with every change, so the next write that goes through puts a
    switch kept off that way into the file as well. A change naming neither writes nothing.
-   Refused as createClient is, for the same reasons and under the same lock. */
-coreapi::Result<AccessSwitches> changeAccessSwitches(const SwitchChange &change);
+   Refused as createClient is, for the same reasons and under the same lock. done, where
+   given, holds the switches in effect before and after the call, success or not. */
+coreapi::Result<AccessSwitches> changeAccessSwitches(const SwitchChange &change, SwitchesChange *done = NULL);
 
 /* What the access file holds under a key this module reads, as httpd::load hands it over:
    the key not named; named on a line load cannot read (the rule in webconfig.h for a value
