@@ -273,7 +273,7 @@ const FieldDesc kTunnelGuideFields[] = {
 const Schema kTunnelGuideSchema = { "ai-tunnel-guide", HTTPD_FIELDS(kTunnelGuideFields) };
 
 const FieldDesc kClientGuideFields[] = {
-	HTTPD_MEMBER("id", FieldType::String, "the client: claude-code or home-assistant"),
+	HTTPD_MEMBER("id", FieldType::String, "the client the guide is for: claude-code"),
 	HTTPD_MEMBER("needs", FieldType::String, "always token: the client presents a token made with POST /api/v1/ai/clients"),
 	HTTPD_MEMBER("url", FieldType::String,
 		"the address the client is given: lan_mcp_url, or the same with BOX-ADDRESS standing for the box where the request named none"),
@@ -290,7 +290,7 @@ const FieldDesc kGuidesFields[] = {
 		"the address of /mcp under the name and port this request reached the box by, empty where the request named none"),
 	HTTPD_LIST_OF_VALUES("paths", ElementType::String, "always empty: nothing reaches this box through a tunnel"),
 	HTTPD_LIST_OF("tunnels", &kTunnelGuideSchema, "always empty, for the same reason"),
-	HTTPD_LIST_OF("clients", &kClientGuideSchema, "one guide per client, claude-code and home-assistant, in that order"),
+	HTTPD_LIST_OF("clients", &kClientGuideSchema, "one guide per client the box writes a guide for: claude-code"),
 };
 const Schema kGuidesSchema = { "ai-guides", HTTPD_FIELDS(kGuidesFields) };
 
@@ -300,9 +300,10 @@ struct ClientGuide
 	bool        has_command;
 };
 
+/* A client is guided only where its owner can give it the header Authorization: Bearer
+   with a token of this box; a client that signs in only through OAuth cannot use one. */
 const ClientGuide kClientGuides[] = {
-	{ "claude-code",    true },
-	{ "home-assistant", false },
+	{ "claude-code", true },
 };
 
 Response guidesRead(const Request &r)
@@ -636,13 +637,13 @@ const Endpoint kAiEndpoints[] = {
 	  "what a client in the home network is set up with: the address of /mcp and, for Claude Code, the command that adds the box",
 	  "Answers what a person sets an AI client up with. `lan_mcp_url` is the address of `/mcp` under "
 	  "the name and port this request reached the box by, and empty where the request named none. "
-	  "`clients` holds one guide per client, `claude-code` and `home-assistant` in that order, each "
-	  "with the address the client is given and, for `claude-code`, the command that adds the box, in "
-	  "which `YOUR-TOKEN` stands for a token made with `POST /api/v1/ai/clients`; where the request "
-	  "named no address, `BOX-ADDRESS` stands for the box. `ready` says whether `/mcp` answers the "
-	  "client now: the access is switched on and the request named the box's address. AI clients "
-	  "reach this box from the home network only, so `mcp_url` is always empty, and `paths` and "
-	  "`tunnels` are always empty lists.\n\n"
+	  "`clients` holds one guide per client the box writes a guide for, which is `claude-code`: the "
+	  "address the client is given and the command that adds the box, in which `YOUR-TOKEN` stands "
+	  "for a token made with `POST /api/v1/ai/clients`; where the request named no address, "
+	  "`BOX-ADDRESS` stands for the box. `ready` says whether `/mcp` answers the client now: the "
+	  "access is switched on and the request named the box's address. AI clients reach this box "
+	  "from the home network only, so `mcp_url` is always empty, and `paths` and `tunnels` are "
+	  "always empty lists.\n\n"
 	  "**Related:** `GET /api/v1/ai/settings`, `POST /api/v1/ai/clients`.",
 	  NULL, 0, &kGuidesSchema, &guidesRead, false,
 	  Answers200, HTTPD_NO_REFUSALS },

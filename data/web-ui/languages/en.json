@@ -1303,8 +1303,6 @@
 	"ai.connect_not_ready": "Not answering",
 	"ai.connect_cc_make": "Make a connection for Claude Code under AI access and copy its token.",
 	"ai.connect_cc_run": "On the computer Claude Code runs on, in the home network, run this command with the token in place of YOUR-TOKEN:",
-	"ai.connect_ha_make": "Make a connection for Home Assistant under AI access and copy its token.",
-	"ai.connect_ha_give": "Give the MCP client of Home Assistant this address, and the token to send in the header Authorization: Bearer:",
 	"ai.connect_other": "Give the client this address and the token of a connection made for it, to send in the header Authorization: Bearer:",
 	"ai.connect_command_of": "The command for %s",
 	"ai.connect_address_of": "The address for %s",

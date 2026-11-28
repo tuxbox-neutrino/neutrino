@@ -18,10 +18,7 @@
 var AI_CLIENTS = {
 	'claude-code': {name: 'Claude Code', steps: [
 		['ai.connect_cc_make', 'Make a connection for Claude Code under AI access and copy its token.'],
-		['ai.connect_cc_run', 'On the computer Claude Code runs on, in the home network, run this command with the token in place of YOUR-TOKEN:']]},
-	'home-assistant': {name: 'Home Assistant', steps: [
-		['ai.connect_ha_make', 'Make a connection for Home Assistant under AI access and copy its token.'],
-		['ai.connect_ha_give', 'Give the MCP client of Home Assistant this address, and the token to send in the header Authorization: Bearer:']]}
+		['ai.connect_cc_run', 'On the computer Claude Code runs on, in the home network, run this command with the token in place of YOUR-TOKEN:']]}
 };
 
 var aiCodes = 0;		// numbers the blocks of code, for their ids

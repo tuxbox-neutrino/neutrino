@@ -1303,8 +1303,6 @@
 	"ai.connect_not_ready": "Antwortet nicht",
 	"ai.connect_cc_make": "Lege unter KI-Zugang eine Verbindung für Claude Code an und kopiere ihren Token.",
 	"ai.connect_cc_run": "Führe auf dem Rechner, auf dem Claude Code läuft, im Heimnetz diesen Befehl aus, mit dem Token anstelle von YOUR-TOKEN:",
-	"ai.connect_ha_make": "Lege unter KI-Zugang eine Verbindung für Home Assistant an und kopiere ihren Token.",
-	"ai.connect_ha_give": "Gib dem MCP-Client von Home Assistant diese Adresse und den Token, den er im Kopf Authorization: Bearer schickt:",
 	"ai.connect_other": "Gib dem Client diese Adresse und den Token einer für ihn angelegten Verbindung, den er im Kopf Authorization: Bearer schickt:",
 	"ai.connect_command_of": "Der Befehl für %s",
 	"ai.connect_address_of": "Die Adresse für %s",

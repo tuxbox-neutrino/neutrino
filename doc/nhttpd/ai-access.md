@@ -1,10 +1,10 @@
 # AI access in the home network
 
 The Model Context Protocol (MCP) is an open protocol through which an AI
-client, such as Claude Code or Home Assistant, calls the tools a server
-offers it. With the AI access switched on, the box is such a server at
-`/mcp`: a client in the home network can ask it what is on, set a timer or
-read the state of the box, as far as its token allows.
+client, such as Claude Code, calls the tools a server offers it. With the
+AI access switched on, the box is such a server at `/mcp`: a client in the
+home network can ask it what is on, set a timer or read the state of the
+box, as far as its token allows.
 
 The box has the AI access only where its software was built with it
 (`configure --enable-mcp`). A box without it answers neither `/mcp` nor the
@@ -96,21 +96,27 @@ of a model's context they take.
 
 ## Connecting a client
 
+The box signs a client in with a fixed token only, and offers no OAuth. A
+client has to let its owner set the header `Authorization: Bearer` with
+that token, as Claude Code does. Home Assistant's own MCP client signs in
+with OAuth only, and cannot use these tokens at present.
+
 The page **Connect a client** in the area **AI access** shows what a client
 is set up with, as the box answers `GET /api/v1/ai/guides`: the address of
 `/mcp` under the name and port the page reached the box by, and for each
-client what goes into it. `YOUR-TOKEN` stands for the token of the client's
-connection; the page never shows a token. `BOX-ADDRESS` stands for the
-box's address in the home network where the page was opened under a name
-the box does not go by.
+client the box writes a guide for what goes into it. `YOUR-TOKEN` stands
+for the token of the client's connection; the page never shows a token.
+`BOX-ADDRESS` stands for the box's address in the home network where the
+page was opened under a name the box does not go by.
 
-- **Claude Code**, on the computer it runs on, in the home network:
+For **Claude Code**, run this on the computer it runs on, in the home
+network:
 
-      claude mcp add --transport http neutrino http://BOX-ADDRESS/mcp --header "Authorization: Bearer YOUR-TOKEN"
+    claude mcp add --transport http neutrino http://BOX-ADDRESS/mcp --header "Authorization: Bearer YOUR-TOKEN"
 
-- **Home Assistant**: its MCP client gets the address
-  `http://BOX-ADDRESS/mcp` and the token, which it sends as
-  `Authorization: Bearer`.
+Another client that lets its owner set the header gets the address
+`http://BOX-ADDRESS/mcp` and the token, which it sends as
+`Authorization: Bearer`.
 
 `/mcp` speaks the protocol versions 2026-07-28, 2025-11-25 and 2025-06-18.
 It takes a JSON-RPC message by `POST` and answers with JSON; it keeps no

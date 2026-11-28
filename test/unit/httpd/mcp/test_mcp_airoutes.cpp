@@ -945,21 +945,16 @@ TEST_CASE("the guides give the address of /mcp in the home network and the comma
 	CHECK(a.doc["lan_mcp_url"] == "http://192.0.2.20:8080/mcp");
 	CHECK(a.doc["paths"].size() == 0u);
 	CHECK(a.doc["tunnels"].size() == 0u);
-	REQUIRE(a.doc["clients"].size() == 2u);
-	CHECK(a.doc["clients"][0]["id"] == "claude-code");
-	CHECK(a.doc["clients"][1]["id"] == "home-assistant");
-	for (::Json::ArrayIndex i = 0; i < 2; ++i)
-	{
-		const ::Json::Value &c = a.doc["clients"][i];
-		INFO(c["id"].asString());
-		CHECK(membersOf(c) == named(kGuideMembers));
-		CHECK(c["needs"] == "token");
-		CHECK(c["url"] == "http://192.0.2.20:8080/mcp");
-		// switched off on a box nobody switched it on at
-		CHECK(c["ready"] == false);
-	}
-	CHECK(a.doc["clients"][0]["command"] == kCommand);
-	CHECK(a.doc["clients"][1]["command"] == "");
+	// one guide: a client is guided only where its owner can give it the box's token
+	REQUIRE(a.doc["clients"].size() == 1u);
+	const ::Json::Value c = a.doc["clients"][0];
+	CHECK(c["id"] == "claude-code");
+	CHECK(membersOf(c) == named(kGuideMembers));
+	CHECK(c["needs"] == "token");
+	CHECK(c["url"] == "http://192.0.2.20:8080/mcp");
+	CHECK(c["command"] == kCommand);
+	// switched off on a box nobody switched it on at
+	CHECK(c["ready"] == false);
 
 	// ready while both switches are on, and not while the home network is not let in
 	httpd::mcp::SwitchChange on;
@@ -968,14 +963,12 @@ TEST_CASE("the guides give the address of /mcp in the home network and the comma
 	REQUIRE(httpd::mcp::changeAccessSwitches(on).ok());
 	a = ask(httpd::Get, "/api/v1/ai/guides", std::string(), "192.0.2.20:8080");
 	CHECK(a.doc["clients"][0]["ready"] == true);
-	CHECK(a.doc["clients"][1]["ready"] == true);
 	httpd::mcp::SwitchChange lan;
 	lan.set_allow_lan = true;
 	lan.allow_lan = false;
 	REQUIRE(httpd::mcp::changeAccessSwitches(lan).ok());
 	a = ask(httpd::Get, "/api/v1/ai/guides", std::string(), "192.0.2.20:8080");
 	CHECK(a.doc["clients"][0]["ready"] == false);
-	CHECK(a.doc["clients"][1]["ready"] == false);
 	lan.allow_lan = true;
 	REQUIRE(httpd::mcp::changeAccessSwitches(lan).ok());
 
@@ -1001,11 +994,9 @@ TEST_CASE("the guides give the address of /mcp in the home network and the comma
 		a = ask(httpd::Get, "/api/v1/ai/guides", std::string(), unnamed[i].host);
 		REQUIRE(a.code == 200);
 		CHECK(a.doc["lan_mcp_url"] == "");
-		for (::Json::ArrayIndex c = 0; c < 2; ++c)
-		{
-			CHECK(a.doc["clients"][c]["url"] == "http://BOX-ADDRESS/mcp");
-			CHECK(a.doc["clients"][c]["ready"] == false);
-		}
+		REQUIRE(a.doc["clients"].size() == 1u);
+		CHECK(a.doc["clients"][0]["url"] == "http://BOX-ADDRESS/mcp");
+		CHECK(a.doc["clients"][0]["ready"] == false);
 		CHECK(a.doc["clients"][0]["command"] ==
 		      "claude mcp add --transport http neutrino http://BOX-ADDRESS/mcp --header \"Authorization: Bearer YOUR-TOKEN\"");
 		if (unnamed[i].mark != NULL)
