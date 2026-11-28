@@ -173,14 +173,18 @@ coreapi::Result<Caller> verifyHomeToken(const std::string &bearer, Origin origin
    presenting a revoked token holds nobody back from signing in to the pages.
 
    kFreeWrongTokens wrong tokens from one sender are answered as wrong tokens. From then on
-   the sender is held back for kWrongTokenHold seconds after its latest one, and /mcp answers
-   it without checking a token at all; each wrong token after a hold holds it back again. A
-   sender that sent none for kWrongTokenForget seconds is forgotten, and a right token clears
-   its record, so that two clients behind one address do not shut each other out.
+   the sender is held back for kWrongTokenHold seconds after its latest one: /mcp lets in
+   nothing it sends but a request whose token counts, and answers everything else with 429.
+   A wrong token while it is held back holds it back again from then, and each wrong token
+   after a hold holds it back again at once. A sender that sent none for kWrongTokenForget
+   seconds is forgotten, and a right token clears its record, held back or not, so that two
+   clients behind one address, a router's, a container host's or the box's own, do not shut
+   each other out.
 
-   The admission of /mcp asks senderHeldBack before it reads anything more of a request,
-   answers a sender held back with heldBackAnswer, and tells this what admit() made of the
-   token: noteWrongToken where it did not verify, noteRightToken where it did.
+   The admission of /mcp asks senderHeldBack before it hands the request to admit(), answers
+   a sender held back that admit() did not let in with heldBackAnswer, and tells this what
+   admit() made of the token: noteWrongToken where it did not verify, noteRightToken where
+   it did.
 
    kMaxWrongTokenSenders at most are remembered: a new one makes room by forgetting the quiet
    ones and then the one quiet longest, so no number of senders grows the table. Timed on a

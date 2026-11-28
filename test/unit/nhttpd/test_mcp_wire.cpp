@@ -763,7 +763,8 @@ TEST_CASE("the admission asks its own questions first, in their order, and the e
 {
 	/* Every reason to refuse at once, taken away one at a time: each answer is
 	   the next question's, so each is asked before the ones after it. None of
-	   them looks at the token. */
+	   them looks at the token but the endpoint's own, which a sender held back
+	   reaches as well. */
 	WireServer serving;
 	CaseWiring wired;
 	const std::string peer = "127.0.0.1";
@@ -821,14 +822,7 @@ TEST_CASE("the admission asks its own questions first, in their order, and the e
 	httpd::setConfigForTest(owned);
 	REQUIRE_FALSE(login_bridge::passwordOwed());
 	{
-		Asked a(M_POST, none, peer);
-		CHECK(a.admit(true) == HANDLED_ERROR);
-		CHECK(a.code() == 429);
-		CHECK(a.problem() == "too-many-attempts");
-		CHECK(a.field("Retry-After") == "60");
-	}
-	httpd::mcp::noteRightToken(peer);
-	{
+		// held back, and the body too long: a body too long is too long whoever sends it
 		Asked a(M_POST, none, peer);
 		CHECK(a.admit(true) == HANDLED_ERROR);
 		CHECK(a.code() == 413);
@@ -836,18 +830,29 @@ TEST_CASE("the admission asks its own questions first, in their order, and the e
 		CHECK(a.hh.yresult.find("65536 bytes") != std::string::npos);
 	}
 	{
+		// held back: what the endpoint refuses is answered as the hold
+		Asked a(M_POST, none, peer);
+		CHECK(a.admit(false) == HANDLED_ERROR);
+		CHECK(a.code() == 429);
+		CHECK(a.problem() == "too-many-attempts");
+		CHECK(a.field("Retry-After") == "60");
+	}
+	CHECK(verified() == 0);
+	{
+		// and a token that counts lets the request in, held back or not, and clears the sender
+		Asked a(M_POST, modern("server/discover"), peer);
+		CHECK(a.admit(false) == HANDLED_CONTINUE);
+		CHECK(a.hh.Admitted != NULL);
+		CHECK(a.hh.yresult.empty());
+	}
+	CHECK(verified() == 1);
+	CHECK_FALSE(httpd::mcp::senderHeldBack(peer, NULL));
+	{
 		// the endpoint's own questions, of which the token is one
 		Asked a(M_POST, none, peer);
 		CHECK(a.admit(false) == HANDLED_ERROR);
 		CHECK(a.code() == 401);
 		CHECK(a.field("WWW-Authenticate") == "Bearer");
-	}
-	CHECK(verified() == 0);
-	{
-		Asked a(M_POST, modern("server/discover"), peer);
-		CHECK(a.admit(false) == HANDLED_CONTINUE);
-		CHECK(a.hh.Admitted != NULL);
-		CHECK(a.hh.yresult.empty());
 	}
 	CHECK(verified() == 1);
 	httpd::setConfigForTest(shipped);
@@ -1163,7 +1168,7 @@ TEST_CASE("switched off, or while the owner still owes a password, /mcp turns ev
 	}
 }
 
-TEST_CASE("ten wrong tokens of a sender are answered as such, and then it is held back before a token is looked at",
+TEST_CASE("ten wrong tokens of a sender are answered as such, and then only a token that counts lets it in",
           "[mcp][mcp-wire]")
 {
 	for (size_t m = 0; m < kModeCount; ++m)
@@ -1183,19 +1188,31 @@ TEST_CASE("ten wrong tokens of a sender are answered as such, and then it is hel
 		CHECK(verified() == (int) httpd::mcp::kFreeWrongTokens);
 		CHECK(httpd::mcp::wrongTokenSendersForTest() == 1u);
 
-		// held back: not even a right token is looked at
-		Reply r = ask(serving.port, withheld(modern("server/discover"), 64));
+		// held back: a wrong token is looked at, answered as the hold and makes it longer
+		httpd::mcp::setTokenClocksForTest(now + 30);
+		Reply r = ask(serving.port, withheld(modern("server/discover", "tok-wrong"), 64));
 		CHECK(refusedUnread(r, 429));
 		CHECK(problemOf(r.body) == "too-many-attempts");
 		CHECK(r.field("Retry-After") == std::to_string(httpd::mcp::kWrongTokenHold));
-		CHECK(verified() == (int) httpd::mcp::kFreeWrongTokens);
+		CHECK(verified() == (int) httpd::mcp::kFreeWrongTokens + 1);
 
-		// let go once the hold is over, and a right token clears the record
-		httpd::mcp::setTokenClocksForTest(now + (time_t) httpd::mcp::kWrongTokenHold);
+		// a request without a token is answered as the hold, and holds it no longer
+		httpd::mcp::setTokenClocksForTest(now + 31);
+		r = ask(serving.port, withheld(modern("server/discover", ""), 64));
+		CHECK(refusedUnread(r, 429));
+		CHECK(r.field("Retry-After") == std::to_string(httpd::mcp::kWrongTokenHold - 1));
+		CHECK(verified() == (int) httpd::mcp::kFreeWrongTokens + 1);
+
+		// a token that counts, as another client behind the same address has, gets in and clears the record
 		r = ask(serving.port, post(modern("server/discover"), discover()));
 		CHECK(r.code == 200);
-		CHECK(verified() == (int) httpd::mcp::kFreeWrongTokens + 1);
+		CHECK(verified() == (int) httpd::mcp::kFreeWrongTokens + 2);
 		CHECK(httpd::mcp::wrongTokenSendersForTest() == 0u);
+
+		// and a wrong token after it is one wrong token again
+		r = ask(serving.port, withheld(modern("server/discover", "tok-wrong"), 64));
+		CHECK(refusedUnread(r, 401));
+		CHECK(httpd::mcp::wrongTokenSendersForTest() == 1u);
 	}
 }
 

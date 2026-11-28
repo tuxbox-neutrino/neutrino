@@ -400,18 +400,23 @@ THandleStatus refuseMcp(CyhookHandler *hh, const httpd::Response &r)
    3. the switches of the access (mcp/tokens.h, accessOn): 403 not-permitted;
    4. a password the owner still owes (login_bridge::passwordOwed): 403
       password-change-required, as the router answers such a caller;
-   5. the lock on wrong tokens of this sender: 429 too-many-attempts with
-      Retry-After, and no token is looked at;
+   5. the lock on wrong tokens of this sender, read here and answered once
+      the endpoint's admission (7) has decided;
    6. a body above the endpoint's limit (mcp::maxBodyBytes): 413
-      body-too-large, whoever sends it;
+      body-too-large, whoever sends it, a sender held back as well;
    7. the endpoint's admission (mcp::admit), which holds the request to its
       Origin, to POST, to a valid token, to the rate of its client and to a
-      JSON body, and answers in its own words.
+      JSON body, and answers in its own words. A sender held back (5) is let
+      in by a token that counts and by nothing else: whatever else the
+      endpoint refuses it is answered 429 too-many-attempts with Retry-After,
+      so a client behind the same address as one presenting wrong tokens
+      still gets in.
    The refusals of 1 to 6 are problem documents, as the endpoint's refusals of
    a credential are. A bearer token the endpoint refused as invalid counts
-   against the sender, the address of the connection and never a header; one
-   it took clears the sender's record. What was decided stays on the handler
-   for the send pass, which asks none of it again. */
+   against the sender, the address of the connection and never a header, and
+   holds a sender held back for longer; one it took clears the sender's
+   record. What was decided stays on the handler for the send pass, which asks
+   none of it again. */
 THandleStatus admitMcp(CyhookHandler *hh, const std::string &peer, bool over_limit)
 {
 	try
@@ -432,9 +437,9 @@ THandleStatus admitMcp(CyhookHandler *hh, const std::string &peer, bool over_lim
 			                                            coreapi::ErrorCode::PasswordChangeRequired,
 			                                            httpd::passwordChangeRequiredDetail()));
 
+		// held back or not, the request goes on to its token: one that counts lets it in
 		unsigned retry_after = 0;
-		if (httpd::mcp::senderHeldBack(peer, &retry_after))
-			return refuseMcp(hh, httpd::mcp::heldBackAnswer(retry_after));
+		const bool held = httpd::mcp::senderHeldBack(peer, &retry_after);
 
 		if (over_limit)
 		{
@@ -450,9 +455,15 @@ THandleStatus admitMcp(CyhookHandler *hh, const std::string &peer, bool over_lim
 		const httpd::mcp::Admission a = httpd::mcp::admit(head);
 		if (!a.admitted)
 		{
-			if (refusedAsInvalidToken(head, a.refusal))
+			const bool wrong = refusedAsInvalidToken(head, a.refusal);
+			if (wrong)
 				httpd::mcp::noteWrongToken(peer);
-			return refuseMcp(hh, a.refusal);
+			if (!held)
+				return refuseMcp(hh, a.refusal);
+			// the hold as a wrong token has just made it longer
+			if (wrong)
+				httpd::mcp::senderHeldBack(peer, &retry_after);
+			return refuseMcp(hh, httpd::mcp::heldBackAnswer(retry_after));
 		}
 		httpd::mcp::noteRightToken(peer);
 
