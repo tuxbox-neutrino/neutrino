@@ -245,12 +245,13 @@ struct SwitchChange
 	SwitchChange() : set_enabled(false), enabled(false), set_allow_lan(false), allow_lan(false) {}
 };
 
-/* Writes the switches a change names into the access file in use and puts them in effect
-   without a restart, answering the switches as they then stand. A switch turned off is off
-   before the file says so, and stays off where the file could not be written (what takes
-   access away, above); one turned on is on only once the file says so. A change naming
-   neither writes nothing. Refused as createClient is, for the same reasons and under the
-   same lock. */
+/* Puts the switches a change names in effect without a restart and writes both switches, as
+   the change leaves them, into the access file in use, answering the switches as they then
+   stand. A switch turned off is off before the file says so, and stays off where the file
+   could not be written (what takes access away, above); one turned on is on only once the
+   file says so. Both lines go with every change, so the next write that goes through puts a
+   switch kept off that way into the file as well. A change naming neither writes nothing.
+   Refused as createClient is, for the same reasons and under the same lock. */
 coreapi::Result<AccessSwitches> changeAccessSwitches(const SwitchChange &change);
 
 /* What the access file holds under a key this module reads, as httpd::load hands it over:

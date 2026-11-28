@@ -1058,7 +1058,7 @@ TEST_CASE("the access of AI clients is off at first and on only while both switc
 	CHECK(first.allow_lan);
 	CHECK_FALSE(httpd::mcp::accessOn());
 
-	// on without a restart, and only the switch named is written
+	// on without a restart, and both switches are written as the change leaves them
 	httpd::mcp::SwitchChange on;
 	on.set_enabled = true;
 	on.enabled = true;
@@ -1068,7 +1068,7 @@ TEST_CASE("the access of AI clients is off at first and on only while both switc
 	CHECK(now.value().allow_lan);
 	CHECK(httpd::mcp::accessOn());
 	std::string text = textOf(box.path);
-	CHECK(text == std::string(kLines) + "mcp_enabled=true\n");
+	CHECK(text == std::string(kLines) + "mcp_enabled=true\nmcp_allow_lan=true\n");
 
 	// the home network turned off, and both read back as they were written
 	httpd::mcp::SwitchChange lan;
@@ -1204,6 +1204,40 @@ TEST_CASE("the switches are not written while settings wait for the restart, nor
 	REQUIRE_FALSE(linked.ok());
 	CHECK(linked.error().message.find("link") != std::string::npos);
 	CHECK(textOf(box.path) == before);
+	CHECK_FALSE(httpd::mcp::accessOn());
+}
+
+TEST_CASE("a switch kept off after its write failed goes into the file with the next change of the other one",
+          "[mcp][switches]")
+{
+	AccessBox box(std::string(kLines) + "mcp_enabled=true\n");
+	REQUIRE(httpd::mcp::accessOn());
+	httpd::mcp::SwitchChange off;
+	off.set_enabled = true;
+	off.enabled = false;
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailDup);
+	const coreapi::Result<httpd::mcp::AccessSwitches> refused = httpd::mcp::changeAccessSwitches(off);
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailNone);
+	REQUIRE_FALSE(refused.ok());
+	CHECK_FALSE(httpd::mcp::accessOn());
+	CHECK(textOf(box.path).find("mcp_enabled=true\n") != std::string::npos);
+
+	// a change that names only the other switch writes both, as they stand
+	httpd::mcp::SwitchChange lan;
+	lan.set_allow_lan = true;
+	lan.allow_lan = true;
+	const coreapi::Result<httpd::mcp::AccessSwitches> written = httpd::mcp::changeAccessSwitches(lan);
+	REQUIRE(written.ok());
+	CHECK_FALSE(written.value().enabled);
+	CHECK(written.value().allow_lan);
+	const std::string text = textOf(box.path);
+	CHECK(text.find("mcp_enabled=false\n") != std::string::npos);
+	CHECK(text.find("mcp_enabled=true\n") == std::string::npos);
+	CHECK(text.find("mcp_allow_lan=true\n") != std::string::npos);
+	CHECK(text.find("# kept as it stands\nusername=owner\nlan_read=10.0.0.0/8\n") == 0);
+
+	// what a restart reads is what was in effect
+	REQUIRE(httpd::load(box.path));
 	CHECK_FALSE(httpd::mcp::accessOn());
 }
 

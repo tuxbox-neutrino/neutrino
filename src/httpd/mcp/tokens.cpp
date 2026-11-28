@@ -1034,18 +1034,20 @@ coreapi::Result<AccessSwitches> changeAccessSwitches(const SwitchChange &change)
 	AccountLock account;
 	const AccessSwitches was = accessSwitches();
 	AccessSwitches want = was;
-	std::vector<AccessLine> lines;
 	if (change.set_enabled)
-	{
 		want.enabled = change.enabled;
-		AccessLine line = { kMcpEnabledKey, change.enabled ? "true" : "false" };
-		lines.push_back(line);
-	}
 	if (change.set_allow_lan)
-	{
 		want.allow_lan = change.allow_lan;
-		AccessLine line = { kMcpAllowLanKey, change.allow_lan ? "true" : "false" };
-		lines.push_back(line);
+	/* Both switches go into the file with every change that names one, as the change leaves
+	   them: a switch turned off whose write failed is off in effect, and a later change of the
+	   other switch alone would otherwise leave the file naming it on for the next load. */
+	std::vector<AccessLine> lines;
+	if (change.set_enabled || change.set_allow_lan)
+	{
+		const AccessLine enabled = { kMcpEnabledKey, want.enabled ? "true" : "false" };
+		const AccessLine allow_lan = { kMcpAllowLanKey, want.allow_lan ? "true" : "false" };
+		lines.push_back(enabled);
+		lines.push_back(allow_lan);
 	}
 	/* A switch turned off is off before the file says so, and for good: it does not wait for
 	   the file. One turned on is on only once the file says so. */
