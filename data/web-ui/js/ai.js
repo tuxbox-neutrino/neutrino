@@ -147,7 +147,7 @@ function aiSay(el, words) {
 	}
 	el.append(words.text);
 	if (words.detail)
-		el.append(webuiEl('small', {}, webuiL('ai.box_says', 'The box says: %s').replace('%s', words.detail)));
+		el.append(webuiEl('small', {}, webuiL('ai.box_says', 'The box says: %s').replace('%s', function() { return words.detail; })));
 	el.hidden = false;
 }
 
@@ -277,8 +277,8 @@ function aiGroupsField(chosen, level) {
 			attrs: {'aria-describedby': id + '-what'}, on: {change: function() { sum(); }}});
 		var what = [aiGroupWhat(g.key),
 			(count === 1 ? webuiL('ai.group_cost_one', '1 tool, about %t tokens')
-				: webuiL('ai.group_cost', '%n tools, about %t tokens').replace('%n', webuiNumber(count)))
-				.replace('%t', webuiNumber(g.approx_tokens || 0))].filter(Boolean).join(' · ');
+				: webuiL('ai.group_cost', '%n tools, about %t tokens').replace('%n', function() { return webuiNumber(count); }))
+				.replace('%t', function() { return webuiNumber(g.approx_tokens || 0); })].filter(Boolean).join(' · ');
 		list.appendChild(webuiEl('li', {},
 			box,
 			webuiEl('label', {htmlFor: id}, aiGroupName(g.key)),
@@ -288,7 +288,7 @@ function aiGroupsField(chosen, level) {
 	var sum = function() {
 		var total = 0;
 		rows.forEach(function(r) { if (r.box.checked) total += r.group.approx_tokens || 0; });
-		cost.textContent = webuiL('ai.groups_cost', 'Chosen: about %t tokens of a model\'s context').replace('%t', webuiNumber(total));
+		cost.textContent = webuiL('ai.groups_cost', 'Chosen: about %t tokens of a model\'s context').replace('%t', function() { return webuiNumber(total); });
 	};
 	var tell = function(name) {
 		rows.forEach(function(r) {
@@ -299,7 +299,7 @@ function aiGroupsField(chosen, level) {
 				return;
 			r.needs.append(' · ', webuiEl('span', {className: short ? 'webui-ai-short' : ''},
 				(short ? webuiL('ai.group_needs_short', 'needs %s: a connection at %l is offered none of its tools')
-					: webuiL('ai.group_needs', 'needs %s')).replace('%s', aiLevelName(least)).replace('%l', aiLevelName(name))));
+					: webuiL('ai.group_needs', 'needs %s')).replace('%s', function() { return aiLevelName(least); }).replace('%l', function() { return aiLevelName(name); })));
 		});
 	};
 	var field = webuiEl('fieldset', {},
@@ -324,7 +324,7 @@ function aiClientById(id) {
 function aiClientRow(c) {
 	var nameId = 'ai-client-' + c.id;
 	var groups = (c.groups || []).map(aiGroupName).join(', ') || webuiL('ai.groups_no', 'no tool groups');
-	var label = webuiL('ai.groups_of', 'Groups of %s').replace('%s', c.name);
+	var label = webuiL('ai.groups_of', 'Groups of %s').replace('%s', function() { return c.name; });
 	return webuiEl('li', {data: {id: c.id}},
 		webuiEl('div', {className: 'webui-ai-client-main'},
 			webuiEl('h3', {className: 'webui-ai-client-name', id: nameId}, c.name),
@@ -339,7 +339,7 @@ function aiClientRow(c) {
 		webuiEl('div', {className: 'webui-ai-client-acts'},
 			webuiEl('button', {type: 'button', className: 'webui-btn', title: label, attrs: {'aria-label': label, 'data-act': 'groups'},
 				on: {click: function() { aiRegroup(c.id); }}}, webuiL('ai.groups_btn', 'Groups')),
-			webuiMenuButton(webuiL('bq.more', 'More for %s').replace('%s', c.name), [
+			webuiMenuButton(webuiL('bq.more', 'More for %s').replace('%s', function() { return c.name; }), [
 				{label: webuiL('ai.revoke', 'Revoke'), icon: AI_REVOKE_SVG, danger: true, onClick: function() { aiRevoke(c.id); }}])));
 }
 
@@ -409,9 +409,9 @@ function aiFocusAfter() {
 		next.focus();
 }
 
-// The note under a dialog's fields, for what the box refused
-function aiSheetNote() {
-	return webuiEl('p', {className: 'webui-ai-said', attrs: {role: 'alert'}, hidden: true});
+// The note under a dialog's fields, for what the box refused; id where a field names it
+function aiSheetNote(id) {
+	return webuiEl('p', {className: 'webui-ai-said', id: id || null, attrs: {role: 'alert'}, hidden: true});
 }
 
 /* A new connection: its name, its level and its groups, the box's default
@@ -435,7 +435,7 @@ async function aiNew() {
 			webuiEl('label', {htmlFor: id}, webuiL(l.key, l.en)),
 			webuiEl('small', {id: id + '-what'}, webuiL(l.what, l.whatEn))));
 	});
-	var note = aiSheetNote();
+	var note = aiSheetNote('aiNameSaid');
 	var form = webuiEl('form', {className: 'webui-ai-form', attrs: {novalidate: ''}},
 		webuiEl('label', {htmlFor: 'aiName'}, webuiL('ai.name', 'Name')),
 		name,
@@ -447,11 +447,14 @@ async function aiNew() {
 	var make = async function(sheet) {
 		if (busy)
 			return;
+		// a field marked as refused is described by the note as well, until the next try
 		var said = function(text, field) {
 			aiSay(note, !text ? null : typeof text === 'string' ? {text: text, detail: ''} : text);
 			name.removeAttribute('aria-invalid');
+			name.setAttribute('aria-describedby', 'aiNameHint');
 			if (field) {
 				field.setAttribute('aria-invalid', 'true');
+				field.setAttribute('aria-describedby', 'aiNameHint aiNameSaid');
 				field.focus();
 			}
 		};
@@ -519,7 +522,7 @@ function aiShowToken(made) {
 			}
 		}}}, webuiMarkup(WEBUI_COPY_SVG), webuiEl('span', {}, webuiL('ai.token_copy', 'Copy')));
 	webuiSheet({
-		title: webuiL('ai.token_title', 'Token for %s').replace('%s', made.name || ''),
+		title: webuiL('ai.token_title', 'Token for %s').replace('%s', function() { return made.name || ''; }),
 		body: [
 			webuiEl('p', {id: 'aiTokenOnce'}, webuiEl('strong', {}, webuiL('ai.token_once', 'Shown this once.')), ' ',
 				webuiL('ai.token_once_why', 'The box keeps only a digest of it and cannot show it again: copy it now and give it to the AI client.')),
@@ -551,7 +554,7 @@ function aiRegroup(id) {
 		var note = aiSheetNote();
 		var busy = false;
 		webuiSheet({
-			title: webuiL('ai.groups_title', 'Tool groups of %s').replace('%s', c.name),
+			title: webuiL('ai.groups_title', 'Tool groups of %s').replace('%s', function() { return c.name; }),
 			body: [webuiEl('div', {className: 'webui-ai-form'}, groups.node),
 				webuiEl('p', {className: 'webui-text-muted'}, webuiL('ai.groups_when', 'In effect from the connection\'s next request on, with the token it has.')),
 				note],
@@ -578,7 +581,7 @@ function aiRegroup(id) {
 						}
 						aiShowClients();
 						aiFocusRow(c.id);
-						webuiShowToast(webuiL('ai.groups_saved', 'Groups of %s saved').replace('%s', c.name));
+						webuiShowToast(webuiL('ai.groups_saved', 'Groups of %s saved').replace('%s', function() { return c.name; }));
 					} catch (e) {
 						busy = false;
 						if (e.cancelled)
@@ -609,7 +612,7 @@ function aiRevoke(id) {
 		return;
 	webuiShowConfirm(webuiL('ai.revoke_title', 'Revoke the token?'),
 		webuiLH('ai.revoke_ask', '%s loses its access at once: from its next request on the box turns its token down. To connect again it needs a new token.')
-			.replace('%s', '<strong>' + escapeHtml(c.name) + '</strong>'),
+			.replace('%s', function() { return '<strong>' + escapeHtml(c.name) + '</strong>'; }),
 		webuiL('ai.revoke', 'Revoke'), async function() {
 			try {
 				await webuiV1('DELETE', '/ai/clients/' + encodeURIComponent(c.id));
@@ -626,12 +629,12 @@ function aiRevoke(id) {
 					return;
 				}
 				var words = aiWords(e);
-				throw new Error(words.text + (words.detail ? ' ' + webuiL('ai.box_says', 'The box says: %s').replace('%s', words.detail) : ''));
+				throw new Error(words.text + (words.detail ? ' ' + webuiL('ai.box_says', 'The box says: %s').replace('%s', function() { return words.detail; }) : ''));
 			}
 			aiWritten('clients');
 			aiClients = (aiClients || []).filter(function(x) { return x.id !== c.id; });
 			aiShowClients();
-			webuiShowToast(webuiL('ai.revoked', 'Token of %s revoked').replace('%s', c.name));
+			webuiShowToast(webuiL('ai.revoked', 'Token of %s revoked').replace('%s', function() { return c.name; }));
 			setTimeout(aiFocusAfter, 0);
 			aiReadClients(true);
 		});

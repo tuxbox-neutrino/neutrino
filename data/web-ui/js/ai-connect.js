@@ -56,8 +56,8 @@ function aiGuideCard(g) {
 	var titleId = 'ai-guide-' + g.id;
 	var steps = (known ? known.steps : [['ai.connect_other', 'Give the client this address and the token of a connection made for it, to send in the header Authorization: Bearer:']])
 		.map(function(s) { return webuiEl('li', {}, webuiL(s[0], s[1])); });
-	var given = g.command ? aiCode(g.command, webuiL('ai.connect_command_of', 'The command for %s').replace('%s', name))
-		: aiCode(g.url, webuiL('ai.connect_address_of', 'The address for %s').replace('%s', name));
+	var given = g.command ? aiCode(g.command, webuiL('ai.connect_command_of', 'The command for %s').replace('%s', function() { return name; }))
+		: aiCode(g.url, webuiL('ai.connect_address_of', 'The address for %s').replace('%s', function() { return name; }));
 	return webuiEl('section', {className: 'webui-card webui-ai-guide', data: {client: g.id}, attrs: {'aria-labelledby': titleId}},
 		webuiEl('header', {className: 'webui-card-header'},
 			webuiEl('h2', {className: 'webui-card-title', id: titleId}, name)),
