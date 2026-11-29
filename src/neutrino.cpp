@@ -4137,14 +4137,19 @@ void CNeutrinoApp::RealRun()
 	}
 }
 
-/* A shift asked for over the wire, from the main loop: only in a mode that
-   shows a programme. In standby a shift would tune, record and open the
+/* The modes a shift asked for over the wire starts in: a channel or a web
+   channel on the screen. In standby a shift would tune, record and open the
    player behind the standby's back. */
+static bool showsProgramme(int m)
+{
+	return m == NeutrinoModes::mode_tv || m == NeutrinoModes::mode_radio ||
+	       m == NeutrinoModes::mode_webtv || m == NeutrinoModes::mode_webradio;
+}
+
+// A shift asked for over the wire, from the main loop: only in a mode that shows a programme.
 void CNeutrinoApp::startAskedTimeshift()
 {
-	const bool watching = mode == NeutrinoModes::mode_tv || mode == NeutrinoModes::mode_radio ||
-			      mode == NeutrinoModes::mode_webtv || mode == NeutrinoModes::mode_webradio;
-	if (!watching) {
+	if (!showsProgramme(mode)) {
 		INFO("timeshift asked for in mode %s, not started", neutrinoMode_to_string(mode));
 		return;
 	}
@@ -5226,6 +5231,14 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 			   without a player is one a later start may use. */
 			if (CMoviePlayerGui::getInstance().timeshift) {
 				INFO("timeshift asked for while one is being watched, nothing to start");
+				return messages_return::handled;
+			}
+			/* Noted only where it could start once the screens are closed. Under
+			   a file the movie player plays, the audio player or the picture
+			   viewer it would start long after it was asked for, once that has
+			   ended. */
+			if (!showsProgramme(mode)) {
+				INFO("timeshift asked for in mode %s, nothing to start", neutrinoMode_to_string(mode));
 				return messages_return::handled;
 			}
 			INFO("timeshift asked for with a screen open, starting it once the screens are closed");

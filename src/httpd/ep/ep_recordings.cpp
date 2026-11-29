@@ -279,6 +279,19 @@ const RouteRefusal kStartRecordingRefusals[] = {
 const RouteRefusal kStartTimeshiftRefusals[] = {
 	HTTPD_REFUSES(Conflict, TimeshiftRunning,
 		"the box is already keeping a shift"),
+	HTTPD_REFUSES(Conflict, ModeUnavailable,
+		"the box has not finished starting"),
+	HTTPD_REFUSES(Conflict, BoxInStandby,
+		"the box is in standby"),
+	HTTPD_REFUSES(Conflict, PlaybackRunning,
+		"the movie player plays a recording, a file, a stream or the time shift"),
+	HTTPD_REFUSES(Conflict, NoRunningChannel,
+		"the audio player, the picture viewer, the UPnP browser or an AV input is on the screen"),
+};
+
+const RouteRefusal kStopTimeshiftRefusals[] = {
+	HTTPD_REFUSES(NotFound, NoTimeshift,
+		"the box is keeping no shift"),
 };
 
 const RouteRefusal kStopRecordingRefusals[] = {
@@ -767,15 +780,29 @@ const Endpoint kRecordingEndpoints[] = {
 	{ Method::Post, "/api/v1/recordings/timeshift", AuthLevel::Write,
 	  "asks the box to begin shifting the channel it is showing",
 	  "Asks the box to start keeping a time shift of whatever channel it is "
-	  "currently showing. `202` means the command reached the loop that writes "
-	  "recordings, not that the shift has begun: watch `GET /api/v1/recordings` for "
-	  "a row with `timeshift` set to true to see it running.\n\n"
-	  "**Preconditions:** the box is not already keeping a shift.\n\n"
+	  "currently showing, as the timeshift key does. `202` means the command reached "
+	  "the loop that writes recordings, not that the shift has begun: the loop starts "
+	  "it once no menu or other screen is open over the picture. Watch "
+	  "`GET /api/v1/recordings` for a row with `timeshift` set to true to see it "
+	  "running.\n\n"
+	  "**Preconditions:** the box shows a channel or a web channel: it is not in "
+	  "standby, the movie player plays nothing, and no audio player, picture viewer, "
+	  "UPnP browser or AV input is on the screen. The box is not already keeping a "
+	  "shift.\n\n"
 	  "**Side effects:** a new recording of the current channel starts under the "
 	  "box's own tuner, listed like any other recording.\n\n"
 	  "**Refusals:**\n"
-	  "- `409 timeshift-running`: the box is already keeping a shift.\n\n"
-	  "**Related:** `GET /api/v1/recordings`, `DELETE /api/v1/recordings/timeshift`.",
+	  "- `409 timeshift-running`: the box is already keeping a shift.\n"
+	  "- `409 mode-unavailable`: the box is still starting and has not settled on a "
+	  "mode. Send again once it has.\n"
+	  "- `409 box-in-standby`: the box is in standby, where it shifts nothing.\n"
+	  "- `409 playback-running`: the movie player plays a recording, a file or a "
+	  "stream, or the box plays back its time shift.\n"
+	  "- `409 no-running-channel`: the audio player, the picture viewer, the UPnP "
+	  "browser or an AV input is on the screen, so the box shows no channel to "
+	  "shift.\n\n"
+	  "**Related:** `GET /api/v1/recordings`, `DELETE /api/v1/recordings/timeshift`, "
+	  "`GET /api/v1/playback`.",
 	  NULL, 0, NULL, &startTimeshift, false,
 	  Answers202, HTTPD_REFUSALS(kStartTimeshiftRefusals) },
 	{ Method::Delete, "/api/v1/recordings/timeshift", AuthLevel::Write,
@@ -786,9 +813,12 @@ const Endpoint kRecordingEndpoints[] = {
 	  "ended: watch `GET /api/v1/recordings` for the row to disappear.\n\n"
 	  "**Side effects:** the file the shift was writing stops growing and is no "
 	  "longer listed under `GET /api/v1/recordings`.\n\n"
+	  "**Refusals:**\n"
+	  "- `404 no-timeshift`: the box is keeping no shift, also when it has ended "
+	  "already.\n\n"
 	  "**Related:** `POST /api/v1/recordings/timeshift`, `GET /api/v1/recordings`.",
 	  NULL, 0, NULL, &stopTimeshift, false,
-	  Answers202, HTTPD_NO_REFUSALS },
+	  Answers202, HTTPD_REFUSALS(kStopTimeshiftRefusals) },
 	{ Method::Delete, "/api/v1/recordings/{id}", AuthLevel::Write,
 	  "asks the box to end one recording",
 	  "Asks the box to stop the recording named by `id`, which is the same number "

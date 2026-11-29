@@ -54,9 +54,9 @@ locale names the program has	3095
 memory backed folders tried	1
 options an applier or its notifier branches on	50
 parameters the document describes	203
-refusals the document states against a route	1368
-refusals the routes declare of their own	281
-refusals the shipped routes were seen to give	381
+refusals the document states against a route	1373
+refusals the routes declare of their own	286
+refusals the shipped routes were seen to give	386
 routes the document describes	141
 rows an applier acts on	26
 rows compared against the load and save pass	354
