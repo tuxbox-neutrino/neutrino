@@ -98,29 +98,75 @@ of a model's context they take.
 
 The box signs a client in with a fixed token only, and offers no OAuth. A
 client has to let its owner set the header `Authorization: Bearer` with
-that token, as Claude Code does. Home Assistant's own MCP client signs in
-with OAuth only, and cannot use these tokens at present.
+that token, as Claude Code, Codex CLI and the Antigravity CLI (`agy`) do.
+Home Assistant's own MCP client signs in with OAuth only, and cannot use
+these tokens at present.
 
-The page **Connect a client** in the area **AI access** shows what a client
-is set up with, as the box answers `GET /api/v1/ai/guides`: the address of
-`/mcp` under the name and port the page reached the box by, and for each
-client the box writes a guide for what goes into it. `YOUR-TOKEN` stands
-for the token of the client's connection; the page never shows a token.
+The page **Connect an AI client** in the area **AI access** shows what a
+client is set up with, as the box answers `GET /api/v1/ai/guides`: the
+address of `/mcp` under the name and port the page reached the box by, and
+for each client the box writes a guide for the command that adds the box.
 `BOX-ADDRESS` stands for the box's address in the home network where the
-page was opened under a name the box does not go by.
-
-For **Claude Code**, run this on the computer it runs on, in the home
-network:
-
-    claude mcp add --transport http neutrino http://BOX-ADDRESS/mcp --header "Authorization: Bearer YOUR-TOKEN"
-
-Another client that lets its owner set the header gets the address
-`http://BOX-ADDRESS/mcp` and the token, which it sends as
-`Authorization: Bearer`.
+page was opened under a name the box does not go by. The page never shows
+a token.
 
 `/mcp` speaks the protocol versions 2026-07-28, 2025-11-25 and 2025-06-18.
 It takes a JSON-RPC message by `POST` and answers with JSON; it keeps no
 session and opens no event stream.
+
+### The token in a variable
+
+No command holds the token: each takes it from the environment variable
+`NEUTRINO_MCP_TOKEN` (`token_variable` in the answer). The commands are for
+a shell on Linux or macOS. Keep the token of the client's connection in a
+file only you can read, so that it stands neither on a command line nor in
+the shell's history: run
+
+    mkdir -p ~/.config/neutrino && (umask 077 && cat > ~/.config/neutrino/mcp-token)
+
+paste the token, press Enter, then Ctrl+D. Then put it into the variable,
+in the shell you run a client's command in:
+
+    export NEUTRINO_MCP_TOKEN="$(cat ~/.config/neutrino/mcp-token)"
+
+### Claude Code, Codex CLI and agy
+
+Run the client's command on the computer it runs on, in the home network,
+in a shell where `NEUTRINO_MCP_TOKEN` is set.
+
+**Claude Code** keeps the header, token included, in `~/.claude.json`, for
+the folder the command ran in, or the Git repository around it; with
+`--scope user` before the name, for every folder.
+
+    claude mcp add --transport http neutrino "http://BOX-ADDRESS/mcp" --header "Authorization: Bearer $NEUTRINO_MCP_TOKEN"
+
+**Codex CLI** keeps only the name of the variable, in
+`~/.codex/config.toml`, and reads the token from it each time it runs:
+start Codex from a shell where `NEUTRINO_MCP_TOKEN` is set, or put the line
+with `export` above into the shell's profile, such as `~/.bashrc` or
+`~/.zshrc`. Codex asks before a tool that removes something.
+
+    codex mcp add neutrino --url "http://BOX-ADDRESS/mcp" --bearer-token-env-var NEUTRINO_MCP_TOKEN
+
+**agy**, the Antigravity CLI, keeps the header, token included, in plain
+text in `~/.gemini/config/mcp_config.json`. It takes its flags before the
+name only, and asks before each tool unless its settings allow the tool as
+`mcp(neutrino/<tool>)`.
+
+    agy mcp add --header "Authorization: Bearer $NEUTRINO_MCP_TOKEN" neutrino "http://BOX-ADDRESS/mcp"
+
+The address stands in double quotes, so that a shell passes the brackets of
+an IPv6 address on as they are.
+
+### Other clients
+
+Another client that lets its owner set a header gets the address
+`http://BOX-ADDRESS/mcp` and the header `Authorization: Bearer <token>`,
+the token of a connection made for it in place of `<token>`.
+
+Apps whose connectors run on their provider's servers cannot reach the
+box: it answers in the home network only (see
+[Home network only](#home-network-only)).
 
 ## Limits
 
