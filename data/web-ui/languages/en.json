@@ -202,6 +202,7 @@
 	"err.recording-holds-tuner": "A recording holds the tuner",
 	"err.plugin-running": "A plugin is still running on the box",
 	"err.password-on-screen": "No screenshot while the TV shows a password",
+	"err.message-on-screen": "A message is still on the TV",
 	"err.wrong-current-password": "The current password is not correct",
 	"err.no-running-channel": "No channel is running",
 	"err.timer-exists": "This timer exists already",

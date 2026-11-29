@@ -202,6 +202,7 @@
 	"err.recording-holds-tuner": "Eine Aufnahme belegt den Tuner",
 	"err.plugin-running": "Auf der Box läuft noch ein Plugin",
 	"err.password-on-screen": "Kein Screenshot, solange der Fernseher ein Passwort zeigt",
+	"err.message-on-screen": "Auf dem Fernseher steht noch eine Meldung",
 	"err.wrong-current-password": "Das aktuelle Passwort stimmt nicht",
 	"err.no-running-channel": "Es läuft kein Sender",
 	"err.timer-exists": "Diesen Timer gibt es schon",
