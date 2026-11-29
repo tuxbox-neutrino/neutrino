@@ -923,7 +923,10 @@ const ToolFlag kSystemTools[] = {
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/system/standby", "standby_state",
 		"Whether the box is in standby."),
 	HTTPD_TOOL_AS(Method::Post, "/api/v1/system/standby", "set_standby",
-		"Puts the box into standby (on true) or wakes it (on false)."),
+		"Puts the box into standby (on true) or wakes it (on false). Standby ends what the box shows, live "
+		"television, radio, a recording or a file that plays, and the time shift; a recording that is "
+		"running goes on. Ask the user before putting the box into standby, unless the request asks for "
+		"exactly this. Accepted means queued: standby_state tells when the box has changed."),
 };
 
 } // namespace

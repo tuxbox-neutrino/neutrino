@@ -961,12 +961,17 @@ const ToolFlag kRecordingTools[] = {
 		"What the box is recording at this moment, with the file each recording is written to. "
 		HTTPD_TOOL_GUIDE_TEXTS),
 	HTTPD_TOOL_AS(Method::Post, "/api/v1/recordings/timeshift", "timeshift_start",
-		"Starts the time shift of the channel the box is showing, so the viewer can pause and rewind. "
-		"list_recordings shows the shift once it runs."),
+		"Starts the time shift of the channel the box is showing, as its timeshift key does, so the viewer can "
+		"pause and rewind; the box writes it to its disk as a recording. Accepted means queued: the box "
+		"starts it once nothing is open over the picture, and list_recordings shows it then."),
 	HTTPD_TOOL_AS(Method::Delete, "/api/v1/recordings/timeshift", "timeshift_stop",
-		"Ends the time shift the box keeps of the channel it is showing."),
+		"Ends the time shift the box keeps of the channel it is showing; the viewer can no longer pause or "
+		"rewind it. Ask the user before calling this, unless the request asks for exactly this. Accepted "
+		"means queued."),
 	HTTPD_TOOL_AS(Method::Delete, "/api/v1/recordings/{id}", "stop_recording",
-		"Ends one recording that is running, by the id list_recordings gives it."),
+		"Ends one recording that is running, by the id list_recordings gives it: the rest of the programme is "
+		"not recorded. Ask the user before calling this, unless the request asks for exactly this. Accepted "
+		"means queued: list_recordings no longer lists it once it has ended."),
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/recordings/archive", "list_archive",
 		"Finished recordings in the media library, the directories the box's movie browser looks in, "
 		"newest first, 15 to a page: id, title, channel, start, length, size and the source directory. "
@@ -982,12 +987,14 @@ const ToolFlag kRecordingTools[] = {
 	HTTPD_TOOL_AS(Method::Post, "/api/v1/recordings/archive/{id}/play", "play_recording",
 		"Plays one finished recording on the television, by the id list_archive gives it. The box leaves live "
 		"television for it and returns when it ends or the viewer stops it; if the player repeats, only "
-		"stopping ends it. A file already playing refuses with playback-running unless stop_playback is true; "
-		"a box in standby refuses with box-in-standby unless wake is true."),
+		"stopping ends it. Accepted means queued: now_playing tells when it plays. A file already playing "
+		"refuses with playback-running unless stop_playback is true; a box in standby refuses with "
+		"box-in-standby unless wake is true."),
 	HTTPD_TOOL_AS(Method::Delete, "/api/v1/recordings/archive/{id}", "delete_recording",
 		"Deletes one finished recording from the media library for good, with its guide text and cover, by "
-		"the id list_archive gives it. Ask the user before calling this. A recording still being written or "
-		"being played is refused, as is one on a share the box may not remove files from."),
+		"the id list_archive gives it. Ask the user before calling this, unless the request asks for exactly "
+		"this. A recording still being written or being played is refused, as is one on a share the box may "
+		"not remove files from."),
 };
 
 } // namespace

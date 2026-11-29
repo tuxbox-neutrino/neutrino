@@ -128,7 +128,8 @@ TEST_CASE("a tool lists the route's own refusals with what to do about them", "[
 	const std::string d = mcp::describedTool(kRoutes[0], kTools[0]);
 	INFO(d);
 	REQUIRE(d.compare(0, 8, "switches") == 0);
-	REQUIRE(d.find("\n\nRefusals:\n- box-in-standby: the box is in standby. Retry with wake true.\n") != std::string::npos);
+	REQUIRE(d.find("\n\nRefusals:\n- box-in-standby: the box is in standby. If the user wants the box woken, "
+		"retry with wake true; ask first unless the request already says so.\n") != std::string::npos);
 	REQUIRE(d.find("- no-such-channel: no channel with that id. Look the channel up with list_channels") != std::string::npos);
 	// No second full stop, and no hint where none helps.
 	const std::string last = "\n- change-refused: the box did not take it.";
@@ -140,8 +141,8 @@ TEST_CASE("standby on a tool without wake points at the tool that wakes the box"
 {
 	const std::string d = mcp::describedTool(kRoutes[1], kTools[1]);
 	INFO(d);
-	REQUIRE(d.find("box-in-standby: the box is in standby. Wake the box with switch_channel and wake true.")
-		!= std::string::npos);
+	REQUIRE(d.find("box-in-standby: the box is in standby. If the user wants the box woken, switch_channel with "
+		"wake true does it; ask first unless the request already says so.") != std::string::npos);
 	REQUIRE(d.find("Argument refusals") == std::string::npos);
 }
 
@@ -193,7 +194,8 @@ TEST_CASE("routes answering a range or an undescribed document are refused as to
 TEST_CASE("a refusal at call time comes with the same hint", "[mcp-refusals]")
 {
 	mcp::RouteTools tools(kTables, 1, kNoComposed);
-	REQUIRE(tools.hint("zap_like", coreapi::ErrorCode::BoxInStandby) == "Retry with wake true.");
+	REQUIRE(tools.hint("zap_like", coreapi::ErrorCode::BoxInStandby) ==
+	        "If the user wants the box woken, retry with wake true; ask first unless the request already says so.");
 	const std::string standby = tools.hint("mode_like", coreapi::ErrorCode::BoxInStandby);
 	REQUIRE(standby.find("switch_channel") != std::string::npos);
 	REQUIRE(tools.hint("zap_like", coreapi::ErrorCode::ChangeRefused).empty());
@@ -233,8 +235,18 @@ TEST_CASE("every tool a hint sends the model to is one the box offers", "[mcp-re
 	setRoutesForTest(NULL);
 	const std::vector<mcp::ToolDef> offered = mcp::boxTools().list();
 	std::set<std::string> names;
+	std::set<std::string> arguments;
 	for (size_t i = 0; i < offered.size(); ++i)
+	{
 		names.insert(offered[i].name);
+		::Json::Value in;
+		::Json::Reader reader;
+		if (reader.parse(offered[i].input, in) && in["properties"].isObject())
+		{
+			const std::vector<std::string> members = in["properties"].getMemberNames();
+			arguments.insert(members.begin(), members.end());
+		}
+	}
 	REQUIRE(names.size() == kOfferedTools);
 
 	for (int c = 0; c <= (int) mcp::kLastErrorCode; ++c)
@@ -254,16 +266,18 @@ TEST_CASE("every tool a hint sends the model to is one the box offers", "[mcp-re
 				if (word.find('_') != std::string::npos)
 				{
 					INFO(coreapi::codeString((coreapi::ErrorCode) c) << ": " << word);
-					REQUIRE(names.count(word) == 1);
+					REQUIRE(names.count(word) + arguments.count(word) >= 1);
 				}
 				at = (end > at) ? end : at + 1;
 			}
 		}
 	}
-	REQUIRE(mcp::boxTools().hint("switch_channel", coreapi::ErrorCode::BoxInStandby) == "Retry with wake true.");
+	REQUIRE(mcp::boxTools().hint("switch_channel", coreapi::ErrorCode::BoxInStandby) ==
+	        "If the user wants the box woken, retry with wake true; ask first unless the request already says so.");
 	REQUIRE(mcp::boxTools().hint("reboot", coreapi::ErrorCode::BoxInStandby).empty());
 	REQUIRE(mcp::boxTools().hint("switch_channel", coreapi::ErrorCode::PlaybackRunning)
-		== "Retry with stop_playback true.");
+		== "If the user wants the playback ended, retry with stop_playback true; ask first unless the request "
+		   "already says so.");
 	REQUIRE(mcp::boxTools().hint("reboot", coreapi::ErrorCode::PlaybackRunning).empty());
 }
 
@@ -300,10 +314,11 @@ TEST_CASE("the shipped tools carry their routes' refusals", "[mcp-refusals]")
 	for (size_t i = 0; i < all.size(); ++i)
 		described[all[i].name] = all[i].description;
 
-	REQUIRE(described["switch_channel"].find("- box-in-standby: the box is in standby. Retry with wake true.")
-		!= std::string::npos);
+	REQUIRE(described["switch_channel"].find("- box-in-standby: the box is in standby. If the user wants the "
+		"box woken, retry with wake true; ask first unless the request already says so.") != std::string::npos);
 	REQUIRE(described["switch_channel"].find("- playback-running: something is playing in the movie player. "
-		"Retry with stop_playback true.") != std::string::npos);
+		"If the user wants the playback ended, retry with stop_playback true; ask first unless the request "
+		"already says so.") != std::string::npos);
 	REQUIRE(described["record_programme"].find("- timer-in-the-past: the programme has already ended.")
 		!= std::string::npos);
 	REQUIRE(described["set_timer"].find("- timer-in-the-past: a timer that runs once cannot begin before now. Pick a")

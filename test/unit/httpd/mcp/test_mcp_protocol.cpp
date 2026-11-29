@@ -91,6 +91,9 @@ TEST_CASE("server/discover names the revisions and the capability and the server
 	REQUIRE(result["instructions"].isString());
 	REQUIRE(result["instructions"].asString().find("missing-parameter") != std::string::npos);
 	REQUIRE(result["instructions"].asString().find("bad-string") != std::string::npos);
+	// A request that asks for exactly a step answers the question a description or a hint asks.
+	REQUIRE(result["instructions"].asString().find("the user's own request is the answer when it asks for "
+		"exactly that step") != std::string::npos);
 	REQUIRE(result["ttlMs"].asUInt() == 300000u);
 	REQUIRE(result["cacheScope"].asString() == "public");
 	const JsonValue &info = result["_meta"]["io.modelcontextprotocol/serverInfo"];

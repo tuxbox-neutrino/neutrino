@@ -20,6 +20,7 @@
 
 #include "coreapi/archive.h"
 #include "coreapi/base/errors.h"
+#include "coreapi/channels.h"
 #include "coreapi/osd.h"
 
 #include "jsoncpp/json/json.h"
@@ -29,6 +30,7 @@
 
 #include <cctype>
 #include <cstdio>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -220,6 +222,9 @@ TEST_CASE("the box offers the proposed set at the proposed levels", "[mcp-boxtoo
 	};
 	static const char *const kWrite[] = {
 		"record_programme", "switch_channel", "set_timer", "remove_timer", "change_timer", "show_message",
+		"set_volume", "set_mute", "set_mode", "play_recording", "timeshift_start", "timeshift_stop",
+		"stop_recording", "delete_recording", "create_bouquet", "delete_bouquet", "set_bouquet_channels",
+		"rename_bouquet", "move_bouquet", "hide_bouquet", "lock_bouquet",
 	};
 	const std::vector<mcp::ToolDef> all = shipped().list();
 	const std::set<std::string> read = names(all, AuthLevel::Read);
@@ -232,7 +237,9 @@ TEST_CASE("the box offers the proposed set at the proposed levels", "[mcp-boxtoo
 	REQUIRE(write.size() == sizeof(kWrite) / sizeof(kWrite[0]));
 	for (size_t i = 0; i < sizeof(kWrite) / sizeof(kWrite[0]); ++i)
 		REQUIRE(write.count(kWrite[i]) == 1);
-	REQUIRE(system.empty());
+	// Standby alone: the guard refuses every other change at the system level.
+	REQUIRE(system.size() == 1);
+	REQUIRE(system.count("set_standby") == 1);
 	REQUIRE(names(all, AuthLevel::Public).empty());
 }
 
@@ -391,6 +398,22 @@ TEST_CASE("the box offers the grid, logo, timeshift, mode, bouquet, tuner, plugi
 		{ "read_settings", AuthLevel::Read, true, false },
 		{ "change_timer", AuthLevel::Write, false, false },
 		{ "screenshot", AuthLevel::Read, true, true },
+		{ "set_volume", AuthLevel::Write, false, false },
+		{ "set_mute", AuthLevel::Write, false, false },
+		{ "set_mode", AuthLevel::Write, false, false },
+		{ "set_standby", AuthLevel::System, false, false },
+		{ "play_recording", AuthLevel::Write, false, false },
+		{ "timeshift_start", AuthLevel::Write, false, false },
+		{ "timeshift_stop", AuthLevel::Write, false, false },
+		{ "stop_recording", AuthLevel::Write, false, false },
+		{ "delete_recording", AuthLevel::Write, false, false },
+		{ "create_bouquet", AuthLevel::Write, false, false },
+		{ "set_bouquet_channels", AuthLevel::Write, false, false },
+		{ "rename_bouquet", AuthLevel::Write, false, false },
+		{ "move_bouquet", AuthLevel::Write, false, false },
+		{ "hide_bouquet", AuthLevel::Write, false, false },
+		{ "lock_bouquet", AuthLevel::Write, false, false },
+		{ "delete_bouquet", AuthLevel::Write, false, false },
 	};
 	for (size_t w = 0; w < sizeof(want) / sizeof(want[0]); ++w)
 	{
@@ -484,17 +507,13 @@ TEST_CASE("now_playing reads what the television shows and only reads", "[mcp-bo
 TEST_CASE("every name a tool's description gives is a tool, an argument or a member of its answer", "[mcp-boxtools]")
 {
 	const std::vector<mcp::ToolDef> all = shipped().list();
-	std::set<std::string> offered;
+	std::map<std::string, std::set<std::string> > arguments;
 	for (size_t i = 0; i < all.size(); ++i)
-		offered.insert(all[i].name);
+		arguments[all[i].name] = namesDeclared(all[i].input);
 	for (size_t i = 0; i < all.size(); ++i)
 	{
-		std::set<std::string> known = offered;
-		const std::set<std::string> in = namesDeclared(all[i].input);
-		const std::set<std::string> out = namesDeclared(all[i].output);
-		known.insert(in.begin(), in.end());
-		known.insert(out.begin(), out.end());
 		const std::string &said = all[i].description;
+		std::vector<std::string> words;
 		for (size_t from = 0; from < said.size();)
 		{
 			size_t end = from;
@@ -503,11 +522,26 @@ TEST_CASE("every name a tool's description gives is a tool, an argument or a mem
 				++end;
 			const std::string word = said.substr(from, end - from);
 			if (word.find('_') != std::string::npos)
-			{
-				INFO(all[i].name << ": " << word);
-				REQUIRE(known.count(word) == 1);
-			}
+				words.push_back(word);
 			from = (end > from) ? end : from + 1;
+		}
+		// An argument counts for this tool and for every tool the description names, as in
+		// "switch_channel with stop_playback true".
+		std::set<std::string> known = arguments[all[i].name];
+		const std::set<std::string> out = namesDeclared(all[i].output);
+		known.insert(out.begin(), out.end());
+		for (size_t w = 0; w < words.size(); ++w)
+		{
+			const std::map<std::string, std::set<std::string> >::const_iterator tool = arguments.find(words[w]);
+			if (tool == arguments.end())
+				continue;
+			known.insert(tool->first);
+			known.insert(tool->second.begin(), tool->second.end());
+		}
+		for (size_t w = 0; w < words.size(); ++w)
+		{
+			INFO(all[i].name << ": " << words[w]);
+			REQUIRE(known.count(words[w]) == 1);
 		}
 	}
 }
@@ -562,10 +596,24 @@ TEST_CASE("the tools that answer guide texts say they are data and no other tool
 		const bool says = offered[i]["description"].asString().find(HTTPD_TOOL_GUIDE_TEXTS) != std::string::npos;
 		REQUIRE(says == (guide.count(name) == 1));
 	}
-	REQUIRE(mcpfake::listedTool(offered, "remove_timer")["description"].asString().find("Ask the user")
-		!= std::string::npos);
-	REQUIRE(mcpfake::listedTool(offered, "change_timer")["description"].asString().find("Ask the user")
-		!= std::string::npos);
+	/* What ends or deletes something asks the user first, as do the timer tools that do, and
+	   standby; a request that asks for exactly the step is the answer. */
+	static const char *const kAsking[] = {
+		"remove_timer", "change_timer", "stop_recording", "delete_recording", "timeshift_stop", "delete_bouquet",
+		"set_standby",
+	};
+	for (size_t i = 0; i < sizeof(kAsking) / sizeof(kAsking[0]); ++i)
+	{
+		INFO(kAsking[i]);
+		const std::string said = mcpfake::listedTool(offered, kAsking[i])["description"].asString();
+		REQUIRE(said.find("Ask the user") != std::string::npos);
+		REQUIRE(said.find("unless the request asks for exactly") != std::string::npos);
+	}
+	// The lock tool says it only locks, in its description and in its argument.
+	const ::Json::Value lock = mcpfake::listedTool(offered, "lock_bouquet");
+	REQUIRE(lock["description"].asString().find("only locks") != std::string::npos);
+	REQUIRE(lock["inputSchema"]["properties"]["on"]["description"].asString().find("never lifts") !=
+	        std::string::npos);
 }
 
 TEST_CASE("list_timers names the kinds as it answers them and as the other timer tools name them", "[mcp-boxtools]")
@@ -776,4 +824,411 @@ TEST_CASE("/mcp offers show_message to write and control only and says when the 
 	REQUIRE(text.find("message-on-screen") != std::string::npos);
 	REQUIRE(text.find("Do not send again at once") != std::string::npos);
 	REQUIRE(deps.events.sent.size() == 1);
+}
+
+namespace
+{
+
+// What a call answered, or the code it was refused with, so one comparison says which.
+std::string outcome(const coreapi::Result<std::string> &r)
+{
+	return r.ok() ? r.value() : std::string("refused ") + coreapi::codeString(r.error().code);
+}
+
+const char kDone[] = "{\"status\":\"done\"}";
+const char kAccepted[] = "{\"status\":\"accepted\"}";
+
+const uint64_t kErste = 0x00010001aaaa0001ULL;
+const uint64_t kZdf = 0x00010001aaaa0002ULL;
+
+// Two television channels and the bouquet Erstes holding both; Zweites holds Das Erste alone.
+void twoBouquets(FakeChannelSource &f)
+{
+	coreapi::ChannelInfo erste;
+	erste.id = kErste;
+	erste.name = "Das Erste";
+	erste.kind = coreapi::ServiceKind::Tv;
+	coreapi::ChannelInfo zdf;
+	zdf.id = kZdf;
+	zdf.name = "ZDF";
+	zdf.kind = coreapi::ServiceKind::Tv;
+	f.channels.push_back(erste);
+	f.channels.push_back(zdf);
+
+	coreapi::BouquetInfo first;
+	first.id = 1;
+	first.name = "Erstes";
+	first.user_bouquet = true;
+	first.tv_count = 2;
+	f.bouquets.push_back(first);
+	coreapi::BouquetInfo second;
+	second.id = 2;
+	second.name = "Zweites";
+	second.user_bouquet = true;
+	second.tv_count = 1;
+	f.bouquets.push_back(second);
+	f.bouquet_members[1].push_back(erste);
+	f.bouquet_members[1].push_back(zdf);
+	f.bouquet_members[2].push_back(erste);
+}
+
+} // namespace
+
+TEST_CASE("set_volume, set_mute and set_standby each send the box their message and answer accepted", "[mcp-boxtools]")
+{
+	InstalledDependencies deps;
+	mcp::ToolSource &tools = shipped();
+
+	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "set_volume", "{\"percent\":30}")) == kAccepted);
+	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "set_mute", "{\"on\":true}")) == kAccepted);
+	REQUIRE(outcome(tools.call(at(AuthLevel::System), "set_standby", "{\"on\":true}")) == kAccepted);
+	REQUIRE(deps.events.sent.size() == 3);
+	REQUIRE(deps.events.sent[0].id == (unsigned) NeutrinoMessages::EVT_SET_VOLUME);
+	REQUIRE(deps.events.sent[0].body == std::string(1, (char) 30));
+	REQUIRE(deps.events.sent[1].id == (unsigned) NeutrinoMessages::EVT_SET_MUTE);
+	REQUIRE(deps.events.sent[1].body == std::string(1, (char) 1));
+	REQUIRE(deps.events.sent[2].id == (unsigned) NeutrinoMessages::STANDBY_ON);
+
+	// Past the range, and standby for a caller that may only write, reach nothing.
+	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "set_volume", "{\"percent\":101}")) == "refused out-of-range");
+	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "set_standby", "{\"on\":false}")) == "refused not-permitted");
+	REQUIRE(outcome(tools.call(at(AuthLevel::Read), "set_mute", "{\"on\":false}")) == "refused not-permitted");
+	REQUIRE(deps.events.sent.size() == 3);
+}
+
+TEST_CASE("set_mode asks the box for the mode and in standby only when it may wake the box", "[mcp-boxtools]")
+{
+	InstalledDependencies deps;
+	deps.channels.mode = NeutrinoModes::mode_tv;
+	mcp::ToolSource &tools = shipped();
+
+	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "set_mode", "{\"mode\":\"radio\"}")) == kAccepted);
+	REQUIRE(deps.commands.posted.size() == 1);
+	REQUIRE(deps.commands.posted[0].first == NeutrinoMessages::CHANGEMODE);
+	REQUIRE((deps.commands.posted[0].second & NeutrinoModes::mode_mask) ==
+	        (neutrino_msg_data_t) NeutrinoModes::mode_radio);
+
+	deps.channels.mode = NeutrinoModes::mode_standby;
+	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "set_mode", "{\"mode\":\"tv\"}")) == "refused box-in-standby");
+	REQUIRE(tools.hint("set_mode", coreapi::ErrorCode::BoxInStandby) ==
+	        "If the user wants the box woken, retry with wake true; ask first unless the request already says so.");
+	REQUIRE(tools.hint("set_mode", coreapi::ErrorCode::PlaybackRunning).find("switch_channel") != std::string::npos);
+	REQUIRE(deps.commands.posted.size() == 1);
+	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "set_mode", "{\"mode\":\"tv\",\"wake\":true}")) == kAccepted);
+	REQUIRE(deps.commands.posted.size() == 2);
+	REQUIRE((deps.commands.posted[1].second & NeutrinoModes::wakeup) != 0);
+}
+
+TEST_CASE("the shift tools and stop_recording reach the box only for what is there", "[mcp-boxtools]")
+{
+	InstalledDependencies deps;
+	deps.channels.mode = NeutrinoModes::mode_tv;
+	mcp::ToolSource &tools = shipped();
+
+	// No shift runs: none ends, and one starts.
+	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "timeshift_stop", "{}")) == "refused no-timeshift");
+	REQUIRE(deps.events.sent.empty());
+	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "timeshift_start", "{}")) == kAccepted);
+	REQUIRE(deps.events.sent.size() == 1);
+	REQUIRE(deps.events.sent[0].id == (unsigned) NeutrinoMessages::EVT_START_TIMESHIFT);
+
+	/* Where the box would start none, the hints name the tool that gets a channel on the
+	   screen, which the shift route has no argument for, and ask first. */
+	const std::string standby = tools.hint("timeshift_start", coreapi::ErrorCode::BoxInStandby);
+	const std::string playing = tools.hint("timeshift_start", coreapi::ErrorCode::PlaybackRunning);
+	const std::string elsewhere = tools.hint("timeshift_start", coreapi::ErrorCode::NoRunningChannel);
+	REQUIRE(standby.find("switch_channel with wake true") != std::string::npos);
+	REQUIRE(playing.find("switch_channel with stop_playback true") != std::string::npos);
+	REQUIRE(elsewhere.find("switch_channel tunes one") != std::string::npos);
+	REQUIRE(standby.find("ask first unless the request already says so") != std::string::npos);
+	REQUIRE(playing.find("ask first unless the request already says so") != std::string::npos);
+	REQUIRE(elsewhere.find("ask first unless the request already says so") != std::string::npos);
+
+	// One runs: a second is refused, and it ends.
+	deps.recordings.add(7, kErste, "/media/hdd/movie/shift.ts", true);
+	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "timeshift_start", "{}")) == "refused timeshift-running");
+	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "timeshift_stop", "{}")) == kAccepted);
+	REQUIRE(deps.events.sent.size() == 2);
+	REQUIRE(deps.events.sent[1].id == (unsigned) NeutrinoMessages::EVT_STOP_TIMESHIFT);
+
+	// A recording ends by the id list_recordings gives it, and only one that is there.
+	deps.recordings.add(8, kZdf, "/media/hdd/movie/zdf.ts");
+	REQUIRE(outcome(tools.call(at(AuthLevel::Read), "stop_recording", "{\"id\":8}")) == "refused not-permitted");
+	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "stop_recording", "{\"id\":99}")) == "refused no-such-recording");
+	REQUIRE(tools.hint("stop_recording", coreapi::ErrorCode::NoSuchRecording) == "list_recordings shows what is recording.");
+	REQUIRE(deps.recordings.stopped.empty());
+	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "stop_recording", "{\"id\":8}")) == kAccepted);
+	REQUIRE(deps.recordings.stopped.size() == 1);
+	REQUIRE(deps.recordings.stopped[0] == 8u);
+}
+
+TEST_CASE("play_recording hands one finished recording to the player and delete_recording removes it for good", "[mcp-boxtools]")
+{
+	InstalledDependencies deps;
+	deps.channels.mode = NeutrinoModes::mode_tv;
+	RecordDir disk;
+	REQUIRE(!disk.dir.empty());
+	disk.recording("r0", "Tatort");
+	FakeSettingsSource settings;
+	settings.strings["network_nfs_recordingdir"] = disk.dir;
+	InstalledSettingsSource in_settings(&settings);
+	mcp::ToolSource &tools = shipped();
+
+	const coreapi::Result<std::string> listed = tools.call(at(AuthLevel::Read), "list_archive", "{}");
+	REQUIRE(listed.ok());
+	::Json::Value page;
+	::Json::Reader reader;
+	REQUIRE(reader.parse(listed.value(), page));
+	const std::string id = page["items"][0]["id"].asString();
+	REQUIRE(id.size() == 16);
+	const std::string by_id = "{\"id\":\"" + id + "\"}";
+
+	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "play_recording", by_id)) == kAccepted);
+	REQUIRE(deps.commands.posted.size() == 1);
+	REQUIRE(deps.commands.posted[0].first == NeutrinoMessages::EVT_PLAY_RECORDING);
+	const std::string asked = coreapi::archive::playAsked((const char *) deps.commands.posted[0].second).path;
+	delete[] (unsigned char *) deps.commands.posted[0].second;
+	REQUIRE(asked == disk.dir + "/r0.ts");
+	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "play_recording", "{\"id\":\"0000000000000000\"}")) ==
+	        "refused no-such-recording");
+	REQUIRE(deps.commands.posted.size() == 1);
+	// The time shift played back is named to playing and to nothing else.
+	REQUIRE(tools.hint("play_recording", coreapi::ErrorCode::RecordingPlaying).find("timeshift_stop") !=
+	        std::string::npos);
+	REQUIRE(tools.hint("delete_recording", coreapi::ErrorCode::RecordingPlaying).empty());
+
+	// Still being written: refused, with a hint that does not move a timer.
+	deps.recordings.add(3, kErste, disk.dir + "/r0.ts");
+	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "delete_recording", by_id)) == "refused recording-running");
+	REQUIRE(tools.hint("delete_recording", coreapi::ErrorCode::RecordingRunning).find("stop_recording") !=
+	        std::string::npos);
+	REQUIRE(access((disk.dir + "/r0.ts").c_str(), F_OK) == 0);
+	deps.recordings.recordings.clear();
+
+	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "delete_recording", by_id)) == kDone);
+	REQUIRE(access((disk.dir + "/r0.ts").c_str(), F_OK) != 0);
+	REQUIRE(access((disk.dir + "/r0.xml").c_str(), F_OK) != 0);
+	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "delete_recording", by_id)) == "refused no-such-recording");
+}
+
+TEST_CASE("the bouquet tools make, fill, rename, move, hide, lock and delete one bouquet and leave the others", "[mcp-boxtools]")
+{
+	InstalledDependencies deps;
+	twoBouquets(deps.channels);
+	mcp::ToolSource &tools = shipped();
+	const AuthLevel w = AuthLevel::Write;
+
+	REQUIRE(outcome(tools.call(at(w), "create_bouquet", "{\"name\":\"Sport\"}")) == kDone);
+	REQUIRE(deps.channels.bouquets.size() == 3);
+	REQUIRE(deps.channels.bouquets[2].name == "Sport");
+	REQUIRE(outcome(tools.call(at(w), "create_bouquet", "{\"name\":\"Erstes\"}")) == "refused name-taken");
+
+	REQUIRE(outcome(tools.call(at(w), "set_bouquet_channels",
+		"{\"bouquet\":\"Sport\",\"mode\":\"tv\",\"channels\":[\"10001aaaa0002\",\"10001aaaa0001\"]}")) == kDone);
+	REQUIRE(deps.channels.bouquet_members[3].size() == 2);
+	REQUIRE(deps.channels.bouquet_members[3][0].id == kZdf);
+	REQUIRE(deps.channels.bouquet_members[3][1].id == kErste);
+
+	REQUIRE(outcome(tools.call(at(w), "rename_bouquet", "{\"bouquet\":\"Sport\",\"name\":\"Fussball\"}")) == kDone);
+	REQUIRE(deps.channels.bouquets[2].name == "Fussball");
+	REQUIRE(outcome(tools.call(at(w), "move_bouquet", "{\"bouquet\":\"Fussball\",\"direction\":\"up\"}")) == kDone);
+	REQUIRE(deps.channels.bouquets[1].name == "Fussball");
+	REQUIRE(deps.channels.bouquets[2].name == "Zweites");
+	REQUIRE(outcome(tools.call(at(w), "hide_bouquet", "{\"bouquet\":\"Fussball\",\"on\":true}")) == kDone);
+	REQUIRE(outcome(tools.call(at(w), "lock_bouquet", "{\"bouquet\":\"Fussball\",\"on\":true}")) == kDone);
+	REQUIRE(deps.channels.bouquets[1].hidden);
+	REQUIRE(deps.channels.bouquets[1].locked);
+	REQUIRE_FALSE(deps.channels.bouquets[0].hidden);
+	REQUIRE_FALSE(deps.channels.bouquets[0].locked);
+	REQUIRE_FALSE(deps.channels.bouquets[2].hidden);
+	REQUIRE_FALSE(deps.channels.bouquets[2].locked);
+
+	// The lock is the user's: no tool lifts it, fills the locked bouquet or deletes it.
+	REQUIRE(outcome(tools.call(at(w), "lock_bouquet", "{\"bouquet\":\"Fussball\",\"on\":false}")) ==
+	        "refused unlock-not-offered");
+	REQUIRE(outcome(tools.call(at(w), "set_bouquet_channels",
+		"{\"bouquet\":\"Fussball\",\"mode\":\"tv\",\"channels\":[]}")) == "refused bouquet-locked");
+	REQUIRE(outcome(tools.call(at(w), "delete_bouquet", "{\"bouquet\":\"Fussball\"}")) == "refused bouquet-locked");
+	REQUIRE(deps.channels.bouquets.size() == 3);
+	REQUIRE(coreapi::channels::setBouquetLock("Fussball", false).ok());
+
+	REQUIRE(outcome(tools.call(at(w), "delete_bouquet", "{\"bouquet\":\"Fussball\"}")) == kDone);
+	REQUIRE(deps.channels.bouquets.size() == 2);
+	REQUIRE(deps.channels.bouquets[0].name == "Erstes");
+	REQUIRE(deps.channels.bouquets[1].name == "Zweites");
+	REQUIRE(outcome(tools.call(at(w), "delete_bouquet", "{\"bouquet\":\"Fussball\"}")) == "refused no-such-bouquet");
+	REQUIRE(tools.hint("delete_bouquet", coreapi::ErrorCode::NoSuchBouquet) == "list_bouquets names the bouquets there are.");
+	REQUIRE(outcome(tools.call(at(AuthLevel::Read), "delete_bouquet", "{\"bouquet\":\"Erstes\"}")) == "refused not-permitted");
+	REQUIRE(deps.channels.bouquets.size() == 2);
+}
+
+TEST_CASE("set_bouquet_channels never takes a channel off the box", "[mcp-boxtools]")
+{
+	InstalledDependencies deps;
+	twoBouquets(deps.channels);
+	mcp::ToolSource &tools = shipped();
+
+	const std::vector<mcp::ToolDef> all = tools.list();
+	const mcp::ToolDef *def = NULL;
+	for (size_t i = 0; i < all.size(); ++i)
+		def = all[i].name == "set_bouquet_channels" ? &all[i] : def;
+	REQUIRE(def != NULL);
+	REQUIRE(def->input.find("\"channels\"") != std::string::npos);
+	REQUIRE(def->input.find("remove_from_box") == std::string::npos);
+	REQUIRE(def->description.find("remove_from_box") == std::string::npos);
+
+	// Sent anyway, it is refused before anything is read or written.
+	static const char *const kWith[] = {
+		"{\"bouquet\":\"Erstes\",\"mode\":\"tv\",\"channels\":[\"10001aaaa0001\"],\"remove_from_box\":true}",
+		"{\"bouquet\":\"Erstes\",\"mode\":\"tv\",\"channels\":[],\"remove_from_box\":true}",
+	};
+	for (size_t i = 0; i < sizeof(kWith) / sizeof(kWith[0]); ++i)
+	{
+		INFO(kWith[i]);
+		REQUIRE(outcome(tools.call(at(AuthLevel::System), "set_bouquet_channels", kWith[i])) ==
+		        "refused no-such-parameter");
+	}
+	REQUIRE(deps.channels.bouquet_members[1].size() == 2);
+	REQUIRE(deps.channels.saves == 0u);
+
+	// Without it, a list that would leave ZDF in no bouquet is refused, with a hint the model can follow.
+	const char kErsteOnly[] = "{\"bouquet\":\"Erstes\",\"mode\":\"tv\",\"channels\":[\"10001aaaa0001\"]}";
+	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "set_bouquet_channels", kErsteOnly)) ==
+	        "refused channel-would-be-removed");
+	REQUIRE(tools.hint("set_bouquet_channels", coreapi::ErrorCode::ChannelWouldBeRemoved)
+		.find("never takes a channel off the box") != std::string::npos);
+	REQUIRE(deps.channels.bouquet_members[1].size() == 2);
+	REQUIRE(deps.channels.saves == 0u);
+
+	// Through /mcp as a client meets it: the argument is not offered, and the refusal says what to do.
+	{
+		mcpfake::BoxWired box(AuthLevel::Write, mcp::GroupBouquets);
+		const ::Json::Value tool = mcpfake::listedTool(mcpfake::listedTools(), "set_bouquet_channels");
+		REQUIRE(tool["inputSchema"]["properties"].isMember("channels"));
+		REQUIRE_FALSE(tool["inputSchema"]["properties"].isMember("remove_from_box"));
+		const mcp::JsonValue sent = mcpfake::calledTool("set_bouquet_channels", kWith[0]);
+		REQUIRE(sent["result"]["isError"].asBool());
+		REQUIRE(sent["result"]["content"][0]["text"].asString().find("no-such-parameter") != std::string::npos);
+		const mcp::JsonValue alone = mcpfake::calledTool("set_bouquet_channels", kErsteOnly);
+		REQUIRE(alone["result"]["isError"].asBool());
+		const std::string text = alone["result"]["content"][0]["text"].asString();
+		INFO(text);
+		REQUIRE(text.find("channel-would-be-removed") != std::string::npos);
+		REQUIRE(text.find("\nHint: This tool never takes a channel off the box") != std::string::npos);
+	}
+	REQUIRE(deps.channels.bouquet_members[1].size() == 2);
+	REQUIRE(deps.channels.saves == 0u);
+
+	// Once another bouquet holds ZDF, the same list goes through.
+	coreapi::ChannelInfo zdf;
+	zdf.id = kZdf;
+	zdf.kind = coreapi::ServiceKind::Tv;
+	deps.channels.bouquet_members[2].push_back(zdf);
+	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "set_bouquet_channels", kErsteOnly)) == kDone);
+	REQUIRE(deps.channels.bouquet_members[1].size() == 1);
+	REQUIRE(deps.channels.bouquet_members[1][0].id == kErste);
+}
+
+TEST_CASE("/mcp offers set_standby to a system token only and tells a write token to step up", "[mcp-boxtools]")
+{
+	InstalledDependencies deps;
+	{
+		mcpfake::BoxWired box(AuthLevel::Write, mcp::GroupControl);
+		REQUIRE(mcpfake::listedTool(mcpfake::listedTools(), "set_standby").isNull());
+		const Response r = mcpfake::roundTrip(mcpfake::modernHead("tools/call", "set_standby"),
+			mcpfake::modernBody("1", "tools/call", "\"name\":\"set_standby\",\"arguments\":{\"on\":true}"));
+		REQUIRE(r.code == 403);
+		REQUIRE(mcpfake::headerOf(r, "WWW-Authenticate").find("insufficient_scope") != std::string::npos);
+	}
+	REQUIRE(deps.events.sent.empty());
+
+	mcpfake::BoxWired box(AuthLevel::System, mcp::GroupControl);
+	REQUIRE_FALSE(mcpfake::listedTool(mcpfake::listedTools(), "set_standby").isNull());
+	const mcp::JsonValue doc = mcpfake::calledTool("set_standby", "{\"on\":true}");
+	INFO(doc.toStyledString());
+	REQUIRE_FALSE(doc["result"]["isError"].asBool());
+	REQUIRE(doc["result"]["structuredContent"]["status"].asString() == "accepted");
+	REQUIRE(deps.events.sent.size() == 1);
+	REQUIRE(deps.events.sent[0].id == (unsigned) NeutrinoMessages::STANDBY_ON);
+}
+
+TEST_CASE("delete_recording without removals is refused as a group not enabled and the recording stays", "[mcp-boxtools]")
+{
+	InstalledDependencies deps;
+	RecordDir disk;
+	REQUIRE(!disk.dir.empty());
+	disk.recording("r0", "Tatort");
+	FakeSettingsSource settings;
+	settings.strings["network_nfs_recordingdir"] = disk.dir;
+	InstalledSettingsSource in_settings(&settings);
+	std::string id;
+	{
+		mcpfake::BoxWired box(AuthLevel::Write, mcp::kAllGroups & ~mcp::GroupRemovals);
+		const mcp::JsonValue listed = mcpfake::calledTool("list_archive", "{}");
+		REQUIRE_FALSE(listed["result"]["isError"].asBool());
+		id = listed["result"]["structuredContent"]["items"][0]["id"].asString();
+		REQUIRE(id.size() == 16);
+		REQUIRE(mcpfake::listedTool(mcpfake::listedTools(), "delete_recording").isNull());
+		const mcp::JsonValue doc = mcpfake::calledTool("delete_recording", "{\"id\":\"" + id + "\"}");
+		REQUIRE(doc["result"]["isError"].asBool());
+		const std::string text = doc["result"]["content"][0]["text"].asString();
+		INFO(text);
+		REQUIRE(text.find("group-not-enabled") != std::string::npos);
+		REQUIRE(text.find("removals") != std::string::npos);
+	}
+	REQUIRE(access((disk.dir + "/r0.ts").c_str(), F_OK) == 0);
+
+	// The group is all that was missing.
+	mcpfake::BoxWired box(AuthLevel::Write, mcp::GroupRemovals);
+	const mcp::JsonValue doc = mcpfake::calledTool("delete_recording", "{\"id\":\"" + id + "\"}");
+	INFO(doc.toStyledString());
+	REQUIRE_FALSE(doc["result"]["isError"].asBool());
+	REQUIRE(access((disk.dir + "/r0.ts").c_str(), F_OK) != 0);
+}
+
+TEST_CASE("/mcp offers each control, recording and bouquet tool only at its level and with its group", "[mcp-boxtools]")
+{
+	struct Want { const char *name; AuthLevel level; unsigned group; };
+	const Want want[] = {
+		{ "set_volume", AuthLevel::Write, mcp::GroupControl },
+		{ "set_mute", AuthLevel::Write, mcp::GroupControl },
+		{ "set_mode", AuthLevel::Write, mcp::GroupControl },
+		{ "set_standby", AuthLevel::System, mcp::GroupControl },
+		{ "play_recording", AuthLevel::Write, mcp::GroupRecordings },
+		{ "timeshift_start", AuthLevel::Write, mcp::GroupRecordings },
+		{ "create_bouquet", AuthLevel::Write, mcp::GroupBouquets },
+		{ "set_bouquet_channels", AuthLevel::Write, mcp::GroupBouquets },
+		{ "rename_bouquet", AuthLevel::Write, mcp::GroupBouquets },
+		{ "move_bouquet", AuthLevel::Write, mcp::GroupBouquets },
+		{ "hide_bouquet", AuthLevel::Write, mcp::GroupBouquets },
+		{ "lock_bouquet", AuthLevel::Write, mcp::GroupBouquets },
+		{ "stop_recording", AuthLevel::Write, mcp::GroupRemovals },
+		{ "delete_recording", AuthLevel::Write, mcp::GroupRemovals },
+		{ "timeshift_stop", AuthLevel::Write, mcp::GroupRemovals },
+		{ "delete_bouquet", AuthLevel::Write, mcp::GroupRemovals },
+	};
+	for (size_t w = 0; w < sizeof(want) / sizeof(want[0]); ++w)
+	{
+		INFO(want[w].name);
+		REQUIRE(mcp::groupOfTool(want[w].name) == want[w].group);
+		{
+			mcpfake::BoxWired box(want[w].level, want[w].group);
+			const ::Json::Value tool = mcpfake::listedTool(mcpfake::listedTools(), want[w].name);
+			REQUIRE_FALSE(tool.isNull());
+			REQUIRE_FALSE(tool["annotations"]["readOnlyHint"].asBool());
+			const bool destructive = want[w].group == mcp::GroupRemovals || want[w].level == AuthLevel::System;
+			REQUIRE(tool["annotations"]["destructiveHint"].asBool() == destructive);
+			// Every tool here answers what became of the request, never a guide text.
+			REQUIRE(tool["description"].asString().find(HTTPD_TOOL_GUIDE_TEXTS) == std::string::npos);
+		}
+		{
+			const AuthLevel below = want[w].level == AuthLevel::System ? AuthLevel::Write : AuthLevel::Read;
+			mcpfake::BoxWired box(below, mcp::kAllGroups);
+			REQUIRE(mcpfake::listedTool(mcpfake::listedTools(), want[w].name).isNull());
+		}
+		{
+			mcpfake::BoxWired box(AuthLevel::System, mcp::kAllGroups & ~want[w].group);
+			REQUIRE(mcpfake::listedTool(mcpfake::listedTools(), want[w].name).isNull());
+		}
+	}
 }

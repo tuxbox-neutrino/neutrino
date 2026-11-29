@@ -19,6 +19,7 @@
 
 #include "toolcaller.h"
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -73,6 +74,11 @@ TEST_CASE("a tool name finds its one group", "[groups]")
 	REQUIRE(mcp::groupOfTool("screenshot") == mcp::GroupControl);
 	REQUIRE(mcp::groupOfTool("list_bouquets") == mcp::GroupBouquets);
 	REQUIRE(mcp::groupOfTool("read_settings") == mcp::GroupStatus);
+	REQUIRE(mcp::groupOfTool("set_standby") == mcp::GroupControl);
+	REQUIRE(mcp::groupOfTool("play_recording") == mcp::GroupRecordings);
+	REQUIRE(mcp::groupOfTool("lock_bouquet") == mcp::GroupBouquets);
+	REQUIRE(mcp::groupOfTool("delete_bouquet") == mcp::GroupRemovals);
+	REQUIRE(mcp::groupOfTool("timeshift_stop") == mcp::GroupRemovals);
 	REQUIRE(mcp::groupOfTool("remote_key") == 0u);
 	REQUIRE(mcp::groupByKey("bouquets")->bit == mcp::GroupBouquets);
 	REQUIRE(mcp::groupByKey("removals")->bit == mcp::GroupRemovals);
@@ -261,15 +267,20 @@ TEST_CASE("removals holds every tool below the system level that destroys, and i
 {
 	setRoutesForTest(NULL);
 	const std::vector<mcp::ToolDef> all = mcp::boxTools().list();
-	size_t removals = 0;
+	std::set<std::string> removals;
 	for (size_t i = 0; i < all.size(); ++i)
 	{
 		INFO(all[i].name);
 		const bool removes = all[i].destructive && all[i].level != AuthLevel::System;
 		REQUIRE((all[i].group == mcp::GroupRemovals) == removes);
-		removals += removes ? 1 : 0;
+		if (removes)
+			removals.insert(all[i].name);
 	}
-	REQUIRE(removals >= 1);
+	// What ends a recording or the time shift, and what deletes a timer, a recording or a bouquet.
+	static const char *const kRemovals[] = {
+		"remove_timer", "stop_recording", "delete_recording", "timeshift_stop", "delete_bouquet",
+	};
+	REQUIRE(removals == std::set<std::string>(kRemovals, kRemovals + sizeof(kRemovals) / sizeof(kRemovals[0])));
 	REQUIRE((mcp::kDefaultGroups & mcp::GroupRemovals) == 0u);
 }
 

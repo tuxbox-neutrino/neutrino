@@ -723,9 +723,11 @@ const ToolFlag kOsdTools[] = {
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/osd/volume", "get_volume",
 		"How loud the box is, in percent, and whether the sound is off."),
 	HTTPD_TOOL_AS(Method::Put, "/api/v1/osd/volume", "set_volume",
-		"Sets the volume, in percent."),
+		"Sets the volume, in percent; above 0 it also turns the sound back on. Accepted means queued: "
+		"get_volume reads the level the box has then."),
 	HTTPD_TOOL_AS(Method::Put, "/api/v1/osd/mute", "set_mute",
-		"Turns the sound off (on true) or back on (on false)."),
+		"Turns the sound off (on true) or back on (on false), at the volume it had. Accepted means queued: "
+		"get_volume reads it back."),
 	HTTPD_TOOL_AS(Method::Post, "/api/v1/osd/message", "show_message",
 		"Shows a message on the television: kind hint goes away by itself, box waits to be dismissed. "
 		"The heading names this connection. One at a time: while a message is on the screen, the next is "

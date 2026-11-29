@@ -66,6 +66,9 @@ const Hint kHints[] = {
 	{ coreapi::ErrorCode::UnlockNotOffered,
 	  "Lifting a parental lock stays with the user, at the box or in the Web-UI's bouquet editor. Do not "
 	  "retry." },
+	{ coreapi::ErrorCode::ChannelWouldBeRemoved,
+	  "This tool never takes a channel off the box: keep the channels the refusal names in the list, or put "
+	  "them in another user bouquet first." },
 	{ coreapi::ErrorCode::EmptyWindow, "Make to later than from." },
 	{ coreapi::ErrorCode::NotPermitted,
 	  "This needs a scope the token was not given. Tell the user: the owner makes a token with that scope "
@@ -95,15 +98,31 @@ bool isArchiveRoute(const Endpoint &ep)
 	return ep.path != NULL && std::strncmp(ep.path, kArchivePrefix, sizeof(kArchivePrefix) - 1) == 0;
 }
 
+bool isTimeshiftRoute(const Endpoint &ep)
+{
+	return ep.path != NULL && std::strcmp(ep.path, "/api/v1/recordings/timeshift") == 0;
+}
+
 } // namespace
 
 const char *retryHint(coreapi::ErrorCode code, const Endpoint &ep)
 {
 	if (code == coreapi::ErrorCode::BoxInStandby)
-		return takes(ep, "wake") ? "Retry with wake true."
-		                         : "Wake the box with switch_channel and wake true.";
+		return takes(ep, "wake")
+			? "If the user wants the box woken, retry with wake true; ask first unless the request already "
+			  "says so."
+			: "If the user wants the box woken, switch_channel with wake true does it; ask first unless the "
+			  "request already says so.";
 	if (code == coreapi::ErrorCode::PlaybackRunning)
-		return takes(ep, "stop_playback") ? "Retry with stop_playback true." : NULL;
+		return takes(ep, "stop_playback")
+			? "If the user wants the playback ended, retry with stop_playback true; ask first unless the "
+			  "request already says so."
+			: "If the user wants the playback ended, switch_channel with stop_playback true ends it and tunes "
+			  "the channel it names; ask first unless the request already says so.";
+	// A shift needs a channel on the screen, which neither standby nor a playback is.
+	if (code == coreapi::ErrorCode::NoRunningChannel && isTimeshiftRoute(ep))
+		return "If the user wants a channel shown instead, switch_channel tunes one; ask first unless the "
+		       "request already says so.";
 	// The archive and a running recording are looked up through different tools.
 	if (code == coreapi::ErrorCode::NoSuchRecording)
 		return isArchiveRoute(ep) ? "list_archive shows the finished recordings and their ids."
@@ -112,6 +131,16 @@ const char *retryHint(coreapi::ErrorCode code, const Endpoint &ep)
 	if (code == coreapi::ErrorCode::ChannelWouldBeRemoved && ep.method == Delete)
 		return "Put the channels the refusal names in another user bouquet first, or ask the user to delete "
 		       "the bouquet in the Web-UI's bouquet editor, which asks before it deletes.";
+	// Deleting waits for a recording still being written to end; moving a timer keeps its start.
+	if (code == coreapi::ErrorCode::RecordingRunning && isArchiveRoute(ep))
+		return "Wait until it has ended; if the user wants it ended now, stop_recording does it, asking first "
+		       "unless the request already says so.";
+	// The archive's play route is refused while the box plays back its time shift.
+	if (code == coreapi::ErrorCode::RecordingPlaying)
+		return isArchiveRoute(ep) && takes(ep, "stop_playback")
+			? "The box plays back its time shift; if the user wants it ended, timeshift_stop does it, asking "
+			  "first unless the request already says so. Neither stop_playback nor wake helps."
+			: NULL;
 	// A route's own not-permitted is about what was asked, and its words say what to do.
 	if (code == coreapi::ErrorCode::NotPermitted && declares(ep, code))
 		return NULL;

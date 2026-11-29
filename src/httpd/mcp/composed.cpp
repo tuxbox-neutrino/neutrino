@@ -1033,7 +1033,8 @@ const Endpoint kComposedEndpoints[] = {
 	  "removes one record, zap or reminder timer by its id",
 	  "Removes one timer by the id list_timers gives it, if it is a record, zap or reminder timer; "
 	  "a timer of any other kind is refused with not-permitted and stays. Removing the timer of a "
-	  "recording that is running stops that recording. Ask the user before you remove such a timer. "
+	  "recording that is running stops that recording. Ask the user before you remove such a timer, "
+	  "unless the request asks for exactly this. "
 	  "A repeating timer is removed with all its future runs. " HTTPD_TOOL_GUIDE_TEXTS,
 	  HTTPD_PARAMS(kRemoveTimerParams), &kRemoveTimerSchema, &removeTimer, false,
 	  Answers200, HTTPD_REFUSALS(kRemoveTimerRefusals) },
@@ -1045,7 +1046,7 @@ const Endpoint kComposedEndpoints[] = {
 	  "Moving a timer to another channel makes it anew and answers its new id with replaced true; a "
 	  "recording that is running keeps its channel. Times are seconds since the epoch. Ask the user "
 	  "before you move a timer to another channel, which removes it and makes a new one, or change the "
-	  "end of a recording that is running.",
+	  "end of a recording that is running, unless the request asks for exactly that.",
 	  HTTPD_PARAMS(kChangeTimerParams), &kChangeTimerSchema, &changeTimer, false,
 	  Answers200, HTTPD_REFUSALS_AND_BODY(kChangeTimerRefusals, "{\"start\":2000000600,\"pad_after\":10}") },
 	{ Method::Get, "/mcp/tools/screenshot", AuthLevel::Read,
