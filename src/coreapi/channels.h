@@ -247,6 +247,9 @@ extern const char *zapit_dir;
 // Whether the lock putChannelFile shares with the saves of the lists is held
 // right now, for a case that checks what holds it.
 bool filesLockTaken();
+// Whether the lock every bouquet change runs under is held right now, asked from a
+// thread other than the one that changes.
+bool bouquetsLockTaken();
 } // namespace internal
 
 } // namespace channels

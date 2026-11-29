@@ -293,6 +293,20 @@ OpenThreads::Mutex &filesLock()
 	return lock;
 }
 
+/* Held around every bouquet change this layer makes, from the check that resolves the
+   name and asks the bouquets through the write and its reading back. Two changes at
+   once could each pass a check the other then makes untrue: two lists that each leave
+   out a channel the other bouquet still holds take it off the box between them. A
+   reading of the channel lists and an uploaded list put in place hold it as well: they
+   change the bouquets under such a check as much as a write does. Taken before the lock
+   of the channel files, which the write takes inside it, and never the other way round;
+   never held by the box's own threads. */
+OpenThreads::Mutex &bouquetsLock()
+{
+	static OpenThreads::Mutex lock;
+	return lock;
+}
+
 } // namespace
 
 Result<std::string> logo(ChannelId id)
@@ -377,6 +391,7 @@ Result<void> reloadChannels(bool hard)
 	/* The services are written out for the soft reading and not for the hard
 	   one, which is the whole of what the two are: writing them out first is
 	   what makes what the box holds win over what is on the disc. */
+	OpenThreads::ScopedLock<OpenThreads::Mutex> changing(bouquetsLock());
 	OpenThreads::ScopedLock<OpenThreads::Mutex> files(filesLock());
 	Status s = channelSource().reloadChannels(!hard, hard ? kHardReload : kSoftReload);
 	/* The channel stack was not there to be asked, which is the one way this
@@ -800,6 +815,7 @@ std::string removalDetail(const ChannelIdList &alone)
 
 Result<void> addBouquet(const std::string &name)
 {
+	OpenThreads::ScopedLock<OpenThreads::Mutex> changing(bouquetsLock());
 	uint32_t taken = 0;
 	Status s = channelSource().bouquetByName(name, taken);
 	if (s == Status::Ok || s == Status::Conflict)
@@ -817,6 +833,7 @@ Result<void> addBouquet(const std::string &name)
 
 Result<void> renameBouquet(const std::string &from, const std::string &to)
 {
+	OpenThreads::ScopedLock<OpenThreads::Mutex> changing(bouquetsLock());
 	Result<uint32_t> at = position(from);
 	if (!at.ok())
 		return fail(at.error());
@@ -849,6 +866,7 @@ Result<void> renameBouquet(const std::string &from, const std::string &to)
 
 Result<void> moveBouquet(const std::string &name, Direction d)
 {
+	OpenThreads::ScopedLock<OpenThreads::Mutex> changing(bouquetsLock());
 	Result<uint32_t> at = position(name);
 	if (!at.ok())
 		return fail(at.error());
@@ -876,6 +894,7 @@ Result<void> moveBouquet(const std::string &name, Direction d)
 
 Result<void> deleteBouquet(const std::string &name)
 {
+	OpenThreads::ScopedLock<OpenThreads::Mutex> changing(bouquetsLock());
 	Result<uint32_t> at = position(name);
 	if (!at.ok())
 		return fail(at.error());
@@ -888,6 +907,7 @@ Result<void> deleteBouquet(const std::string &name)
 
 Result<void> setBouquetHidden(const std::string &name, bool hidden)
 {
+	OpenThreads::ScopedLock<OpenThreads::Mutex> changing(bouquetsLock());
 	Result<uint32_t> at = position(name);
 	if (!at.ok())
 		return fail(at.error());
@@ -900,6 +920,7 @@ Result<void> setBouquetHidden(const std::string &name, bool hidden)
 
 Result<void> setBouquetLock(const std::string &name, bool locked)
 {
+	OpenThreads::ScopedLock<OpenThreads::Mutex> changing(bouquetsLock());
 	Result<uint32_t> at = position(name);
 	if (!at.ok())
 		return fail(at.error());
@@ -913,6 +934,7 @@ Result<void> setBouquetLock(const std::string &name, bool locked)
 Result<void> setBouquetChannels(const std::string &name, const ChannelIdList &asked, Mode kind,
                                 bool remove_from_box)
 {
+	OpenThreads::ScopedLock<OpenThreads::Mutex> changing(bouquetsLock());
 	Result<uint32_t> at = position(name);
 	if (!at.ok())
 		return fail(at.error());
@@ -1005,6 +1027,14 @@ bool filesLockTaken()
 	if (filesLock().trylock() != 0)
 		return true;
 	filesLock().unlock();
+	return false;
+}
+
+bool bouquetsLockTaken()
+{
+	if (bouquetsLock().trylock() != 0)
+		return true;
+	bouquetsLock().unlock();
 	return false;
 }
 
@@ -1265,6 +1295,7 @@ Result<void> putChannelFile(ChannelFile which, const std::string &upload)
 		return fail(Status::InvalidArgument, ErrorCode::ChannelFileRefused, why);
 	}
 
+	OpenThreads::ScopedLock<OpenThreads::Mutex> changing(bouquetsLock());
 	OpenThreads::ScopedLock<OpenThreads::Mutex> files(filesLock());
 	/* The box through with every command before this one first: it answers a
 	   save before it is done writing, and a save whose own wait went unanswered

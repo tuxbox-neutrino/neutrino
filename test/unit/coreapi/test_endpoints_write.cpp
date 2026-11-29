@@ -8664,6 +8664,106 @@ TEST_CASE("a bouquet write holds the channel files until the box is through with
 namespace
 {
 
+// Asked from a thread of its own, the change running on the case's.
+bool bouquetsLockHeld()
+{
+	bool taken = false;
+	std::thread asker([&taken]() { taken = coreapi::channels::internal::bouquetsLockTaken(); });
+	asker.join();
+	return taken;
+}
+
+unsigned membersRead = 0;
+unsigned membersReadHeld = 0;
+bool bouquetsHeldAtAwait = false;
+bool bouquetsHeldAtReload = false;
+
+void noteBouquetsAtRead()
+{
+	++membersRead;
+	membersReadHeld += bouquetsLockHeld() ? 1 : 0;
+}
+
+void noteBouquetsAtAwait()
+{
+	bouquetsHeldAtAwait = bouquetsLockHeld();
+}
+
+void noteBouquetsAtReload()
+{
+	bouquetsHeldAtReload = bouquetsLockHeld();
+}
+
+} // namespace
+
+TEST_CASE("a bouquet's channels are checked and written under one lock", "[write]")
+{
+	ShippedRoutes shipped;
+	BoxFixture box;
+	giveBouquets(box.channels);
+	box.channels.bouquet_members[1].push_back(box.channels.channels[0]);
+	box.channels.bouquet_members[2].push_back(box.channels.channels[0]);
+	REQUIRE_FALSE(bouquetsLockHeld());
+
+	/* Leaving the channel out of Erstes is allowed, Zweites holding it: the check reads
+	   both bouquets, and a change between that reading and the write could take the
+	   channel out of Zweites as well. Every reading and the wait after the save run with
+	   the lock held. */
+	membersRead = 0;
+	membersReadHeld = 0;
+	bouquetsHeldAtAwait = false;
+	box.channels.on_members = &noteBouquetsAtRead;
+	box.channels.on_await = &noteBouquetsAtAwait;
+	const Reply emptied = authedPut("/api/v1/bouquets/Erstes/channels?mode=tv", "[]");
+	box.channels.on_members = NULL;
+	box.channels.on_await = NULL;
+	REQUIRE(emptied.code == 204);
+	REQUIRE(membersRead >= 2);
+	REQUIRE(membersReadHeld == membersRead);
+	REQUIRE(bouquetsHeldAtAwait);
+	REQUIRE_FALSE(bouquetsLockHeld());
+
+	// A delete holds it through its write as well, and gives it back.
+	bouquetsHeldAtAwait = false;
+	box.channels.on_await = &noteBouquetsAtAwait;
+	const Reply gone = authedDelete("/api/v1/bouquets/Zweites");
+	box.channels.on_await = NULL;
+	REQUIRE(gone.code == 204);
+	REQUIRE(bouquetsHeldAtAwait);
+	REQUIRE_FALSE(bouquetsLockHeld());
+}
+
+TEST_CASE("a reading of the channel lists and an uploaded list hold the bouquet lock", "[write][channelfiles]")
+{
+	/* Both change the bouquets under the check of a change as much as its write does:
+	   the box reads its lists again, and an upload puts a bouquet file in place before
+	   that. Each holds the lock from before the files lock until the reading is done. */
+	ShippedRoutes shipped;
+	BoxFixture box;
+	ChannelFileFixture c;
+	REQUIRE_FALSE(bouquetsLockHeld());
+
+	bouquetsHeldAtReload = false;
+	box.channels.on_reload = &noteBouquetsAtReload;
+	REQUIRE(authedPost("/api/v1/channels/reload", "").code == 202);
+	REQUIRE(bouquetsHeldAtReload);
+	REQUIRE_FALSE(bouquetsLockHeld());
+
+	bouquetsHeldAtReload = false;
+	bouquetsHeldAtAwait = false;
+	box.channels.on_await = &noteBouquetsAtAwait;
+	c.write(c.uploads + "/up.xml", kBouquetsUp);
+	REQUIRE(putFile("ubouquets", "up.xml").code == 204);
+	box.channels.on_await = NULL;
+	box.channels.on_reload = NULL;
+	REQUIRE(bouquetsHeldAtAwait);
+	REQUIRE(bouquetsHeldAtReload);
+	REQUIRE_FALSE(bouquetsLockHeld());
+}
+
+namespace
+{
+
 // The question the server asks installed for a case, and taken back after it.
 struct PasswordOwedInstalled
 {

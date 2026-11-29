@@ -149,6 +149,8 @@ struct FakeChannelSource : public coreapi::ChannelSource
 		  reloads_at_await(0),
 		  await_status(coreapi::Status::Ok),
 		  on_await(NULL),
+		  on_members(NULL),
+		  on_reload(NULL),
 		  writes_dropped(false),
 		  rename_cuts_name(false),
 		  rename_lands_beside(false),
@@ -248,6 +250,8 @@ struct FakeChannelSource : public coreapi::ChannelSource
 	{
 		if (bouquets_status != coreapi::Status::Ok)
 			return bouquets_status;
+		if (on_members != NULL)
+			on_members();
 		std::map<uint32_t, coreapi::Status>::const_iterator failing = member_status.find(id);
 		if (failing != member_status.end())
 			return failing->second;
@@ -343,6 +347,8 @@ struct FakeChannelSource : public coreapi::ChannelSource
 
 	coreapi::Status reloadChannels(bool save_services, const std::string &reason)
 	{
+		if (on_reload != NULL)
+			on_reload();
 		if (save_services)
 			services_saved++;
 		reinits++;
@@ -376,6 +382,10 @@ struct FakeChannelSource : public coreapi::ChannelSource
 	coreapi::Status await_status;
 	// Called at the wait, for a case that looks at what is held by then.
 	void (*on_await)();
+	// Called at every read of a bouquet's members, for the same.
+	void (*on_members)();
+	// Called at every reading of the channel lists, for the same.
+	void (*on_reload)();
 
 	/* The box takes the change and makes none of it. Every write answers ok
 	   and the list stands still, which is what a command written to a socket
