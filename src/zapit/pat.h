@@ -24,7 +24,7 @@
 #define __zapit_pat_h__
 
 #include "channel.h"
-#include <hardware/dmx.h>
+#include <dmx_hal.h>
 
 #define PAT_SECTION_SIZE 1024
 

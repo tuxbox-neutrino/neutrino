@@ -11,7 +11,7 @@
 #include <zlib.h>
 #endif
 
-#include <hardware/dmx.h>
+#include <dmx_hal.h>
 #include <system/set_threadname.h>
 
 tuxtxt_cache_struct tuxtxt_cache;

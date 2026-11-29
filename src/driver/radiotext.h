@@ -45,7 +45,7 @@
 #ifndef __RADIO_AUDIO_H
 #define __RADIO_AUDIO_H
 
-#include <hardware/dmx.h>
+#include <dmx_hal.h>
 #include <time.h>
 #include <atomic>
 #include <OpenThreads/Thread>

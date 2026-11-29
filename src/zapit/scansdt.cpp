@@ -29,7 +29,7 @@
 #include "types.h"
 #include "zapit.h"
 #include "scan.h"
-#include <hardware/dmx.h>
+#include <dmx_hal.h>
 
 #include <dvbsi++/descriptor_tag.h>
 #include <dvbsi++/ca_identifier_descriptor.h>

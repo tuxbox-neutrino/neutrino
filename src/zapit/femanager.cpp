@@ -44,7 +44,7 @@
 #include "fbc.h"
 #include "fesearch.h"
 #include "capmt.h"
-#include <hardware/dmx.h>
+#include <dmx_hal.h>
 #include <OpenThreads/ScopedLock>
 #include <coreapi/base/settingswrites.h>
 

@@ -38,7 +38,7 @@
 #include <driver/fontrenderer.h>
 #include <neutrino.h>
 
-#include <hardware/video.h>
+#include <video_hal.h>
 
 #include "luainstance.h"
 #include "lua_cc_header.h"

@@ -51,7 +51,7 @@
 #include <string>
 #include <vector>
 
-#include <hardware/dmx.h>
+#include <dmx_hal.h>
 #include <zapit/capmt.h>
 #include <zapit/zapit.h>
 #include <zapit/pat.h>
@@ -65,9 +65,10 @@
 #include <system/set_threadname.h>
 #include <gui/movieplayer.h>
 #include <cs_api.h>
-/* libstb-hal only; coolstream builds keep the historic block below.
+/* Not on a coolstream, whose libstb-hal has no stream input core; it keeps
+ * the historic block below.
  * Same gating as version_hal.h in gui/imageinfo.cpp. */
-#if HAVE_LIBSTB_HAL
+#if !HAVE_CST_HARDWARE
 #include <streaminput_ffmpeg.h>
 #endif
 
@@ -1071,11 +1072,11 @@ bool CStreamStream::Open()
 	printf("%s: Open input [%s]....\n", __FUNCTION__, url.c_str());
 
 	AVDictionary *options = NULL;
-#if HAVE_LIBSTB_HAL
+#if !HAVE_CST_HARDWARE
 	if (streaminput_apply_policy(url.c_str(), headers.c_str(), STREAM_PROFILE_RECORD, &options) < 0)
 		printf("%s: input policy incomplete, opening with what could be set\n", __FUNCTION__);
 #else
-	/* No libstb-hal, no shared core: the historic block, value for value. */
+	/* A coolstream has no shared core: the historic block, value for value. */
 	if (!headers.empty())
 		av_dict_set(&options, "headers", headers.c_str(), 0);
 

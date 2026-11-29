@@ -22,7 +22,7 @@
 #include "getservices.h"
 #include "scanait.h"
 #include "scan.h"
-#include <hardware/dmx.h>
+#include <dmx_hal.h>
 #include <dvbsi++/descriptor_tag.h>
 #include <dvbsi++/linkage_descriptor.h>
 #include <dvbsi++/private_data_specifier_descriptor.h>

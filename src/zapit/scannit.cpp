@@ -22,7 +22,7 @@
 #include "getservices.h"
 #include "scannit.h"
 #include "scan.h"
-#include <hardware/dmx.h>
+#include <dmx_hal.h>
 #include <dvbsi++/descriptor_tag.h>
 #include <dvbsi++/network_name_descriptor.h>
 #include <dvbsi++/linkage_descriptor.h>

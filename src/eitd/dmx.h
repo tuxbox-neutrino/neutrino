@@ -30,7 +30,7 @@
 #include <vector>
 #include <config.h>
 
-#include <hardware/dmx.h>
+#include <dmx_hal.h>
 
 #include <zapit/types.h>
 #include <set>

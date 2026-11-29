@@ -11,7 +11,7 @@
 #include "coreapi/base/deps.h"
 #include "coreapi/box/picture_internal.h"
 
-#include <hardware/video.h>
+#include <video_hal.h>
 
 extern cVideo *videoDecoder;
 

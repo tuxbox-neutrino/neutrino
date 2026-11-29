@@ -48,7 +48,7 @@
 #include <global.h>
 #include <neutrino.h>
 
-#include <hardware/video.h>
+#include <video_hal.h>
 
 extern cVideo * videoDecoder;
 

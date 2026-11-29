@@ -29,7 +29,7 @@
 #include <gui/movieplayer.h>
 #include <gui/widget/msgbox.h>
 #include <driver/framebuffer.h>
-#include <hardware/video.h>
+#include <video_hal.h>
 #include <neutrino.h>
 
 #include <scriptapi/script_video.h>

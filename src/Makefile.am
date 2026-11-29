@@ -188,9 +188,14 @@ neutrino_LDADD += \
 	$(top_builddir)/lib/libupnpclient/libupnpclient.a
 endif
 
-if BOXTYPE_CST
+# Every box links libstb-hal; on a coolstream ahead of libcoolstream, whose
+# functions its get_hwcaps() calls.
 neutrino_LDADD += \
-	$(top_builddir)/lib/hardware/coolstream/libhwcaps.a
+	-lstb-hal
+neutrino_LDFLAGS = \
+	$(STB_HAL_LIB)
+
+if BOXTYPE_CST
 if ENABLE_LIBCOOLSTREAM_STATIC
 neutrino_LDADD += -lca-sc
 neutrino_LDADD += @LIBCOOLSTREAM_STATIC_DIR@/libcoolstream.a
@@ -207,13 +212,6 @@ endif
 if BOXMODEL_CST_HD2
 neutrino_LDADD += -liconv
 endif
-endif
-
-if HAVE_LIBSTB_HAL
-neutrino_LDADD += \
-	-lstb-hal
-neutrino_LDFLAGS = \
-	$(STB_HAL_LIB)
 endif
 
 neutrino_LDADD += \

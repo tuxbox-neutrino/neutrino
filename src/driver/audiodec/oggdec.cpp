@@ -36,7 +36,7 @@
 #include <algorithm>
 #include <sstream>
 
-#include <hardware/audio.h>
+#include <audio_hal.h>
 
 #include "oggdec.h"
 

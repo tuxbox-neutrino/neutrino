@@ -68,9 +68,9 @@
 #include <gui/plugins.h>
 #include <daemonc/remotecontrol.h>
 #include <xmlinterface.h>
-#include <hardware/audio.h>
-#include <hardware/video.h>
-#include <hardware/dmx.h>
+#include <audio_hal.h>
+#include <video_hal.h>
+#include <dmx_hal.h>
 #include <cs_api.h>
 #include <pwrmngr.h>
 #include <libdvbsub/dvbsub.h>

@@ -28,7 +28,7 @@
 #include <system/debug.h>
 #include <gui/movieplayer.h>
 #include <gui/widget/msgbox.h>
-#include <hardware/video.h>
+#include <video_hal.h>
 #include <neutrino.h>
 
 #include <scriptapi/script_video.h>

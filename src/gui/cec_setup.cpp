@@ -45,7 +45,7 @@
 #include <system/debug.h>
 
 #include <cs_api.h>
-#include <hardware/video.h>
+#include <video_hal.h>
 
 extern cVideo *videoDecoder;
 

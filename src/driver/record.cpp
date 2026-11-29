@@ -75,10 +75,11 @@ extern "C" {
 #endif
 }
 
-/* The shared stream input core lives in libstb-hal, so coolstream builds
- * cannot see it -- their HWLIB_CFLAGS point at lib/hardware/coolstream
- * only. Same gating as version_hal.h in gui/imageinfo.cpp. */
-#if HAVE_LIBSTB_HAL
+/* The shared stream input core lives in libstb-hal's hardware support,
+ * which coolstream builds do not have -- their libstb-hal holds only
+ * get_hwcaps(), the rest is libcoolstream. Same gating as version_hal.h
+ * in gui/imageinfo.cpp. */
+#if !HAVE_CST_HARDWARE
 #include <streaminput_ffmpeg.h>
 #endif
 
@@ -2634,11 +2635,11 @@ bool CStreamRec::Open(CZapitChannel * channel)
 	printf("%s: Open input [%s]....\n", __FUNCTION__, url.c_str());
 
 	AVDictionary *options = NULL;
-#if HAVE_LIBSTB_HAL
+#if !HAVE_CST_HARDWARE
 	if (streaminput_apply_policy(url.c_str(), headers.c_str(), STREAM_PROFILE_RECORD, &options) < 0)
 		printf("%s: input policy incomplete, opening with what could be set\n", __FUNCTION__);
 #else
-	/* No libstb-hal, no shared core: the historic block, value for value. */
+	/* A coolstream has no shared core: the historic block, value for value. */
 	if (!headers.empty())
 		av_dict_set(&options, "headers", headers.c_str(), 0);
 

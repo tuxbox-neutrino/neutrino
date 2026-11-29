@@ -51,6 +51,22 @@ if [ "$hw" -lt 2 ] || [ "$en" -lt 10 ] || [ "$bx" -lt 10 ]; then
 	exit 1
 fi
 
+# libcoolstream's headers include each other by names libstb-hal has too
+# (cs_frontpanel.h, ...), so a compilation that defines the coolstream's
+# hardware has to find them ahead of libstb-hal's own, which every other
+# compilation finds first. Without them that arm would compile against the
+# wrong headers.
+CST_CPPFLAGS="${CST_CPPFLAGS-}"
+if grep -qx HAVE_CST_HARDWARE "$tmp/macros" && [ -z "$CST_CPPFLAGS" ]; then
+	echo "check-hardware.sh: CST_CPPFLAGS names no headers for HAVE_CST_HARDWARE" >&2
+	exit 1
+fi
+hwflags() {
+	case " $1 " in
+	*" -DHAVE_CST_HARDWARE=1 "*) echo "$CST_CPPFLAGS" ;;
+	esac
+}
+
 TABLES=`ls "$DIR"/settingstable*.cpp 2>/dev/null || true`
 tcount=`printf '%s\n' "$TABLES" | grep -c .` || tcount=0
 if [ "$tcount" -lt 1 ]; then
@@ -109,7 +125,7 @@ running=0
 while IFS='	' read -r t defs; do
 	k=$((k + 1))
 	(
-		if $CXX "$@" $defs -fsyntax-only "$t" > "$tmp/log.$k" 2>&1; then
+		if $CXX `hwflags "$defs"` "$@" $defs -fsyntax-only "$t" > "$tmp/log.$k" 2>&1; then
 			rm -f "$tmp/log.$k"
 		else
 			printf 'a declaration table does not compile under%s: %s\n' " $defs" "$t" \
@@ -150,7 +166,7 @@ fi
 # be satisfied by a table with no condition in it at all.
 own() {
 	d="$1"; f="$2"; shift 2
-	$CXX "$@" $d -E "$f" 2>/dev/null | awk -v want="$f" '
+	$CXX `hwflags "$d"` "$@" $d -E "$f" 2>/dev/null | awk -v want="$f" '
 		/^# [0-9]+ "/ {
 			g = $0
 			sub(/^# [0-9]+ "/, "", g)

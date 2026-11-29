@@ -31,7 +31,7 @@
 #include <global.h>
 #include <neutrino.h>
 #include <coreapi/osd.h>
-#include <hardware/video.h>
+#include <video_hal.h>
 #include <driver/display.h>
 #include <gui/infoclock.h>
 #include <gui/volumebar.h>

@@ -154,9 +154,9 @@ static void queueNeutrinoChannelReload(const std::function<bool()> &job);
 #include "gui/poweroff_menu.h"
 #include "gui/components/cc_item_progressbar.h"
 
-#include <hardware/audio.h>
-#include <hardware/ca.h>
-#include <hardware/video.h>
+#include <audio_hal.h>
+#include <ca_hal.h>
+#include <video_hal.h>
 #include <cs_api.h>
 #include <pwrmngr.h>
 
@@ -295,7 +295,7 @@ CNeutrinoApp::CNeutrinoApp()
 : configfile('\t')
 {
 	standby_pressed_at.tv_sec = 0;
-#if HAVE_LIBSTB_HAL
+#if !HAVE_CST_HARDWARE
 	cCA *CA = NULL;
 	if (!CA)
 	{
@@ -393,7 +393,7 @@ const lcd_setting_struct_t lcd_setting[SNeutrinoSettings::LCD_SETTING_COUNT] =
 	{"lcd_show_volume"      , DEFAULT_LCD_SHOW_VOLUME      },
 	{"lcd_autodimm"         , DEFAULT_LCD_AUTODIMM         },
 	{"lcd_deepbrightness"   , DEFAULT_VFD_STANDBYBRIGHTNESS }
-#if HAVE_LIBSTB_HAL
+#if !HAVE_CST_HARDWARE
 	,{ "lcd_epgmode"        , 0 /*DEFAULT_LCD_EPGMODE*/ }
 #endif
 };
@@ -3741,20 +3741,6 @@ TIMER_START();
 
 	CheckFastScan();
 
-	// dirty part of hw_caps - specify some details after zapit start
-	if (strcmp(g_info.hw_caps->boxname, "HD1") == 0)
-	{
-		// only SAT-HD1 has fan
-		if (!CFEManager::getInstance()->getFE(0)->hasSat())
-			g_info.hw_caps->has_fan = 0;
-	}
-	if (strcmp(g_info.hw_caps->boxname, "Neo") == 0)
-	{
-		// detecting Neo Twin by counting frontends
-		if (CFEManager::getInstance()->getFrontendCount() > 1)
-			strcpy(g_info.hw_caps->boxname, "Neo Twin");
-	}
-
 	//timer start
 	timer_wakeup = (is_wakeup() && g_settings.shutdown_timer_record_type);
 	g_settings.shutdown_timer_record_type = false;
@@ -4020,7 +4006,7 @@ TIMER_START();
 	delete hintBox;
 
 	cCA::GetInstance()->Ready(true);
-#if HAVE_LIBSTB_HAL
+#if !HAVE_CST_HARDWARE
 	cCA::GetInstance()->setCheckLiveSlot(g_settings.ci_check_live);
 #endif
 	//InitZapper();

@@ -56,7 +56,7 @@
 #include <zapit/scan.h>
 #include <zapit/zapit.h>
 #include <zapit/getservices.h>
-#include <hardware/video.h>
+#include <video_hal.h>
 
 #ifdef ENABLE_LCD4LINUX
 #include "driver/lcd4l.h"

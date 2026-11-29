@@ -37,7 +37,7 @@
 #include <sstream>
 #include <driver/audioplay.h>
 #include <linux/soundcard.h>
-#include <hardware/audio.h>
+#include <audio_hal.h>
 
 #include "wavdec.h"
 

@@ -42,7 +42,7 @@
 #include <gui/widget/hintbox.h>
 #include <gui/timeosd.h>
 #include <driver/record.h>
-#include <hardware/playback.h>
+#include <playback_hal.h>
 
 #include <stdio.h>
 

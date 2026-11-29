@@ -25,7 +25,7 @@
 #include <OpenThreads/Thread>
 #include <OpenThreads/Condition>
 
-#include <hardware/dmx.h>
+#include <dmx_hal.h>
 #include <zapit/client/zapittypes.h>
 #include <zapit/femanager.h>
 #include <set>

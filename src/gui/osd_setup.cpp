@@ -69,7 +69,7 @@
 #include <system/setting_helpers.h>
 #include "cs_api.h"
 
-#include <hardware/video.h>
+#include <video_hal.h>
 #include <string.h>
 
 #ifdef ENABLE_LCD4LINUX

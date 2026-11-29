@@ -33,8 +33,8 @@
 #include <gui/infoclock.h>
 #include <gui/keybind_setup.h>
 #include <system/debug.h>
-#include <hardware/audio.h>
-#include <hardware/video.h>
+#include <audio_hal.h>
+#include <video_hal.h>
 #include <system/settings.h>
 #include <system/helpers.h>
 #include <daemonc/remotecontrol.h>

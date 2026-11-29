@@ -13,7 +13,7 @@
 #include <eventserver.h>
 #include <connection/basicserver.h>
 #include <xmltree/xmlinterface.h>
-#include <hardware/ca.h>
+#include <ca_hal.h>
 
 #include <zapit/client/zapitclient.h>
 

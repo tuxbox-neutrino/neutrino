@@ -45,7 +45,7 @@ constexpr EnumValue kAnalogMode[] =
 #if !(HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE)
 constexpr EnumValue kHdmiDD[] =
 {
-	// src/gui/audio_setup.cpp:121 lib/hardware/coolstream/hd1/libcoolstream/audio_cs.h:41
+	// src/gui/audio_setup.cpp:121 libstb-hal's libcoolstream/hd1/audio_cs.h:41
 	option(0).label("options.off"),
 	option(1).label("audiomenu.hdmi_dd_auto"),
 	option(2).label("audiomenu.hdmi_dd_force")

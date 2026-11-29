@@ -41,8 +41,8 @@
 #include <zapit/zapit.h>
 #include <zapit/getservices.h>
 
-#include <hardware/audio.h>
-#include <hardware/video.h>
+#include <audio_hal.h>
+#include <video_hal.h>
 
 #include <system/debug.h>
 

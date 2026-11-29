@@ -61,7 +61,7 @@
 #include <system/helpers.h>
 
 #include <cs_api.h>
-#include <hardware/video.h>
+#include <video_hal.h>
 
 #include <coreapi/base/deps.h>
 

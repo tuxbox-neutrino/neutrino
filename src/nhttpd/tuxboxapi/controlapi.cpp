@@ -73,8 +73,8 @@ extern CPictureViewer *g_PicViewer;
 #include "controlapi.h"
 // the counting seam /api/v1/system/legacy-usage answers with
 #include <httpd/compat/mount.h>
-#include <hardware/video.h>
-#include <hardware/audio.h>
+#include <video_hal.h>
+#include <audio_hal.h>
 #include <zapit/femanager.h>
 
 extern cVideo * videoDecoder;
@@ -1259,12 +1259,6 @@ void CControlAPI::BoxInfoCGI(CyhookHandler *hh)
 		vendor = "CST";
 	}
 	std::string boxname(g_info.hw_caps->boxname);
-	if (strcmp(boxname.c_str(), "Neo") == 0)
-	{
-		// detecting Neo Twin by counting frontends
-		if (CFEManager::getInstance()->getFrontendCount() > 1)
-			boxname = "Neo Twin";
-	}
 	std::string boxarch(g_info.hw_caps->boxarch);
 
 	// JSON format

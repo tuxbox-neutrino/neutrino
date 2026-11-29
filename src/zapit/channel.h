@@ -33,7 +33,7 @@
 
 /* zapit */
 #include "types.h"
-//#include <hardware/audio.h>
+//#include <audio_hal.h>
 
 #define DEFAULT_CH_LOCKED   false
 #define DEFAULT_CH_UNAME    ""

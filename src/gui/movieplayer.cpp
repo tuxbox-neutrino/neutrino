@@ -90,7 +90,7 @@
 #include <sys/socket.h>
 #include <json/json.h>
 
-#include <hardware/video.h>
+#include <video_hal.h>
 #include <libtuxtxt/teletext.h>
 #include <lib/libnet/libnet.h>
 #include <zapit/zapit.h>
@@ -109,11 +109,11 @@ extern "C" {
 #include <libavutil/error.h>
 }
 
-/* The shared stream input core lives in libstb-hal, so coolstream builds
- * cannot see it -- same gating as record.cpp and streamts.cpp. It
+/* The shared stream input core is built by libstb-hal for every box but a
+ * coolstream -- same gating as record.cpp and streamts.cpp. It
  * provides the failure classification, the URL redaction and the source
  * description used below; the historic code stays in the #else arms. */
-#if HAVE_LIBSTB_HAL
+#if !HAVE_CST_HARDWARE
 #include <gui/webtv_failure_map.h>
 #endif
 
@@ -190,7 +190,7 @@ static std::string webtvLower(const std::string &s)
 
 static std::string webtvRedactUrlForLog(const std::string &url)
 {
-#if HAVE_LIBSTB_HAL
+#if !HAVE_CST_HARDWARE
 	/* One redaction for the whole stack. Deliberate difference to the
 	 * block below: a bare trailing '?' is kept verbatim by the core
 	 * (nothing to hide), where the old code reported it as redacted. */
@@ -205,7 +205,7 @@ static std::string webtvRedactUrlForLog(const std::string &url)
 #endif
 }
 
-#if HAVE_LIBSTB_HAL
+#if !HAVE_CST_HARDWARE
 /* Legacy adapter: the resolver contract (url, url2, opaque header blob
  * -- livestream_info_t, unchanged for plugins) described as a
  * stream_source_t. This is the seam the shared core reads from. The
@@ -836,7 +836,7 @@ bool CMoviePlayerGui::handleStaleWebtvStart(t_channel_id chan, uint64_t generati
 
 CMoviePlayerGui::webtv_error_reason_t CMoviePlayerGui::classifyWebtvOpenError(int code, bool dns_ok)
 {
-#if HAVE_LIBSTB_HAL
+#if !HAVE_CST_HARDWARE
 	/* The shared core names what happened; the table in
 	 * webtv_failure_map.h decides what the app calls it, and the build
 	 * repo's shell suite pins that table against the live core. The enum
@@ -879,7 +879,7 @@ bool CMoviePlayerGui::getPlaybackLastOpenError(int &code, std::string &message)
 	code = 0;
 	message.clear();
 
-#if HAVE_LIBSTB_HAL
+#if !HAVE_CST_HARDWARE
 	if (playback)
 		return playback->GetLastOpenError(code, message);
 #endif

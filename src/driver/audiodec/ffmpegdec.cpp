@@ -36,7 +36,7 @@
 
 #include <global.h>
 #include <driver/audioplay.h>
-#include <hardware/audio.h>
+#include <audio_hal.h>
 #include <eitd/edvbstring.h> // UTF8
 #include "ffmpegdec.h"
 

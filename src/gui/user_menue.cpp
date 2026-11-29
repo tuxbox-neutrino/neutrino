@@ -90,7 +90,7 @@
 #include <system/debug.h>
 #include <system/helpers.h>
 #include <zapit/zapit.h>
-#include <hardware/video.h>
+#include <video_hal.h>
 
 #include <daemonc/remotecontrol.h>
 extern CRemoteControl *g_RemoteControl; /* neutrino.cpp */

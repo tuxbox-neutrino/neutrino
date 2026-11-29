@@ -54,7 +54,7 @@
 #include <system/debug.h>
 #include <system/helpers.h>
 #include <global.h>
-#include <hardware/video.h>
+#include <video_hal.h>
 #include <cs_api.h>
 
 #include <driver/display.h>

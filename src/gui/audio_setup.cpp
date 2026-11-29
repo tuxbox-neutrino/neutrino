@@ -44,7 +44,7 @@
 
 #include <driver/screen_max.h>
 
-#include <hardware/audio.h>
+#include <audio_hal.h>
 #include <zapit/zapit.h>
 
 #include <system/debug.h>

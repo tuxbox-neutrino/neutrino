@@ -33,7 +33,7 @@
 #include <neutrinoMessages.h>
 #include <driver/movieinfo.h>
 
-#include <hardware/record.h>
+#include <record_hal.h>
 
 #include <OpenThreads/Mutex>
 #include <OpenThreads/Thread>

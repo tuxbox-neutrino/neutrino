@@ -61,7 +61,7 @@
 #include <zapit/femanager.h>
 #include <zapit/zapit.h>
 
-#include <hardware/video.h>
+#include <video_hal.h>
 
 extern CRemoteControl *g_RemoteControl;	/* neutrino.cpp */
 extern cVideo * videoDecoder;

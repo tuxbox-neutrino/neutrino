@@ -51,7 +51,7 @@
 #include <driver/screen_max.h>
 
 #include <system/debug.h>
-#include <hardware/video.h>
+#include <video_hal.h>
 extern cVideo *videoDecoder;
 
 static CMediaPlayerMenu *g_mediaPlayerMenu = NULL;

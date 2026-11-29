@@ -12,7 +12,7 @@
 #include <global.h>
 #include <neutrino.h>
 #include <gui/pipsetup.h>
-#include <hardware/video.h>
+#include <video_hal.h>
 
 #define PERCENT 5
 #define XMOVE 5

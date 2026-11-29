@@ -163,7 +163,7 @@ int CCAMMenuHandler::doMainMenu()
 #endif
 		cammenu->addItem(new CMenuOptionChooser(LOCALE_CI_RESET_STANDBY, &g_settings.ci_standby_reset, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true));
 	}
-#if HAVE_LIBSTB_HAL
+#if !HAVE_CST_HARDWARE
 	cammenu->addItem(new CMenuOptionChooser(LOCALE_CI_CHECK_LIVE_SLOT, &g_settings.ci_check_live, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this));
 #endif
 #if 1
@@ -221,7 +221,7 @@ if (i == 0) { // only for slot 0 valid - fix later
 #if BOXMODEL_VUPLUS_ALL
 			cammenu->addItem(new CMenuOptionChooser(LOCALE_CI_RPR, &g_settings.ci_rpr[i], OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this));
 #endif
-#if HAVE_LIBSTB_HAL
+#if !HAVE_CST_HARDWARE
 			cammenu->addItem(new CMenuOptionChooser(LOCALE_CI_OP, &g_settings.ci_op[i], OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this));
 #endif
 			cammenu->addItem(new CMenuOptionChooser(LOCALE_CI_IGNORE_MSG, &g_settings.ci_ignore_messages[i], OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true));
@@ -647,7 +647,7 @@ bool CCAMMenuHandler::changeNotify(const neutrino_locale_t OptionName, void * Da
 	if (ARE_LOCALES_EQUAL(OptionName, LOCALE_CI_CLOCK)) {
 		for (unsigned int i = 0; i < ca->GetNumberCISlots(); i++) {
 			printf("CCAMMenuHandler::changeNotify: ci_clock[%d] %d\n", i, g_settings.ci_clock[i]);
-#if HAVE_LIBSTB_HAL
+#if !HAVE_CST_HARDWARE
 			ca->SetTSClock(g_settings.ci_clock[i] * 1000000, i);
 #else
 			ca->SetTSClock(g_settings.ci_clock[i] * 1000000);
@@ -664,7 +664,7 @@ bool CCAMMenuHandler::changeNotify(const neutrino_locale_t OptionName, void * Da
 			}
 		}
 	}
-#if HAVE_LIBSTB_HAL
+#if !HAVE_CST_HARDWARE
 	else if (ARE_LOCALES_EQUAL(OptionName, LOCALE_CI_CHECK_LIVE_SLOT)) {
 		ca->setCheckLiveSlot(g_settings.ci_check_live);
 	}

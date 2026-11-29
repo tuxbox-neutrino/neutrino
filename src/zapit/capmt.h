@@ -31,7 +31,7 @@
 #include "types.h"
 #include <dvbsi++/ca_program_map_section.h>
 
-#include <hardware/dmx.h>
+#include <dmx_hal.h>
 
 #define DEMUX_DECODE_0 1
 #define DEMUX_DECODE_1 2

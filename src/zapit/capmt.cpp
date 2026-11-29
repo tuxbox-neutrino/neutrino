@@ -29,7 +29,7 @@
 #include "femanager.h"
 #include "debug.h"
 
-#include <hardware/ca.h>
+#include <ca_hal.h>
 
 #include <dvbsi++/program_map_section.h>
 #include <dvbsi++/ca_program_map_section.h>

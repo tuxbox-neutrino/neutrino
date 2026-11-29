@@ -18,8 +18,8 @@
 #include "teletext.h"
 #include "tuxtxt.h"
 #include <driver/framebuffer.h>
-#include <hardware/dmx.h>
-#include <hardware/video.h>
+#include <dmx_hal.h>
+#include <video_hal.h>
 #include <sys/stat.h>
 #include <global.h>
 #include <system/set_threadname.h>

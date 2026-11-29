@@ -81,7 +81,7 @@ extern CPictureViewer * g_PicViewer;
 #endif
 
 #include <zapit/zapit.h>
-#include <hardware/video.h>
+#include <video_hal.h>
 extern cVideo * videoDecoder;
 
 #define AUDIOPLAYERGUI_SMSKEY_TIMEOUT 1000

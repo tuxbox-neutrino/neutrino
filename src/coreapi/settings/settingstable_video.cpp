@@ -35,7 +35,7 @@ namespace
    by another screen that carries no bound of its own. Those rows cite the
    dropped call, because it is the only statement of a bound there is. */
 
-// src/gui/videosettings.cpp:342 lib/hardware/coolstream/hd1/libcoolstream/video_cs.h:66
+// src/gui/videosettings.cpp:342 libstb-hal's libcoolstream/hd1/video_cs.h:66
 constexpr EnumValue kVideoFormat[] =
 {
 	option(1).label("videomenu.videoformat_43"),

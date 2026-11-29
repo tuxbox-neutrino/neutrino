@@ -489,7 +489,7 @@ settings-locales.txt: FORCE
 # The hardware libraries are read beside the tree's own source, because a screen
 # states a choice under a name one of them declares.
 settings-choices.txt: FORCE
-	@$(SHELL) $(srcdir)/scan/extract-choices.sh $(top_srcdir)/src $(top_srcdir)/lib > $@.tmp && mv -f $@.tmp $@ || { rm -f $@.tmp $@; exit 1; }
+	@$(SHELL) $(srcdir)/scan/extract-choices.sh $(top_srcdir)/src $(top_srcdir)/lib $(STB_HAL_CST) > $@.tmp && mv -f $@.tmp $@ || { rm -f $@.tmp $@; exit 1; }
 
 # The label the screens state beside a setting they offer as neither a range nor
 # a table of choices, which is what the two scans above cannot reach.
@@ -572,7 +572,8 @@ check-local: check-TESTS
 		case " $(coreapi_tests_SOURCES) $(MCP_TEST_SOURCES) $(UPNP_TEST_SOURCES) " in *" $$f "*) ;; *) echo $$f;; esac; done`; \
 	test -z "$$orphan" || { echo "not in coreapi_tests_SOURCES: $$orphan" >&2; exit 1; }
 	@$(SHELL) $(srcdir)/scan/check-fieldtypes.sh "$(CXX)" $(DEFS) $(AM_CPPFLAGS) $(AM_CXXFLAGS) -I$(top_srcdir)/src/coreapi
-	@$(SHELL) $(srcdir)/scan/check-hardware.sh "$(CXX)" $(top_builddir)/config.h $(top_srcdir)/src/coreapi/settings \
+	@CST_CPPFLAGS="-I$(STB_HAL_CST)/hd2" \
+		$(SHELL) $(srcdir)/scan/check-hardware.sh "$(CXX)" $(top_builddir)/config.h $(top_srcdir)/src/coreapi/settings \
 		$(DEFS) $(AM_CPPFLAGS) $(AM_CXXFLAGS) -I$(top_srcdir)/src/coreapi
 	@$(SHELL) $(srcdir)/scan/check-denominator.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-appliers.sh $(top_srcdir)

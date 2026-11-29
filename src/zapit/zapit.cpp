@@ -71,10 +71,10 @@
 #include <pwrmngr.h>
 #endif
 
-#include <hardware/audio.h>
-#include <hardware/ca.h>
-#include <hardware/dmx.h>
-#include <hardware/video.h>
+#include <audio_hal.h>
+#include <ca_hal.h>
+#include <dmx_hal.h>
+#include <video_hal.h>
 
 #include <driver/abstime.h>
 #include <system/set_threadname.h>
@@ -3640,7 +3640,7 @@ bool CZapit::Start(Z_start_arg *ZapStart_arg)
 
 	// set ci clock to ZapStart_arg->ci_clock
 	for (unsigned int i = 0; i < ca->GetNumberCISlots(); i++) {
-#if HAVE_LIBSTB_HAL
+#if !HAVE_CST_HARDWARE
 		ca->SetTSClock(ZapStart_arg->ci_clock[i] * 1000000, i);
 #else
 		ca->SetTSClock(ZapStart_arg->ci_clock[i] * 1000000);
@@ -3657,7 +3657,7 @@ bool CZapit::Start(Z_start_arg *ZapStart_arg)
 	}
 #endif
 
-#if HAVE_LIBSTB_HAL
+#if !HAVE_CST_HARDWARE
 	// ci operator mode
 	for (unsigned int i = 0; i < ca->GetNumberCISlots(); i++) {
 		ca->SetCIOperator(ZapStart_arg->ci_op[i], i);

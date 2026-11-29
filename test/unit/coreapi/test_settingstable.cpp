@@ -28,7 +28,7 @@
 #include "support/fakes.h"
 
 #include <cstdio>
-#include <hardware/video.h>
+#include <video_hal.h>
 #include <map>
 #include <string>
 #include <vector>

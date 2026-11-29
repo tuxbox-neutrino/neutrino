@@ -27,7 +27,7 @@
 #include "scanpmt.h"
 #include "scan.h"
 #include <eitd/edvbstring.h>
-#include <hardware/dmx.h>
+#include <dmx_hal.h>
 
 #include <dvbsi++/descriptor_tag.h>
 #include <dvbsi++/program_map_section.h>

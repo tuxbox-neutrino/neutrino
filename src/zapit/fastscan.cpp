@@ -30,7 +30,7 @@
 #include "satconfig.h"
 #include "scan.h"
 #include "zapit.h"
-#include <hardware/dmx.h>
+#include <dmx_hal.h>
 #include <math.h>
 #include <eitd/edvbstring.h>
 

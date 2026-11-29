@@ -57,7 +57,7 @@
 #include <zapit/femanager.h>
 #include <eitd/sectionsd.h>
 
-#include <hardware/video.h>
+#include <video_hal.h>
 
 #include <sectionsdclient/sectionsdclient.h>
 

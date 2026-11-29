@@ -41,7 +41,7 @@
 #include <cs_api.h>
 #include <driver/rcinput.h>
 #include <global.h>
-#include <hardware/ca.h>
+#include <ca_hal.h>
 #include <hardware_caps.h>
 #include <system/helpers.h>
 #include <system/supportinfo.h>
@@ -140,13 +140,6 @@ class RealSystemSource : public SystemSource
 				out.vendor = "CST";
 
 			out.model = caps->boxname;
-			// One model was sold in a single and a twin tuner version under one
-			// name, and only the number of tuners tells them apart. Counted per
-			// call rather than once, because the count is a map size and the
-			// tuners are found after this layer is installed.
-			if (out.model == "Neo" &&
-			    CFEManager::getInstance()->getFrontendCount() > 1)
-				out.model = "Neo Twin";
 
 			out.chipset = caps->boxarch;
 			out.image_version = imageVersion();

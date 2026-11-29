@@ -55,7 +55,7 @@
 
 #include "widget/msgbox.h"
 
-#include <hardware/video.h>
+#include <video_hal.h>
 
 extern cVideo *videoDecoder;
 extern Zapit_config zapitCfg;

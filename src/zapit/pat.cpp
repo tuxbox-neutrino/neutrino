@@ -22,7 +22,7 @@
 
 #include "debug.h"
 #include "pat.h"
-#include <hardware/dmx.h>
+#include <dmx_hal.h>
 
 CPat::CPat(int dnum)
 {

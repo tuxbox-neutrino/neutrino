@@ -749,39 +749,38 @@ AC_ARG_ENABLE(libcoolstream-static,
 	AS_HELP_STRING([--enable-libcoolstream-static], [libcoolstream static linked for testing @<:@default=no@:>@]))
 AM_CONDITIONAL(ENABLE_LIBCOOLSTREAM_STATIC, test "$enable_libcoolstream_static" = "yes")
 
-# BOXTYPEs that use libstb-hal
-case "$BOXTYPE" in
-	coolstream)
-		libstb_hal=no
-	;;
-	*)
-		libstb_hal=yes
-		AC_DEFINE(HAVE_LIBSTB_HAL, 1, [use libstb-hal])
-	;;
-esac
-AM_CONDITIONAL(HAVE_LIBSTB_HAL, test "$libstb_hal" = "yes")
+# libstb-hal brings the headers for every box, libcoolstream's among them, and
+# on a coolstream get_hwcaps(); the rest of the hardware there is libcoolstream.
+if test "$STB_HAL_INC" = ""; then
+	AC_MSG_ERROR([need libstb-hal includes path with --with-stb-hal-includes=...])
+fi
+# libcoolstream's headers are beside include, in libstb-hal's libcoolstream/
+STB_HAL_CST="$STB_HAL_INC/../libcoolstream"
+AC_SUBST(STB_HAL_CST)
 
-if test "$libstb_hal" = "yes"; then
-	if test "$STB_HAL_INC" = ""; then
-		AC_MSG_ERROR([need libstb-hal includes path with --with-stb-hal-includes=...])
+if test "$BOXTYPE" = "coolstream"; then
+	CST_INC="$STB_HAL_CST/$BOXMODEL"
+	if test ! -e "$CST_INC/cs_api.h"; then
+		AC_MSG_ERROR([no libcoolstream headers in $CST_INC, libstb-hal too old?])
 	fi
-	HWLIB_CFLAGS="-I$STB_HAL_INC"
-else
 	if test "$BOXMODEL" = "hd1"; then
-		if test -e ${srcdir}/lib/hardware/coolstream/hd1/libcoolstream/nevis_ir.h; then
+		if test -e "$CST_INC/nevis_ir.h"; then
 			AC_DEFINE(HAVE_COOLSTREAM_NEVIS_IR_H, 1, [Define to 1 if you have the <nevis_ir.h> header file.])
 		fi
-		HWLIB_CFLAGS='-I$(top_srcdir)/lib/hardware/coolstream/hd1/libcoolstream'
 	elif test "$BOXMODEL" = "hd2"; then
-		if test -e ${srcdir}/lib/hardware/coolstream/hd2/libcoolstream/cs_ir_generic.h; then
+		if test -e "$CST_INC/cs_ir_generic.h"; then
 			AC_DEFINE(HAVE_COOLSTREAM_CS_IR_GENERIC_H, 1, [Define to 1 if you have the <cs_ir_generic.h> header file.])
 		fi
-		if test -e ${srcdir}/lib/hardware/coolstream/hd2/libcoolstream/cs_frontpanel.h; then
+		if test -e "$CST_INC/cs_frontpanel.h"; then
 			AC_DEFINE(HAVE_COOLSTREAM_CS_FRONTPANEL_H, 1, [Define to 1 if you have the <cs_frontpanel.h> header file.])
 		fi
-		HWLIB_CFLAGS='-I$(top_srcdir)/lib/hardware/coolstream/hd2/libcoolstream'
 	fi
-	HWLIB_CFLAGS="$HWLIB_CFLAGS "'-I$(top_srcdir)/lib/hardware/coolstream'
+	# libcoolstream's headers first: libstb-hal has some of the same names
+	# for the other boxes. Its audio_hal.h, dmx_hal.h and the others include
+	# libcoolstream's on a coolstream.
+	HWLIB_CFLAGS="-I$CST_INC -I$STB_HAL_INC"
+else
+	HWLIB_CFLAGS="-I$STB_HAL_INC"
 fi
 
 # uclibc
@@ -895,7 +894,6 @@ data/web-ui/lcd4linux/Makefile
 data/zapit/Makefile
 lib/Makefile
 lib/connection/Makefile
-lib/hardware/coolstream/Makefile
 lib/jsoncpp/Makefile
 lib/libconfigfile/Makefile
 lib/liblcddisplay/Makefile
