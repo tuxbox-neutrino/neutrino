@@ -178,7 +178,7 @@ const WEBUI_AREAS = [
 		{page: 'settings#extensions', href: '/settings.html#extensions', key: 'nav.sub_extensions', en: 'Extensions', icon: 'puzzle'}]},
 	{id: 'ai', key: 'nav.area_ai', en: 'AI access', icon: 'ai', needs: 'ai',
 	 pages: [{page: 'ai', href: '/ai.html', key: 'nav.sub_ai', en: 'AI access', icon: 'ai'},
-		{page: 'ai-connect', href: '/ai-connect.html', key: 'nav.sub_ai_connect', en: 'Connect a client', icon: 'link'}]},
+		{page: 'ai-connect', href: '/ai-connect.html', key: 'nav.sub_ai_connect', en: 'Connect an AI client', icon: 'link'}]},
 	{id: 'settings', key: 'nav.settings', en: 'Settings', icon: 'settings',
 	 pages: [{page: 'settings', href: '/settings.html', key: 'nav.settings', en: 'Settings', icon: 'settings'}]}
 ];
