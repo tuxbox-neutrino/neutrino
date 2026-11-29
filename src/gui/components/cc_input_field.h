@@ -34,6 +34,7 @@ class CCInputField : public CComponentsItem
 		bool if_focused;
 		bool if_caret_unfocused;
 		bool if_cell_caret;
+		bool if_cell_caret_plain_minus;
 		bool if_cap_centering;
 		bool if_error_state;
 		fb_pixel_t if_col_text;
@@ -142,8 +143,13 @@ class CCInputField : public CComponentsItem
 		 * its ink stays inside it: what reaches out to the left or
 		 * below is not restored when the block blinks off. Fine for
 		 * digits, hex and the like; not for text.
+		 *
+		 * plain_on_minus keeps the bar on a minus: for a signed number,
+		 * whose minus is no place the keys count. A field of cells
+		 * where a minus is a value of its own, such as a day not
+		 * chosen, leaves it off.
 		 */
-		void enableCellCaret(bool enable = true);
+		void enableCellCaret(bool enable = true, bool plain_on_minus = false);
 
 		/**
 		 * Centres the cap height in the field instead of the band from

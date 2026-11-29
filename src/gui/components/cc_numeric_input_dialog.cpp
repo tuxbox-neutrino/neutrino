@@ -375,7 +375,7 @@ std::string CCNumericInputDialog::prepareInitialText(const std::string &raw)
 		getField()->enableCapCentering(!cnd_text_mode);
 		/* Left of the end the cursor stands on a digit, the one up and
 		 * down count: the field marks that digit, not a gap beside it. */
-		getField()->enableCellCaret(!cnd_text_mode);
+		getField()->enableCellCaret(!cnd_text_mode, true);
 	}
 
 	if (cnd_text_mode)

@@ -102,6 +102,7 @@ CCInputField::CCInputField(const int &x_pos,
 	if_focused = false;
 	if_caret_unfocused = false;
 	if_cell_caret = false;
+	if_cell_caret_plain_minus = false;
 	if_cap_centering = false;
 	if_error_state = false;
 	if_col_text = color_text;
@@ -138,9 +139,10 @@ void CCInputField::enableUnfocusedCaret(bool enable)
 	if_caret_unfocused = enable;
 }
 
-void CCInputField::enableCellCaret(bool enable)
+void CCInputField::enableCellCaret(bool enable, bool plain_on_minus)
 {
 	if_cell_caret = enable;
+	if_cell_caret_plain_minus = plain_on_minus;
 }
 
 void CCInputField::enableCapCentering(bool enable)
@@ -156,7 +158,11 @@ void CCInputField::initCaret(const int &x_pos, const int &caret_h,
 	if ((!if_focused && !if_caret_unfocused) || caret_h <= 0)
 		return;
 
-	if (if_cell_caret && !cell_glyph.empty() && cell_w > 0)
+	/* A cell marks the place up and down count. Where the field asks for it, the
+	   minus in front of a signed number is none: there they count the whole
+	   number, so it keeps the plain caret. */
+	const bool plain_minus = if_cell_caret_plain_minus && cell_glyph == "-";
+	if (if_cell_caret && !cell_glyph.empty() && !plain_minus && cell_w > 0)
 	{
 		if_caret = new CCInputCellCaret(x_pos,
 			getCaretY(caret_h),
