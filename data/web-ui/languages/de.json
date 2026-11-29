@@ -1308,6 +1308,7 @@
 	"ai.connect_token_file_of": "Der Befehl, der den Token in einer Datei ablegt",
 	"ai.connect_token_var_of": "Der Befehl, der den Token in %v übernimmt",
 	"ai.connect_run": "Führe auf dem Rechner, auf dem %s läuft, im Heimnetz dies in einer Shell aus, in der %v gesetzt ist:",
+	"ai.connect_run_any": "Führe auf dem Rechner, auf dem %s läuft, im Heimnetz dies aus:",
 	"ai.connect_cc_know": "Claude Code hält den Kopf samt Token in ~/.claude.json, für den Ordner, in dem der Befehl lief, oder das Git-Repository darum; mit --scope user vor dem Namen für jeden Ordner.",
 	"ai.connect_codex_start": "Starte Codex aus einer Shell, in der %v gesetzt ist: Es hält nur den Namen der Variablen und liest den Token bei jedem Start daraus. Für jede Shell: Schreib die Zeile mit export von oben in das Profil der Shell, etwa ~/.bashrc oder ~/.zshrc.",
 	"ai.connect_codex_know": "Codex fragt vor einem Werkzeug, das etwas entfernt.",

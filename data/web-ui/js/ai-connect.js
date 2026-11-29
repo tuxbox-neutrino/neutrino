@@ -69,9 +69,10 @@ function aiCode(text, label) {
 }
 
 /* The guide of one client: run its command where the variable is set, a step
-   after it where the client needs one, and what to know about it. A client
-   this page has no words for gets the general step, then its command or,
-   without one, the address. */
+   after it where the client needs one, and what to know about it. Where the
+   answer names no variable, the run says nothing about one, and a step that is
+   only about the variable is left out. A client this page has no words for gets
+   the general step, then its command or, without one, the address. */
 function aiGuideCard(g, variable) {
 	var known = AI_CLIENTS[g.id];
 	var name = known ? known.name : g.id;
@@ -80,12 +81,14 @@ function aiGuideCard(g, variable) {
 		: aiCode(g.url, aiText('ai.connect_address_of', 'The address for %s', name));
 	var body;
 	if (known && g.command) {
-		var run = aiText('ai.connect_run', 'On the computer %s runs on, in the home network, run this in a shell where %v is set:',
-			known.short, variable);
+		var run = variable
+			? aiText('ai.connect_run', 'On the computer %s runs on, in the home network, run this in a shell where %v is set:', known.short, variable)
+			: aiText('ai.connect_run_any', 'On the computer %s runs on, in the home network, run this:', known.short, variable);
+		var after = variable ? known.after : null;
 		// one step stands as a paragraph, two are numbered
-		body = known.after
+		body = after
 			? [webuiEl('ol', {}, webuiEl('li', {}, webuiEl('span', {}, run), given),
-				webuiEl('li', {}, aiText(known.after[0], known.after[1], known.short, variable)))]
+				webuiEl('li', {}, aiText(after[0], after[1], known.short, variable)))]
 			: [webuiEl('p', {}, run)].concat(given);
 		if (known.know)
 			body.push(webuiEl('p', {className: 'webui-text-muted webui-ai-know'}, aiText(known.know[0], known.know[1], known.short, variable)));
@@ -110,7 +113,7 @@ function aiShowTokenSteps(variable) {
 	var said = document.getElementById('aiTokenVarSaid');
 	var block = document.getElementById('aiTokenVar');
 	said.parentNode.hidden = !variable;
-	said.textContent = aiText('ai.connect_token_var', 'Put the token into the variable %v of the shell you run a client\'s command in:', '', variable);
+	said.textContent = variable ? aiText('ai.connect_token_var', 'Put the token into the variable %v of the shell you run a client\'s command in:', '', variable) : '';
 	block.replaceChildren.apply(block, variable ? aiCode('export ' + variable + '="$(cat ' + AI_TOKEN_FILE + ')"',
 		aiText('ai.connect_token_var_of', 'The command that puts the token into %v', '', variable)) : []);
 	document.getElementById('aiToken').hidden = false;
