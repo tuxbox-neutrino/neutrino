@@ -26,11 +26,11 @@ var AI_LEVELS = [
 var AI_GROUPS = {
 	programme: ['ai.group_programme', 'Programme', 'ai.group_programme_what', 'What is on now and later, the guide, the channels and their logos'],
 	timers: ['ai.group_timers', 'Timers', 'ai.group_timers_what', 'The timers: lists them, sets and changes them'],
-	recordings: ['ai.group_recordings', 'Recordings', 'ai.group_recordings_what', 'The recordings and their details'],
-	control: ['ai.group_control', 'Control', 'ai.group_control_what', 'Switches the channel, reads the volume and standby, takes screenshots and shows messages on the TV'],
-	bouquets: ['ai.group_bouquets', 'Bouquets', 'ai.group_bouquets_what', 'The bouquets'],
+	recordings: ['ai.group_recordings', 'Recordings', 'ai.group_recordings_what', 'The recordings and their details; plays a finished one on the TV and starts the time shift'],
+	control: ['ai.group_control', 'Control', 'ai.group_control_what', 'Switches the channel and between TV and radio, reads and sets the volume, takes screenshots, shows messages on the TV and, at the level System, puts the box into standby and wakes it'],
+	bouquets: ['ai.group_bouquets', 'Bouquets', 'ai.group_bouquets_what', 'The bouquets: lists them, makes, renames, moves, hides and locks them, and sets their channels'],
 	status: ['ai.group_status', 'Box state', 'ai.group_status_what', 'The box, its storage, reception, tuners, plugins and settings'],
-	removals: ['ai.group_removals', 'Removals', 'ai.group_removals_what', 'Removes what it is asked to, such as a timer: what is removed is gone']
+	removals: ['ai.group_removals', 'Removals', 'ai.group_removals_what', 'Ends a running recording or the time shift and deletes timers, finished recordings and bouquets: what is removed is gone']
 };
 
 /* Own words for the refusals of these routes, by code, or by code and status
