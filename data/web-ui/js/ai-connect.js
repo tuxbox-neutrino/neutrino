@@ -6,23 +6,42 @@
 //
 // What it shows is GET /api/v1/ai/guides as the box answers it: the address
 // of /mcp under the name and port the page reached the box by, BOX-ADDRESS
-// where the box goes by no such name, and for each client what it is set up
-// with, YOUR-TOKEN standing for its token. The page makes no address up and
-// holds no token. GET /api/v1/ai/settings says why /mcp does not answer yet.
-// Both need the system level, so the first read asks for a sign-in where the
-// box refuses it.
+// where the box goes by no such name, the environment variable the commands
+// take the token from, and for each client the command that adds the box. The
+// page makes no address up and holds no token: the steps at the top keep the
+// token in a file and put it into that variable, in a shell on Linux or macOS.
+// GET /api/v1/ai/settings says why /mcp does not answer yet. Both need the
+// system level, so the first read asks for a sign-in where the box refuses it.
 
-// The clients the box writes guides for, by their ids: their names and the
-// steps before what the guide gives them. A client the box names and this
-// table does not know is shown by its id, with the general step.
+/* The clients the box writes guides for, by their ids: the name of the card,
+   the client as a sentence names it, a step after its command where it needs
+   one, and what to know about it (where it keeps the token, what it asks
+   before). %s stands for the client, %v for the variable. A client the box
+   names and this table does not know is shown by its id, with the general
+   step. */
 var AI_CLIENTS = {
-	'claude-code': {name: 'Claude Code', steps: [
-		['ai.connect_cc_make', 'Make a connection for Claude Code under AI access and copy its token.'],
-		['ai.connect_cc_run', 'On the computer Claude Code runs on, in the home network, run this command with the token in place of YOUR-TOKEN:']]}
+	'claude-code': {name: 'Claude Code', short: 'Claude Code',
+		know: ['ai.connect_cc_know', 'Claude Code keeps the header, token included, in ~/.claude.json, for the folder the command ran in, or the Git repository around it; with --scope user before the name, for every folder.']},
+	'codex': {name: 'Codex CLI', short: 'Codex',
+		after: ['ai.connect_codex_start', 'Start Codex from a shell where %v is set: it keeps only the name of the variable and reads the token from it each time it runs. For every shell, put the line with export from above into the shell\'s profile, such as ~/.bashrc or ~/.zshrc.'],
+		know: ['ai.connect_codex_know', 'Codex asks before a tool that removes something.']},
+	'agy': {name: 'Antigravity CLI (agy)', short: 'agy',
+		know: ['ai.connect_agy_know', 'agy keeps the header, token included, in plain text in ~/.gemini/config/mcp_config.json. It asks before each tool, unless its settings allow the tool as mcp(neutrino/<tool>).']}
 };
+
+// Where the steps at the top keep the token, readable by its owner alone
+var AI_TOKEN_DIR = '~/.config/neutrino';
+var AI_TOKEN_FILE = AI_TOKEN_DIR + '/mcp-token';
 
 var aiCodes = 0;		// numbers the blocks of code, for their ids
 var aiShownGuides = '';	// the guides drawn last, so a read that brings the same draws nothing
+
+// A text with the client (%s) and the variable (%v) put in as they are
+function aiText(key, fallback, client, variable) {
+	return webuiL(key, fallback).replace(/%[sv]/g, function(m) {
+		return m === '%s' ? client || '' : variable || '';
+	});
+}
 
 /* An address or a command, whole, with a button that copies it; label names
    it for a screen reader. Where the browser does not copy, the text is
@@ -49,27 +68,68 @@ function aiCode(text, label) {
 		said];
 }
 
-// The guide of one client: its steps, then its command or, without one, the address
-function aiGuideCard(g) {
+/* The guide of one client: run its command where the variable is set, a step
+   after it where the client needs one, and what to know about it. A client
+   this page has no words for gets the general step, then its command or,
+   without one, the address. */
+function aiGuideCard(g, variable) {
 	var known = AI_CLIENTS[g.id];
 	var name = known ? known.name : g.id;
 	var titleId = 'ai-guide-' + g.id;
-	var steps = (known ? known.steps : [['ai.connect_other', 'Give the client this address and the token of a connection made for it, to send in the header Authorization: Bearer:']])
-		.map(function(s) { return webuiEl('li', {}, webuiL(s[0], s[1])); });
-	var given = g.command ? aiCode(g.command, webuiL('ai.connect_command_of', 'The command for %s').replace('%s', function() { return name; }))
-		: aiCode(g.url, webuiL('ai.connect_address_of', 'The address for %s').replace('%s', function() { return name; }));
+	var given = g.command ? aiCode(g.command, aiText('ai.connect_command_of', 'The command for %s', name))
+		: aiCode(g.url, aiText('ai.connect_address_of', 'The address for %s', name));
+	var body;
+	if (known && g.command) {
+		var run = aiText('ai.connect_run', 'On the computer %s runs on, in the home network, run this in a shell where %v is set:',
+			known.short, variable);
+		// one step stands as a paragraph, two are numbered
+		body = known.after
+			? [webuiEl('ol', {}, webuiEl('li', {}, webuiEl('span', {}, run), given),
+				webuiEl('li', {}, aiText(known.after[0], known.after[1], known.short, variable)))]
+			: [webuiEl('p', {}, run)].concat(given);
+		if (known.know)
+			body.push(webuiEl('p', {className: 'webui-text-muted webui-ai-know'}, aiText(known.know[0], known.know[1], known.short, variable)));
+	} else {
+		body = [webuiEl('p', {}, webuiL('ai.connect_other', 'Give the client this address and the token of a connection made for it, to send in the header Authorization: Bearer:'))].concat(given);
+	}
 	return webuiEl('section', {className: 'webui-card webui-ai-guide', data: {client: g.id}, attrs: {'aria-labelledby': titleId}},
 		webuiEl('header', {className: 'webui-card-header'},
 			webuiEl('h2', {className: 'webui-card-title', id: titleId}, name)),
-		webuiEl('div', {className: 'webui-card-body'}, webuiEl('ol', {}, steps), given));
+		webuiEl('div', {className: 'webui-card-body'}, body));
+}
+
+/* The steps that keep the token in a file and put it into the variable the
+   commands take it from. Without a variable named, the step that sets one is
+   left out. */
+function aiShowTokenSteps(variable) {
+	var file = document.getElementById('aiTokenFile');
+	file.replaceChildren.apply(file, aiCode('mkdir -p ' + AI_TOKEN_DIR + ' && (umask 077 && cat > ' + AI_TOKEN_FILE + ')',
+		webuiL('ai.connect_token_file_of', 'The command that keeps the token in a file')));
+	var said = document.getElementById('aiTokenVarSaid');
+	var block = document.getElementById('aiTokenVar');
+	said.parentNode.hidden = !variable;
+	said.textContent = aiText('ai.connect_token_var', 'Put the token into the variable %v of the shell you run a client\'s command in:', '', variable);
+	block.replaceChildren.apply(block, variable ? aiCode('export ' + variable + '="$(cat ' + AI_TOKEN_FILE + ')"',
+		aiText('ai.connect_token_var_of', 'The command that puts the token into %v', '', variable)) : []);
+	document.getElementById('aiToken').hidden = false;
+}
+
+// Other clients: the address and the header, with the token in place of <token>
+function aiShowOther(url) {
+	var code = document.getElementById('aiOtherCode');
+	code.replaceChildren.apply(code, (url ? aiCode(url, webuiL('ai.connect_other_address', 'The address for other clients')) : [])
+		.concat(aiCode('Authorization: Bearer <token>', webuiL('ai.connect_header_of', 'The header for other clients'))));
+	document.getElementById('aiOther').hidden = false;
 }
 
 /* The answer drawn: whether /mcp answers now, the address, and why it does not
-   answer yet where it does not (the switches off, a password owed), then a
-   guide per client. settings may be null: the reasons are left out then. */
+   answer yet where it does not (the switches off, a password owed), then the
+   steps for the token, a guide per client and the card for other clients.
+   settings may be null: the reasons are left out then. */
 function aiConnectShow(guides, settings) {
 	var clients = guides.clients || [];
 	var url = guides.lan_mcp_url || (clients[0] && clients[0].url) || '';
+	var variable = guides.token_variable || '';
 	var ready = clients.some(function(c) { return c.ready; });
 	var pill = document.getElementById('aiReady');
 	pill.className = 'webui-pill ' + (ready ? 'ok' : 'warn');
@@ -78,14 +138,17 @@ function aiConnectShow(guides, settings) {
 	document.getElementById('aiPlaceholder').hidden = !!guides.lan_mcp_url;
 	document.getElementById('aiOff').hidden = !settings || !!(settings.enabled && settings.allow_lan);
 	document.getElementById('aiPasswordOwed').hidden = !settings || !settings.default_password;
-	var shown = JSON.stringify([url, clients.map(function(c) { return [c.id, c.url, c.command]; })]);
+	var shown = JSON.stringify([url, variable, clients.map(function(c) { return [c.id, c.url, c.command]; })]);
 	if (shown !== aiShownGuides) {
 		aiShownGuides = shown;
 		document.getElementById('aiUrlBlock').replaceChildren.apply(document.getElementById('aiUrlBlock'),
 			url ? aiCode(url, webuiL('ai.connect_where', 'Address of the box for AI clients')) : []);
+		aiShowTokenSteps(variable);
 		var host = document.getElementById('aiGuides');
+		var other = document.getElementById('aiOther');
 		host.querySelectorAll('.webui-ai-guide').forEach(function(c) { c.remove(); });
-		clients.forEach(function(c) { host.appendChild(aiGuideCard(c)); });
+		clients.forEach(function(c) { host.insertBefore(aiGuideCard(c, variable), other); });
+		aiShowOther(url);
 	}
 	document.getElementById('aiWhereState').replaceChildren();
 	document.getElementById('aiWhere').hidden = false;

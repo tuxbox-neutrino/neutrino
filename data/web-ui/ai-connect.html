@@ -14,8 +14,9 @@
 	<link rel="stylesheet" href="/css/pico.min.css?v=1">
 	<link rel="stylesheet" href="/css/webui.css?v=1">
 	<style>
-	/* How an AI client is connected: the address of /mcp across the page,
-	   the guide of each client below it, side by side where there is room. */
+	/* How an AI client is connected: the address of /mcp and the steps for
+	   the token across the page, the guide of each client below them, side by
+	   side where there is room, and last the card for other clients. */
 	.webui-ai-guides {
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
@@ -53,6 +54,11 @@
 	.webui-ai-guides ol > li {
 		list-style: decimal;
 		margin: 0.35rem 0;
+	}
+
+	/* what to know about a client, after its command */
+	.webui-ai-guides .webui-card-body p.webui-ai-know {
+		margin: 0.25rem 0 0;
 	}
 
 	/* an address or a command, whole, wrapped where it has to be, with its
@@ -148,7 +154,6 @@
 						<p id="aiUrlText" data-l="ai.connect_where_text">An AI client in the home network reaches the box at this address, with the token of a connection made for it.</p>
 						<div id="aiUrlBlock"></div>
 						<p id="aiPlaceholder" hidden data-l="ai.connect_placeholder">BOX-ADDRESS stands for the box's address in the home network: this page was opened under a name the box does not go by.</p>
-						<p data-l="ai.connect_token">YOUR-TOKEN stands for the token of a connection made under AI access: the box shows it once, when the connection is made, and this page never.</p>
 						<div class="webui-ai-said" id="aiOff" hidden>
 							<span data-l="ai.connect_off">The access is switched off, so /mcp answers no client yet.</span>
 							<a class="webui-btn" href="/ai.html" data-l="ai.connect_go_access">To the AI access</a>
@@ -158,6 +163,32 @@
 							<a class="webui-btn" href="/password.html?next=%2Fai-connect.html" data-l="ai.password_set">Set a password</a>
 						</div>
 					</div>
+				</div>
+			</section>
+			<section class="webui-card webui-ai-wide" id="aiToken" aria-labelledby="ai-token-title" hidden>
+				<header class="webui-card-header">
+					<h2 class="webui-card-title" id="ai-token-title">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3M16 7l3 3M14 9l2 2"/></svg>
+						<span data-l="ai.connect_token_title">The token</span>
+					</h2>
+				</header>
+				<div class="webui-card-body">
+					<p data-l="ai.connect_token_shell">The commands on this page are for a shell on Linux or macOS. The page never shows a token.</p>
+					<ol>
+						<li data-l="ai.connect_token_make">Make a connection for the client under AI access and copy its token: the box shows it once, when the connection is made.</li>
+						<li><span data-l="ai.connect_token_keep">Keep the token in a file only you can read: run this, paste the token, press Enter, then Ctrl+D. That way it stands neither on a command line nor in the shell's history.</span><div id="aiTokenFile"></div></li>
+						<li><span id="aiTokenVarSaid"></span><div id="aiTokenVar"></div></li>
+					</ol>
+				</div>
+			</section>
+			<section class="webui-card webui-ai-other" id="aiOther" aria-labelledby="ai-other-title" hidden>
+				<header class="webui-card-header">
+					<h2 class="webui-card-title" id="ai-other-title" data-l="ai.connect_other_title">Other clients</h2>
+				</header>
+				<div class="webui-card-body">
+					<p data-l="ai.connect_other_text">A client that lets you set a header reaches the box at this address, with the header Authorization: Bearer and the token of a connection made for it:</p>
+					<div id="aiOtherCode"></div>
+					<p class="webui-text-muted webui-ai-know" data-l="ai.connect_cloud">Apps whose connectors run on their provider's servers cannot reach the box: it answers in the home network only.</p>
 				</div>
 			</section>
 		</div>
