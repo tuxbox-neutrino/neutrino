@@ -236,6 +236,11 @@ struct Param
 	(name), httpd::ParamType::String, httpd::In::Body, false, (doc), 0, (bytes), NULL, NULL, NULL, true
 #define HTTPD_BODY_FROM_SET(name, doc, set, value_docs) \
 	(name), httpd::ParamType::Enum, httpd::In::Body, false, (doc), 0, 0, (set), (value_docs), NULL, false
+/* The same, for a set whose own values never read as nothing: a body names its
+   members on purpose, so a member handed over empty is a value out of the set
+   rather than one left out (closed_empty above). */
+#define HTTPD_BODY_FROM_CLOSED_SET(name, doc, set, value_docs) \
+	(name), httpd::ParamType::Enum, httpd::In::Body, false, (doc), 0, 0, (set), (value_docs), NULL, true
 #define HTTPD_BODY_REQUIRED(name, type, doc) \
 	(name), (type), httpd::In::Body, true, (doc), 0, 0, NULL, NULL, NULL, false
 #define HTTPD_BODY_REQUIRED_IN(name, type, doc, lo, hi) \

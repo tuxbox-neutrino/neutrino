@@ -291,32 +291,201 @@ TEST_CASE("a message longer than the box will draw is refused before anything is
 	REQUIRE(sink.sent.size() == 1);
 }
 
-/* The loop hands the block on as a string and frees it afterwards, so the
-   terminator has to be inside what was sent. Nothing else marks the end. */
-TEST_CASE("a message carries its terminator with it", "[osd]")
+/* The loop gets a pointer and nothing else, so the kind, the number, the sender and
+   the text travel laid out as one block, each string with its terminator inside it. */
+TEST_CASE("a message travels as a kind byte, its number, the sender and the text", "[osd]")
 {
 	FakeEventSink sink;
 	InstalledEventSink installed(&sink);
 
-	REQUIRE(osd::message(osd::MessageKind::Box, "Guten Abend").ok());
+	REQUIRE(osd::message(osd::MessageKind::Box, "Guten Abend", "Claude Code").ok());
 
 	REQUIRE(sink.sent.size() == 1);
-	REQUIRE(sink.sent[0].body.size() == std::string("Guten Abend").size() + 1);
-	REQUIRE(sink.sent[0].body[sink.sent[0].body.size() - 1] == 0);
-	REQUIRE(std::string(sink.sent[0].body.c_str()) == "Guten Abend");
+	REQUIRE(sink.sent[0].id == (unsigned) NeutrinoMessages::EVT_API_MESSAGE);
+	const SentMessage m = readMessage(sink.sent[0].body);
+	REQUIRE(m.laid_out);
+	REQUIRE(m.kind == 1);
+	REQUIRE(m.id != 0);
+	REQUIRE(m.from == "Claude Code");
+	REQUIRE(m.text == "Guten Abend");
 }
 
-TEST_CASE("the two ways of showing a message are two events", "[osd]")
+TEST_CASE("a hint and a box are one event told apart by its first byte", "[osd]")
 {
 	FakeEventSink sink;
 	InstalledEventSink installed(&sink);
 
 	REQUIRE(osd::message(osd::MessageKind::Hint, "kurz").ok());
+	const SentMessage hint = readMessage(sink.sent[0].body);
+	osd::messageGone(hint.id);
 	REQUIRE(osd::message(osd::MessageKind::Box, "kurz").ok());
 
 	REQUIRE(sink.sent.size() == 2);
-	REQUIRE(sink.sent[0].id == (unsigned) NeutrinoMessages::EVT_POPUP);
-	REQUIRE(sink.sent[1].id == (unsigned) NeutrinoMessages::EVT_EXTMSG);
+	REQUIRE(sink.sent[1].id == (unsigned) NeutrinoMessages::EVT_API_MESSAGE);
+	const SentMessage box = readMessage(sink.sent[1].body);
+	REQUIRE(hint.kind == 0);
+	REQUIRE(box.kind == 1);
+	REQUIRE(hint.from.empty());
+	REQUIRE(box.id != hint.id);
+}
+
+/* The loop of the box reads a timeout from text it is handed by another way; text
+   sent here is a different event, which carries it as it is. */
+TEST_CASE("a message is sent as written, a timeout marker in it included", "[osd]")
+{
+	FakeEventSink sink;
+	InstalledEventSink installed(&sink);
+
+	REQUIRE(osd::message(osd::MessageKind::Hint, "Termin&timeout=36000 um acht").ok());
+
+	REQUIRE(sink.sent.size() == 1);
+	REQUIRE(readMessage(sink.sent[0].body).text == "Termin&timeout=36000 um acht");
+}
+
+// A zero byte inside the sender would end it early and move the start of the text.
+TEST_CASE("a sender ends at its first zero byte", "[osd]")
+{
+	FakeEventSink sink;
+	InstalledEventSink installed(&sink);
+
+	REQUIRE(osd::message(osd::MessageKind::Hint, "Text", std::string("Ab\0cd", 5)).ok());
+
+	const SentMessage m = readMessage(sink.sent[0].body);
+	REQUIRE(m.laid_out);
+	REQUIRE(m.from == "Ab");
+	REQUIRE(m.text == "Text");
+}
+
+// The text ends at its zero byte, so one inside it would show only what stands before it.
+TEST_CASE("a text with a zero byte in it is refused", "[osd]")
+{
+	FakeEventSink sink;
+	InstalledEventSink installed(&sink);
+
+	Result<void> r = osd::message(osd::MessageKind::Hint, std::string("vorne\0hinten", 12));
+	REQUIRE_FALSE(r.ok());
+	REQUIRE(r.error().code == ErrorCode::MessageHasZeroByte);
+	REQUIRE(sink.sent.empty());
+}
+
+/* A message on the screen lets the box take further events while it waits, so a
+   second one would open over it; it is refused instead, and nothing is sent. */
+TEST_CASE("a second message is refused while the first waits or is on the screen", "[osd]")
+{
+	FakeEventSink sink;
+	InstalledEventSink installed(&sink);
+
+	REQUIRE(osd::message(osd::MessageKind::Box, "eins").ok());
+	const SentMessage first = readMessage(sink.sent[0].body);
+	Result<void> second = osd::message(osd::MessageKind::Hint, "zwei");
+	REQUIRE_FALSE(second.ok());
+	REQUIRE(second.error().status == Status::Conflict);
+	REQUIRE(second.error().code == ErrorCode::MessageOnScreen);
+
+	// Taken up by the loop and on the screen: still held.
+	REQUIRE(osd::takeMessage(first.id));
+	REQUIRE(osd::message(osd::MessageKind::Hint, "zwei").error().code == ErrorCode::MessageOnScreen);
+	// A report about another message frees nothing.
+	osd::messageGone(first.id + 1);
+	REQUIRE(osd::message(osd::MessageKind::Hint, "zwei").error().code == ErrorCode::MessageOnScreen);
+	REQUIRE(sink.sent.size() == 1);
+
+	// Gone from the screen: the next one comes.
+	osd::messageGone(first.id);
+	REQUIRE(osd::message(osd::MessageKind::Hint, "zwei").ok());
+	REQUIRE(sink.sent.size() == 2);
+}
+
+TEST_CASE("a refused text does not take the screen", "[osd]")
+{
+	FakeEventSink sink;
+	InstalledEventSink installed(&sink);
+
+	REQUIRE_FALSE(osd::message(osd::MessageKind::Box, "").ok());
+	REQUIRE_FALSE(osd::message(osd::MessageKind::Box, std::string(osd::MAX_MESSAGE_BYTES + 1, 'a')).ok());
+	REQUIRE_FALSE(osd::message(osd::MessageKind::Box, std::string("a\0b", 3)).ok());
+	REQUIRE(osd::message(osd::MessageKind::Box, "danach").ok());
+	REQUIRE(sink.sent.size() == 1);
+}
+
+TEST_CASE("a message the box did not take does not hold the screen", "[osd]")
+{
+	FakeEventSink sink;
+	InstalledEventSink installed(&sink);
+
+	sink.answer = Status::Busy;
+	REQUIRE_FALSE(osd::message(osd::MessageKind::Hint, "verloren").ok());
+	sink.answer = Status::Ok;
+	REQUIRE(osd::message(osd::MessageKind::Hint, "angekommen").ok());
+	REQUIRE(sink.sent.size() == 1);
+}
+
+/* One lost on the way, or dropped by a screen that hands no events on, is never
+   taken up and never reported gone; its wait runs out. */
+TEST_CASE("a message the loop never takes up holds the screen for a bounded time", "[osd]")
+{
+	FakeEventSink sink;
+	InstalledEventSink installed(&sink);
+
+	osd::setMessageClockForTest(1000);
+	REQUIRE(osd::message(osd::MessageKind::Box, "eins").ok());
+	osd::setMessageClockForTest(1000 + osd::MESSAGE_PENDING_SECONDS - 1);
+	REQUIRE(osd::message(osd::MessageKind::Box, "zwei").error().code == ErrorCode::MessageOnScreen);
+	osd::setMessageClockForTest(1000 + osd::MESSAGE_PENDING_SECONDS);
+	REQUIRE(osd::message(osd::MessageKind::Box, "drei").ok());
+	REQUIRE(sink.sent.size() == 2);
+}
+
+// A box may stay as long as the box's settings let it, and the next one waits for it.
+TEST_CASE("a message on the screen holds it however long it stays", "[osd]")
+{
+	FakeEventSink sink;
+	InstalledEventSink installed(&sink);
+
+	osd::setMessageClockForTest(1000);
+	REQUIRE(osd::message(osd::MessageKind::Box, "eins").ok());
+	const SentMessage first = readMessage(sink.sent[0].body);
+	REQUIRE(osd::takeMessage(first.id));
+	osd::setMessageClockForTest(1000 + 100 * osd::MESSAGE_PENDING_SECONDS);
+	REQUIRE(osd::message(osd::MessageKind::Box, "zwei").error().code == ErrorCode::MessageOnScreen);
+	osd::messageGone(first.id);
+	REQUIRE(osd::message(osd::MessageKind::Box, "zwei").ok());
+}
+
+// The same message delivered twice would open a second window over the first.
+TEST_CASE("a message is taken up once", "[osd]")
+{
+	FakeEventSink sink;
+	InstalledEventSink installed(&sink);
+
+	REQUIRE(osd::message(osd::MessageKind::Box, "eins").ok());
+	const SentMessage m = readMessage(sink.sent[0].body);
+	REQUIRE(osd::takeMessage(m.id));
+	REQUIRE_FALSE(osd::takeMessage(m.id));
+	REQUIRE(osd::message(osd::MessageKind::Box, "zwei").error().code == ErrorCode::MessageOnScreen);
+	osd::messageGone(m.id);
+	REQUIRE(osd::message(osd::MessageKind::Box, "zwei").ok());
+}
+
+/* The loop may come to a message late, after its wait ran out and another took its
+   place: it is not taken up then, so the two never stand on the screen together,
+   and its report leaves the newer one alone. */
+TEST_CASE("a message whose wait ran out and was replaced is not taken up", "[osd]")
+{
+	FakeEventSink sink;
+	InstalledEventSink installed(&sink);
+
+	osd::setMessageClockForTest(1000);
+	REQUIRE(osd::message(osd::MessageKind::Box, "alt").ok());
+	osd::setMessageClockForTest(1000 + osd::MESSAGE_PENDING_SECONDS);
+	REQUIRE(osd::message(osd::MessageKind::Box, "neu").ok());
+	const SentMessage old_one = readMessage(sink.sent[0].body);
+	const SentMessage new_one = readMessage(sink.sent[1].body);
+
+	REQUIRE_FALSE(osd::takeMessage(old_one.id));
+	osd::messageGone(old_one.id);
+	REQUIRE(osd::message(osd::MessageKind::Box, "dritte").error().code == ErrorCode::MessageOnScreen);
+	REQUIRE(osd::takeMessage(new_one.id));
 }
 
 TEST_CASE("the volume and the mute state are read through the source", "[osd]")

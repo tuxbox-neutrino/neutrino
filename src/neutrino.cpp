@@ -58,6 +58,7 @@
 #include <coreapi/archive.h>
 #include <coreapi/backup.h>
 #include <coreapi/channels.h>
+#include <coreapi/osd.h>
 #include <coreapi/playback.h>
 #include <coreapi/system.h>
 #include <coreapi/websources.h>
@@ -5503,6 +5504,38 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 				ShowMsg(LOCALE_MESSAGEBOX_INFO, text, CMsgBox::mbrBack, CMsgBox::mbBack, NEUTRINO_ICON_INFO, 500, timeout);
 		}
 		delete[] (unsigned char*) data;
+		return messages_return::handled;
+	}
+	else if (msg == NeutrinoMessages::EVT_API_MESSAGE) {
+		/* Laid out by coreapi::osd::message() and checked by the input driver: a
+		   kind byte, the message's number, then the sender and the text, each
+		   ending in a zero byte. The text is shown as written, with the box's own
+		   timeouts, under a heading that names the AI client's connection or the
+		   box's own heading. A message that is no longer the one waiting is not
+		   shown: its wait ran out and another took its place. */
+		const char *body = (const char *) data;
+		const bool box = body[0] == 1;
+		uint32_t id;
+		memcpy(&id, body + 1, sizeof(id));
+		const char *from = body + 1 + sizeof(id);
+		const char *text = from + strlen(from) + 1;
+		const bool took = coreapi::osd::takeMessage(id);
+		if (took && mode != NeutrinoModes::mode_avinput && mode != NeutrinoModes::mode_standby) {
+			std::string caption = g_Locale->getText(LOCALE_MESSAGEBOX_INFO);
+			if (*from) {
+				caption = g_Locale->getText(LOCALE_MESSAGEBOX_FROM);
+				str_replace("%s", from, caption);
+			}
+			if (box)
+				ShowMsg(caption, std::string(text), CMsgBox::mbrBack, CMsgBox::mbBack, NEUTRINO_ICON_INFO, 500, DEFAULT_TIMEOUT);
+			else
+				ShowHint(caption.c_str(), text, 0, DEFAULT_TIMEOUT);
+		}
+		delete[] (unsigned char*) data;
+		/* Gone from the screen, or taken up and not shown: the next one may come. One
+		   not taken up is not this handler's to free; it may be on the screen already. */
+		if (took)
+			coreapi::osd::messageGone(id);
 		return messages_return::handled;
 	}
 	else if (msg == NeutrinoMessages::EVT_RECORDING_ENDED) {

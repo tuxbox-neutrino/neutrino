@@ -2325,6 +2325,33 @@ TEST_CASE("an OSD message over the ceiling is refused before the box sees it", "
 	REQUIRE(nothing.body.find("missing-parameter") != std::string::npos);
 }
 
+TEST_CASE("a second OSD message is refused while the first is on the screen", "[write]")
+{
+	ShippedRoutes shipped;
+	BoxFixture box;
+
+	REQUIRE(authedPost("/api/v1/osd/message", "{\"text\":\"eins\"}").code == 202);
+	const Reply second = authedPost("/api/v1/osd/message", "{\"text\":\"zwei\",\"kind\":\"box\"}");
+	REQUIRE(second.code == 409);
+	REQUIRE(second.body.find("message-on-screen") != std::string::npos);
+	REQUIRE(box.events.sent.size() == 1);
+
+	// The loop that draws the screen reports the first one gone.
+	coreapi::osd::messageGone(readMessage(box.events.sent[0].body).id);
+	REQUIRE(authedPost("/api/v1/osd/message", "{\"text\":\"zwei\",\"kind\":\"box\"}").code == 202);
+	REQUIRE(box.events.sent.size() == 2);
+}
+
+// A body names kind on purpose, so an empty one is out of the set and not the hint it would be left out.
+TEST_CASE("an OSD message with an empty kind is refused", "[write]")
+{
+	ShippedRoutes shipped;
+	BoxFixture box;
+
+	REQUIRE(authedPost("/api/v1/osd/message", "{\"text\":\"x\",\"kind\":\"\"}").code == 400);
+	REQUIRE(box.events.sent.empty());
+}
+
 TEST_CASE("the volume is answered and refused by the same numbers", "[write]")
 {
 	ShippedRoutes shipped;

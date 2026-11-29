@@ -581,7 +581,6 @@ enum class BoxEvent
 	Restart,
 	HdmiCecViewOn,
 	HdmiCecStandby,
-	Hint,
 	Message,
 	SetVolume,
 	SetMute,

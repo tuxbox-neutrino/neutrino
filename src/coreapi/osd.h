@@ -29,13 +29,14 @@
 #include <string>
 #include <vector>
 
+#include <stdint.h>
+
 namespace coreapi
 {
 namespace osd
 {
 
-// A hint goes away by itself, a box waits to be dismissed, and they are two
-// events rather than one event with a flag.
+// A hint goes away by itself, a box waits to be dismissed.
 enum class MessageKind
 {
 	Hint,
@@ -48,10 +49,38 @@ enum class MessageKind
 // thread the box draws on.
 const size_t MAX_MESSAGE_BYTES = 4096;
 
-// Sent and forgotten, and bounded like every other command here: at most
-// COMMAND_SEND_TIMEOUT_MS of the calling thread, after which the message is lost
-// rather than the caller held.
-Result<void> message(MessageKind kind, const std::string &text);
+/* Puts text on the screen as written: nothing in it is read as an instruction to
+   the box. Under the box's own heading, or, where from names the connection of
+   the AI client it comes for, under a heading that names that connection.
+
+   One at a time. A message the screen shows lets the box handle further events
+   while it waits, so a second one would open over the first and each would wait
+   on the one above it; while a message sent here waits to be shown or is on the
+   screen, the next one is refused with MessageOnScreen instead. One on the screen
+   holds it until it is gone, however long the box's settings keep it there. One
+   the loop never takes up, lost on the way or dropped by a screen that hands no
+   events on, holds it for at most MESSAGE_PENDING_SECONDS.
+
+   Sent and forgotten otherwise, and bounded like every other command here: at
+   most COMMAND_SEND_TIMEOUT_MS of the calling thread, after which the message is
+   lost rather than the caller held. */
+Result<void> message(MessageKind kind, const std::string &text,
+		     const std::string &from = std::string());
+
+const long MESSAGE_PENDING_SECONDS = 30;
+
+/* For the loop that draws the screen, with the number the message's event carries.
+   takeMessage() before it shows one: true once for the message that waits, false
+   for one whose wait ran out and another took its place and for one taken up
+   already; a message it is false for is not shown and not reported. messageGone()
+   once a message taken up has left the screen or was not shown; it frees the screen
+   only for that message. */
+bool takeMessage(uint32_t id);
+void messageGone(uint32_t id);
+
+// For the cases: the screen free, and seconds of a monotonic clock (0 the real one).
+void forgetMessageForTest();
+void setMessageClockForTest(long now);
 
 Result<int> volume();
 

@@ -3353,6 +3353,21 @@
 					}
 				}
 			},
+			"refused-409-22": {
+				"description": "Conflict",
+				"content": {
+					"application/problem+json": {
+						"schema": {
+							"$ref": "#/components/schemas/problem"
+						},
+						"examples": {
+							"message-on-screen": {
+								"$ref": "#/components/examples/message-on-screen"
+							}
+						}
+					}
+				}
+			},
 			"refused-400-55": {
 				"description": "Bad request",
 				"content": {
@@ -3500,7 +3515,7 @@
 					}
 				}
 			},
-			"refused-409-22": {
+			"refused-409-23": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -3602,7 +3617,7 @@
 					}
 				}
 			},
-			"refused-409-23": {
+			"refused-409-24": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -3803,7 +3818,7 @@
 					}
 				}
 			},
-			"refused-409-24": {
+			"refused-409-25": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -4037,7 +4052,7 @@
 					}
 				}
 			},
-			"refused-409-25": {
+			"refused-409-26": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -4241,7 +4256,7 @@
 					}
 				}
 			},
-			"refused-409-26": {
+			"refused-409-27": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -4289,7 +4304,7 @@
 					}
 				}
 			},
-			"refused-409-27": {
+			"refused-409-28": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -4412,7 +4427,7 @@
 					}
 				}
 			},
-			"refused-409-28": {
+			"refused-409-29": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -4562,7 +4577,7 @@
 					}
 				}
 			},
-			"refused-409-29": {
+			"refused-409-30": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -4598,7 +4613,7 @@
 					}
 				}
 			},
-			"refused-409-30": {
+			"refused-409-31": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -7039,6 +7054,14 @@
 					"title": "Bad request",
 					"status": 400,
 					"detail": "parameter percent is outside 0 to 100"
+				}
+			},
+			"message-on-screen": {
+				"value": {
+					"type": "/errors/message-on-screen",
+					"title": "Conflict",
+					"status": 409,
+					"detail": "a message sent here is still on the screen; the next one comes once it is gone"
 				}
 			},
 			"value-has-zero-byte-28": {
@@ -17883,7 +17906,7 @@
 					"osd"
 				],
 				"summary": "asks the box to put words on the screen",
-				"description": "Shows `text` on the screen, as either a hint that goes away by itself or a message box that waits to be dismissed, depending on `kind`. `202` means the box has queued the message, not that it is on screen yet; nothing on this interface reports when it goes away.\n\n**Preconditions:** the box is not in standby and not showing an AV input; in either of those the message is silently dropped and never appears.",
+				"description": "Shows `text` on the screen as written, either as a hint that goes away by itself or as a message box that waits to be dismissed, depending on `kind`, under the box's own heading. One at a time: while a message sent here is still on the screen, the next one is refused rather than opened over it. `202` means the box has queued the message, not that it is on screen yet; nothing on this interface reports when it goes away.\n\n**Preconditions:** the box is not in standby and not showing an AV input; in either of those the message is silently dropped and never appears.\n\n**Refusals:**\n- `409 message-on-screen`: a message sent here is still on the screen; send the next one once it is gone.",
 				"x-auth-level": "write",
 				"security": [
 					{
@@ -17924,7 +17947,7 @@
 											"hint",
 											"box"
 										],
-										"description": "which of the 2 ways the box shows the message; see the values below\n\n- `hint`: a small box that goes away by itself after the box's own popup message timeout, or as soon as OK is pressed\n- `box`: a message box that stays on screen until it is dismissed, with OK or the back button, or the box's own interactive message timeout runs out",
+										"description": "which of the 2 ways the box shows the message, a hint where it is left out; see the values below\n\n- `hint`: a small box that goes away by itself after the box's own popup message timeout, or as soon as OK is pressed\n- `box`: a message box that stays on screen until it is dismissed, with OK or the back button, or the box's own interactive message timeout runs out",
 										"x-enum-descriptions": {
 											"hint": "a small box that goes away by itself after the box's own popup message timeout, or as soon as OK is pressed",
 											"box": "a message box that stays on screen until it is dismissed, with OK or the back button, or the box's own interactive message timeout runs out"
@@ -17952,6 +17975,9 @@
 					},
 					"403": {
 						"$ref": "#/components/responses/refused-403-2"
+					},
+					"409": {
+						"$ref": "#/components/responses/refused-409-22"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -18386,7 +18412,7 @@
 						"$ref": "#/components/responses/refused-404-10"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-22"
+						"$ref": "#/components/responses/refused-409-23"
 					},
 					"416": {
 						"$ref": "#/components/responses/refused-416"
@@ -18449,7 +18475,7 @@
 						"$ref": "#/components/responses/refused-404-10"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-23"
+						"$ref": "#/components/responses/refused-409-24"
 					},
 					"416": {
 						"$ref": "#/components/responses/refused-416"
@@ -18563,7 +18589,7 @@
 						"$ref": "#/components/responses/refused-404-25"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-23"
+						"$ref": "#/components/responses/refused-409-24"
 					},
 					"416": {
 						"$ref": "#/components/responses/refused-416"
@@ -19033,7 +19059,7 @@
 						"$ref": "#/components/responses/refused-403-2"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-24"
+						"$ref": "#/components/responses/refused-409-25"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -19723,7 +19749,7 @@
 						"$ref": "#/components/responses/refused-404-4"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-25"
+						"$ref": "#/components/responses/refused-409-26"
 					},
 					"500": {
 						"$ref": "#/components/responses/refused-500-24"
@@ -20011,7 +20037,7 @@
 						"$ref": "#/components/responses/refused-403-2"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-26"
+						"$ref": "#/components/responses/refused-409-27"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -20102,7 +20128,7 @@
 						"$ref": "#/components/responses/refused-403-2"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-27"
+						"$ref": "#/components/responses/refused-409-28"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -20459,7 +20485,7 @@
 						"$ref": "#/components/responses/refused-404-33"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-29"
+						"$ref": "#/components/responses/refused-409-30"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -20595,7 +20621,7 @@
 						"$ref": "#/components/responses/refused-404-33"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-28"
+						"$ref": "#/components/responses/refused-409-29"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -20864,7 +20890,7 @@
 						"$ref": "#/components/responses/refused-403-2"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-30"
+						"$ref": "#/components/responses/refused-409-31"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"

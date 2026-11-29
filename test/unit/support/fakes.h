@@ -23,6 +23,7 @@
 #define __test_fakes_h__
 
 #include "coreapi/base/deps.h"
+#include "coreapi/osd.h"
 #include "coreapi/settings/settingstable.h"
 
 #include <algorithm>
@@ -991,11 +992,58 @@ struct FakeTimerSource : public coreapi::TimerSource
 		mutable unsigned lists_failing;
 };
 
+/* A message sent through coreapi::osd::message() holds the screen until the loop
+   that draws it reports it gone, and no loop runs here: each case starts and ends
+   with the screen free and the real clock. */
 struct InstalledEventSink
 {
-	explicit InstalledEventSink(coreapi::EventSink *s) { coreapi::setEventSink(s); }
-	~InstalledEventSink() { coreapi::setEventSink(0); }
+	explicit InstalledEventSink(coreapi::EventSink *s)
+	{
+		coreapi::setEventSink(s);
+		coreapi::osd::forgetMessageForTest();
+		coreapi::osd::setMessageClockForTest(0);
+	}
+	~InstalledEventSink()
+	{
+		coreapi::setEventSink(0);
+		coreapi::osd::forgetMessageForTest();
+		coreapi::osd::setMessageClockForTest(0);
+	}
 };
+
+/* A message event's body read the way the loop reads it (coreapi::osd::message()): a
+   kind byte, the message's number, then the sender and the text, each ending in a zero
+   byte, the text's the last byte. laid_out is false for a body that is not. */
+struct SentMessage
+{
+	bool        laid_out;
+	int         kind;
+	uint32_t    id;
+	std::string from;
+	std::string text;
+};
+
+inline SentMessage readMessage(const std::string &body)
+{
+	SentMessage m;
+	m.laid_out = false;
+	m.kind = -1;
+	m.id = 0;
+	const size_t head = 1 + sizeof(uint32_t);
+	if (body.size() < head + 2 || body[body.size() - 1] != '\0')
+		return m;
+	const size_t sender_end = body.find('\0', head);
+	if (sender_end == std::string::npos || sender_end >= body.size() - 1)
+		return m;
+	if (body.find('\0', sender_end + 1) != body.size() - 1)
+		return m;
+	m.kind = (unsigned char) body[0];
+	memcpy(&m.id, body.data() + 1, sizeof(m.id));
+	m.from = body.substr(head, sender_end - head);
+	m.text = body.substr(sender_end + 1, body.size() - 1 - (sender_end + 1));
+	m.laid_out = true;
+	return m;
+}
 
 /* Records what it was asked to send, body and all. The body is copied because
    the real sink writes it to a socket before it returns and a caller is free to

@@ -1066,6 +1066,30 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 								*data = (unsigned long) p;
 								dont_delete_p = true;
 								break;
+							case NeutrinoMessages::EVT_API_MESSAGE :
+							{
+								/* A kind byte, the message's number, then the
+								   sender and the text, each ending in a zero byte,
+								   the text's the last byte. The reader has only the
+								   pointer, so a body laid out otherwise is dropped
+								   here, where its size is still known. */
+								const unsigned head = 1 + sizeof(uint32_t);
+								// The size first: no offset is taken into a body too short to hold one.
+								const unsigned char *last = emsg.dataSize >= head + 2 ? p + emsg.dataSize - 1 : NULL;
+								const unsigned char *sender_end = last != NULL
+									? (const unsigned char *) memchr(p + head, 0, emsg.dataSize - head - 1) : NULL;
+								if (sender_end != NULL && p[0] <= 1 && *last == 0 &&
+								    memchr(sender_end + 1, 0, last - (sender_end + 1)) == NULL)
+								{
+									*msg = NeutrinoMessages::EVT_API_MESSAGE;
+									*data = (unsigned long) p;
+									dont_delete_p = true;
+								}
+								else
+									printf("[neutrino] event INITID_HTTPD - message of %u bytes not laid out as one, dropped\n",
+										emsg.dataSize);
+								break;
+							}
 							case NeutrinoMessages::CHANGEMODE :	// Change
 								*msg = NeutrinoMessages::CHANGEMODE;
 								*data = *(unsigned long*) p;

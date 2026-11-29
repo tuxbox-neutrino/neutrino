@@ -206,7 +206,14 @@ struct NeutrinoMessages
 
 		/* from the stream server: switch the picture for a stream that found
 		   no tuner, data: CStreamManager::SwitchAsk */
-		EVT_STREAM_SWITCH			= CRCInput::RC_WithData + 34
+		EVT_STREAM_SWITCH			= CRCInput::RC_WithData + 34,
+
+		/* from the API (coreapi::osd::message): a message to show, data: a kind
+		   byte, 0 a hint and 1 a box, the message's number (uint32_t, this
+		   machine's byte order), then the name of the AI client it comes for and
+		   the text, each ending in a zero byte, the text's the last byte; the
+		   name is empty for a message from the box's own pages */
+		EVT_API_MESSAGE				= CRCInput::RC_WithData + 35
 	};
 };
 

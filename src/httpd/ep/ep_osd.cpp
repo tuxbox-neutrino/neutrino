@@ -298,7 +298,7 @@ const Param kMessageParams[] = {
 	   reaches the code that would allocate for it. Written as that constant. */
 	HTTPD_BODY_REQUIRED_TEXT("text", "the words to put on the screen, at most 4096 bytes long and never empty",
 		(long) coreapi::osd::MAX_MESSAGE_BYTES),
-	HTTPD_BODY_FROM_SET("kind", "which of the 2 ways the box shows the message; see the values below",
+	HTTPD_BODY_FROM_CLOSED_SET("kind", "which of the 2 ways the box shows the message, a hint where it is left out; see the values below",
 		"hint,box",
 		"hint: a small box that goes away by itself after the box's own popup message timeout, or as soon as OK is pressed\n"
 		"box: a message box that stays on screen until it is dismissed, with OK or the back button, "
@@ -524,6 +524,11 @@ const RouteRefusal kGetDisplayScreenshotRefusals[] = {
 		"the television is showing a password, and no picture of a display that can mirror it is taken while it does"),
 };
 
+const RouteRefusal kMessageRefusals[] = {
+	HTTPD_REFUSES(Conflict, MessageOnScreen,
+		"a message sent here is still on the screen; the next one comes once it is gone"),
+};
+
 const RouteRefusal kGetFirstDisplayScreenshotRefusals[] = {
 	HTTPD_REFUSES(NotSupported, DisplayNotCaptured,
 		"no display is drawing, or the box could not take a picture of it"),
@@ -564,15 +569,20 @@ const Endpoint kOsdEndpoints[] = {
 	  HTTPD_PARAMS(kMuteParams), NULL, &setMuted, false,
 	  Answers202, HTTPD_NO_REFUSALS },
 	{ Method::Post, "/api/v1/osd/message", AuthLevel::Write,
-	  "asks the box to put words on the screen", "Shows `text` on the screen, as "
-	  "either a hint that goes away by itself or a message box that waits to be "
-	  "dismissed, depending on `kind`. `202` means the box has queued the message, "
-	  "not that it is on screen yet; nothing on this interface reports when it "
-	  "goes away.\n\n"
+	  "asks the box to put words on the screen", "Shows `text` on the screen as "
+	  "written, either as a hint that goes away by itself or as a message box that "
+	  "waits to be dismissed, depending on `kind`, under the box's own heading. One "
+	  "at a time: while a message sent here is still on the screen, the next one is "
+	  "refused rather than opened over it. `202` means the box has queued the "
+	  "message, not that it is on screen yet; nothing on this interface reports "
+	  "when it goes away.\n\n"
 	  "**Preconditions:** the box is not in standby and not showing an AV input; "
-	  "in either of those the message is silently dropped and never appears.",
+	  "in either of those the message is silently dropped and never appears.\n\n"
+	  "**Refusals:**\n"
+	  "- `409 message-on-screen`: a message sent here is still on the screen; send "
+	  "the next one once it is gone.",
 	  HTTPD_PARAMS(kMessageParams), NULL, &showMessage, false,
-	  Answers202, HTTPD_NO_REFUSALS },
+	  Answers202, HTTPD_REFUSALS(kMessageRefusals) },
 	{ Method::Get, "/api/v1/osd/remote", AuthLevel::Read,
 	  "whether the box is ignoring its remote control", "Reads whether the box is "
 	  "currently locked against its own remote control, as `PUT /api/v1/osd/remote` "
