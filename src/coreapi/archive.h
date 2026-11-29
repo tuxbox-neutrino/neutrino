@@ -164,6 +164,12 @@ std::string playingPath();
 // channel plays in another player, which never notes, and a timeshift is no file.
 Result<void> playbackAllows(bool stop_playback);
 
+/* Conflict while the movie player plays anything it notes: a recording, a file, a
+   stream or the time shift. Its loop then takes the messages a mode change and a shift
+   travel on and acts on them under the player, and the TV and radio keys change no
+   mode there either. A web channel plays in the other player, under the main loop. */
+Result<void> playerIdle();
+
 } // namespace archive
 } // namespace coreapi
 

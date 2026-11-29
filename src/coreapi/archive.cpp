@@ -1079,6 +1079,18 @@ Result<void> playbackAllows(bool stop_playback)
 	return ok();
 }
 
+Result<void> playerIdle()
+{
+	std::string now;
+	bool timeshift = false;
+	playingNow(now, timeshift);
+	if (now.empty())
+		return ok();
+	return fail(Status::Conflict, ErrorCode::PlaybackRunning,
+		    timeshift ? "the box plays back its time shift"
+			      : "the movie player plays a recording, a file or a stream");
+}
+
 namespace internal
 {
 

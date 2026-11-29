@@ -1652,7 +1652,7 @@ TEST_CASE("a zap while a file plays is refused unless it may end the playback", 
 	const Reply bad = authedPost("/api/v1/zap", "{\"channel_id\":\"2b66\",\"stop_playback\":\"please\"}");
 	const size_t before = box.commands.posted.size();
 	const Reply yes = authedPost("/api/v1/zap", "{\"channel_id\":\"2b66\",\"stop_playback\":true}");
-	// A mode change leaves the movie player playing, so it asks nothing.
+	// A mode change has no leave: the player's loop would take it under the player.
 	const Reply mode = authedPost("/api/v1/mode", "{\"mode\":\"tv\"}");
 	coreapi::archive::notePlaying(std::string());
 
@@ -1662,8 +1662,9 @@ TEST_CASE("a zap while a file plays is refused unless it may end the playback", 
 	REQUIRE(bad.code == 400);
 	REQUIRE(before == 0);
 	REQUIRE(yes.code == 202);
-	REQUIRE(mode.code == 202);
-	REQUIRE(box.commands.posted.size() == 2);
+	REQUIRE(mode.code == 409);
+	REQUIRE(mode.body.find("/errors/playback-running") != std::string::npos);
+	REQUIRE(box.commands.posted.size() == 1);
 	REQUIRE(box.commands.posted[0].first == NeutrinoMessages::ZAPTO);
 	delete[] (unsigned char *) box.commands.posted[0].second;
 }
@@ -6769,6 +6770,37 @@ TEST_CASE("a recording of what the box shows goes to its loop, once and not unas
 	REQUIRE(box.events.sent.size() == before);
 	REQUIRE(authedPost("/api/v1/recordings", "{\"wake\":true}").code == 202);
 	REQUIRE(box.events.sent.size() == before + 1);
+}
+
+TEST_CASE("a mode change while the movie player plays is refused and posts nothing", "[write][refusals]")
+{
+	ShippedRoutes shipped;
+	BoxFixture box;
+	box.channels.mode = NeutrinoModes::mode_ts;
+
+	/* A recording, a file or a stream, and the time shift played back: the player's
+	   loop would take the change and switch the mode under the player. */
+	coreapi::archive::notePlaying("/media/hdd/movie/one.ts");
+	const Reply file = authedPost("/api/v1/mode", "{\"mode\":\"radio\"}");
+	coreapi::archive::notePlaying("/media/hdd/timeshift/shift.ts", true);
+	const Reply shift = authedPost("/api/v1/mode", "{\"mode\":\"radio\",\"wake\":true}");
+	coreapi::archive::notePlaying(std::string());
+
+	REQUIRE(file.code == 409);
+	REQUIRE(file.body.find("/errors/playback-running") != std::string::npos);
+	REQUIRE(file.body.find("a recording, a file or a stream") != std::string::npos);
+	REQUIRE(shift.code == 409);
+	REQUIRE(shift.body.find("/errors/playback-running") != std::string::npos);
+	REQUIRE(shift.body.find("time shift") != std::string::npos);
+	REQUIRE(box.commands.posted.empty());
+
+	// A web channel plays in the other player, under the main loop, which changes the mode.
+	box.channels.mode = NeutrinoModes::mode_webtv;
+	REQUIRE(authedPost("/api/v1/mode", "{\"mode\":\"radio\"}").code == 202);
+	// Nothing plays in standby, so a change that may wake the box goes through.
+	box.channels.mode = NeutrinoModes::mode_standby;
+	REQUIRE(authedPost("/api/v1/mode", "{\"mode\":\"tv\",\"wake\":true}").code == 202);
+	REQUIRE(box.commands.posted.size() == 2);
 }
 
 TEST_CASE("the recording routes refuse a recording that is not there and a second shift", "[write][refusals]")

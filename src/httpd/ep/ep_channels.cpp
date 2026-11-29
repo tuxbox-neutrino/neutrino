@@ -1469,6 +1469,8 @@ const RouteRefusal kZapRefusals[] = {
 };
 
 const RouteRefusal kSetModeRefusals[] = {
+	HTTPD_REFUSES(Conflict, PlaybackRunning,
+		"the movie player plays a recording, a file, a stream or the time shift"),
 	HTTPD_REFUSES(Conflict, BoxInStandby,
 		"the box is in standby"),
 	HTTPD_REFUSES(Conflict, ModeUnavailable,
@@ -1659,11 +1661,12 @@ const Endpoint kChannelEndpoints[] = {
 	{ Method::Post, "/api/v1/mode", AuthLevel::Write,
 	  "asks the box to change between television and radio; refused with box-in-standby in standby unless wake is set",
 	  "Switches the box between television and radio mode, as the TV and radio keys of the remote control do; the box then plays from that list. `202` means the box has queued the change: watch for the `mode` event on `GET /api/v1/events`.\n\n"
-	  "**Preconditions:** the box is not in standby, or `wake` is `true`.\n\n"
+	  "**Preconditions:** the movie player plays nothing; the box is not in standby, or `wake` is `true`.\n\n"
 	  "**Refusals:**\n"
+	  "- `409 playback-running`: the movie player plays a recording, a file or a stream, or the box plays back its time shift. The TV and radio keys change no mode then either; send again once the playback has ended.\n"
 	  "- `409 mode-unavailable`: the box is still starting and has not settled on a mode. Send again once it has.\n"
 	  "- `409 box-in-standby`: the box is in standby and `wake` was not `true`. Send again with `wake: true` to switch the box on in that mode.\n\n"
-	  "**Related:** `POST /api/v1/zap`, `GET /api/v1/system/standby`.",
+	  "**Related:** `POST /api/v1/zap`, `GET /api/v1/system/standby`, `GET /api/v1/playback`.",
 	  HTTPD_PARAMS(kModeParams), NULL, &setMode, false,
 	  Answers202, HTTPD_REFUSALS(kSetModeRefusals) },
 	{ Method::Post, "/api/v1/bouquets", AuthLevel::Write,
