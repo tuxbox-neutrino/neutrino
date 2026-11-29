@@ -25,9 +25,6 @@ class CDisplay
 	public:
 		CDisplay(){};
 		virtual ~CDisplay(){};
-
-		virtual void showServicename(const std::string, const bool ){}; // UTF-8
-		virtual void showServicename(const std::string, int){}; // UTF-8
 };
 
 #endif
