@@ -1012,7 +1012,7 @@ bool CZapit::StartPip(const t_channel_id channel_id, int pip)
 	if (!g_info.hw_caps->can_pip)
 		return false;
 
-#if !HAVE_CST_HARDWARE && !HAVE_GENERIC_HARDWARE
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 	if (CNeutrinoApp::getInstance()->avinput_pip) {
 		StopPip(0);
 	}
@@ -3640,10 +3640,10 @@ bool CZapit::Start(Z_start_arg *ZapStart_arg)
 
 	// set ci clock to ZapStart_arg->ci_clock
 	for (unsigned int i = 0; i < ca->GetNumberCISlots(); i++) {
-#if !HAVE_CST_HARDWARE
-		ca->SetTSClock(ZapStart_arg->ci_clock[i] * 1000000, i);
-#else
+#if HAVE_CST_HARDWARE
 		ca->SetTSClock(ZapStart_arg->ci_clock[i] * 1000000);
+#else
+		ca->SetTSClock(ZapStart_arg->ci_clock[i] * 1000000, i);
 #endif
 	}
 

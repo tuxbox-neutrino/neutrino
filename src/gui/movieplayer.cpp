@@ -112,7 +112,7 @@ extern "C" {
 /* The shared stream input core is built by libstb-hal for every box but a
  * coolstream -- same gating as record.cpp and streamts.cpp. It
  * provides the failure classification, the URL redaction and the source
- * description used below; the historic code stays in the #else arms. */
+ * description used below; the coolstream arms keep the historic code. */
 #if !HAVE_CST_HARDWARE
 #include <gui/webtv_failure_map.h>
 #endif
@@ -190,22 +190,32 @@ static std::string webtvLower(const std::string &s)
 
 static std::string webtvRedactUrlForLog(const std::string &url)
 {
-#if !HAVE_CST_HARDWARE
-	/* One redaction for the whole stack. Deliberate difference to the
-	 * block below: a bare trailing '?' is kept verbatim by the core
-	 * (nothing to hide), where the old code reported it as redacted. */
-	std::string out(url.size() + sizeof(STREAMINPUT_REDACTED_MARKER), '\0');
-	out.resize(streaminput_redact_url(url.c_str(), &out[0], out.size()));
-	return out;
-#else
+#if HAVE_CST_HARDWARE
 	size_t query = url.find('?');
 	if (query == std::string::npos)
 		return url;
 	return url.substr(0, query) + "?<redacted>";
+#else
+	/* One redaction for the whole stack. Deliberate difference to the
+	 * block above: a bare trailing '?' is kept verbatim by the core
+	 * (nothing to hide), where the old code reported it as redacted. */
+	std::string out(url.size() + sizeof(STREAMINPUT_REDACTED_MARKER), '\0');
+	out.resize(streaminput_redact_url(url.c_str(), &out[0], out.size()));
+	return out;
 #endif
 }
 
-#if !HAVE_CST_HARDWARE
+#if HAVE_CST_HARDWARE
+static std::string webtvSourceLogFields(const std::string &, const std::string &, const std::string &)
+{
+	return "protocol=n/a live=n/a";
+}
+
+static const char *webtvCoreFailureClassName(int)
+{
+	return "n/a";
+}
+#else
 /* Legacy adapter: the resolver contract (url, url2, opaque header blob
  * -- livestream_info_t, unchanged for plugins) described as a
  * stream_source_t. This is the seam the shared core reads from. The
@@ -257,16 +267,6 @@ static const char *webtvCoreFailureClassName(int ffmpeg_code)
 	if (ffmpeg_code >= 0)
 		return "n/a";
 	return streaminput_failure_class_name(streaminput_classify_averror(ffmpeg_code));
-}
-#else
-static std::string webtvSourceLogFields(const std::string &, const std::string &, const std::string &)
-{
-	return "protocol=n/a live=n/a";
-}
-
-static const char *webtvCoreFailureClassName(int)
-{
-	return "n/a";
 }
 #endif
 
@@ -836,7 +836,16 @@ bool CMoviePlayerGui::handleStaleWebtvStart(t_channel_id chan, uint64_t generati
 
 CMoviePlayerGui::webtv_error_reason_t CMoviePlayerGui::classifyWebtvOpenError(int code, bool dns_ok)
 {
-#if !HAVE_CST_HARDWARE
+#if HAVE_CST_HARDWARE
+	if (code == AVERROR(ECONNRESET))
+		return WEBTV_ERROR_CONNECTION_RESET_BY_PEER;
+	if (code == AVERROR_INVALIDDATA)
+		return WEBTV_ERROR_INVALID_DATA;
+	if (code == AVERROR_HTTP_SERVER_ERROR)
+		return WEBTV_ERROR_HTTP_SERVER_ERROR;
+	if (code == AVERROR_EXIT)
+		return WEBTV_ERROR_IMMEDIATE_EXIT;
+#else
 	/* The shared core names what happened; the table in
 	 * webtv_failure_map.h decides what the app calls it, and the build
 	 * repo's shell suite pins that table against the live core. The enum
@@ -859,15 +868,6 @@ CMoviePlayerGui::webtv_error_reason_t CMoviePlayerGui::classifyWebtvOpenError(in
 		case WEBTV_MAP_FALLTHROUGH:
 			break;
 	}
-#else
-	if (code == AVERROR(ECONNRESET))
-		return WEBTV_ERROR_CONNECTION_RESET_BY_PEER;
-	if (code == AVERROR_INVALIDDATA)
-		return WEBTV_ERROR_INVALID_DATA;
-	if (code == AVERROR_HTTP_SERVER_ERROR)
-		return WEBTV_ERROR_HTTP_SERVER_ERROR;
-	if (code == AVERROR_EXIT)
-		return WEBTV_ERROR_IMMEDIATE_EXIT;
 #endif
 	if (dns_ok)
 		return WEBTV_ERROR_DNS_OK_CONNECTION_FAILED;
@@ -1138,10 +1138,10 @@ void CMoviePlayerGui::restoreNeutrino()
 
 	CZapit::getInstance()->setMoviePlayer(true);// let CCamManager::SetMode know, the call is from MoviePlayer
 
-#if ! HAVE_CST_HARDWARE
-	g_Zapit->unlockPlayBack();
-#else
+#if HAVE_CST_HARDWARE
 	CZapit::getInstance()->EnablePlayback(true);
+#else
+	g_Zapit->unlockPlayBack();
 #endif
 	printf("%s: restore mode %s\n", __func__, neutrinoMode_to_string(m_LastMode));fflush(stdout);
 #if 0

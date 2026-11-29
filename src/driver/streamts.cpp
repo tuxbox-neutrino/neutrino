@@ -1072,10 +1072,7 @@ bool CStreamStream::Open()
 	printf("%s: Open input [%s]....\n", __FUNCTION__, url.c_str());
 
 	AVDictionary *options = NULL;
-#if !HAVE_CST_HARDWARE
-	if (streaminput_apply_policy(url.c_str(), headers.c_str(), STREAM_PROFILE_RECORD, &options) < 0)
-		printf("%s: input policy incomplete, opening with what could be set\n", __FUNCTION__);
-#else
+#if HAVE_CST_HARDWARE
 	/* A coolstream has no shared core: the historic block, value for value. */
 	if (!headers.empty())
 		av_dict_set(&options, "headers", headers.c_str(), 0);
@@ -1085,6 +1082,9 @@ bool CStreamStream::Open()
 		av_dict_set(&options, "timeout", "20000000", 0); //20sec
 		av_dict_set(&options, "reconnect", "1", 0);
 	}
+#else
+	if (streaminput_apply_policy(url.c_str(), headers.c_str(), STREAM_PROFILE_RECORD, &options) < 0)
+		printf("%s: input policy incomplete, opening with what could be set\n", __FUNCTION__);
 #endif
 
 	if (avformat_open_input(&ifcx, url.c_str(), NULL, &options) != 0) {

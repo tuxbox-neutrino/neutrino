@@ -240,7 +240,7 @@ public:
 	int run(int argc, char **argv);
 
 #if ENABLE_PIP
-#if !HAVE_CST_HARDWARE && !HAVE_GENERIC_HARDWARE
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 	bool avinput_pip;
 	void StartAVInputPiP();
 	void StopAVInputPiP();

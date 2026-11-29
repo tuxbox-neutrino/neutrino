@@ -647,10 +647,10 @@ bool CCAMMenuHandler::changeNotify(const neutrino_locale_t OptionName, void * Da
 	if (ARE_LOCALES_EQUAL(OptionName, LOCALE_CI_CLOCK)) {
 		for (unsigned int i = 0; i < ca->GetNumberCISlots(); i++) {
 			printf("CCAMMenuHandler::changeNotify: ci_clock[%d] %d\n", i, g_settings.ci_clock[i]);
-#if !HAVE_CST_HARDWARE
-			ca->SetTSClock(g_settings.ci_clock[i] * 1000000, i);
-#else
+#if HAVE_CST_HARDWARE
 			ca->SetTSClock(g_settings.ci_clock[i] * 1000000);
+#else
+			ca->SetTSClock(g_settings.ci_clock[i] * 1000000, i);
 #endif
 		}
 		return true;

@@ -101,7 +101,7 @@ typedef enum dvb_fec {
 	f2_5 = 11,
 #endif
 	fNone = 15
-#if !HAVE_CST_HARDWARE && !HAVE_MIPS_HARDWARE
+#if HAVE_ARM_HARDWARE || HAVE_GENERIC_HARDWARE
 	,
 	f13_45,
 	f9_20,
@@ -539,7 +539,7 @@ fe_code_rate_t CFrontend::getCodeRate(const uint8_t fec_inner, delivery_system_t
 		case f9_10:
 			fec = FEC_9_10;
 			break;
-#if !HAVE_CST_HARDWARE && !HAVE_MIPS_HARDWARE
+#if HAVE_ARM_HARDWARE || HAVE_GENERIC_HARDWARE
 		case f13_45:
 			fec = FEC_13_45;
 			break;
@@ -1249,7 +1249,7 @@ void CFrontend::getDelSys(delivery_system_t delsys, int f, int m, const char *&f
 		fec = "0";
 		break;
 #endif
-#if !HAVE_CST_HARDWARE && !HAVE_MIPS_HARDWARE
+#if HAVE_ARM_HARDWARE || HAVE_GENERIC_HARDWARE
 	case FEC_13_45:
 		fec = "13/45";
 		break;
@@ -1521,7 +1521,7 @@ int CFrontend::setFrontend(const FrontendParameters *feparams, bool nowait)
 		fec = FEC_NONE;
 		break;
 #endif
-#if !HAVE_CST_HARDWARE && !HAVE_MIPS_HARDWARE
+#if HAVE_ARM_HARDWARE || HAVE_GENERIC_HARDWARE
 	case FEC_13_45:
 		fec = FEC_13_45;
 		break;

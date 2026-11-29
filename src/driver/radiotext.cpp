@@ -1941,12 +1941,12 @@ void CRadioText::run()
 	uint current_pid = 0;
 
 	printf("CRadioText::run: ###################### Starting thread ######################\n");
-#if HAVE_GENERIC_HARDWARE || HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+#if HAVE_CST_HARDWARE
+	audioDemux = new cDemux(1);
+#else
 	int buflen = 0;
 	unsigned char *buf = NULL;
 	audioDemux = new cDemux(0); // live demux
-#else
-	audioDemux = new cDemux(1);
 #endif
 	audioDemux->Open(DMX_PES_CHANNEL, 0, 128 * 1024);
 
@@ -1993,7 +1993,12 @@ void CRadioText::run()
 		mutex.unlock();
 		if (pid)
 		{
-#if HAVE_GENERIC_HARDWARE || HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+#if HAVE_CST_HARDWARE
+			int n;
+			unsigned char buf[0x1FFFF];
+
+			n = audioDemux->Read(buf, sizeof(buf), 500 /*5000*/);
+#else
 			int n;
 			unsigned char tmp[6];
 
@@ -2033,11 +2038,6 @@ void CRadioText::run()
 					break;
 				n += len;
 			}
-#else
-			int n;
-			unsigned char buf[0x1FFFF];
-
-			n = audioDemux->Read(buf, sizeof(buf), 500 /*5000*/);
 #endif
 			if (n > 0)
 			{
@@ -2056,7 +2056,7 @@ void CRadioText::run()
 			}
 		}
 	}
-#if HAVE_GENERIC_HARDWARE || HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+#if !HAVE_CST_HARDWARE
 	if (buf)
 		free(buf);
 #endif
