@@ -43,6 +43,18 @@ struct NeverExposed
 const NeverExposed *neverExposedRoutes(size_t *count);
 bool neverExposed(Method m, const char *path);
 
+// An argument no tool takes, of a route that may be offered: left out of the tool's input and
+// refused when sent.
+struct NeverArgument
+{
+	Method      method;
+	const char *path;
+	const char *name;
+};
+
+const NeverArgument *neverExposedArguments(size_t *count);
+bool neverExposedArgument(Method m, const char *path, const char *name);
+
 // Offered only through the owner's allowlists.
 const NeverExposed *gatedRoutes(size_t *count);
 bool gated(Method m, const char *path);

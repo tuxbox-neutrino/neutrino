@@ -21,6 +21,7 @@
 #include "httpd/mcp/toolschema.h"
 
 #include "httpd/json.h"
+#include "httpd/mcp/toolguard.h"
 
 #include <cstring>
 #include <string>
@@ -423,7 +424,8 @@ void appendInputSchema(std::string &out, const Endpoint &ep, const char *argumen
 	for (size_t i = 0; i < ep.param_count && ep.params != NULL; ++i)
 	{
 		const Param &p = ep.params[i];
-		if (p.name == NULL || p.name[0] == '\0' || p.in == In::BodyBytes)
+		if (p.name == NULL || p.name[0] == '\0' || p.in == In::BodyBytes ||
+		    neverExposedArgument(ep.method, ep.path, p.name))
 			continue;
 		j.key(p.name);
 		j.beginObject();
@@ -454,7 +456,8 @@ void appendInputSchema(std::string &out, const Endpoint &ep, const char *argumen
 		for (size_t i = 0; i < ep.param_count && ep.params != NULL; ++i)
 		{
 			const Param &p = ep.params[i];
-			if (p.name == NULL || p.name[0] == '\0' || p.in == In::BodyBytes)
+			if (p.name == NULL || p.name[0] == '\0' || p.in == In::BodyBytes ||
+			    neverExposedArgument(ep.method, ep.path, p.name))
 				continue;
 			if (p.in == In::BodyList || p.in == In::BodyMap)
 			{

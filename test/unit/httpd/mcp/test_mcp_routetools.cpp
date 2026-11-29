@@ -2,15 +2,18 @@
  * test_mcp_routetools.cpp - tools answered by their routes, in process
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (additions)
  *
  * License: GPL-2.0-or-later, see COPYING.
  */
 
 #include "support/catch.hpp"
+#include "support/fakes.h"
 
 #include "httpd/endpoint.h"
 #include "httpd/endpoints.h"
 #include "httpd/http.h"
+#include "httpd/router.h"
 #include "httpd/schema.h"
 #include "httpd/status.h"
 #include "httpd/mcp/contract.h"
@@ -20,11 +23,13 @@
 #include "toolcaller.h"
 
 #include "coreapi/base/errors.h"
+#include "coreapi/channels.h"
 
 #include "jsoncpp/json/json.h"
 
 #include <cstdlib>
 #include <string>
+#include <thread>
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -154,6 +159,29 @@ const RouteTable kNoComposed = { HTTPD_TABLE_N("composed", (const Endpoint *) NU
 const ToolFlag kBadTools[] = { HTTPD_TOOL_AS(Method::Get, "/api/v1/probe/absent", "absent", NULL) };
 const RouteTable kBadTable = { HTTPD_TABLE_WITH_TOOLS("probe", kProbes, kBadTools) };
 const RouteTable *const kBadTables[] = { &kBadTable };
+
+// At the route and under the name of the argument no tool takes.
+Response fillProbe(const Request &r)
+{
+	seen.writes++;
+	seen.name = r.asString("bouquet");
+	seen.flag = r.has("remove_from_box") && r.asBool("remove_from_box");
+	return noContent();
+}
+
+const Param kFillParams[] = {
+	HTTPD_SEGMENT_TEXT("bouquet", "the bouquet", 64),
+	HTTPD_QUERY("remove_from_box", ParamType::Bool, "takes channels off the box"),
+};
+
+const Endpoint kFillProbes[] = {
+	{ Method::Put, "/api/v1/bouquets/{bouquet}/channels", AuthLevel::Write, "fills", NULL, HTTPD_PARAMS(kFillParams), NULL, &fillProbe, false, Answers204, HTTPD_NO_REFUSALS },
+};
+const ToolFlag kFillTools[] = {
+	HTTPD_TOOL_AS(Method::Put, "/api/v1/bouquets/{bouquet}/channels", "fill_probe", NULL),
+};
+const RouteTable kFillTable = { HTTPD_TABLE_WITH_TOOLS("probe", kFillProbes, kFillTools) };
+const RouteTable *const kFillTables[] = { &kFillTable };
 
 } // namespace
 
@@ -349,3 +377,298 @@ TEST_CASE("flags that break a rule offer nothing at all", "[mcp-routetools]")
 		== coreapi::ErrorCode::NoSuchTool);
 }
 
+
+TEST_CASE("an argument no tool takes is left out of the tool's input and refused when sent", "[mcp-routetools]")
+{
+	forget();
+	mcp::RouteTools tools(kFillTables, 1, kNoComposed);
+	REQUIRE(tools.refusal().empty());
+	const std::vector<mcp::ToolDef> all = tools.list();
+	REQUIRE(all.size() == 1);
+	::Json::Value in;
+	::Json::Reader reader;
+	REQUIRE(reader.parse(all[0].input, in));
+	REQUIRE(in["properties"].isMember("bouquet"));
+	REQUIRE_FALSE(in["properties"].isMember("remove_from_box"));
+	REQUIRE(all[0].input.find("remove_from_box") == std::string::npos);
+	REQUIRE(all[0].description.find("remove_from_box") == std::string::npos);
+
+	// Refused whatever it says and whatever the caller may, before the route is reached.
+	const char *const sent[] = {
+		"{\"bouquet\":\"Sport\",\"remove_from_box\":true}",
+		"{\"bouquet\":\"Sport\",\"remove_from_box\":false}",
+	};
+	for (size_t i = 0; i < sizeof(sent) / sizeof(sent[0]); ++i)
+	{
+		INFO(sent[i]);
+		const coreapi::Result<std::string> got = tools.call(callerAt(AuthLevel::System), "fill_probe", sent[i]);
+		REQUIRE_FALSE(got.ok());
+		REQUIRE(got.error().code == coreapi::ErrorCode::NoSuchParameter);
+		REQUIRE(got.error().message.find("remove_from_box") != std::string::npos);
+	}
+	REQUIRE(seen.writes == 0);
+
+	const coreapi::Result<std::string> plain =
+		tools.call(callerAt(AuthLevel::Write), "fill_probe", "{\"bouquet\":\"Sport\"}");
+	INFO((plain.ok() ? plain.value() : plain.error().message));
+	REQUIRE(plain.ok());
+	REQUIRE(seen.writes == 1);
+	REQUIRE(seen.name == "Sport");
+	REQUIRE_FALSE(seen.flag);
+}
+
+namespace
+{
+
+// The shipped bouquet routes, marked for the cases as the box's tools mark them.
+const ToolFlag kBouquetMarks[] = {
+	HTTPD_TOOL_AS(Method::Put, "/api/v1/bouquets/{bouquet}/channels", "fill_it", "Fills a bouquet."),
+	HTTPD_TOOL_AS(Method::Delete, "/api/v1/bouquets/{bouquet}", "delete_it", "Deletes a bouquet."),
+};
+
+const uint64_t kTuned = 0x00010001aaaa0001ULL;
+const uint64_t kTunedAlone = 0x00010001aaaa0002ULL;
+const uint64_t kWebAlone = 0x00010001aaaa0003ULL;
+
+coreapi::ChannelInfo tvChannel(uint64_t id, bool bouquet_only)
+{
+	coreapi::ChannelInfo c;
+	c.id = id;
+	c.epg_id = id;
+	c.name = "x";
+	c.kind = coreapi::ServiceKind::Tv;
+	c.bouquet_only = bouquet_only;
+	return c;
+}
+
+/* Erstes holds a tuned channel Zweites holds as well, a tuned channel nothing else holds,
+   which deleting Erstes leaves among the box's other channels, and a web channel the box
+   knows only from Erstes, which goes with it. */
+void bouquetsWithOne(FakeChannelSource &f)
+{
+	f.channels.push_back(tvChannel(kTuned, false));
+	f.channels.push_back(tvChannel(kTunedAlone, false));
+	f.channels.push_back(tvChannel(kWebAlone, true));
+	coreapi::BouquetInfo first;
+	first.id = 1;
+	first.name = "Erstes";
+	first.user_bouquet = true;
+	f.bouquets.push_back(first);
+	coreapi::BouquetInfo second;
+	second.id = 2;
+	second.name = "Zweites";
+	second.user_bouquet = true;
+	f.bouquets.push_back(second);
+	f.bouquet_members[1].push_back(f.channels[0]);
+	f.bouquet_members[1].push_back(f.channels[1]);
+	f.bouquet_members[1].push_back(f.channels[2]);
+	f.bouquet_members[2].push_back(f.channels[0]);
+}
+
+std::string hexOf(uint64_t id)
+{
+	char hex[24];
+	std::snprintf(hex, sizeof(hex), "%llx", (unsigned long long) id);
+	return hex;
+}
+
+// Asked from a thread of its own, the call running on the case's.
+bool bouquetsLockHeld()
+{
+	bool taken = false;
+	std::thread asker([&taken]() { taken = coreapi::channels::internal::bouquetsLockTaken(); });
+	asker.join();
+	return taken;
+}
+
+unsigned bouquetReads = 0;
+unsigned bouquetReadsHeld = 0;
+bool bouquetsHeldAtWait = false;
+
+void noteBouquetRead()
+{
+	++bouquetReads;
+	bouquetReadsHeld += bouquetsLockHeld() ? 1 : 0;
+}
+
+void noteBouquetWait()
+{
+	bouquetsHeldAtWait = bouquetsLockHeld();
+}
+
+} // namespace
+
+TEST_CASE("a tool's delete of a bouquet that alone names a channel known only from it is refused", "[mcp-routetools]")
+{
+	InstalledDependencies deps;
+	bouquetsWithOne(deps.channels);
+	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kBouquetMarks,
+	                            sizeof(kBouquetMarks) / sizeof(kBouquetMarks[0]) };
+	const RouteTable *const tables[] = { &marked };
+	mcp::RouteTools tools(tables, 1, kNoComposed);
+	REQUIRE(tools.refusal().empty());
+
+	const coreapi::Result<std::string> refused =
+		tools.call(callerAt(AuthLevel::Write), "delete_it", "{\"bouquet\":\"Erstes\"}");
+	REQUIRE_FALSE(refused.ok());
+	REQUIRE(refused.error().code == coreapi::ErrorCode::ChannelWouldBeRemoved);
+	INFO(refused.error().message);
+	// The web channel goes with the bouquet; the tuned one stays, among the box's other channels.
+	REQUIRE(refused.error().message.find(hexOf(kWebAlone)) != std::string::npos);
+	REQUIRE(refused.error().message.find(hexOf(kTunedAlone)) == std::string::npos);
+	REQUIRE(deps.channels.bouquets.size() == 2);
+	REQUIRE(deps.channels.saves == 0u);
+	const std::string hint = tools.hint("delete_it", coreapi::ErrorCode::ChannelWouldBeRemoved);
+	REQUIRE(hint.find("another user bouquet") != std::string::npos);
+	REQUIRE(hint.find("bouquet editor") != std::string::npos);
+
+	// Once Zweites names the web channel too, nothing goes with Erstes.
+	deps.channels.bouquet_members[2].push_back(deps.channels.channels[2]);
+	const coreapi::Result<std::string> kept =
+		tools.call(callerAt(AuthLevel::Write), "delete_it", "{\"bouquet\":\"Erstes\"}");
+	INFO((kept.ok() ? kept.value() : kept.error().message));
+	REQUIRE(kept.ok());
+	REQUIRE(deps.channels.bouquets.size() == 1);
+	REQUIRE(deps.channels.bouquets[0].name == "Zweites");
+}
+
+TEST_CASE("a provider bouquet holding a channel known only from bouquet files does not let a tool delete", "[mcp-routetools]")
+{
+	/* A reading of the lists makes such a channel again from the user bouquets alone, after
+	   the provider lists, which leave out a channel the box does not have. Anbieter, sent by
+	   the provider, names the web channel as well, and keeps nothing: the delete of Erstes is
+	   refused all the same, and goes through once Zweites, a user bouquet, names it. */
+	InstalledDependencies deps;
+	bouquetsWithOne(deps.channels);
+	coreapi::BouquetInfo provider;
+	provider.id = 3;
+	provider.name = "Anbieter";
+	provider.user_bouquet = false;
+	deps.channels.bouquets.push_back(provider);
+	deps.channels.bouquet_members[3].push_back(deps.channels.channels[2]);
+	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kBouquetMarks,
+	                            sizeof(kBouquetMarks) / sizeof(kBouquetMarks[0]) };
+	const RouteTable *const tables[] = { &marked };
+	mcp::RouteTools tools(tables, 1, kNoComposed);
+
+	const coreapi::Result<std::string> refused =
+		tools.call(callerAt(AuthLevel::Write), "delete_it", "{\"bouquet\":\"Erstes\"}");
+	REQUIRE_FALSE(refused.ok());
+	REQUIRE(refused.error().code == coreapi::ErrorCode::ChannelWouldBeRemoved);
+	INFO(refused.error().message);
+	REQUIRE(refused.error().message.find(hexOf(kWebAlone)) != std::string::npos);
+	REQUIRE(refused.error().message.find("no other user bouquet") != std::string::npos);
+	REQUIRE(deps.channels.bouquets.size() == 3);
+	REQUIRE(deps.channels.saves == 0u);
+
+	deps.channels.bouquet_members[2].push_back(deps.channels.channels[2]);
+	const coreapi::Result<std::string> kept =
+		tools.call(callerAt(AuthLevel::Write), "delete_it", "{\"bouquet\":\"Erstes\"}");
+	INFO((kept.ok() ? kept.value() : kept.error().message));
+	REQUIRE(kept.ok());
+	REQUIRE(deps.channels.bouquets.size() == 2);
+	REQUIRE(deps.channels.bouquets[0].name == "Zweites");
+}
+
+TEST_CASE("a person's delete that takes a channel off the box goes through as before", "[mcp-routetools]")
+{
+	InstalledDependencies deps;
+	bouquetsWithOne(deps.channels);
+	const Response r = dispatchIn(channelsTable, Method::Delete, "/api/v1/bouquets/Erstes", "", "",
+	                              "127.0.0.1", AuthLevel::Write);
+	REQUIRE(r.code == 204);
+	REQUIRE(deps.channels.bouquets.size() == 1);
+}
+
+TEST_CASE("a tool is not told to send what no tool takes, a person still is", "[mcp-routetools]")
+{
+	InstalledDependencies deps;
+	bouquetsWithOne(deps.channels);
+	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kBouquetMarks,
+	                            sizeof(kBouquetMarks) / sizeof(kBouquetMarks[0]) };
+	const RouteTable *const tables[] = { &marked };
+	mcp::RouteTools tools(tables, 1, kNoComposed);
+
+	const coreapi::Result<std::string> tool =
+		tools.call(callerAt(AuthLevel::Write), "fill_it", "{\"bouquet\":\"Erstes\",\"mode\":\"tv\",\"channels\":[]}");
+	REQUIRE_FALSE(tool.ok());
+	REQUIRE(tool.error().code == coreapi::ErrorCode::ChannelWouldBeRemoved);
+	INFO(tool.error().message);
+	REQUIRE(tool.error().message.find("no other bouquet holds") != std::string::npos);
+	REQUIRE(tool.error().message.find("remove_from_box") == std::string::npos);
+
+	const Response person = dispatchIn(channelsTable, Method::Put, "/api/v1/bouquets/Erstes/channels", "mode=tv",
+	                                   "[]", "127.0.0.1", AuthLevel::Write);
+	REQUIRE(person.code == 409);
+	REQUIRE(person.body.find("remove_from_box") != std::string::npos);
+	REQUIRE(deps.channels.bouquet_members[1].size() == 3);
+}
+
+TEST_CASE("a tool's delete is refused when the bouquets cannot be read", "[mcp-routetools]")
+{
+	InstalledDependencies deps;
+	bouquetsWithOne(deps.channels);
+	deps.channels.bouquets_status = coreapi::Status::Internal;
+	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kBouquetMarks,
+	                            sizeof(kBouquetMarks) / sizeof(kBouquetMarks[0]) };
+	const RouteTable *const tables[] = { &marked };
+	mcp::RouteTools tools(tables, 1, kNoComposed);
+
+	const coreapi::Result<std::string> got =
+		tools.call(callerAt(AuthLevel::Write), "delete_it", "{\"bouquet\":\"Zweites\"}");
+	REQUIRE_FALSE(got.ok());
+	REQUIRE(got.error().code == coreapi::ErrorCode::BouquetListUnavailable);
+	REQUIRE(deps.channels.bouquets.size() == 2);
+}
+
+TEST_CASE("a tool's delete is refused while the box rebuilds its lists", "[mcp-routetools]")
+{
+	/* A reload of the services lets every bouquet go of its channels before it reads
+	   them in again, and the check would find nothing to lose then. The name lookup
+	   refuses while the box rebuilds, and the check with it. */
+	InstalledDependencies deps;
+	bouquetsWithOne(deps.channels);
+	deps.channels.bouquet_members[1].clear();
+	deps.channels.bouquet_members[2].clear();
+	deps.channels.rebuilding = true;
+	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kBouquetMarks,
+	                            sizeof(kBouquetMarks) / sizeof(kBouquetMarks[0]) };
+	const RouteTable *const tables[] = { &marked };
+	mcp::RouteTools tools(tables, 1, kNoComposed);
+
+	const coreapi::Result<std::string> got =
+		tools.call(callerAt(AuthLevel::Write), "delete_it", "{\"bouquet\":\"Erstes\"}");
+	REQUIRE_FALSE(got.ok());
+	REQUIRE(got.error().code == coreapi::ErrorCode::BouquetListUnavailable);
+	REQUIRE(deps.channels.bouquets.size() == 2);
+	REQUIRE(deps.channels.saves == 0u);
+}
+
+TEST_CASE("a tool's delete holds the bouquet lock from its check to the route's write", "[mcp-routetools]")
+{
+	InstalledDependencies deps;
+	bouquetsWithOne(deps.channels);
+	deps.channels.bouquet_members[2].push_back(deps.channels.channels[2]);
+	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kBouquetMarks,
+	                            sizeof(kBouquetMarks) / sizeof(kBouquetMarks[0]) };
+	const RouteTable *const tables[] = { &marked };
+	mcp::RouteTools tools(tables, 1, kNoComposed);
+	REQUIRE_FALSE(bouquetsLockHeld());
+
+	bouquetReads = 0;
+	bouquetReadsHeld = 0;
+	bouquetsHeldAtWait = false;
+	deps.channels.on_members = &noteBouquetRead;
+	deps.channels.on_await = &noteBouquetWait;
+	const coreapi::Result<std::string> got =
+		tools.call(callerAt(AuthLevel::Write), "delete_it", "{\"bouquet\":\"Erstes\"}");
+	deps.channels.on_members = NULL;
+	deps.channels.on_await = NULL;
+	INFO((got.ok() ? got.value() : got.error().message));
+	REQUIRE(got.ok());
+	// The check reads the members of both bouquets; the route's write waits after its save.
+	REQUIRE(bouquetReads >= 2);
+	REQUIRE(bouquetReadsHeld == bouquetReads);
+	REQUIRE(bouquetsHeldAtWait);
+	REQUIRE_FALSE(bouquetsLockHeld());
+}

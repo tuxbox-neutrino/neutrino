@@ -13,6 +13,7 @@
 #include "httpd/router.h"
 #include "httpd/schema.h"
 #include "httpd/doc/openapi.h"
+#include "httpd/mcp/toolguard.h"
 #include "httpd/mcp/toolschema.h"
 
 #include "jsoncpp/json/json.h"
@@ -290,6 +291,7 @@ TEST_CASE("every shipped argument is described as the document describes it", "[
 	const ::Json::Value doc = parsed(doc_text);
 
 	size_t compared = 0;
+	size_t withheld = 0;
 	for (size_t t = 0; t < count; ++t)
 	{
 		for (size_t e = 0; e < tables[t]->count; ++e)
@@ -306,6 +308,13 @@ TEST_CASE("every shipped argument is described as the document describes it", "[
 				if (namesWholeBody(p.in))
 					continue;
 				INFO(ep.path << " " << p.name);
+				// The document describes it; no tool's input carries it.
+				if (mcp::neverExposedArgument(ep.method, ep.path, p.name))
+				{
+					REQUIRE_FALSE(mine["properties"].isMember(p.name));
+					++withheld;
+					continue;
+				}
 				::Json::Value theirs;
 				std::string their_words;
 				if (p.in == In::Body)
@@ -337,6 +346,9 @@ TEST_CASE("every shipped argument is described as the document describes it", "[
 	}
 	// Fewer means the walk missed the shipped tables.
 	REQUIRE(compared >= 100);
+	size_t never = 0;
+	(void) mcp::neverExposedArguments(&never);
+	REQUIRE(withheld == never);
 }
 
 TEST_CASE("every shipped answer is described as the document describes it", "[mcp-schema]")

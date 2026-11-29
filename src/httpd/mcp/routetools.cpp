@@ -2,6 +2,7 @@
  * routetools.cpp - tools answered by their own routes, in process
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (additions)
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -35,6 +36,7 @@
 #include "httpd/mcp/toolhint.h"
 
 #include "coreapi/base/errors.h"
+#include "coreapi/channels.h"
 
 #include <atomic>
 #include <cstring>
@@ -60,13 +62,14 @@ coreapi::Error badArg(coreapi::ErrorCode code, const std::string &name, const ch
 	return coreapi::Error(coreapi::Status::InvalidArgument, code, name + " " + says);
 }
 
+// One no tool takes is answered as one the route does not have.
 const Param *paramNamed(const Endpoint &ep, const std::string &name)
 {
 	for (size_t i = 0; i < ep.param_count; ++i)
 	{
 		const Param &p = ep.params[i];
 		if (p.name != NULL && !namesWholeBody(p.in) && name == p.name)
-			return &p;
+			return neverExposedArgument(ep.method, ep.path, p.name) ? NULL : &p;
 	}
 	return NULL;
 }
@@ -330,6 +333,67 @@ coreapi::Result<JsonText> pictureFrom(Response &r)
 	return coreapi::ok(out);
 }
 
+// The text an argument was sent with, empty where the call left it out.
+std::string argText(const std::vector<JsonMember> &args, const char *name)
+{
+	for (size_t i = 0; i < args.size(); ++i)
+	{
+		if (args[i].name == name)
+			return args[i].text;
+	}
+	return std::string();
+}
+
+coreapi::Result<void> keepsChannels(const std::vector<JsonMember> &args)
+{
+	return coreapi::channels::deleteKeepsChannels(argText(args, "bouquet"));
+}
+
+/* What a tool may not do to a bouquet that a person may. A person deletes a bouquet whose
+   channels the box knows from it alone in a page that asks first; a model may not have
+   asked anybody. Asked under the lock every bouquet change takes, held until the route
+   has written. */
+struct BouquetRule
+{
+	Method      method;
+	const char *path;
+	coreapi::Result<void> (*check)(const std::vector<JsonMember> &args);
+};
+
+const BouquetRule kBouquetRules[] = {
+	{ Delete, "/api/v1/bouquets/{bouquet}", &keepsChannels },
+};
+
+const BouquetRule *bouquetRuleFor(const Endpoint &ep)
+{
+	for (size_t i = 0; i < sizeof(kBouquetRules) / sizeof(kBouquetRules[0]); ++i)
+	{
+		if (kBouquetRules[i].method == ep.method && std::strcmp(kBouquetRules[i].path, ep.path) == 0)
+			return &kBouquetRules[i];
+	}
+	return NULL;
+}
+
+/* A refusal never tells a tool to send an argument no tool takes: the clause naming one
+   is cut from its words, and what it says before stands. */
+coreapi::Error withoutWithheldAdvice(const Endpoint &ep, const coreapi::Error &e)
+{
+	coreapi::Error out = e;
+	size_t count = 0;
+	const NeverArgument *never = neverExposedArguments(&count);
+	for (size_t i = 0; i < count; ++i)
+	{
+		if (never[i].method != ep.method || std::strcmp(never[i].path, ep.path) != 0)
+			continue;
+		const size_t named = out.message.find(never[i].name);
+		if (named == std::string::npos)
+			continue;
+		const size_t clause = out.message.rfind("; ", named);
+		out.message.erase(clause == std::string::npos ? 0 : clause);
+	}
+	return out;
+}
+
 coreapi::Result<JsonText> resultFrom(Response &r, const Endpoint &ep, bool image)
 {
 	if (image)
@@ -477,12 +541,24 @@ coreapi::Result<JsonText> RouteTools::call(const Caller &c, const std::string &n
 		}
 	}
 
+	const BouquetRule *rule = bouquetRuleFor(*e->route);
+	coreapi::channels::BouquetsHeld held(rule != NULL);
+	if (rule != NULL)
+	{
+		const coreapi::Result<void> may = rule->check(members);
+		if (!may.ok())
+			return coreapi::fail(may.error());
+	}
+
 	// Only this route can match, so no value steers the call to a sibling.
 	const RouteTable one = { HTTPD_TABLE_N(e->table->tag, e->route, 1) };
 	Response r = dispatchIn(one, e->route->method, path, query, body, std::string(), c.level,
 	                        std::string(), std::string(), std::string(), std::string(),
 	                        std::string(), NULL, c.user);
-	return resultFrom(r, *e->route, e->flag != NULL && e->flag->image);
+	const coreapi::Result<JsonText> got = resultFrom(r, *e->route, e->flag != NULL && e->flag->image);
+	if (got.ok())
+		return got;
+	return coreapi::fail(withoutWithheldAdvice(*e->route, got.error()));
 }
 
 void setFileHeldBack(FileHeldBack f)

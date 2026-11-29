@@ -102,6 +102,10 @@ const char *retryHint(coreapi::ErrorCode code, const Endpoint &ep)
 	if (code == coreapi::ErrorCode::NoSuchRecording)
 		return isArchiveRoute(ep) ? "list_archive shows the finished recordings and their ids."
 		                         : "list_recordings shows what is recording.";
+	// A delete is refused for the channels no other user bouquet names, which a tool never takes off.
+	if (code == coreapi::ErrorCode::ChannelWouldBeRemoved && ep.method == Delete)
+		return "Put the channels the refusal names in another user bouquet first, or ask the user to delete "
+		       "the bouquet in the Web-UI's bouquet editor, which asks before it deletes.";
 	// A route's own not-permitted is about what was asked, and its words say what to do.
 	if (code == coreapi::ErrorCode::NotPermitted && declares(ep, code))
 		return NULL;

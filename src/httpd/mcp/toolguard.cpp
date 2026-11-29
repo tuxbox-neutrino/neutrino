@@ -2,6 +2,7 @@
  * toolguard.cpp - what may never become a tool, and what a tool must say
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (additions)
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -75,6 +76,14 @@ struct Area
 const Area kNeverAreas[] = {
 	{ "/api/v1/timers", true },
 	{ "/api/v1/ai",     false },
+};
+
+/* remove_from_box takes off the box every channel the list leaves out that no other bouquet
+   holds, and only a channel scan brings such a channel back. The route takes it from a page
+   that has asked its user, naming the channels; a tool's caller is a model, which may not
+   have asked anybody. */
+const NeverArgument kNeverArguments[] = {
+	{ Put, "/api/v1/bouquets/{bouquet}/channels", "remove_from_box" },
 };
 
 bool under(const char *path, const char *area)
@@ -152,6 +161,20 @@ bool flagIsSane(const RouteTable &t, const ToolFlag &f, std::string *why)
 		}
 	}
 
+	// An argument renamed in the route would be offered under its new name.
+	for (size_t n = 0; n < sizeof(kNeverArguments) / sizeof(kNeverArguments[0]); ++n)
+	{
+		const NeverArgument &never = kNeverArguments[n];
+		if (never.method != ep->method || std::strcmp(never.path, ep->path) != 0)
+			continue;
+		bool carried = false;
+		for (size_t i = 0; i < ep->param_count && !carried; ++i)
+			carried = std::strcmp(ep->params[i].name, never.name) == 0;
+		if (!carried)
+			return say(why, at + " no longer has " + never.name + ", which no tool may take; "
+			                "name what took its place in the list");
+	}
+
 	if (f.defaults != NULL)
 	{
 		const std::string all = f.defaults;
@@ -162,6 +185,8 @@ bool flagIsSane(const RouteTable &t, const ToolFlag &f, std::string *why)
 			if (end == std::string::npos)
 				end = all.size();
 			const std::string name = all.substr(at_pair, all.find('=', at_pair) - at_pair);
+			if (neverExposedArgument(ep->method, ep->path, name.c_str()))
+				return say(why, at + " adds " + name + ", which no tool may send");
 			bool known = false;
 			for (size_t i = 0; i < ep->param_count && !known; ++i)
 				known = ep->params[i].in == In::Query && name == ep->params[i].name;
@@ -284,6 +309,26 @@ bool neverExposed(Method m, const char *path)
 	for (size_t i = 0; i < sizeof(kNeverAreas) / sizeof(kNeverAreas[0]); ++i)
 	{
 		if (under(path, kNeverAreas[i].path) && (!kNeverAreas[i].writes_only || m != Get))
+			return true;
+	}
+	return false;
+}
+
+const NeverArgument *neverExposedArguments(size_t *count)
+{
+	if (count != NULL)
+		*count = sizeof(kNeverArguments) / sizeof(kNeverArguments[0]);
+	return kNeverArguments;
+}
+
+bool neverExposedArgument(Method m, const char *path, const char *name)
+{
+	if (path == NULL || name == NULL)
+		return false;
+	for (size_t i = 0; i < sizeof(kNeverArguments) / sizeof(kNeverArguments[0]); ++i)
+	{
+		if (kNeverArguments[i].method == m && std::strcmp(kNeverArguments[i].path, path) == 0 &&
+		    std::strcmp(kNeverArguments[i].name, name) == 0)
 			return true;
 	}
 	return false;

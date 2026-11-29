@@ -34,7 +34,8 @@ namespace mcp
 // The text of the "name: text" line for name among lines, empty where there is none.
 std::string docLine(const char *lines, const std::string &name);
 
-// An argument argument_docs has a line for (ToolFlag::argument_docs) is described with it.
+// An argument argument_docs has a line for (ToolFlag::argument_docs) is described with it; one
+// no tool takes (neverExposedArgument) is left out.
 void appendInputSchema(std::string &out, const Endpoint &ep, const char *argument_docs = NULL);
 void appendOutputSchema(std::string &out, const Schema &s);
 

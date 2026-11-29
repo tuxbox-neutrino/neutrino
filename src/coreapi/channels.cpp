@@ -45,6 +45,7 @@
 #include <unistd.h>
 
 #include <OpenThreads/Mutex>
+#include <OpenThreads/ReentrantMutex>
 #include <OpenThreads/ScopedLock>
 
 #include <neutrinoMessages.h>
@@ -304,10 +305,11 @@ OpenThreads::Mutex &filesLock()
    rebuilt, and the name lookup every check and every change starts with refuses while
    the mark is set. A rebuild that starts between a check and its write is not covered.
    Taken before the lock of the channel files, which the write takes inside it, and never
-   the other way round; never held by the box's own threads. */
-OpenThreads::Mutex &bouquetsLock()
+   the other way round; never held by the box's own threads. Reentrant, so that a caller
+   holding it across its own question (BouquetsHeld) has the change take it again. */
+OpenThreads::ReentrantMutex &bouquetsLock()
 {
-	static OpenThreads::Mutex lock;
+	static OpenThreads::ReentrantMutex lock;
 	return lock;
 }
 
@@ -395,7 +397,7 @@ Result<void> reloadChannels(bool hard)
 	/* The services are written out for the soft reading and not for the hard
 	   one, which is the whole of what the two are: writing them out first is
 	   what makes what the box holds win over what is on the disc. */
-	OpenThreads::ScopedLock<OpenThreads::Mutex> changing(bouquetsLock());
+	OpenThreads::ScopedLock<OpenThreads::ReentrantMutex> changing(bouquetsLock());
 	OpenThreads::ScopedLock<OpenThreads::Mutex> files(filesLock());
 	Status s = channelSource().reloadChannels(!hard, hard ? kHardReload : kSoftReload);
 	/* The channel stack was not there to be asked, which is the one way this
@@ -827,20 +829,55 @@ Status leftAlone(uint32_t at, const ChannelIdList &ids, Mode kind, ChannelIdList
 	return Status::Ok;
 }
 
-// Says which ones, the first few of them, in the form the routes write an id in.
-std::string removalDetail(const ChannelIdList &alone)
+/* What deleting the bouquet takes off the box: the channels the box knows only from
+   bouquet files that no other user bouquet names. A channel it has from a scan or a web
+   list stays, filed among its other channels. */
+Status lostWithBouquet(uint32_t at, ChannelIdList &out)
 {
-	std::string d = "no other bouquet holds ";
-	const size_t shown = (alone.size() < 8) ? alone.size() : 8;
+	out.clear();
+	ChannelList held;
+	Status s = channelSource().bouquetChannels(at, held);
+	if (s == Status::NotFound)
+		return Status::Ok;
+	if (s != Status::Ok)
+		return s;
+
+	ChannelList only;
+	for (size_t i = 0; i < held.size(); i++)
+		if (held[i].bouquet_only && !listed(only, held[i].id))
+			only.push_back(held[i]);
+	if (only.empty())
+		return Status::Ok;
+
+	s = dropKeptElsewhere(at, only);
+	if (s != Status::Ok)
+		return s;
+	for (size_t i = 0; i < only.size(); i++)
+		out.push_back(only[i].id);
+	return Status::Ok;
+}
+
+// The first few of them, in the form the routes write an id in.
+std::string idsText(const ChannelIdList &ids)
+{
+	std::string d;
+	const size_t shown = (ids.size() < 8) ? ids.size() : 8;
 	for (size_t i = 0; i < shown; i++)
 	{
 		char hex[24];
-		std::snprintf(hex, sizeof(hex), "%llx", (unsigned long long) alone[i]);
+		std::snprintf(hex, sizeof(hex), "%llx", (unsigned long long) ids[i]);
 		d += (i == 0) ? "" : ", ";
 		d += hex;
 	}
-	if (alone.size() > shown)
+	if (ids.size() > shown)
 		d += " and more";
+	return d;
+}
+
+// Says which ones.
+std::string removalDetail(const ChannelIdList &alone)
+{
+	std::string d = "no other bouquet holds " + idsText(alone);
 	d += (alone.size() == 1)
 		? ", so the box would forget it; send the list again with remove_from_box to take it off the box"
 		: ", so the box would forget them; send the list again with remove_from_box to take them off the box";
@@ -851,7 +888,7 @@ std::string removalDetail(const ChannelIdList &alone)
 
 Result<void> addBouquet(const std::string &name)
 {
-	OpenThreads::ScopedLock<OpenThreads::Mutex> changing(bouquetsLock());
+	OpenThreads::ScopedLock<OpenThreads::ReentrantMutex> changing(bouquetsLock());
 	uint32_t taken = 0;
 	Status s = channelSource().bouquetByName(name, taken);
 	if (s == Status::Ok || s == Status::Conflict)
@@ -869,7 +906,7 @@ Result<void> addBouquet(const std::string &name)
 
 Result<void> renameBouquet(const std::string &from, const std::string &to)
 {
-	OpenThreads::ScopedLock<OpenThreads::Mutex> changing(bouquetsLock());
+	OpenThreads::ScopedLock<OpenThreads::ReentrantMutex> changing(bouquetsLock());
 	Result<uint32_t> at = position(from);
 	if (!at.ok())
 		return fail(at.error());
@@ -902,7 +939,7 @@ Result<void> renameBouquet(const std::string &from, const std::string &to)
 
 Result<void> moveBouquet(const std::string &name, Direction d)
 {
-	OpenThreads::ScopedLock<OpenThreads::Mutex> changing(bouquetsLock());
+	OpenThreads::ScopedLock<OpenThreads::ReentrantMutex> changing(bouquetsLock());
 	Result<uint32_t> at = position(name);
 	if (!at.ok())
 		return fail(at.error());
@@ -928,9 +965,46 @@ Result<void> moveBouquet(const std::string &name, Direction d)
 	return settled(done, probePosition(name, to));
 }
 
+BouquetsHeld::BouquetsHeld(bool take)
+	: taken_(take)
+{
+	if (taken_)
+		bouquetsLock().lock();
+}
+
+BouquetsHeld::~BouquetsHeld()
+{
+	if (taken_)
+		bouquetsLock().unlock();
+}
+
+Result<void> deleteKeepsChannels(const std::string &name)
+{
+	OpenThreads::ScopedLock<OpenThreads::ReentrantMutex> changing(bouquetsLock());
+	/* A name nothing or more than one bouquet carries is the delete's to refuse, and a
+	   list that cannot be read is no answer that the delete keeps them. */
+	uint32_t at = 0;
+	Status s = channelSource().bouquetByName(name, at);
+	if (s == Status::NotFound || s == Status::Conflict)
+		return ok();
+	if (s != Status::Ok)
+		return unreadable(s);
+
+	ChannelIdList lost;
+	s = lostWithBouquet(at, lost);
+	if (s != Status::Ok)
+		return unreadable(s);
+	if (lost.empty())
+		return ok();
+	return fail(Status::Conflict, ErrorCode::ChannelWouldBeRemoved,
+		    "deleting the bouquet would take off the box " +
+		    std::string(lost.size() == 1 ? "a channel" : "channels") +
+		    " no other user bouquet holds: " + idsText(lost));
+}
+
 Result<void> deleteBouquet(const std::string &name)
 {
-	OpenThreads::ScopedLock<OpenThreads::Mutex> changing(bouquetsLock());
+	OpenThreads::ScopedLock<OpenThreads::ReentrantMutex> changing(bouquetsLock());
 	Result<uint32_t> at = position(name);
 	if (!at.ok())
 		return fail(at.error());
@@ -943,7 +1017,7 @@ Result<void> deleteBouquet(const std::string &name)
 
 Result<void> setBouquetHidden(const std::string &name, bool hidden)
 {
-	OpenThreads::ScopedLock<OpenThreads::Mutex> changing(bouquetsLock());
+	OpenThreads::ScopedLock<OpenThreads::ReentrantMutex> changing(bouquetsLock());
 	Result<uint32_t> at = position(name);
 	if (!at.ok())
 		return fail(at.error());
@@ -956,7 +1030,7 @@ Result<void> setBouquetHidden(const std::string &name, bool hidden)
 
 Result<void> setBouquetLock(const std::string &name, bool locked)
 {
-	OpenThreads::ScopedLock<OpenThreads::Mutex> changing(bouquetsLock());
+	OpenThreads::ScopedLock<OpenThreads::ReentrantMutex> changing(bouquetsLock());
 	Result<uint32_t> at = position(name);
 	if (!at.ok())
 		return fail(at.error());
@@ -970,7 +1044,7 @@ Result<void> setBouquetLock(const std::string &name, bool locked)
 Result<void> setBouquetChannels(const std::string &name, const ChannelIdList &asked, Mode kind,
                                 bool remove_from_box)
 {
-	OpenThreads::ScopedLock<OpenThreads::Mutex> changing(bouquetsLock());
+	OpenThreads::ScopedLock<OpenThreads::ReentrantMutex> changing(bouquetsLock());
 	Result<uint32_t> at = position(name);
 	if (!at.ok())
 		return fail(at.error());
@@ -1331,7 +1405,7 @@ Result<void> putChannelFile(ChannelFile which, const std::string &upload)
 		return fail(Status::InvalidArgument, ErrorCode::ChannelFileRefused, why);
 	}
 
-	OpenThreads::ScopedLock<OpenThreads::Mutex> changing(bouquetsLock());
+	OpenThreads::ScopedLock<OpenThreads::ReentrantMutex> changing(bouquetsLock());
 	OpenThreads::ScopedLock<OpenThreads::Mutex> files(filesLock());
 	/* The box through with every command before this one first: it answers a
 	   save before it is done writing, and a save whose own wait went unanswered

@@ -200,6 +200,29 @@ Result<void> moveBouquet(const std::string &name, Direction d);
 
 Result<void> deleteBouquet(const std::string &name);
 
+/* The lock every bouquet change of this layer runs under, held for as long as this lives
+   where take is true. For a caller that asks about a bouquet and then has it changed,
+   so that no other change comes between the answer and the change, which takes the lock
+   again on the same thread. */
+class BouquetsHeld
+{
+	public:
+		explicit BouquetsHeld(bool take = true);
+		~BouquetsHeld();
+
+	private:
+		bool taken_;
+
+		BouquetsHeld(const BouquetsHeld &);
+		BouquetsHeld &operator=(const BouquetsHeld &);
+};
+
+/* Conflict with channel-would-be-removed, naming them, where deleting the bouquet would
+   take channels off the box: those the box knows only from bouquet files that no other
+   user bouquet names. A name nothing or more than one bouquet carries passes, the delete
+   refusing it; a list that cannot be read refuses. */
+Result<void> deleteKeepsChannels(const std::string &name);
+
 Result<void> setBouquetHidden(const std::string &name, bool hidden);
 Result<void> setBouquetLock(const std::string &name, bool locked);
 

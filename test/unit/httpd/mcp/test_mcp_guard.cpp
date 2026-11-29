@@ -309,6 +309,30 @@ const NamedNever kReachingRoutes[] = {
 	{ Method::Get,  "/api/v1/storage/file" },
 };
 
+// The bouquet fill route with the argument no tool takes, and with that argument renamed.
+const Param kFillWithRemoval[] = {
+	HTTPD_SEGMENT_TEXT("bouquet", "the bouquet", 32),
+	HTTPD_QUERY("remove_from_box", ParamType::Bool, "takes channels off the box"),
+};
+const Param kFillRenamed[] = {
+	HTTPD_SEGMENT_TEXT("bouquet", "the bouquet", 32),
+	HTTPD_QUERY("drop_from_box", ParamType::Bool, "takes channels off the box"),
+};
+const Endpoint kFillRoutes[] = {
+	{ Method::Put, "/api/v1/bouquets/{bouquet}/channels", AuthLevel::Write, "fills", NULL, HTTPD_PARAMS(kFillWithRemoval), NULL, &nothing, false, Answers204, HTTPD_NO_REFUSALS },
+};
+const Endpoint kRenamedRoutes[] = {
+	{ Method::Put, "/api/v1/bouquets/{bouquet}/channels", AuthLevel::Write, "fills", NULL, HTTPD_PARAMS(kFillRenamed), NULL, &nothing, false, Answers204, HTTPD_NO_REFUSALS },
+};
+const ToolFlag kFillTool[] = { HTTPD_TOOL_AS(Method::Put, "/api/v1/bouquets/{bouquet}/channels", "fill_it", NULL) };
+const ToolFlag kFillSendingTool[] = {
+	HTTPD_TOOL_DEFAULTS(Method::Put, "/api/v1/bouquets/{bouquet}/channels", "fill_it", NULL, "remove_from_box=true",
+		"remove_from_box: sent as true"),
+};
+const RouteTable kFill = { HTTPD_TABLE_WITH_TOOLS("g", kFillRoutes, kFillTool) };
+const RouteTable kFillRenamedArgument = { HTTPD_TABLE_WITH_TOOLS("g", kRenamedRoutes, kFillTool) };
+const RouteTable kFillSending = { HTTPD_TABLE_WITH_TOOLS("g", kFillRoutes, kFillSendingTool) };
+
 } // namespace
 
 TEST_CASE("a flag set that keeps every rule passes with standby included", "[mcp-guard]")
@@ -466,4 +490,49 @@ TEST_CASE("nothing is gated yet, so a settings write at the system level is refu
 	REFUSED_WITH(kGatedTable, "system level");
 	REQUIRE_FALSE(mcp::neverExposed(Patch, "/api/v1/settings/{section}"));
 	REQUIRE(mcp::neverExposed(Post, "/api/v1/osd/remote/key"));
+}
+
+TEST_CASE("the arguments no tool takes are pinned and are arguments of routes the server ships", "[mcp-guard]")
+{
+	size_t count = 0;
+	const mcp::NeverArgument *never = mcp::neverExposedArguments(&count);
+	REQUIRE(count == 1);
+	REQUIRE(never[0].method == Put);
+	REQUIRE(std::string(never[0].path) == "/api/v1/bouquets/{bouquet}/channels");
+	REQUIRE(std::string(never[0].name) == "remove_from_box");
+
+	setRoutesForTest(NULL);
+	size_t tables = 0;
+	const RouteTable *const *t = allRoutes(&tables);
+	for (size_t n = 0; n < count; ++n)
+	{
+		INFO(methodName(never[n].method) << " " << never[n].path << " " << never[n].name);
+		bool carried = false;
+		for (size_t i = 0; i < tables && !carried; ++i)
+			for (size_t j = 0; j < t[i]->count && !carried; ++j)
+			{
+				const Endpoint &ep = t[i]->endpoints[j];
+				if (ep.method != never[n].method || std::strcmp(ep.path, never[n].path) != 0)
+					continue;
+				for (size_t k = 0; k < ep.param_count && !carried; ++k)
+					carried = ep.params[k].name != NULL && std::strcmp(ep.params[k].name, never[n].name) == 0;
+			}
+		REQUIRE(carried);
+		REQUIRE(mcp::neverExposedArgument(never[n].method, never[n].path, never[n].name));
+	}
+	REQUIRE_FALSE(mcp::neverExposedArgument(Put, "/api/v1/bouquets/{bouquet}/channels", "mode"));
+	REQUIRE_FALSE(mcp::neverExposedArgument(Get, "/api/v1/bouquets/{bouquet}/channels", "remove_from_box"));
+	REQUIRE_FALSE(mcp::neverExposedArgument(Put, "/api/v1/bouquets/{bouquet}/channels", NULL));
+	REQUIRE_FALSE(mcp::neverExposedArgument(Put, NULL, "remove_from_box"));
+}
+
+TEST_CASE("a route keeps the argument no tool takes under its name, and no tool sends it", "[mcp-guard]")
+{
+	std::string fill_why;
+	const bool fill_passed = sane(kFill, fill_why);
+	INFO(fill_why);
+	REQUIRE(fill_passed);
+	// Renamed, the argument would be offered under its new name.
+	REFUSED_WITH(kFillRenamedArgument, "no longer has remove_from_box");
+	REFUSED_WITH(kFillSending, "adds remove_from_box, which no tool may send");
 }
