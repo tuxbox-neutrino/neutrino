@@ -108,7 +108,7 @@ Response showMessage(const Request &r)
 	coreapi::Result<void> done =
 		coreapi::osd::message(box ? coreapi::osd::MessageKind::Box
 		                          : coreapi::osd::MessageKind::Hint,
-		                      r.asString("text"));
+		                      r.asString("text"), r.clientName());
 	if (!done.ok())
 		return problemFor(done.error());
 	return accepted();

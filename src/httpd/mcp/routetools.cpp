@@ -480,7 +480,8 @@ coreapi::Result<JsonText> RouteTools::call(const Caller &c, const std::string &n
 	// Only this route can match, so no value steers the call to a sibling.
 	const RouteTable one = { HTTPD_TABLE_N(e->table->tag, e->route, 1) };
 	Response r = dispatchIn(one, e->route->method, path, query, body, std::string(), c.level,
-	                        std::string(), std::string(), std::string(), std::string());
+	                        std::string(), std::string(), std::string(), std::string(),
+	                        std::string(), NULL, c.user);
 	return resultFrom(r, *e->route, e->flag != NULL && e->flag->image);
 }
 

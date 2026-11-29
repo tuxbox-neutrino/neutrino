@@ -389,6 +389,13 @@ class Request
 		// than echo a caller's, which host() is not safe for.
 		const std::string &localAddress() const;
 
+		/* The name the owner gave the connection of the AI client a tool call runs
+		   for, so that a handler can say on the box's screen whom something comes
+		   from; empty for a request that came over HTTP. Set by the tool layer,
+		   which runs a route inside this process, and never from what a caller
+		   sends. */
+		const std::string &clientName() const;
+
 		/* Filled in by the router before the handler is entered and by nothing
 		   else. Public rather than reached through a friend because the work is
 		   spread over several helpers, and a value bound here has already been
@@ -406,6 +413,7 @@ class Request
 		void setAdmittingSession(const std::string &t);
 		void setHost(const std::string &h);
 		void setLocalAddress(const std::string &a);
+		void setClientName(const std::string &n);
 
 	private:
 		struct Bound
@@ -429,6 +437,7 @@ class Request
 		std::string        local_address_;
 		std::string        scope_;
 		std::string        address_token_;
+		std::string        client_name_;
 		AuthLevel          granted_;
 };
 

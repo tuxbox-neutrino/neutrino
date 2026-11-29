@@ -147,8 +147,12 @@ Response dispatchIn(const RouteTable *const *tables, size_t table_count, Method 
                     const std::string &host = std::string(),
                     const std::string &scope = std::string(),
                     const std::string &local_address = std::string(),
-                    const std::string *admitting = NULL);
+                    const std::string *admitting = NULL,
+                    const std::string &client_name = std::string());
 
+// client_name is what Request::clientName() answers: the connection of the AI client a
+// tool call runs for, which only the tool layer passes.
+//
 // One table, which is what most of what drives this needs.
 Response dispatchIn(const RouteTable &t, Method m, const std::string &path,
                     const std::string &query, const std::string &body,
@@ -158,7 +162,8 @@ Response dispatchIn(const RouteTable &t, Method m, const std::string &path,
                     const std::string &host = std::string(),
                     const std::string &scope = std::string(),
                     const std::string &local_address = std::string(),
-                    const std::string *admitting = NULL);
+                    const std::string *admitting = NULL,
+                    const std::string &client_name = std::string());
 
 // The same against every table the server ships.
 Response dispatch(Method m, const std::string &path,

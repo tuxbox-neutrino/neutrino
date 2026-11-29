@@ -20,6 +20,7 @@
 
 #include "coreapi/archive.h"
 #include "coreapi/base/errors.h"
+#include "coreapi/osd.h"
 
 #include "jsoncpp/json/json.h"
 
@@ -218,7 +219,7 @@ TEST_CASE("the box offers the proposed set at the proposed levels", "[mcp-boxtoo
 		"list_archive", "recording_details", "now_playing",
 	};
 	static const char *const kWrite[] = {
-		"record_programme", "switch_channel", "set_timer", "remove_timer", "change_timer",
+		"record_programme", "switch_channel", "set_timer", "remove_timer", "change_timer", "show_message",
 	};
 	const std::vector<mcp::ToolDef> all = shipped().list();
 	const std::set<std::string> read = names(all, AuthLevel::Read);
@@ -666,4 +667,23 @@ TEST_CASE("a guide text that reads like an order comes back as the guide holds i
 	REQUIRE(full["result"]["structuredContent"]["title"].asString() == title);
 	REQUIRE(full["result"]["structuredContent"]["description"].asString() == text);
 	REQUIRE(full["result"]["structuredContent"]["long_description"].asString() == more);
+}
+
+/* The heading is what tells the person in front of the television that a model wrote
+   the words; it is taken from the connection the owner made, never from the call. */
+TEST_CASE("a message through show_message is headed with the name of the caller's connection", "[mcp-boxtools]")
+{
+	FakeEventSink sink;
+	InstalledEventSink installed(&sink);
+	mcp::Caller c = at(AuthLevel::Write);
+	c.user = "Claude Code";
+
+	REQUIRE(shipped().call(c, "show_message", "{\"text\":\"Hallo\"}").ok());
+
+	REQUIRE(sink.sent.size() == 1);
+	REQUIRE(sink.sent[0].id == (unsigned) NeutrinoMessages::EVT_API_MESSAGE);
+	const SentMessage m = readMessage(sink.sent[0].body);
+	REQUIRE(m.laid_out);
+	REQUIRE(m.from == "Claude Code");
+	REQUIRE(m.text == "Hallo");
 }

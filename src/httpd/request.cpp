@@ -151,6 +151,11 @@ const std::string &Request::scope() const
 	return scope_;
 }
 
+const std::string &Request::clientName() const
+{
+	return client_name_;
+}
+
 const std::string &Request::addressToken() const
 {
 	return address_token_;
@@ -204,6 +209,11 @@ void Request::setReportedPeer(const std::string &p)
 void Request::setScope(const std::string &s)
 {
 	scope_ = s;
+}
+
+void Request::setClientName(const std::string &n)
+{
+	client_name_ = n;
 }
 
 void Request::setAddressToken(const std::string &t)

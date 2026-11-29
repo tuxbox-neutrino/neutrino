@@ -2342,6 +2342,21 @@ TEST_CASE("a second OSD message is refused while the first is on the screen", "[
 	REQUIRE(box.events.sent.size() == 2);
 }
 
+// The heading names an AI client's connection only for a tool call; a request over HTTP names none.
+TEST_CASE("an OSD message over HTTP names no sender", "[write]")
+{
+	ShippedRoutes shipped;
+	BoxFixture box;
+
+	REQUIRE(authedPost("/api/v1/osd/message", "{\"text\":\"eins\",\"kind\":\"box\"}").code == 202);
+	REQUIRE(box.events.sent.size() == 1);
+	const SentMessage m = readMessage(box.events.sent[0].body);
+	REQUIRE(m.laid_out);
+	REQUIRE(m.kind == 1);
+	REQUIRE(m.from.empty());
+	REQUIRE(m.text == "eins");
+}
+
 // A body names kind on purpose, so an empty one is out of the set and not the hint it would be left out.
 TEST_CASE("an OSD message with an empty kind is refused", "[write]")
 {
