@@ -31,6 +31,7 @@ typedef struct {
 
 #define MAX_PLAYBACK_PIDS 40
 
+struct AVFormatContext;
 class cPlayback {
 private:
 	cPlaybackData * pd;
@@ -75,6 +76,10 @@ public:
 	void SetTitle(int title);
 	uint64_t GetReadCount(void);
 	void GetMetadata(std::vector<std::string> &keys, std::vector<std::string> &values);
+
+	/* dummies for compatibility with libstb-hal */
+	AVFormatContext *GetAVFormatContext() { return NULL; }
+	void ReleaseAVFormatContext() {}
 };
 
 #endif // __PLAYBACK_CS_H_
