@@ -140,6 +140,8 @@ const Walked kWalked[] = {
 	CODE(NameTaken),
 	CODE(NameShared),
 	CODE(ChannelWouldBeRemoved),
+	CODE(BouquetLocked),
+	CODE(UnlockNotOffered),
 	CODE(BouquetNotEditable),
 	CODE(NotAPlainFile),
 	CODE(SideFileInTheWay),

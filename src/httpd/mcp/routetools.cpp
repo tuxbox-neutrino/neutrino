@@ -344,15 +344,33 @@ std::string argText(const std::vector<JsonMember> &args, const char *name)
 	return std::string();
 }
 
-coreapi::Result<void> keepsChannels(const std::vector<JsonMember> &args)
+// Only locking: lifting a parental lock stays with the user.
+coreapi::Result<void> locksOnly(const std::vector<JsonMember> &args)
 {
+	if (argText(args, "on") != "false")
+		return coreapi::ok();
+	return coreapi::fail(coreapi::Status::Denied, coreapi::ErrorCode::UnlockNotOffered,
+	                     "no tool lifts a parental lock; this tool only locks a bouquet");
+}
+
+coreapi::Result<void> unlocked(const std::vector<JsonMember> &args)
+{
+	return coreapi::channels::bouquetUnlocked(argText(args, "bouquet"));
+}
+
+coreapi::Result<void> unlockedAndKept(const std::vector<JsonMember> &args)
+{
+	const coreapi::Result<void> open = coreapi::channels::bouquetUnlocked(argText(args, "bouquet"));
+	if (!open.ok())
+		return open;
 	return coreapi::channels::deleteKeepsChannels(argText(args, "bouquet"));
 }
 
-/* What a tool may not do to a bouquet that a person may. A person deletes a bouquet whose
-   channels the box knows from it alone in a page that asks first; a model may not have
-   asked anybody. Asked under the lock every bouquet change takes, held until the route
-   has written. */
+/* What a tool may not do to a bouquet that a person may. A parental lock is the user's:
+   a tool locks, but neither lifts a lock nor changes the channels of a locked bouquet or
+   deletes it. And a person deletes a bouquet whose channels the box knows from it alone
+   in a page that asks first; a model may not have asked anybody. Asked under the lock
+   every bouquet change takes, held until the route has written. */
 struct BouquetRule
 {
 	Method      method;
@@ -361,7 +379,9 @@ struct BouquetRule
 };
 
 const BouquetRule kBouquetRules[] = {
-	{ Delete, "/api/v1/bouquets/{bouquet}", &keepsChannels },
+	{ Put,    "/api/v1/bouquets/{bouquet}/locked",   &locksOnly },
+	{ Put,    "/api/v1/bouquets/{bouquet}/channels", &unlocked },
+	{ Delete, "/api/v1/bouquets/{bouquet}",          &unlockedAndKept },
 };
 
 const BouquetRule *bouquetRuleFor(const Endpoint &ep)

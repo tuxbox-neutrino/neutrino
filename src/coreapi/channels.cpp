@@ -978,6 +978,27 @@ BouquetsHeld::~BouquetsHeld()
 		bouquetsLock().unlock();
 }
 
+Result<void> bouquetUnlocked(const std::string &name)
+{
+	OpenThreads::ScopedLock<OpenThreads::ReentrantMutex> changing(bouquetsLock());
+	uint32_t at = 0;
+	Status s = channelSource().bouquetByName(name, at);
+	if (s == Status::NotFound || s == Status::Conflict)
+		return ok();
+	if (s != Status::Ok)
+		return unreadable(s);
+	BouquetList all;
+	s = channelSource().allBouquets(all);
+	if (s != Status::Ok)
+		return unreadable(s);
+	// A position the list no longer has is no answer that the bouquet is unlocked.
+	if (at < 1 || at > all.size())
+		return unreadable(Status::Internal);
+	if (all[at - 1].locked)
+		return fail(Status::Conflict, ErrorCode::BouquetLocked, "the bouquet is behind the parental lock");
+	return ok();
+}
+
 Result<void> deleteKeepsChannels(const std::string &name)
 {
 	OpenThreads::ScopedLock<OpenThreads::ReentrantMutex> changing(bouquetsLock());

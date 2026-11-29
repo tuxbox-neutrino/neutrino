@@ -217,6 +217,11 @@ class BouquetsHeld
 		BouquetsHeld &operator=(const BouquetsHeld &);
 };
 
+/* Conflict with bouquet-locked where the bouquet has the parental lock on. A name nothing
+   or more than one bouquet carries passes, the change refusing it; a list that cannot be
+   read refuses. */
+Result<void> bouquetUnlocked(const std::string &name);
+
 /* Conflict with channel-would-be-removed, naming them, where deleting the bouquet would
    take channels off the box: those the box knows only from bouquet files that no other
    user bouquet names. A name nothing or more than one bouquet carries passes, the delete

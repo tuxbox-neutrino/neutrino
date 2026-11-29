@@ -380,6 +380,8 @@ TEST_CASE("flags that break a rule offer nothing at all", "[mcp-routetools]")
 
 TEST_CASE("an argument no tool takes is left out of the tool's input and refused when sent", "[mcp-routetools]")
 {
+	// The rule for a bouquet's channels asks the bouquets; none carries the name, so the probe answers.
+	InstalledDependencies deps;
 	forget();
 	mcp::RouteTools tools(kFillTables, 1, kNoComposed);
 	REQUIRE(tools.refusal().empty());
@@ -671,4 +673,153 @@ TEST_CASE("a tool's delete holds the bouquet lock from its check to the route's 
 	REQUIRE(bouquetReadsHeld == bouquetReads);
 	REQUIRE(bouquetsHeldAtWait);
 	REQUIRE_FALSE(bouquetsLockHeld());
+}
+
+namespace
+{
+
+// The shipped routes a parental lock concerns, marked for the cases.
+const ToolFlag kLockMarks[] = {
+	HTTPD_TOOL_AS(Method::Put, "/api/v1/bouquets/{bouquet}/locked", "lock_it", "Locks a bouquet."),
+	HTTPD_TOOL_AS(Method::Put, "/api/v1/bouquets/{bouquet}/channels", "fill_it", "Fills a bouquet."),
+	HTTPD_TOOL_AS(Method::Delete, "/api/v1/bouquets/{bouquet}", "delete_it", "Deletes a bouquet."),
+	HTTPD_TOOL_AS(Method::Put, "/api/v1/bouquets/{bouquet}/name", "rename_it", "Renames a bouquet."),
+	HTTPD_TOOL_AS(Method::Put, "/api/v1/bouquets/{bouquet}/hidden", "hide_it", "Hides a bouquet."),
+	HTTPD_TOOL_AS(Method::Put, "/api/v1/bouquets/{bouquet}/position", "move_it", "Moves a bouquet."),
+};
+
+// Erstes behind the parental lock, holding a channel Zweites holds as well.
+void lockedFirst(FakeChannelSource &f)
+{
+	f.channels.push_back(tvChannel(kTuned, false));
+	coreapi::BouquetInfo first;
+	first.id = 1;
+	first.name = "Erstes";
+	first.user_bouquet = true;
+	first.locked = true;
+	f.bouquets.push_back(first);
+	coreapi::BouquetInfo second;
+	second.id = 2;
+	second.name = "Zweites";
+	second.user_bouquet = true;
+	f.bouquets.push_back(second);
+	f.bouquet_members[1].push_back(f.channels[0]);
+	f.bouquet_members[2].push_back(f.channels[0]);
+}
+
+} // namespace
+
+TEST_CASE("a tool locks a bouquet but never lifts a lock", "[mcp-routetools]")
+{
+	InstalledDependencies deps;
+	lockedFirst(deps.channels);
+	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kLockMarks,
+	                            sizeof(kLockMarks) / sizeof(kLockMarks[0]) };
+	const RouteTable *const tables[] = { &marked };
+	mcp::RouteTools tools(tables, 1, kNoComposed);
+	REQUIRE(tools.refusal().empty());
+
+	const coreapi::Result<std::string> lift =
+		tools.call(callerAt(AuthLevel::System), "lock_it", "{\"bouquet\":\"Erstes\",\"on\":false}");
+	REQUIRE_FALSE(lift.ok());
+	REQUIRE(lift.error().code == coreapi::ErrorCode::UnlockNotOffered);
+	REQUIRE(tools.hint("lock_it", coreapi::ErrorCode::UnlockNotOffered).find("stays with the user") !=
+	        std::string::npos);
+	REQUIRE(deps.channels.bouquets[0].locked);
+	// Also on a bouquet without a lock: the tool only locks.
+	REQUIRE_FALSE(tools.call(callerAt(AuthLevel::Write), "lock_it", "{\"bouquet\":\"Zweites\",\"on\":false}").ok());
+	REQUIRE(deps.channels.saves == 0u);
+
+	const coreapi::Result<std::string> lock =
+		tools.call(callerAt(AuthLevel::Write), "lock_it", "{\"bouquet\":\"Zweites\",\"on\":true}");
+	INFO((lock.ok() ? lock.value() : lock.error().message));
+	REQUIRE(lock.ok());
+	REQUIRE(deps.channels.bouquets[1].locked);
+}
+
+TEST_CASE("a tool neither fills nor deletes a locked bouquet, and renames, hides and moves it", "[mcp-routetools]")
+{
+	InstalledDependencies deps;
+	lockedFirst(deps.channels);
+	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kLockMarks,
+	                            sizeof(kLockMarks) / sizeof(kLockMarks[0]) };
+	const RouteTable *const tables[] = { &marked };
+	mcp::RouteTools tools(tables, 1, kNoComposed);
+
+	const coreapi::Result<std::string> fill =
+		tools.call(callerAt(AuthLevel::Write), "fill_it", "{\"bouquet\":\"Erstes\",\"mode\":\"tv\",\"channels\":[]}");
+	REQUIRE_FALSE(fill.ok());
+	REQUIRE(fill.error().code == coreapi::ErrorCode::BouquetLocked);
+	const coreapi::Result<std::string> gone =
+		tools.call(callerAt(AuthLevel::Write), "delete_it", "{\"bouquet\":\"Erstes\"}");
+	REQUIRE_FALSE(gone.ok());
+	REQUIRE(gone.error().code == coreapi::ErrorCode::BouquetLocked);
+	REQUIRE(tools.hint("delete_it", coreapi::ErrorCode::BouquetLocked).find("parental lock") != std::string::npos);
+	REQUIRE(deps.channels.bouquets.size() == 2);
+	REQUIRE(deps.channels.bouquet_members[1].size() == 1);
+	REQUIRE(deps.channels.saves == 0u);
+
+	REQUIRE(tools.call(callerAt(AuthLevel::Write), "hide_it", "{\"bouquet\":\"Erstes\",\"on\":true}").ok());
+	REQUIRE(tools.call(callerAt(AuthLevel::Write), "move_it", "{\"bouquet\":\"Erstes\",\"direction\":\"down\"}").ok());
+	REQUIRE(tools.call(callerAt(AuthLevel::Write), "rename_it", "{\"bouquet\":\"Erstes\",\"name\":\"Kinder\"}").ok());
+	REQUIRE(deps.channels.bouquets[1].name == "Kinder");
+	REQUIRE(deps.channels.bouquets[1].hidden);
+	REQUIRE(deps.channels.bouquets[1].locked);
+}
+
+TEST_CASE("a person lifts a lock, fills and deletes a locked bouquet as before", "[mcp-routetools]")
+{
+	InstalledDependencies deps;
+	lockedFirst(deps.channels);
+	REQUIRE(dispatchIn(channelsTable, Method::Put, "/api/v1/bouquets/Erstes/channels", "mode=tv", "[]",
+	                   "127.0.0.1", AuthLevel::Write).code == 204);
+	REQUIRE(deps.channels.bouquet_members[1].empty());
+	REQUIRE(dispatchIn(channelsTable, Method::Put, "/api/v1/bouquets/Erstes/locked", "", "{\"on\":false}",
+	                   "127.0.0.1", AuthLevel::Write).code == 204);
+	REQUIRE_FALSE(deps.channels.bouquets[0].locked);
+	deps.channels.bouquets[0].locked = true;
+	REQUIRE(dispatchIn(channelsTable, Method::Delete, "/api/v1/bouquets/Erstes", "", "", "127.0.0.1",
+	                   AuthLevel::Write).code == 204);
+	REQUIRE(deps.channels.bouquets.size() == 1);
+}
+
+TEST_CASE("a tool's write to a bouquet is refused when the lock state cannot be read", "[mcp-routetools]")
+{
+	InstalledDependencies deps;
+	lockedFirst(deps.channels);
+	deps.channels.bouquets[0].locked = false;
+	deps.channels.bouquets_status = coreapi::Status::Internal;
+	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kLockMarks,
+	                            sizeof(kLockMarks) / sizeof(kLockMarks[0]) };
+	const RouteTable *const tables[] = { &marked };
+	mcp::RouteTools tools(tables, 1, kNoComposed);
+
+	const coreapi::Result<std::string> fill =
+		tools.call(callerAt(AuthLevel::Write), "fill_it", "{\"bouquet\":\"Erstes\",\"mode\":\"tv\",\"channels\":[]}");
+	REQUIRE_FALSE(fill.ok());
+	REQUIRE(fill.error().code == coreapi::ErrorCode::BouquetListUnavailable);
+	REQUIRE(deps.channels.bouquet_members[1].size() == 1);
+	REQUIRE(deps.channels.saves == 0u);
+}
+
+TEST_CASE("a tool's write to a bouquet is refused while the box rebuilds its lists", "[mcp-routetools]")
+{
+	/* A half built list can show a locked bouquet where another one stands once the
+	   rebuild is through, or none locked at all. The name lookup refuses while the box
+	   rebuilds, and the check of the lock with it. */
+	InstalledDependencies deps;
+	lockedFirst(deps.channels);
+	deps.channels.bouquets[0].locked = false;
+	deps.channels.rebuilding = true;
+	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kLockMarks,
+	                            sizeof(kLockMarks) / sizeof(kLockMarks[0]) };
+	const RouteTable *const tables[] = { &marked };
+	mcp::RouteTools tools(tables, 1, kNoComposed);
+
+	const coreapi::Result<std::string> fill =
+		tools.call(callerAt(AuthLevel::Write), "fill_it", "{\"bouquet\":\"Erstes\",\"mode\":\"tv\",\"channels\":[]}");
+	REQUIRE_FALSE(fill.ok());
+	REQUIRE(fill.error().code == coreapi::ErrorCode::BouquetListUnavailable);
+	REQUIRE(deps.channels.bouquet_members[1].size() == 1);
+	REQUIRE(deps.channels.saves == 0u);
 }

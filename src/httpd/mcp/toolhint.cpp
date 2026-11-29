@@ -60,6 +60,12 @@ const Hint kHints[] = {
 	{ coreapi::ErrorCode::MediumReadOnly,
 	  "Tell the user the box may not remove files where this recording lies, such as a read-only share. "
 	  "Do not retry." },
+	{ coreapi::ErrorCode::BouquetLocked,
+	  "Tell the user the bouquet is behind the parental lock: they lift it at the box or in the Web-UI's "
+	  "bouquet editor. No tool changes the channels of a locked bouquet or deletes it." },
+	{ coreapi::ErrorCode::UnlockNotOffered,
+	  "Lifting a parental lock stays with the user, at the box or in the Web-UI's bouquet editor. Do not "
+	  "retry." },
 	{ coreapi::ErrorCode::EmptyWindow, "Make to later than from." },
 	{ coreapi::ErrorCode::NotPermitted,
 	  "This needs a scope the token was not given. Tell the user: the owner makes a token with that scope "

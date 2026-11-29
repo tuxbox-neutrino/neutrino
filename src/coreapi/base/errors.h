@@ -245,6 +245,12 @@ enum class ErrorCode
 	   bouquet holds them, and the box forgets a channel that leaves the last
 	   bouquet holding it. Asked again with the removal confirmed, it is done. */
 	ChannelWouldBeRemoved,
+	/* An AI client's tool asked to change the channels of a bouquet behind the parental
+	   lock, or to delete it. The lock is the user's, who lifts it at the box or in the
+	   bouquet editor of the Web-UI. */
+	BouquetLocked,
+	// An AI client's tool asked to lift a parental lock, which no tool does.
+	UnlockNotOffered,
 	/* The box builds that bouquet itself and writes it to none of its files:
 	   the one of the channels no other bouquet holds, made again at every
 	   renumbering, and the web channel ones, read again at every reload. A
@@ -628,6 +634,8 @@ inline const char *codeString(ErrorCode c)
 		case ErrorCode::NameTaken: return "name-taken";
 		case ErrorCode::NameShared: return "name-shared";
 		case ErrorCode::ChannelWouldBeRemoved: return "channel-would-be-removed";
+		case ErrorCode::BouquetLocked: return "bouquet-locked";
+		case ErrorCode::UnlockNotOffered: return "unlock-not-offered";
 		case ErrorCode::BouquetNotEditable: return "bouquet-not-editable";
 		case ErrorCode::NotAPlainFile: return "not-a-plain-file";
 		case ErrorCode::SideFileInTheWay: return "side-file-in-the-way";
