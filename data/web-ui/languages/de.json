@@ -1247,7 +1247,7 @@
 	"ai.group_recordings": "Aufnahmen",
 	"ai.group_recordings_what": "Die Aufnahmen und ihre Einzelheiten",
 	"ai.group_control": "Bedienung",
-	"ai.group_control_what": "Was der Fernseher zeigt: der Sender, die Lautstärke, ein Bildschirmfoto, Standby",
+	"ai.group_control_what": "Schaltet den Sender um, liest Lautstärke und Standby, macht Bildschirmfotos und zeigt Meldungen auf dem Fernseher",
 	"ai.group_bouquets": "Bouquets",
 	"ai.group_bouquets_what": "Die Bouquets",
 	"ai.group_status": "Zustand der Box",

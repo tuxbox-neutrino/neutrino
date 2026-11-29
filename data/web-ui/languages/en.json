@@ -1247,7 +1247,7 @@
 	"ai.group_recordings": "Recordings",
 	"ai.group_recordings_what": "The recordings and their details",
 	"ai.group_control": "Control",
-	"ai.group_control_what": "What the TV shows: the channel, the volume, a screenshot, standby",
+	"ai.group_control_what": "Switches the channel, reads the volume and standby, takes screenshots and shows messages on the TV",
 	"ai.group_bouquets": "Bouquets",
 	"ai.group_bouquets_what": "The bouquets",
 	"ai.group_status": "Box state",

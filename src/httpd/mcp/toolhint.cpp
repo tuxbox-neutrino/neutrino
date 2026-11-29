@@ -53,6 +53,9 @@ const Hint kHints[] = {
 	  "now_playing says which. A caller with write access can start a channel with "
 	  "switch_channel and wake true." },
 	{ coreapi::ErrorCode::QueryTooShort, "Search with at least two characters." },
+	{ coreapi::ErrorCode::MessageOnScreen,
+	  "A message is still on the screen; it goes after the time the box's settings give it, or once "
+	  "somebody dismisses it. Do not send again at once." },
 	{ coreapi::ErrorCode::RecordingRunning, "A running recording keeps its start; only its end can move." },
 	{ coreapi::ErrorCode::MediumReadOnly,
 	  "Tell the user the box may not remove files where this recording lies, such as a read-only share. "

@@ -74,7 +74,7 @@ offered the tools of the groups it is given:
 | `programme`  | what is on now and later, the programme guide, the channels and their logos |
 | `timers`     | the timers: listing, setting and changing them                          |
 | `recordings` | the recordings and their details                                        |
-| `control`    | what the TV shows: switching the channel, the volume, a screenshot, standby |
+| `control`    | switching the channel, reading the volume and standby, screenshots, showing messages on the TV |
 | `bouquets`   | the bouquets                                                            |
 | `status`     | the box, its storage, reception, tuners, plugins and settings, read only |
 | `removals`   | the tools that remove something, such as a timer                       |
@@ -84,6 +84,10 @@ offered the tools of the groups it is given:
 - `removals` is never among those: what its tools remove is gone. A
   connection is given it only where its groups name it, and it needs the
   level Write.
+- A message a connection shows on the TV (`show_message`, in `control`,
+  level Write) is headed with the connection's name, and there is one at a
+  time. A connection that has `control` and the level Write is offered it
+  too when it was made before the box had the tool.
 - The definitions of a group's tools take a share of the model's context
   with every conversation. The page shows about how much for each group:
   give a connection the groups it needs and no more.

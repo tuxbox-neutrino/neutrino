@@ -687,3 +687,93 @@ TEST_CASE("a message through show_message is headed with the name of the caller'
 	REQUIRE(m.from == "Claude Code");
 	REQUIRE(m.text == "Hallo");
 }
+
+
+TEST_CASE("show_message queues a hint or a box as written and answers accepted", "[mcp-boxtools]")
+{
+	FakeEventSink sink;
+	InstalledEventSink installed(&sink);
+	mcp::ToolSource &tools = shipped();
+
+	// Without kind the message is the hint that goes away by itself.
+	const coreapi::Result<std::string> hint =
+		tools.call(at(AuthLevel::Write), "show_message", "{\"text\":\"Termin&timeout=36000 um acht\"}");
+	REQUIRE(hint.ok());
+	REQUIRE(hint.value() == "{\"status\":\"accepted\"}");
+	// The loop that draws the screen reports it gone.
+	coreapi::osd::messageGone(readMessage(sink.sent[0].body).id);
+	const coreapi::Result<std::string> box =
+		tools.call(at(AuthLevel::Write), "show_message", "{\"text\":\"Platte voll\",\"kind\":\"box\"}");
+	REQUIRE(box.ok());
+	REQUIRE(box.value() == "{\"status\":\"accepted\"}");
+
+	REQUIRE(sink.sent.size() == 2);
+	REQUIRE(sink.sent[0].id == (unsigned) NeutrinoMessages::EVT_API_MESSAGE);
+	// The kind, no sender for a caller without a connection name, and the text with its marker.
+	const SentMessage first = readMessage(sink.sent[0].body);
+	const SentMessage second = readMessage(sink.sent[1].body);
+	REQUIRE(first.laid_out);
+	REQUIRE(first.kind == 0);
+	REQUIRE(first.from.empty());
+	REQUIRE(first.text == "Termin&timeout=36000 um acht");
+	REQUIRE(second.laid_out);
+	REQUIRE(second.kind == 1);
+	REQUIRE(second.text == "Platte voll");
+}
+
+TEST_CASE("show_message puts nothing on the screen for what it refuses", "[mcp-boxtools]")
+{
+	FakeEventSink sink;
+	InstalledEventSink installed(&sink);
+	mcp::ToolSource &tools = shipped();
+
+	const std::string past(coreapi::osd::MAX_MESSAGE_BYTES + 1, 'a');
+	REQUIRE_FALSE(tools.call(at(AuthLevel::Write), "show_message", "{\"text\":\"\"}").ok());
+	REQUIRE_FALSE(tools.call(at(AuthLevel::Write), "show_message", "{\"text\":\"" + past + "\"}").ok());
+	REQUIRE_FALSE(tools.call(at(AuthLevel::Write), "show_message", "{\"text\":\"x\",\"kind\":\"banner\"}").ok());
+	REQUIRE_FALSE(tools.call(at(AuthLevel::Write), "show_message", "{\"text\":\"x\",\"kind\":\"\"}").ok());
+	// Reading is not enough to put words on the screen.
+	const coreapi::Result<std::string> read =
+		tools.call(at(AuthLevel::Read), "show_message", "{\"text\":\"x\"}");
+	REQUIRE_FALSE(read.ok());
+	REQUIRE(read.error().code == coreapi::ErrorCode::NotPermitted);
+	REQUIRE(sink.sent.empty());
+
+	// One on the screen keeps the next one off it.
+	REQUIRE(tools.call(at(AuthLevel::Write), "show_message", "{\"text\":\"eins\"}").ok());
+	const coreapi::Result<std::string> second =
+		tools.call(at(AuthLevel::Write), "show_message", "{\"text\":\"zwei\"}");
+	REQUIRE_FALSE(second.ok());
+	REQUIRE(second.error().code == coreapi::ErrorCode::MessageOnScreen);
+	REQUIRE(sink.sent.size() == 1);
+}
+
+TEST_CASE("/mcp offers show_message to write and control only and says when the screen is taken", "[mcp-boxtools]")
+{
+	InstalledDependencies deps;
+	{
+		mcpfake::BoxWired box(AuthLevel::Write, mcp::kAllGroups & ~mcp::GroupControl);
+		REQUIRE(mcpfake::listedTool(mcpfake::listedTools(), "show_message").isNull());
+		const mcp::JsonValue doc = mcpfake::calledTool("show_message", "{\"text\":\"x\"}");
+		REQUIRE(doc["result"]["isError"].asBool());
+		REQUIRE(doc["result"]["content"][0]["text"].asString().find("group-not-enabled") != std::string::npos);
+	}
+	{
+		mcpfake::BoxWired box(AuthLevel::Read, mcp::GroupControl);
+		REQUIRE(mcpfake::listedTool(mcpfake::listedTools(), "show_message").isNull());
+	}
+	REQUIRE(deps.events.sent.empty());
+
+	mcpfake::BoxWired box(AuthLevel::Write, mcp::GroupControl);
+	REQUIRE_FALSE(mcpfake::listedTool(mcpfake::listedTools(), "show_message").isNull());
+	const mcp::JsonValue first = mcpfake::calledTool("show_message", "{\"text\":\"eins\"}");
+	INFO(first.toStyledString());
+	REQUIRE_FALSE(first["result"]["isError"].asBool());
+	const mcp::JsonValue second = mcpfake::calledTool("show_message", "{\"text\":\"zwei\"}");
+	REQUIRE(second["result"]["isError"].asBool());
+	const std::string text = second["result"]["content"][0]["text"].asString();
+	INFO(text);
+	REQUIRE(text.find("message-on-screen") != std::string::npos);
+	REQUIRE(text.find("Do not send again at once") != std::string::npos);
+	REQUIRE(deps.events.sent.size() == 1);
+}

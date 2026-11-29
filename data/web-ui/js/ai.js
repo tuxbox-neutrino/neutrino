@@ -27,7 +27,7 @@ var AI_GROUPS = {
 	programme: ['ai.group_programme', 'Programme', 'ai.group_programme_what', 'What is on now and later, the guide, the channels and their logos'],
 	timers: ['ai.group_timers', 'Timers', 'ai.group_timers_what', 'The timers: lists them, sets and changes them'],
 	recordings: ['ai.group_recordings', 'Recordings', 'ai.group_recordings_what', 'The recordings and their details'],
-	control: ['ai.group_control', 'Control', 'ai.group_control_what', 'What the TV shows: the channel, the volume, a screenshot, standby'],
+	control: ['ai.group_control', 'Control', 'ai.group_control_what', 'Switches the channel, reads the volume and standby, takes screenshots and shows messages on the TV'],
 	bouquets: ['ai.group_bouquets', 'Bouquets', 'ai.group_bouquets_what', 'The bouquets'],
 	status: ['ai.group_status', 'Box state', 'ai.group_status_what', 'The box, its storage, reception, tuners, plugins and settings'],
 	removals: ['ai.group_removals', 'Removals', 'ai.group_removals_what', 'Removes what it is asked to, such as a timer: what is removed is gone']

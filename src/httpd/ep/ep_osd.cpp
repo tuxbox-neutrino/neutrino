@@ -723,7 +723,11 @@ const ToolFlag kOsdTools[] = {
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/osd/volume", "get_volume",
 		"How loud the box is, in percent, and whether the sound is off."),
 	HTTPD_TOOL_AS(Method::Post, "/api/v1/osd/message", "show_message",
-		"Shows a message on the television: kind hint goes away by itself, box waits to be dismissed."),
+		"Shows a message on the television: kind hint goes away by itself, box waits to be dismissed. "
+		"The heading names this connection. One at a time: while a message is on the screen, the next is "
+		"refused. Accepted means queued: in standby, or while the box shows an AV input, it never appears; "
+		"standby_state says whether the box is in standby now. Never ask for a PIN, a password or any "
+		"other secret."),
 };
 
 } // namespace
