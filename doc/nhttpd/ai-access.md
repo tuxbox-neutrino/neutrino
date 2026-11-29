@@ -132,13 +132,15 @@ in the shell you run a client's command in:
 ### Claude Code, Codex CLI and agy
 
 Run the client's command on the computer it runs on, in the home network,
-in a shell where `NEUTRINO_MCP_TOKEN` is set.
+in a shell where `NEUTRINO_MCP_TOKEN` is set. Where it is not set, the
+commands of Claude Code and agy stop with `set NEUTRINO_MCP_TOKEN first`
+before the client runs, so that no client keeps a header without a token.
 
 **Claude Code** keeps the header, token included, in `~/.claude.json`, for
 the folder the command ran in, or the Git repository around it; with
 `--scope user` before the name, for every folder.
 
-    claude mcp add --transport http neutrino "http://BOX-ADDRESS/mcp" --header "Authorization: Bearer $NEUTRINO_MCP_TOKEN"
+    claude mcp add --transport http neutrino "http://BOX-ADDRESS/mcp" --header "Authorization: Bearer ${NEUTRINO_MCP_TOKEN:?set NEUTRINO_MCP_TOKEN first}"
 
 **Codex CLI** keeps only the name of the variable, in
 `~/.codex/config.toml`, and reads the token from it each time it runs:
@@ -153,7 +155,7 @@ text in `~/.gemini/config/mcp_config.json`. It takes its flags before the
 name only, and asks before each tool unless its settings allow the tool as
 `mcp(neutrino/<tool>)`.
 
-    agy mcp add --header "Authorization: Bearer $NEUTRINO_MCP_TOKEN" neutrino "http://BOX-ADDRESS/mcp"
+    agy mcp add --header "Authorization: Bearer ${NEUTRINO_MCP_TOKEN:?set NEUTRINO_MCP_TOKEN first}" neutrino "http://BOX-ADDRESS/mcp"
 
 The address stands in double quotes, so that a shell passes the brackets of
 an IPv6 address on as they are.

@@ -205,10 +205,11 @@ const size_t kGuides = sizeof(kGuideIds) / sizeof(kGuideIds[0]);
 std::vector<std::string> commandsFor(const std::string &url)
 {
 	std::vector<std::string> out;
-	out.push_back("claude mcp add --transport http neutrino \"" + url +
-	              "\" --header \"Authorization: Bearer $NEUTRINO_MCP_TOKEN\"");
+	// the shell stops at an unset or empty variable, before the client keeps a header without a token
+	const std::string header = "\"Authorization: Bearer ${NEUTRINO_MCP_TOKEN:?set NEUTRINO_MCP_TOKEN first}\"";
+	out.push_back("claude mcp add --transport http neutrino \"" + url + "\" --header " + header);
 	out.push_back("codex mcp add neutrino --url \"" + url + "\" --bearer-token-env-var NEUTRINO_MCP_TOKEN");
-	out.push_back("agy mcp add --header \"Authorization: Bearer $NEUTRINO_MCP_TOKEN\" neutrino \"" + url + "\"");
+	out.push_back("agy mcp add --header " + header + " neutrino \"" + url + "\"");
 	return out;
 }
 

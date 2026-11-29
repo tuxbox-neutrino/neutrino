@@ -132,14 +132,16 @@ std::string lanMcpUrl(const std::string &host)
 }
 
 /* THE COMMANDS that add the box to a client, for a shell on Linux or macOS. None holds a
-   token: Claude Code and agy are given the header with $NEUTRINO_MCP_TOKEN, which the shell
-   fills in where the command runs and the client then keeps; Codex is given the name of the
-   variable and reads the token from it each time it runs. The address stands in double
-   quotes, so the brackets of an IPv6 address reach the client as they are, where a shell
-   would take them for a pattern (zsh refuses a pattern that matches no file). */
+   token: Claude Code and agy are given the header with ${NEUTRINO_MCP_TOKEN:?...}, which the
+   shell fills in where the command runs and the client then keeps; where the variable is not
+   set or empty, the shell stops with that message before the client runs, which would
+   otherwise keep a header without a token. Codex is given the name of the variable and reads
+   the token from it each time it runs. The address stands in double quotes, so the brackets
+   of an IPv6 address reach the client as they are, where a shell would take them for a
+   pattern (zsh refuses a pattern that matches no file). */
 std::string bearerHeader()
 {
-	return std::string("\"Authorization: Bearer $") + kTokenVariable + "\"";
+	return std::string("\"Authorization: Bearer ${") + kTokenVariable + ":?set " + kTokenVariable + " first}\"";
 }
 
 std::string claudeCodeCommand(const std::string &url)
@@ -678,9 +680,11 @@ const Endpoint kAiEndpoints[] = {
 	  "named no address, `BOX-ADDRESS` stands for the box. No command holds a token, which is one "
 	  "made with `POST /api/v1/ai/clients`: the commands take it from the environment variable "
 	  "`token_variable` names, `NEUTRINO_MCP_TOKEN`. Claude Code and agy are given the header "
-	  "`Authorization: Bearer $NEUTRINO_MCP_TOKEN`, which the shell fills in, and keep it, token "
-	  "included, in their own configuration; Codex is given the name of the variable and reads "
-	  "the token from it each time it runs. `ready` says whether `/mcp` answers the client now: the "
+	  "`Authorization: Bearer ${NEUTRINO_MCP_TOKEN:?set NEUTRINO_MCP_TOKEN first}`, which the "
+	  "shell fills in, and keep it, token included, in their own configuration; where the "
+	  "variable is not set, the shell stops with that message before the client runs. Codex is "
+	  "given the name of the variable and reads the token from it each time it runs. `ready` "
+	  "says whether `/mcp` answers the client now: the "
 	  "access is switched on, the home network list (`lan_read` in `nhttpd-access.conf`) takes an "
 	  "address at all, the request named the box's address, and no password is owed: `/mcp` turns "
 	  "every client away while that list is empty, and while the box still opens to a password it "
