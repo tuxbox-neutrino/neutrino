@@ -323,6 +323,12 @@ bool CCNumericInputDialog::stepDigit(bool up)
 		case CC_DIGIT_STEP_NONE:
 			return false;
 		case CC_DIGIT_STEP_DONE:
+			/* The number keeps its width, so a step below zero adds the minus
+			   in front, and the buffer cuts what is past its last character:
+			   "0015" in four characters would come out as "-008". Such a step
+			   is refused like one past the range; text and cursor stay. */
+			if (getBuffer().getMaxChars() && text.size() > getBuffer().getMaxChars())
+				break;
 			getBuffer().setText(text);
 			getBuffer().setCursor(cursor);
 			break;
