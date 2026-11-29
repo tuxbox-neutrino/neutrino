@@ -120,15 +120,16 @@ void EpgPlus::Header::paint(const char *Name)
 
 	if (this->head)
 	{
-		if (g_settings.channellist_show_channellogo)
-		{
-			// ensure to have clean background
-			this->logo = this->head->getChannelLogoObject();
-			this->logo->hide();
-			this->logo->allowPaint(false);
-		}
 		this->head->setDimensionsAll(this->x, this->y, this->width, this->font->getHeight());
 		this->head->setCaption(caption);
+		if (g_settings.channellist_show_channellogo)
+		{
+			/* The header is painted without a channel for its logo, so it hides
+			   and locks the logo item itself and paints no logo left from the
+			   channel before; paintChannelLogo() sets the selected channel. */
+			this->head->setChannelLogo(0, std::string());
+			this->logo = this->head->getChannelLogoObject();
+		}
 		this->head->paint(CC_SAVE_SCREEN_NO);
 	}
 }
@@ -146,8 +147,13 @@ void EpgPlus::Header::paintChannelLogo(const CZapitChannel *Channel)
 		{
 			this->head->setChannelLogo(Channel->getChannelID(), Channel->getName(), (CCHeaderTypes::cc_logo_alignment_t)g_settings.channellist_show_channellogo);
 		}
-		this->logo->allowPaint(true);
-		this->logo->paint();
+		/* For a channel without a logo the header has hidden and locked the item:
+		   painting it would put its empty body back into the header. */
+		if (this->logo->hasLogo())
+		{
+			this->logo->allowPaint(true);
+			this->logo->paint();
+		}
 	}
 }
 
