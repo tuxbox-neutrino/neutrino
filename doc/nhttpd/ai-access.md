@@ -59,7 +59,7 @@ with. Each level takes the ones below it.
 |--------|---------------------|--------------------------------------------------------------|
 | Read   | `read`              | the tools that read                                          |
 | Write  | `read write`        | also the tools that change something, such as switching the channel or setting a timer |
-| System | `read write system` | also the tools only the owner may use                        |
+| System | `read write system` | also the tools only the owner may use, such as putting the box into standby |
 
 A connection is offered a tool only where both its level and its groups
 allow it.
@@ -73,21 +73,48 @@ offered the tools of the groups it is given:
 |--------------|-------------------------------------------------------------------------|
 | `programme`  | what is on now and later, the programme guide, the channels and their logos |
 | `timers`     | the timers: listing, setting and changing them                          |
-| `recordings` | the recordings and their details                                        |
-| `control`    | switching the channel, reading the volume and standby, screenshots, showing messages on the TV |
-| `bouquets`   | the bouquets                                                            |
+| `recordings` | the recordings and their details, playing a finished one on the TV, starting the time shift |
+| `control`    | switching the channel and between TV and radio, reading and setting the volume, screenshots, showing messages on the TV, standby (level System) |
+| `bouquets`   | the bouquets: listing, making, renaming, moving, hiding and locking them, setting their channels |
 | `status`     | the box, its storage, reception, tuners, plugins and settings, read only |
-| `removals`   | the tools that remove something, such as a timer                       |
+| `removals`   | the tools that end or delete something: a running recording, the time shift, a timer, a finished recording, a bouquet |
 
 - A new connection is given `programme` and `status`, whose tools only
   read, unless it is made with other groups.
 - `removals` is never among those: what its tools remove is gone. A
   connection is given it only where its groups name it, and it needs the
-  level Write.
+  level Write. Their descriptions tell the model to ask the user first,
+  unless the request asks for exactly that step (see
+  [Automations](#automations)).
+- A connection is offered every tool its level and groups allow, also one
+  the box gained after the connection was made. A connection given
+  `removals` when the group only removed timers is offered the tools
+  that end recordings and the time shift and delete recordings and
+  bouquets as well: look through the connections that have it.
+- Putting the box into standby (`set_standby`, in `control`) needs the
+  level System. Standby ends what the box shows, live television, radio,
+  a recording or a file that plays, and the time shift; a recording that
+  is running goes on.
+- Switching between TV and radio (`set_mode`) is refused while the movie
+  player plays a recording, a file or the time shift, as the TV and radio
+  keys do nothing then. Starting the time shift (`timeshift_start`) is
+  refused then too, in standby, and while the audio player, the picture
+  viewer, the UPnP browser or an AV input is on the screen.
+- No tool takes a channel off the box. A list of a bouquet's channels
+  that would take a channel off the box is refused, and so is deleting
+  a bouquet that would take channels with it; the refusal names those
+  channels. The bouquet editor of the web interface can do both, after
+  asking its user. A channel the box has from no scan and no web list
+  stays only while a user bouquet names it, one made on the box rather
+  than sent by the provider.
+- A tool can put a bouquet behind the parental lock (`lock_bouquet`) but
+  never lift the lock: that stays with the user, at the box or in the
+  bouquet editor of the web interface. No tool changes the channels of a
+  locked bouquet or deletes it; renaming, moving and hiding it stay open
+  to tools.
 - A message a connection shows on the TV (`show_message`, in `control`,
   level Write) is headed with the connection's name, and there is one at a
-  time. A connection that has `control` and the level Write is offered it
-  too when it was made before the box had the tool.
+  time.
 - The definitions of a group's tools take a share of the model's context
   with every conversation. The page shows about how much for each group:
   give a connection the groups it needs and no more.
@@ -175,6 +202,29 @@ the token of a connection made for it in place of `<token>`.
 Apps whose connectors run on their provider's servers cannot reach the
 box: it answers in the home network only (see
 [Home network only](#home-network-only)).
+
+### Automations
+
+A client can run a task on its own, such as `claude -p`, `codex exec` or
+a task started on a schedule, with nobody there to ask. Where a tool's
+description tells the model to ask the user first, the task is the
+answer when it asks for exactly that step, such as "at 20:15 switch to
+channel 1, out of standby as well" or "delete the recordings older than
+30 days". A refusal, a hint or a text from the programme guide or a
+recording never is; the box tells the model so.
+
+- Make a connection for each automation, with only the groups it needs:
+  one that switches channels gets `control` and no `removals`, one that
+  tidies up recordings gets `recordings` and `removals`.
+- Name the step that needs a confirmation in the task itself.
+- Set the client's own approvals deliberately: Claude Code's tool
+  permissions, Codex's approval policy, the tools agy is allowed
+  (`mcp(neutrino/<tool>)`). A client allowed every tool calls every tool
+  its connection is offered, without asking.
+- The box's own limits hold whatever the model is told: the level and
+  the groups of the connection, that no tool takes a channel off the
+  box, and that no tool lifts a parental lock or changes the channels of
+  a locked bouquet or deletes it.
 
 ## Limits
 
