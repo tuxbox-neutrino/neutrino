@@ -176,7 +176,7 @@
 					<p data-l="ai.connect_token_shell">The commands on this page are for a shell on Linux or macOS. The page never shows a token.</p>
 					<ol>
 						<li data-l="ai.connect_token_make">Make a connection for the client under AI access and copy its token: the box shows it once, when the connection is made.</li>
-						<li><span data-l="ai.connect_token_keep">Keep the token in a file only you can read: run this, paste the token, press Enter, then Ctrl+D. That way it stands neither on a command line nor in the shell's history.</span><div id="aiTokenFile"></div></li>
+						<li><span data-l="ai.connect_token_keep">Keep the token in a file only you can read: run this, paste the token, press Enter, then Ctrl+D. The command removes the file first, as one that is already there would keep its permissions; the token stands neither on a command line nor in the shell's history.</span><div id="aiTokenFile"></div></li>
 						<li><span id="aiTokenVarSaid"></span><div id="aiTokenVar"></div></li>
 					</ol>
 				</div>

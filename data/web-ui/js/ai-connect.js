@@ -99,11 +99,13 @@ function aiGuideCard(g, variable) {
 }
 
 /* The steps that keep the token in a file and put it into the variable the
-   commands take it from. Without a variable named, the step that sets one is
-   left out. */
+   commands take it from. The file is removed before it is written: umask sets
+   the mode of a file cat creates, while one already there would keep its mode,
+   a symlink there would be written through, and noclobber would refuse it.
+   Without a variable named, the step that sets one is left out. */
 function aiShowTokenSteps(variable) {
 	var file = document.getElementById('aiTokenFile');
-	file.replaceChildren.apply(file, aiCode('mkdir -p ' + AI_TOKEN_DIR + ' && (umask 077 && cat > ' + AI_TOKEN_FILE + ')',
+	file.replaceChildren.apply(file, aiCode('mkdir -p ' + AI_TOKEN_DIR + ' && (umask 077 && rm -f ' + AI_TOKEN_FILE + ' && cat > ' + AI_TOKEN_FILE + ')',
 		webuiL('ai.connect_token_file_of', 'The command that keeps the token in a file')));
 	var said = document.getElementById('aiTokenVarSaid');
 	var block = document.getElementById('aiTokenVar');

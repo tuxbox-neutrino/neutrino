@@ -1303,7 +1303,7 @@
 	"ai.connect_token_title": "Der Token",
 	"ai.connect_token_shell": "Die Befehle auf dieser Seite sind für eine Shell unter Linux oder macOS. Die Seite zeigt nie einen Token.",
 	"ai.connect_token_make": "Lege unter KI-Zugang eine Verbindung für den Client an und kopiere ihren Token: Die Box zeigt ihn einmal, beim Anlegen.",
-	"ai.connect_token_keep": "Lege den Token in einer Datei ab, die nur du lesen kannst: Führe dies aus, füge den Token ein, drücke Enter, dann Strg+D. So steht er weder in einer Befehlszeile noch im Verlauf der Shell.",
+	"ai.connect_token_keep": "Lege den Token in einer Datei ab, die nur du lesen kannst: Führe dies aus, füge den Token ein, drücke Enter, dann Strg+D. Der Befehl entfernt die Datei zuerst, denn eine schon vorhandene behielte ihre Rechte; der Token steht weder in einer Befehlszeile noch im Verlauf der Shell.",
 	"ai.connect_token_var": "Übernimm den Token in die Variable %v der Shell, in der du den Befehl eines Clients ausführst:",
 	"ai.connect_token_file_of": "Der Befehl, der den Token in einer Datei ablegt",
 	"ai.connect_token_var_of": "Der Befehl, der den Token in %v übernimmt",

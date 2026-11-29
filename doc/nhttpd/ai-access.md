@@ -122,10 +122,12 @@ a shell on Linux or macOS. Keep the token of the client's connection in a
 file only you can read, so that it stands neither on a command line nor in
 the shell's history: run
 
-    mkdir -p ~/.config/neutrino && (umask 077 && cat > ~/.config/neutrino/mcp-token)
+    mkdir -p ~/.config/neutrino && (umask 077 && rm -f ~/.config/neutrino/mcp-token && cat > ~/.config/neutrino/mcp-token)
 
-paste the token, press Enter, then Ctrl+D. Then put it into the variable,
-in the shell you run a client's command in:
+paste the token, press Enter, then Ctrl+D. The command removes the file
+first, as one that is already there would keep its permissions (and a
+symbolic link there would be written through). Then put the token into
+the variable, in the shell you run a client's command in:
 
     export NEUTRINO_MCP_TOKEN="$(cat ~/.config/neutrino/mcp-token)"
 
