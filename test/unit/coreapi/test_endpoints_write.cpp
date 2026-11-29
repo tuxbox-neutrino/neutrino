@@ -3681,6 +3681,51 @@ TEST_CASE("a list that would take a channel off the box asks first", "[write]")
 	REQUIRE(box.channels.bouquet_members[1].empty());
 }
 
+TEST_CASE("a channel the box knows only from the bouquet files is held by a user bouquet only", "[write]")
+{
+	/* A channel the box has from no scan and no web list is made again at a reading of
+	   the lists from the user bouquets alone: the provider lists are read first and leave
+	   out a channel the box does not have, and the services never hold it. A provider list
+	   holding it does not keep it, so a list leaving it out of the last user bouquet that
+	   holds it asks first, and goes through once another user bouquet holds it. A tuned
+	   channel the provider list holds as well is kept by it, as before. */
+	ShippedRoutes shipped;
+	BoxFixture box;
+	giveBouquets(box.channels);
+	coreapi::BouquetInfo provider;
+	provider.id = 3;
+	provider.name = "Anbieter";
+	provider.user_bouquet = false;
+	box.channels.bouquets.push_back(provider);
+	coreapi::ChannelInfo stream = makeChannel(0x7e57ULL, "a stream the bouquet files name");
+	stream.bouquet_only = true;
+	const coreapi::ChannelInfo tuned = makeChannel(0x7e58ULL, "a tuned channel");
+	box.channels.channels.push_back(stream);
+	box.channels.channels.push_back(tuned);
+	box.channels.bouquet_members[1].push_back(stream);
+	box.channels.bouquet_members[1].push_back(tuned);
+	box.channels.bouquet_members[3].push_back(stream);
+	box.channels.bouquet_members[3].push_back(tuned);
+
+	const Reply asked = authedPut("/api/v1/bouquets/Erstes/channels?mode=tv", "[]");
+	REQUIRE(asked.code == 409);
+	REQUIRE(asked.body.find("channel-would-be-removed") != std::string::npos);
+	REQUIRE(asked.body.find("7e57") != std::string::npos);
+	REQUIRE(asked.body.find("7e58") == std::string::npos);
+	REQUIRE(box.channels.bouquet_members[1].size() == 2u);
+	REQUIRE(box.channels.saves == 0u);
+
+	// Keeping the stream and leaving the tuned channel to the provider list goes through.
+	REQUIRE(authedPut("/api/v1/bouquets/Erstes/channels?mode=tv", "[\"7e57\"]").code == 204);
+	REQUIRE(box.channels.bouquet_members[1].size() == 1u);
+	REQUIRE(box.channels.bouquet_members[1][0].id == stream.id);
+
+	// Held by the other user bouquet as well, the stream stays on the box, and the list goes through.
+	box.channels.bouquet_members[2].push_back(stream);
+	REQUIRE(authedPut("/api/v1/bouquets/Erstes/channels?mode=tv", "[]").code == 204);
+	REQUIRE(box.channels.bouquet_members[1].empty());
+}
+
 TEST_CASE("an empty list empties that half and a body carrying no list does not", "[write]")
 {
 	/* The two belong in one case, because what separates them is the whole of the

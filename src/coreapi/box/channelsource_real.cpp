@@ -65,6 +65,7 @@ void fill(CZapitChannel &src, ChannelInfo &dst)
 					      !src.getUrl().empty());
 	dst.scrambled           = (src.scrambled != 0);
 	dst.locked              = src.Locked();
+	dst.bouquet_only        = (src.flags & CZapitChannel::NOT_FOUND) != 0;
 	internal::videoHintOf(src, dst.video_hint, dst.video_hint_source);
 }
 

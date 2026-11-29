@@ -750,31 +750,25 @@ Result<void> probeChannels(const std::string &name, const ChannelIdList &ids, Mo
 	return (onceEach(half) == ids) ? ok() : notChanged();
 }
 
-/* What the list costs the box: the channels the half holds now that the list
-   leaves out and that no other bouquet holds. The channel stack forgets a channel
-   that leaves the last bouquet holding it, so these would be gone from the box.
-   Every bouquet counts as holding one, the provider lists and a hidden bouquet
-   too, as they do there. */
-Status leftAlone(uint32_t at, const ChannelIdList &ids, Mode kind, ChannelIdList &out)
+// Whether the list carries a channel of that id.
+bool listed(const ChannelList &l, ChannelId id)
 {
-	// A bouquet the source no longer knows holds nothing, here and below.
-	ChannelList held;
-	Status s = channelSource().bouquetChannels(at, held);
-	if (s != Status::Ok && s != Status::NotFound)
-		return s;
+	for (size_t i = 0; i < l.size(); i++)
+		if (l[i].id == id)
+			return true;
+	return false;
+}
 
-	// Once each, however often the bouquet file names it.
-	ChannelIdList leaving;
-	for (size_t i = 0; i < held.size(); i++)
-		if (isTelevision(held[i].kind) == (kind == Mode::Tv) &&
-		    std::find(ids.begin(), ids.end(), held[i].id) == ids.end() &&
-		    std::find(leaving.begin(), leaving.end(), held[i].id) == leaving.end())
-			leaving.push_back(held[i].id);
-	if (leaving.empty())
-		return Status::Ok;
-
+/* Takes out of leaving every channel a bouquet other than the one at that position keeps
+   on the box. Any bouquet keeps a channel the box has from a scan or a web list, the
+   provider lists and a hidden bouquet too, as they do there. One the box knows only from
+   the bouquet files is kept by a user bouquet alone: a reading of the lists takes the
+   provider lists first, which leave out a channel the box does not have, and makes such
+   a channel again from the user bouquets only. */
+Status dropKeptElsewhere(uint32_t at, ChannelList &leaving)
+{
 	BouquetList all;
-	s = channelSource().allBouquets(all);
+	Status s = channelSource().allBouquets(all);
 	if (s != Status::Ok)
 		return s;
 	for (size_t b = 0; b < all.size() && !leaving.empty(); b++)
@@ -787,11 +781,49 @@ Status leftAlone(uint32_t at, const ChannelIdList &ids, Mode kind, ChannelIdList
 			continue;
 		if (s != Status::Ok)
 			return s;
+		const bool user = all[b].user_bouquet;
 		for (size_t m = 0; m < members.size(); m++)
-			leaving.erase(std::remove(leaving.begin(), leaving.end(), members[m].id),
-				      leaving.end());
+		{
+			const ChannelId id = members[m].id;
+			leaving.erase(std::remove_if(leaving.begin(), leaving.end(),
+			                             [id, user](const ChannelInfo &c)
+			                             { return c.id == id && (user || !c.bouquet_only); }),
+			              leaving.end());
+		}
 	}
-	out = leaving;
+	return Status::Ok;
+}
+
+/* What the list costs the box: the channels the half holds now that the list
+   leaves out and that no other bouquet keeps. The channel stack forgets a channel
+   that leaves the last bouquet holding it, and a reading of the lists one it knows
+   only from the bouquet files once no user bouquet names it, so these would be gone
+   from the box. */
+Status leftAlone(uint32_t at, const ChannelIdList &ids, Mode kind, ChannelIdList &out)
+{
+	// A bouquet the source no longer knows holds nothing, here and below.
+	ChannelList held;
+	Status s = channelSource().bouquetChannels(at, held);
+	if (s != Status::Ok && s != Status::NotFound)
+		return s;
+
+	// Once each, however often the bouquet file names it.
+	ChannelList leaving;
+	for (size_t i = 0; i < held.size(); i++)
+		if (isTelevision(held[i].kind) == (kind == Mode::Tv) &&
+		    std::find(ids.begin(), ids.end(), held[i].id) == ids.end() &&
+		    !listed(leaving, held[i].id))
+			leaving.push_back(held[i]);
+	if (leaving.empty())
+		return Status::Ok;
+
+	s = dropKeptElsewhere(at, leaving);
+	if (s != Status::Ok)
+		return s;
+	ChannelIdList alone;
+	for (size_t i = 0; i < leaving.size(); i++)
+		alone.push_back(leaving[i].id);
+	out = alone;
 	return Status::Ok;
 }
 
