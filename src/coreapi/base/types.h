@@ -114,6 +114,17 @@ enum class CodecHintSource
 	ServiceType
 };
 
+/* What switching to a channel asks for, by the pre-lock rule the box applies on a
+   zap: the prompt setting and whether the channel's lock differs from what every
+   bouquet starts as. Unknown where the settings could not be read alike twice. */
+enum class PinOnSwitch
+{
+	Unknown,
+	Asks,
+	Free,
+	ByRating
+};
+
 struct ChannelInfo
 {
 	ChannelId   id;
@@ -134,6 +145,9 @@ struct ChannelInfo
 	ServiceKind kind;
 	bool        scrambled;
 	bool        locked;
+	// The channel's own lock, set on the channel itself rather than by a bouquet.
+	bool        locked_own;
+	PinOnSwitch pin_on_switch;
 	/* The box knows the channel only from the bouquet files: no scan and no web list has
 	   it, and the services never hold it. A reading of the lists makes it again from the
 	   user bouquets alone, so it is gone once no user bouquet names it. */
@@ -145,7 +159,8 @@ struct ChannelInfo
 	ChannelInfo()
 		: id(0), epg_id(0), number(0), service_id(0), transport_stream_id(0),
 		  original_network_id(0), satellite_position(0), freq_id(0),
-		  kind(ServiceKind::Unknown), scrambled(false), locked(false), bouquet_only(false),
+		  kind(ServiceKind::Unknown), scrambled(false), locked(false), locked_own(false),
+		  pin_on_switch(PinOnSwitch::Unknown), bouquet_only(false),
 		  video_hint(VideoCodec::Unknown), video_hint_source(CodecHintSource::None) {}
 };
 

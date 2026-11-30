@@ -862,3 +862,147 @@ TEST_CASE("a mode change in standby is refused unless it may switch the box on",
 	REQUIRE(sink.posted[0].first == NeutrinoMessages::CHANGEMODE);
 	REQUIRE(sink.posted[0].second == (neutrino_msg_data_t) (NeutrinoModes::mode_radio | NeutrinoModes::wakeup));
 }
+
+namespace
+{
+// The two settings the box's pre-lock rule reads, as the running box has them.
+void parental(FakeSettingsSource &s, long prompt, long start_locked)
+{
+	s.ints["parentallock_prompt"] = prompt;
+	s.ints["parentallock_defaultlocked"] = start_locked;
+}
+
+ChannelInfo lockedAs(ChannelId id, const char *name, bool own, bool any)
+{
+	ChannelInfo c = mk(id, name, ServiceKind::Tv);
+	c.locked_own = own;
+	c.locked = any;
+	return c;
+}
+
+PinOnSwitch onlyPin(bool locked)
+{
+	Result<ChannelList> tv = channels::list(true);
+	REQUIRE(tv.ok());
+	REQUIRE(tv.value().size() == 1);
+	CHECK(tv.value()[0].locked == locked);
+	return tv.value()[0].pin_on_switch;
+}
+}
+
+TEST_CASE("pin_on_switch follows the box's prompt and default", "[channels]")
+{
+	struct Row
+	{
+		long prompt;
+		long start_locked;
+		bool locked;
+		PinOnSwitch want;
+	};
+	const Row rows[] = {
+		{ 0, 0, true, PinOnSwitch::Free },      { 0, 0, false, PinOnSwitch::Free },
+		{ 0, 1, true, PinOnSwitch::Free },      { 0, 1, false, PinOnSwitch::Free },
+		{ 2, 0, true, PinOnSwitch::Asks },      { 2, 0, false, PinOnSwitch::Free },
+		{ 2, 1, true, PinOnSwitch::Free },      { 2, 1, false, PinOnSwitch::Asks },
+		{ 3, 0, true, PinOnSwitch::ByRating },  { 3, 0, false, PinOnSwitch::ByRating },
+		{ 3, 1, true, PinOnSwitch::ByRating },  { 3, 1, false, PinOnSwitch::ByRating },
+		// A prompt the menu does not offer, and values out of their range.
+		{ 1, 0, true, PinOnSwitch::Unknown },   { 9, 0, true, PinOnSwitch::Unknown },
+		{ 2, 7, true, PinOnSwitch::Unknown },   { -1, 0, false, PinOnSwitch::Unknown },
+	};
+	for (const Row &r : rows)
+	{
+		FakeChannelSource fake;
+		fake.channels.push_back(lockedAs(ERSTE, ERSTE_NAME, false, r.locked));
+		InstalledChannelSource installed_source(&fake);
+		FakeSettingsSource settings;
+		parental(settings, r.prompt, r.start_locked);
+		InstalledSettingsSource installed_settings(&settings);
+		CAPTURE(r.prompt, r.start_locked, r.locked);
+		CHECK(onlyPin(r.locked) == r.want);
+	}
+}
+
+TEST_CASE("one channel, the running one and a bouquet's carry pin_on_switch as well", "[channels]")
+{
+	FakeChannelSource fake;
+	fake.channels.push_back(lockedAs(ERSTE, ERSTE_NAME, true, true));
+	fake.channels.push_back(lockedAs(ZDF, "ZDF HD Hauptprogramm", false, false));
+	fake.current = fake.channels[0];
+	fake.current_status = Status::Ok;
+	fake.bouquet_members[1].push_back(fake.channels[0]);
+	fake.bouquet_members[1].push_back(fake.channels[1]);
+	InstalledChannelSource installed_source(&fake);
+	FakeSettingsSource settings;
+	parental(settings, 2, 0);
+	InstalledSettingsSource installed_settings(&settings);
+
+	Result<ChannelInfo> one = channels::get(ERSTE);
+	REQUIRE(one.ok());
+	CHECK(one.value().pin_on_switch == PinOnSwitch::Asks);
+	CHECK(one.value().locked_own);
+
+	Result<ChannelInfo> running = channels::current();
+	REQUIRE(running.ok());
+	CHECK(running.value().pin_on_switch == PinOnSwitch::Asks);
+
+	Result<ChannelList> members = channels::bouquetChannels(1);
+	REQUIRE(members.ok());
+	REQUIRE(members.value().size() == 2);
+	CHECK(members.value()[0].pin_on_switch == PinOnSwitch::Asks);
+	CHECK(members.value()[1].pin_on_switch == PinOnSwitch::Free);
+}
+
+TEST_CASE("pin_on_switch is left out where the settings cannot be read", "[channels]")
+{
+	const char *const keys[] = { "parentallock_prompt", "parentallock_defaultlocked" };
+	for (const char *key : keys)
+	{
+		CAPTURE(key);
+		FakeChannelSource fake;
+		fake.channels.push_back(lockedAs(ERSTE, ERSTE_NAME, false, true));
+		InstalledChannelSource installed_source(&fake);
+
+		FakeSettingsSource failing;
+		parental(failing, 2, 0);
+		failing.fail_applied_keys.insert(key);
+		{
+			InstalledSettingsSource installed_settings(&failing);
+			CHECK(onlyPin(true) == PinOnSwitch::Unknown);
+		}
+
+		FakeSettingsSource missing;
+		parental(missing, 2, 0);
+		missing.ints.erase(key);
+		{
+			InstalledSettingsSource installed_settings(&missing);
+			CHECK(onlyPin(true) == PinOnSwitch::Unknown);
+		}
+	}
+
+	// No settings source at all, which is a box whose settings were never read.
+	FakeChannelSource fake;
+	fake.channels.push_back(lockedAs(ERSTE, ERSTE_NAME, false, true));
+	InstalledChannelSource installed_source(&fake);
+	CHECK(onlyPin(true) == PinOnSwitch::Unknown);
+}
+
+TEST_CASE("pin_on_switch is left out while the settings change under the reading", "[channels]")
+{
+	const char *const keys[] = { "parentallock_prompt", "parentallock_defaultlocked" };
+	for (const char *key : keys)
+	{
+		CAPTURE(key);
+		FakeChannelSource fake;
+		fake.channels.push_back(lockedAs(ERSTE, ERSTE_NAME, false, true));
+		InstalledChannelSource installed_source(&fake);
+		FakeSettingsSource settings;
+		parental(settings, 2, 0);
+		// The first reading sees the value as it was, the second the one written meanwhile.
+		settings.applied_sequence[key].push_back(std::string(key) == "parentallock_prompt" ? 2 : 0);
+		settings.applied_sequence[key].push_back(std::string(key) == "parentallock_prompt" ? 0 : 1);
+		InstalledSettingsSource installed_settings(&settings);
+		CHECK(onlyPin(true) == PinOnSwitch::Unknown);
+	}
+}
+

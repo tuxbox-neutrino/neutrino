@@ -865,6 +865,61 @@ TEST_CASE("one channel is answered by its own identifier", "[endpoints]")
 	REQUIRE(parsed(r.body)["number"].asInt() == 5);
 }
 
+TEST_CASE("a channel answer says whose lock holds it and what a switch asks for", "[endpoints]")
+{
+	ShippedRoutes shipped;
+	FakeChannelSource src;
+	fillChannels(src);
+	src.channels[0].locked = true;
+	src.channels[0].locked_own = true;
+	src.channels[1].locked = true;
+	src.channels[1].locked_own = false;
+	InstalledChannelSource installed(&src);
+	ParentalSettings parental;
+
+	const ::Json::Value own = parsed(get("/api/v1/channels/" + hex(kFirstTv)).body);
+	CHECK(own["locked"].asBool());
+	CHECK(own["locked_own"].asBool());
+	CHECK(own["pin_on_switch"].asString() == "asks");
+
+	const ::Json::Value held = parsed(get("/api/v1/channels/" + hex(kFirstTv + 1)).body);
+	CHECK(held["locked"].asBool());
+	CHECK_FALSE(held["locked_own"].asBool());
+	CHECK(held["pin_on_switch"].asString() == "asks");
+
+	const ::Json::Value open = parsed(get("/api/v1/channels/" + hex(kFirstTv + 2)).body);
+	CHECK_FALSE(open["locked_own"].asBool());
+	CHECK(open["pin_on_switch"].asString() == "free");
+
+	src.current = src.channels[0];
+	src.current_status = coreapi::Status::Ok;
+	const ::Json::Value running = parsed(get("/api/v1/channels/current").body);
+	CHECK(running["locked_own"].asBool());
+	CHECK(running["pin_on_switch"].asString() == "asks");
+
+	const ::Json::Value items = parsed(get("/api/v1/channels?mode=tv").body)["items"];
+	REQUIRE(items.size() > 0);
+	for (::Json::ArrayIndex i = 0; i < items.size(); ++i)
+	{
+		REQUIRE(items[i].isMember("locked_own"));
+		REQUIRE(items[i].isMember("pin_on_switch"));
+	}
+}
+
+TEST_CASE("a channel answer leaves pin_on_switch out where the settings cannot be read", "[endpoints]")
+{
+	ShippedRoutes shipped;
+	FakeChannelSource src;
+	fillChannels(src);
+	src.channels[0].locked = true;
+	InstalledChannelSource installed(&src);
+
+	const ::Json::Value one = parsed(get("/api/v1/channels/" + hex(kFirstTv)).body);
+	CHECK(one["locked"].asBool());
+	REQUIRE(one.isMember("locked_own"));
+	CHECK_FALSE(one.isMember("pin_on_switch"));
+}
+
 TEST_CASE("asking for the current channel with none running is not a crash", "[endpoints]")
 {
 	// The old server dereferenced a null pointer here.

@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <set>
 #include <string>
@@ -1396,6 +1397,11 @@ struct FakeSettingsSource : public coreapi::SettingsSource
 	   waiting write from ints. A key not here answers both alike. */
 	std::map<std::string, long> applied_ints;
 
+	/* Values readAppliedInt hands out one per reading before it falls back to the
+	   rest, for a caller that reads a setting twice and has to be seen noticing that
+	   the value changed in between. */
+	mutable std::map<std::string, std::deque<long> > applied_sequence;
+
 	FakeSettingsSource() : persisted(0), fail_next(false) {}
 
 	bool failing() const
@@ -1421,6 +1427,13 @@ struct FakeSettingsSource : public coreapi::SettingsSource
 	{
 		if (fail_keys.count(key) != 0 || fail_applied_keys.count(key) != 0)
 			return coreapi::Status::Internal;
+		std::map<std::string, std::deque<long> >::iterator next = applied_sequence.find(key);
+		if (next != applied_sequence.end() && !next->second.empty())
+		{
+			out = next->second.front();
+			next->second.pop_front();
+			return coreapi::Status::Ok;
+		}
 		std::map<std::string, long>::const_iterator it = applied_ints.find(key);
 		if (it == applied_ints.end())
 			return readInt(key, out);

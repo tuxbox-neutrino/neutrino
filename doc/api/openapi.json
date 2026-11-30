@@ -8019,6 +8019,24 @@
 						"type": "boolean",
 						"description": "whether a parental lock flag concerns the channel, its own or that of a flagged bouquet holding it; either counts in every list the channel is picked from, and `holds` on the bouquet list returns the bouquets holding it, each with its own `locked`. The box asks for the PIN where this differs from its setting that locks every bouquet by default, with its PIN prompt on, and an age rating or a recent PIN entry changes that too"
 					},
+					"locked_own": {
+						"type": "boolean",
+						"description": "whether the channel carries a parental lock of its own, set on the channel at the box; false where only a flagged bouquet holding it locks it"
+					},
+					"pin_on_switch": {
+						"type": "string",
+						"enum": [
+							"asks",
+							"free",
+							"rating"
+						],
+						"description": "what switching to the channel asks for by the box's pre-lock rule, from its prompt and default settings; a web channel can also ask for an age marker in its name. Left out where those settings cannot be read\n\n- `asks`: the channel is pre-locked, its lock differing from what every bouquet starts as, and the box asks for the PIN when it is switched to; a PIN given holds for the zap time set on the box\n- `free`: the box asks for no PIN on a switch, as the prompt is off or the channel is not pre-locked\n- `rating`: the prompt follows the broadcast age rating, which decides for a rated programme, while the pre-lock asks for one without a rating or without guide data",
+						"x-enum-descriptions": {
+							"asks": "the channel is pre-locked, its lock differing from what every bouquet starts as, and the box asks for the PIN when it is switched to; a PIN given holds for the zap time set on the box",
+							"free": "the box asks for no PIN on a switch, as the prompt is off or the channel is not pre-locked",
+							"rating": "the prompt follows the broadcast age rating, which decides for a rated programme, while the pre-lock asks for one without a rating or without guide data"
+						}
+					},
 					"video_codec_hint": {
 						"type": "string",
 						"enum": [
@@ -8068,6 +8086,7 @@
 					"kind",
 					"scrambled",
 					"locked",
+					"locked_own",
 					"video_codec_hint",
 					"video_codec_hint_source"
 				],
@@ -8148,6 +8167,24 @@
 						"type": "boolean",
 						"description": "whether a parental lock flag concerns the channel, its own or that of a flagged bouquet holding it; either counts in every list the channel is picked from, and `holds` on the bouquet list returns the bouquets holding it, each with its own `locked`. The box asks for the PIN where this differs from its setting that locks every bouquet by default, with its PIN prompt on, and an age rating or a recent PIN entry changes that too"
 					},
+					"locked_own": {
+						"type": "boolean",
+						"description": "whether the channel carries a parental lock of its own, set on the channel at the box; false where only a flagged bouquet holding it locks it"
+					},
+					"pin_on_switch": {
+						"type": "string",
+						"enum": [
+							"asks",
+							"free",
+							"rating"
+						],
+						"description": "what switching to the channel asks for by the box's pre-lock rule, from its prompt and default settings; a web channel can also ask for an age marker in its name. Left out where those settings cannot be read\n\n- `asks`: the channel is pre-locked, its lock differing from what every bouquet starts as, and the box asks for the PIN when it is switched to; a PIN given holds for the zap time set on the box\n- `free`: the box asks for no PIN on a switch, as the prompt is off or the channel is not pre-locked\n- `rating`: the prompt follows the broadcast age rating, which decides for a rated programme, while the pre-lock asks for one without a rating or without guide data",
+						"x-enum-descriptions": {
+							"asks": "the channel is pre-locked, its lock differing from what every bouquet starts as, and the box asks for the PIN when it is switched to; a PIN given holds for the zap time set on the box",
+							"free": "the box asks for no PIN on a switch, as the prompt is off or the channel is not pre-locked",
+							"rating": "the prompt follows the broadcast age rating, which decides for a rated programme, while the pre-lock asks for one without a rating or without guide data"
+						}
+					},
 					"video_codec_hint": {
 						"type": "string",
 						"enum": [
@@ -8216,6 +8253,7 @@
 					"kind",
 					"scrambled",
 					"locked",
+					"locked_own",
 					"video_codec_hint",
 					"video_codec_hint_source",
 					"video",

@@ -62,6 +62,77 @@ namespace channels
 // The status always comes from the source, so one cause cannot become two
 // answers on the way out. Only the code and the wording are this layer's.
 
+namespace
+{
+
+/* The two settings the box's pre-lock rule reads on a zap (channellist.cpp,
+   checkLockStatus and the zap after it; remotecontrol.cpp on the zap's
+   completion), as the running box has them.
+
+   Each is read twice, and a pair that differs between the two readings is no
+   answer. The parental menu changes one value at a time, but a reload of the
+   settings writes both, and the reader does not hold the lock the writers on the
+   screen's thread skip; two readings shrink the window in which an answer mixes
+   the old prompt with the new default, they do not close it. Nothing protective
+   depends on this: it only tells a reader what a switch is going to ask for. */
+struct PinRule
+{
+	bool known;
+	long prompt;
+	long start_locked;
+};
+
+PinRule pinRule()
+{
+	PinRule rule = { false, 0, 0 };
+	const SettingsSource &src = settingsSource();
+	long prompt[2] = { -1, -1 };
+	long start[2] = { -1, -1 };
+	for (int i = 0; i < 2; ++i)
+	{
+		if (src.readAppliedInt("parentallock_prompt", prompt[i]) != Status::Ok ||
+		    src.readAppliedInt("parentallock_defaultlocked", start[i]) != Status::Ok)
+			return rule;
+	}
+	if (prompt[0] != prompt[1] || start[0] != start[1])
+		return rule;
+	// The three prompts the menu offers; the fourth of the enum is never set by it.
+	if (prompt[0] != 0 && prompt[0] != 2 && prompt[0] != 3)
+		return rule;
+	if (start[0] != 0 && start[0] != 1)
+		return rule;
+	rule.known = true;
+	rule.prompt = prompt[0];
+	rule.start_locked = start[0];
+	return rule;
+}
+
+/* Never prompts at 0. At 2 a channel asks where its lock differs from what every
+   bouquet starts as, so a locked channel asks where bouquets start open and an
+   unlocked one where they start locked. At 3 the programme's age rating decides,
+   and the pre-lock asks for one without a rating or without guide data, which a
+   listing cannot know. */
+void applyPinRule(const PinRule &rule, ChannelInfo &c)
+{
+	if (!rule.known)
+		c.pin_on_switch = PinOnSwitch::Unknown;
+	else if (rule.prompt == 0)
+		c.pin_on_switch = PinOnSwitch::Free;
+	else if (rule.prompt == 3)
+		c.pin_on_switch = PinOnSwitch::ByRating;
+	else
+		c.pin_on_switch = (c.locked != (rule.start_locked != 0)) ? PinOnSwitch::Asks : PinOnSwitch::Free;
+}
+
+void applyPinRule(ChannelList &all)
+{
+	const PinRule rule = pinRule();
+	for (size_t i = 0; i < all.size(); ++i)
+		applyPinRule(rule, all[i]);
+}
+
+} // anonymous namespace
+
 /* THE ORDER THE WHOLE LIST IS ANSWERED IN, and why it is not the one the box
    keeps it in.
 
@@ -111,6 +182,7 @@ Result<ChannelList> list(bool tv)
 		return fail(s, ErrorCode::ChannelListUnavailable,
 			    "the channel list could not be read");
 	byNumberThenName(out);
+	applyPinRule(out);
 	return ok(std::move(out));
 }
 
@@ -124,6 +196,7 @@ Result<ChannelInfo> get(ChannelId id)
 	if (s != Status::Ok)
 		return fail(s, ErrorCode::ChannelListUnavailable,
 			    "the channel list could not be read");
+	applyPinRule(pinRule(), out);
 	return ok(std::move(out));
 }
 
@@ -137,6 +210,7 @@ Result<ChannelInfo> current()
 	if (s != Status::Ok)
 		return fail(s, ErrorCode::CurrentChannelUnresolved,
 			    "the running channel is not in the channel list");
+	applyPinRule(pinRule(), out);
 	return ok(std::move(out));
 }
 
@@ -202,6 +276,7 @@ Result<ChannelList> bouquetChannels(uint32_t bouquet_id)
 	if (s != Status::Ok)
 		return fail(s, ErrorCode::BouquetListUnavailable,
 			    "the bouquet list could not be read");
+	applyPinRule(out);
 	return ok(std::move(out));
 }
 

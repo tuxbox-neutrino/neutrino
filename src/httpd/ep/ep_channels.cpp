@@ -113,6 +113,15 @@ const char kHintSourceDocs[] =
 	"0x16, 0x19 and 0x1C h264, 0x1F and 0x20 hevc, 0x02 and 0x0A none; 0x01 is the generic television type, "
 	"used for MPEG-2 above all but allowed for other codings, so mpeg2 from it is a guess";
 
+const char kPinOnSwitchValues[] = "asks,free,rating";
+
+const char kPinOnSwitchDocs[] =
+	"asks: the channel is pre-locked, its lock differing from what every bouquet starts as, and the box asks for the PIN "
+	"when it is switched to; a PIN given holds for the zap time set on the box\n"
+	"free: the box asks for no PIN on a switch, as the prompt is off or the channel is not pre-locked\n"
+	"rating: the prompt follows the broadcast age rating, which decides for a rated programme, while the pre-lock asks "
+	"for one without a rating or without guide data";
+
 const char kAudioCodecDocs[] =
 	"unknown: a track the box found and could not classify\n"
 	"mp2: MPEG-1 audio layer II\n"
@@ -153,6 +162,19 @@ const char *hintSourceName(coreapi::CodecHintSource s)
 		case coreapi::CodecHintSource::ServiceType: return "service_type";
 	}
 	return "none";
+}
+
+// NULL where the rule is not known; the member is left out there and never written with it.
+const char *pinOnSwitchName(coreapi::PinOnSwitch p)
+{
+	switch (p)
+	{
+		case coreapi::PinOnSwitch::Asks:     return "asks";
+		case coreapi::PinOnSwitch::Free:     return "free";
+		case coreapi::PinOnSwitch::ByRating: return "rating";
+		case coreapi::PinOnSwitch::Unknown:  break;
+	}
+	return NULL;
 }
 
 const char *audioCodecName(coreapi::AudioCodec c)
@@ -239,6 +261,11 @@ const Schema kAudioTrackSchema = { "audio-track", HTTPD_FIELDS(kAudioTrackFields
 		"whether the channel is marked as scrambled, so the box needs a descrambler or softcam to show it"), \
 	HTTPD_MEMBER("locked", FieldType::Bool, \
 		"whether a parental lock flag concerns the channel, its own or that of a flagged bouquet holding it; either counts in every list the channel is picked from, and `holds` on the bouquet list returns the bouquets holding it, each with its own `locked`. The box asks for the PIN where this differs from its setting that locks every bouquet by default, with its PIN prompt on, and an age rating or a recent PIN entry changes that too"), \
+	HTTPD_MEMBER("locked_own", FieldType::Bool, \
+		"whether the channel carries a parental lock of its own, set on the channel at the box; false where only a flagged bouquet holding it locks it"), \
+	HTTPD_MEMBER_OF_SET_OPTIONAL("pin_on_switch", kPinOnSwitchValues, \
+		"what switching to the channel asks for by the box's pre-lock rule, from its prompt and default settings; a web channel can also ask for an age marker in its name. Left out where those settings cannot be read", \
+		kPinOnSwitchDocs), \
 	HTTPD_MEMBER_OF_SET("video_codec_hint", kVideoCodecValues, \
 		"what the picture is most likely coded in, known before the channel is played: as read off the channel where the box has done so, else as its DVB service type names it; a hint, which `video` of the routes answering one channel settles once `streams_known` is true", \
 		kVideoCodecDocs), \
@@ -394,6 +421,13 @@ void appendChannelMembers(Json &j, const coreapi::ChannelInfo &c)
 	j.value(c.scrambled);
 	j.key("locked");
 	j.value(c.locked);
+	j.key("locked_own");
+	j.value(c.locked_own);
+	if (c.pin_on_switch != coreapi::PinOnSwitch::Unknown)
+	{
+		j.key("pin_on_switch");
+		j.value(pinOnSwitchName(c.pin_on_switch));
+	}
 	j.key("video_codec_hint");
 	j.value(videoCodecName(c.video_hint));
 	j.key("video_codec_hint_source");
