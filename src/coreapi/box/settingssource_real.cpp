@@ -98,6 +98,23 @@ class RealSettingsSource : public SettingsSource
 			return Status::Ok;
 		}
 
+		/* Past the writes held here. The menus write these fields without the
+		   guard; a single number is read whole, as it was or as it is. */
+		Status readAppliedInt(const char *key, long &out) const
+		{
+			const Descriptor *d = find(key);
+			if (d == 0)
+				return status(d);
+			if (d->field.ask != 0)
+				return d->field.ask(out) ? Status::Ok : Status::NotSupported;
+			if (d->field.read_number == 0)
+				return Status::NotSupported;
+
+			OpenThreads::ScopedLock<OpenThreads::Mutex> lock(guard);
+			out = d->field.read_number(*values);
+			return Status::Ok;
+		}
+
 		Status readString(const char *key, std::string &out) const
 		{
 			const Descriptor *d = find(key);

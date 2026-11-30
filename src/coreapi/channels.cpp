@@ -999,6 +999,26 @@ Result<void> bouquetUnlocked(const std::string &name)
 	return ok();
 }
 
+Result<void> bouquetsStartUnlocked()
+{
+	/* Through the source and not the settings layer: that one answers a value the store
+	   does not hold with the declared default, which here is the answer that lets a change
+	   through. */
+	const char *const key = "parentallock_defaultlocked";
+	const SettingsSource &src = settingsSource();
+	long waiting = 0;
+	long running = 0;
+	if (src.readInt(key, waiting) != Status::Ok || src.readAppliedInt(key, running) != Status::Ok
+	    || waiting < 0 || waiting > 1 || running < 0 || running > 1)
+		return fail(Status::Internal, ErrorCode::SettingUnreadable,
+			    "the parental lock settings could not be read");
+	if (waiting != 0 || running != 0)
+		return fail(Status::Denied, ErrorCode::ParentalDefaultLocked,
+			    "this box locks every bouquet by default, and there a bouquet's lock flag takes "
+			    "the PIN away; locks and the channels of bouquets stay with the user at the box");
+	return ok();
+}
+
 Result<void> deleteKeepsChannels(const std::string &name)
 {
 	OpenThreads::ScopedLock<OpenThreads::ReentrantMutex> changing(bouquetsLock());

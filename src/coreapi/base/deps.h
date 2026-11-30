@@ -426,6 +426,14 @@ struct SettingsSource
 	// source that answered them alike would silently reset a value.
 	virtual Status readInt(const char *key, long &out) const = 0;
 	virtual Status readString(const char *key, std::string &out) const = 0;
+	/* The value the program runs on, where readInt answers a write still
+	   waiting for the program's loop first. A check that has to hold for the
+	   box as it acts now reads both. A source that keeps such writes overrides
+	   this; one that applies every write at once leaves it to readInt. */
+	virtual Status readAppliedInt(const char *key, long &out) const
+	{
+		return readInt(key, out);
+	}
 	/* A write is kept and reads back at once; where it goes after that is the
 	   implementation's business. Saving is a call of its own so that a request
 	   changing several settings costs one save. The source on the box carries

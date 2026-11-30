@@ -1014,6 +1014,7 @@ TEST_CASE("play_recording hands one finished recording to the player and delete_
 TEST_CASE("the bouquet tools make, fill, rename, move, hide, lock and delete one bouquet and leave the others", "[mcp-boxtools]")
 {
 	InstalledDependencies deps;
+	ParentalSettings parental;
 	twoBouquets(deps.channels);
 	mcp::ToolSource &tools = shipped();
 	const AuthLevel w = AuthLevel::Write;
@@ -1065,6 +1066,7 @@ TEST_CASE("the bouquet tools make, fill, rename, move, hide, lock and delete one
 TEST_CASE("set_bouquet_channels never takes a channel off the box", "[mcp-boxtools]")
 {
 	InstalledDependencies deps;
+	ParentalSettings parental;
 	twoBouquets(deps.channels);
 	mcp::ToolSource &tools = shipped();
 

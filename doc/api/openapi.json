@@ -8017,7 +8017,7 @@
 					},
 					"locked": {
 						"type": "boolean",
-						"description": "whether the box asks for the parental code before it plays"
+						"description": "whether a parental lock flag concerns the channel, its own or that of a flagged bouquet holding it; the box asks for the PIN where this differs from its setting that locks every bouquet by default, with its PIN prompt on, and an age rating or a recent PIN entry changes that too"
 					},
 					"video_codec_hint": {
 						"type": "string",
@@ -8146,7 +8146,7 @@
 					},
 					"locked": {
 						"type": "boolean",
-						"description": "whether the box asks for the parental code before it plays"
+						"description": "whether a parental lock flag concerns the channel, its own or that of a flagged bouquet holding it; the box asks for the PIN where this differs from its setting that locks every bouquet by default, with its PIN prompt on, and an age rating or a recent PIN entry changes that too"
 					},
 					"video_codec_hint": {
 						"type": "string",
@@ -8457,7 +8457,7 @@
 					},
 					"locked": {
 						"type": "boolean",
-						"description": "whether the box asks for the parental code before it opens it"
+						"description": "the bouquet's parental lock flag: as a rule it makes the box ask for the PIN before the bouquet opens, but where the box locks every bouquet by default the flag lifts that instead, and with the PIN prompt off the box asks for none"
 					},
 					"user_bouquet": {
 						"type": "boolean",
@@ -12527,8 +12527,8 @@
 				"tags": [
 					"channels"
 				],
-				"summary": "says whether the box asks for the parental code before it opens it",
-				"description": "Locks a bouquet behind the box's parental PIN, or unlocks it. The lock applies on the box's own screen; this API does not ask for the PIN.\n\n**Side effects:** the bouquet files are written, and every client sees a `bouquets-changed` event on `GET /api/v1/events`.\n\n**Refusals:**\n- `404 no-such-bouquet`: no bouquet has that name.\n- `409 name-shared`: more than one bouquet carries that name, so it names none of them; rename one of them on the box first.\n- `409 bouquet-not-editable`: the box builds this bouquet itself (`editable` is false in `GET /api/v1/bouquets`) and makes it again, so a change to it would not last.\n- `500 bouquet-not-changed`: the box did not take the change or it did not read back.\n- `500 bouquet-not-saved`: the change is in the list the box runs, but its bouquet files may not hold it; do not send it again, read `GET /api/v1/bouquets`.",
+				"summary": "sets or clears the bouquet's parental lock flag",
+				"description": "Sets or clears the bouquet's parental lock flag. As a rule a set flag makes the box ask for its parental PIN before the bouquet opens; where the box locks every bouquet by default, a set flag lifts that instead. The lock applies on the box's own screen and only with its PIN prompt on; this API does not ask for the PIN.\n\n**Side effects:** the bouquet files are written, and every client sees a `bouquets-changed` event on `GET /api/v1/events`.\n\n**Refusals:**\n- `404 no-such-bouquet`: no bouquet has that name.\n- `409 name-shared`: more than one bouquet carries that name, so it names none of them; rename one of them on the box first.\n- `409 bouquet-not-editable`: the box builds this bouquet itself (`editable` is false in `GET /api/v1/bouquets`) and makes it again, so a change to it would not last.\n- `500 bouquet-not-changed`: the box did not take the change or it did not read back.\n- `500 bouquet-not-saved`: the change is in the list the box runs, but its bouquet files may not hold it; do not send it again, read `GET /api/v1/bouquets`.",
 				"x-auth-level": "write",
 				"security": [
 					{
@@ -12570,7 +12570,7 @@
 								"properties": {
 									"on": {
 										"type": "boolean",
-										"description": "`true` makes the box ask for the parental PIN before it opens the bouquet, `false` removes that lock"
+										"description": "`true` sets the bouquet's lock flag, `false` clears it; what the flag does follows the box's parental settings, as above"
 									}
 								},
 								"required": [

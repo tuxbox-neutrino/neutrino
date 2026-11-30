@@ -141,6 +141,7 @@ struct FakeChannelSource : public coreapi::ChannelSource
 		  reload_channels_status(coreapi::Status::Ok),
 		  saves(0),
 		  reloads(0),
+		  bouquet_writes(0),
 		  write_status(coreapi::Status::Ok),
 		  save_status(coreapi::Status::Ok),
 		  reload_status(coreapi::Status::Ok),
@@ -364,6 +365,10 @@ struct FakeChannelSource : public coreapi::ChannelSource
 	unsigned saves;
 	unsigned reloads;
 
+	/* Every call that changes a bouquet, counted on the way in and before any
+	   status is read, so a case can say no change reached the source at all. */
+	unsigned bouquet_writes;
+
 	/* Anything but Ok is handed back untouched, which is the only way into the
 	   caller's error branches. Three rather than one, because on the box they
 	   do not share a cause: a change refused, a list that could not be written
@@ -463,6 +468,7 @@ struct FakeChannelSource : public coreapi::ChannelSource
 
 	coreapi::Status addBouquet(const std::string &name)
 	{
+		bouquet_writes++;
 		if (write_status != coreapi::Status::Ok)
 			return write_status;
 		if (writes_dropped)
@@ -477,6 +483,7 @@ struct FakeChannelSource : public coreapi::ChannelSource
 
 	coreapi::Status renameBouquet(uint32_t id, const std::string &name)
 	{
+		bouquet_writes++;
 		if (write_status != coreapi::Status::Ok)
 			return write_status;
 		if (!holds(id))
@@ -492,6 +499,7 @@ struct FakeChannelSource : public coreapi::ChannelSource
 
 	coreapi::Status moveBouquet(uint32_t id, uint32_t to_id)
 	{
+		bouquet_writes++;
 		if (write_status != coreapi::Status::Ok)
 			return write_status;
 		if (!holds(id) || !holds(to_id))
@@ -507,6 +515,7 @@ struct FakeChannelSource : public coreapi::ChannelSource
 
 	coreapi::Status deleteBouquet(uint32_t id)
 	{
+		bouquet_writes++;
 		if (write_status != coreapi::Status::Ok)
 			return write_status;
 		if (!holds(id))
@@ -520,6 +529,7 @@ struct FakeChannelSource : public coreapi::ChannelSource
 
 	coreapi::Status setBouquetHidden(uint32_t id, bool hidden)
 	{
+		bouquet_writes++;
 		if (write_status != coreapi::Status::Ok)
 			return write_status;
 		if (!holds(id))
@@ -532,6 +542,7 @@ struct FakeChannelSource : public coreapi::ChannelSource
 
 	coreapi::Status setBouquetLock(uint32_t id, bool locked)
 	{
+		bouquet_writes++;
 		if (write_status != coreapi::Status::Ok)
 			return write_status;
 		if (!holds(id))
@@ -544,6 +555,7 @@ struct FakeChannelSource : public coreapi::ChannelSource
 
 	coreapi::Status setBouquetChannels(uint32_t id, const coreapi::ChannelIdList &ids, bool tv)
 	{
+		bouquet_writes++;
 		if (write_status != coreapi::Status::Ok)
 			return write_status;
 		if (!holds(id))
@@ -1364,6 +1376,18 @@ struct FakeSettingsSource : public coreapi::SettingsSource
 	   a case can fail one read and see the calls around it still land. */
 	mutable bool fail_next;
 
+	/* Fails every read of these keys, for a caller that reads several settings
+	   and has to be seen failing on one of them in particular. */
+	std::set<std::string> fail_keys;
+
+	// Fails only readAppliedInt of these keys, while readInt still answers.
+	std::set<std::string> fail_applied_keys;
+
+	/* What the program runs on where a write is still waiting for its loop: a
+	   key here answers readAppliedInt with this value while readInt answers the
+	   waiting write from ints. A key not here answers both alike. */
+	std::map<std::string, long> applied_ints;
+
 	FakeSettingsSource() : persisted(0), fail_next(false) {}
 
 	bool failing() const
@@ -1376,11 +1400,24 @@ struct FakeSettingsSource : public coreapi::SettingsSource
 
 	coreapi::Status readInt(const char *key, long &out) const
 	{
-		if (failing())
+		if (failing() || fail_keys.count(key) != 0)
 			return coreapi::Status::Internal;
 		std::map<std::string, long>::const_iterator it = ints.find(key);
 		if (it == ints.end())
 			return coreapi::Status::NotFound;
+		out = it->second;
+		return coreapi::Status::Ok;
+	}
+
+	coreapi::Status readAppliedInt(const char *key, long &out) const
+	{
+		if (fail_keys.count(key) != 0 || fail_applied_keys.count(key) != 0)
+			return coreapi::Status::Internal;
+		std::map<std::string, long>::const_iterator it = applied_ints.find(key);
+		if (it == applied_ints.end())
+			return readInt(key, out);
+		if (failing())
+			return coreapi::Status::Internal;
 		out = it->second;
 		return coreapi::Status::Ok;
 	}
@@ -1418,6 +1455,22 @@ struct FakeSettingsSource : public coreapi::SettingsSource
 			return coreapi::Status::Internal;
 		persisted++;
 		return coreapi::Status::Ok;
+	}
+};
+
+/* The two parental settings the bouquet tools read, installed: bouquets start
+   unlocked, and the box asks for the PIN at locked bouquets. Without them the
+   tools refuse every lock and bouquet change, so a case about anything else
+   that calls those tools holds one of these. */
+struct ParentalSettings
+{
+	FakeSettingsSource settings;
+	InstalledSettingsSource in_settings;
+
+	ParentalSettings() : in_settings(&settings)
+	{
+		settings.ints["parentallock_defaultlocked"] = 0;
+		settings.ints["parentallock_prompt"] = 2;
 	}
 };
 

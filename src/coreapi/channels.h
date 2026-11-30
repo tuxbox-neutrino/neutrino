@@ -222,6 +222,13 @@ class BouquetsHeld
    read refuses. */
 Result<void> bouquetUnlocked(const std::string &name);
 
+/* Ok where the box does not lock every bouquet by default, both as the program runs and
+   as a write still waiting for its loop leaves it. Denied with parental-default-locked
+   where either says it does: the box asks for the PIN where a channel's lock differs from
+   that default, so there a bouquet's lock flag takes the PIN away. Internal with
+   setting-unreadable for a value that is missing, not 0 or 1, or cannot be read. */
+Result<void> bouquetsStartUnlocked();
+
 /* Conflict with channel-would-be-removed, naming them, where deleting the bouquet would
    take channels off the box: those the box knows only from bouquet files that no other
    user bouquet names. A name nothing or more than one bouquet carries passes, the delete

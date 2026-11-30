@@ -66,6 +66,9 @@ const Hint kHints[] = {
 	{ coreapi::ErrorCode::UnlockNotOffered,
 	  "Lifting a parental lock stays with the user, at the box or in the Web-UI's bouquet editor. Do not "
 	  "retry." },
+	{ coreapi::ErrorCode::ParentalDefaultLocked,
+	  "Tell the user this box locks every bouquet by default, where a lock flag lifts the PIN instead: "
+	  "they change locks and the channels of bouquets at the box. Do not retry." },
 	{ coreapi::ErrorCode::ChannelWouldBeRemoved,
 	  "This tool never takes a channel off the box: keep the channels the refusal names in the list, or put "
 	  "them in another user bouquet first." },

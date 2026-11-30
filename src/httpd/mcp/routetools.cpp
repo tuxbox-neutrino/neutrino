@@ -344,23 +344,33 @@ std::string argText(const std::vector<JsonMember> &args, const char *name)
 	return std::string();
 }
 
-// Only locking: lifting a parental lock stays with the user.
+/* Only locking: lifting a parental lock stays with the user. Where every bouquet starts
+   locked, a lock flag lifts the PIN instead, so there no tool sets one either. */
 coreapi::Result<void> locksOnly(const std::vector<JsonMember> &args)
 {
+	const coreapi::Result<void> flags_lock = coreapi::channels::bouquetsStartUnlocked();
+	if (!flags_lock.ok())
+		return flags_lock;
 	if (argText(args, "on") != "false")
 		return coreapi::ok();
 	return coreapi::fail(coreapi::Status::Denied, coreapi::ErrorCode::UnlockNotOffered,
 	                     "no tool lifts a parental lock; this tool only locks a bouquet");
 }
 
+/* Where every bouquet starts locked, a PIN entered for a channel frees all channels of its
+   bouquet and a flagged bouquet frees its channels outright, so changing what a bouquet
+   holds or deleting one is no tool's there either. */
 coreapi::Result<void> unlocked(const std::vector<JsonMember> &args)
 {
+	const coreapi::Result<void> flags_lock = coreapi::channels::bouquetsStartUnlocked();
+	if (!flags_lock.ok())
+		return flags_lock;
 	return coreapi::channels::bouquetUnlocked(argText(args, "bouquet"));
 }
 
 coreapi::Result<void> unlockedAndKept(const std::vector<JsonMember> &args)
 {
-	const coreapi::Result<void> open = coreapi::channels::bouquetUnlocked(argText(args, "bouquet"));
+	const coreapi::Result<void> open = unlocked(args);
 	if (!open.ok())
 		return open;
 	return coreapi::channels::deleteKeepsChannels(argText(args, "bouquet"));

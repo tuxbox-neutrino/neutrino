@@ -382,6 +382,7 @@ TEST_CASE("an argument no tool takes is left out of the tool's input and refused
 {
 	// The rule for a bouquet's channels asks the bouquets; none carries the name, so the probe answers.
 	InstalledDependencies deps;
+	ParentalSettings parental;
 	forget();
 	mcp::RouteTools tools(kFillTables, 1, kNoComposed);
 	REQUIRE(tools.refusal().empty());
@@ -503,6 +504,7 @@ void noteBouquetWait()
 TEST_CASE("a tool's delete of a bouquet that alone names a channel known only from it is refused", "[mcp-routetools]")
 {
 	InstalledDependencies deps;
+	ParentalSettings parental;
 	bouquetsWithOne(deps.channels);
 	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kBouquetMarks,
 	                            sizeof(kBouquetMarks) / sizeof(kBouquetMarks[0]) };
@@ -541,6 +543,7 @@ TEST_CASE("a provider bouquet holding a channel known only from bouquet files do
 	   the provider, names the web channel as well, and keeps nothing: the delete of Erstes is
 	   refused all the same, and goes through once Zweites, a user bouquet, names it. */
 	InstalledDependencies deps;
+	ParentalSettings parental;
 	bouquetsWithOne(deps.channels);
 	coreapi::BouquetInfo provider;
 	provider.id = 3;
@@ -585,6 +588,7 @@ TEST_CASE("a person's delete that takes a channel off the box goes through as be
 TEST_CASE("a tool is not told to send what no tool takes, a person still is", "[mcp-routetools]")
 {
 	InstalledDependencies deps;
+	ParentalSettings parental;
 	bouquetsWithOne(deps.channels);
 	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kBouquetMarks,
 	                            sizeof(kBouquetMarks) / sizeof(kBouquetMarks[0]) };
@@ -609,6 +613,7 @@ TEST_CASE("a tool is not told to send what no tool takes, a person still is", "[
 TEST_CASE("a tool's delete is refused when the bouquets cannot be read", "[mcp-routetools]")
 {
 	InstalledDependencies deps;
+	ParentalSettings parental;
 	bouquetsWithOne(deps.channels);
 	deps.channels.bouquets_status = coreapi::Status::Internal;
 	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kBouquetMarks,
@@ -629,6 +634,7 @@ TEST_CASE("a tool's delete is refused while the box rebuilds its lists", "[mcp-r
 	   them in again, and the check would find nothing to lose then. The name lookup
 	   refuses while the box rebuilds, and the check with it. */
 	InstalledDependencies deps;
+	ParentalSettings parental;
 	bouquetsWithOne(deps.channels);
 	deps.channels.bouquet_members[1].clear();
 	deps.channels.bouquet_members[2].clear();
@@ -649,6 +655,7 @@ TEST_CASE("a tool's delete is refused while the box rebuilds its lists", "[mcp-r
 TEST_CASE("a tool's delete holds the bouquet lock from its check to the route's write", "[mcp-routetools]")
 {
 	InstalledDependencies deps;
+	ParentalSettings parental;
 	bouquetsWithOne(deps.channels);
 	deps.channels.bouquet_members[2].push_back(deps.channels.channels[2]);
 	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kBouquetMarks,
@@ -707,11 +714,126 @@ void lockedFirst(FakeChannelSource &f)
 	f.bouquet_members[2].push_back(f.channels[0]);
 }
 
+/* Frei without a lock flag, holding two channels; Kinder with the flag, holding the
+   second of them. The first has no flag concerning it, the second has one through
+   Kinder. */
+void freeAndKids(FakeChannelSource &f)
+{
+	f.channels.push_back(tvChannel(kTuned, false));
+	f.channels.push_back(tvChannel(kTunedAlone, false));
+	coreapi::BouquetInfo frei;
+	frei.id = 1;
+	frei.name = "Frei";
+	frei.user_bouquet = true;
+	f.bouquets.push_back(frei);
+	coreapi::BouquetInfo kinder;
+	kinder.id = 2;
+	kinder.name = "Kinder";
+	kinder.user_bouquet = true;
+	kinder.locked = true;
+	f.bouquets.push_back(kinder);
+	f.bouquet_members[1].push_back(f.channels[0]);
+	f.bouquet_members[1].push_back(f.channels[1]);
+	f.bouquet_members[2].push_back(f.channels[1]);
+}
+
+// Each change the parental settings decide, called on both bouquets; none may reach the source.
+void requireEveryChangeRefused(mcp::RouteTools &tools, const FakeChannelSource &f, coreapi::ErrorCode code)
+{
+	const char *const calls[][2] = {
+		{ "lock_it", "{\"bouquet\":\"Frei\",\"on\":true}" },
+		{ "lock_it", "{\"bouquet\":\"Kinder\",\"on\":false}" },
+		{ "fill_it", "{\"bouquet\":\"Frei\",\"mode\":\"tv\",\"channels\":[]}" },
+		{ "fill_it", "{\"bouquet\":\"Kinder\",\"mode\":\"tv\",\"channels\":[]}" },
+		{ "delete_it", "{\"bouquet\":\"Frei\"}" },
+		{ "delete_it", "{\"bouquet\":\"Kinder\"}" },
+	};
+	for (size_t i = 0; i < sizeof(calls) / sizeof(calls[0]); ++i)
+	{
+		INFO(calls[i][0] << " " << calls[i][1]);
+		const coreapi::Result<std::string> got = tools.call(callerAt(AuthLevel::System), calls[i][0], calls[i][1]);
+		REQUIRE_FALSE(got.ok());
+		REQUIRE(got.error().code == code);
+	}
+	REQUIRE(f.bouquet_writes == 0u);
+	REQUIRE(f.saves == 0u);
+	REQUIRE(f.bouquets.size() == 2);
+	REQUIRE_FALSE(f.bouquets[0].locked);
+	REQUIRE(f.bouquets[1].locked);
+	REQUIRE(f.bouquet_members.find(1)->second.size() == 2);
+	REQUIRE(f.bouquet_members.find(2)->second.size() == 1);
+}
+
 } // namespace
+
+TEST_CASE("where bouquets start locked, no tool touches a lock or a bouquet's channels", "[mcp-routetools]")
+{
+	struct Mode { const char *what; long waiting; long running; };
+	static const Mode modes[] = {
+		{ "as the box runs", 1, 1 },
+		{ "as a write waiting for the program's loop leaves it", 1, 0 },
+		{ "as the box runs while a write back to unlocked waits", 0, 1 },
+	};
+	for (size_t m = 0; m < sizeof(modes) / sizeof(modes[0]); ++m)
+	{
+		INFO(modes[m].what);
+		InstalledDependencies deps;
+		ParentalSettings parental;
+		freeAndKids(deps.channels);
+		parental.settings.ints["parentallock_defaultlocked"] = modes[m].waiting;
+		parental.settings.applied_ints["parentallock_defaultlocked"] = modes[m].running;
+		const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kLockMarks,
+		                            sizeof(kLockMarks) / sizeof(kLockMarks[0]) };
+		const RouteTable *const tables[] = { &marked };
+		mcp::RouteTools tools(tables, 1, kNoComposed);
+
+		requireEveryChangeRefused(tools, deps.channels, coreapi::ErrorCode::ParentalDefaultLocked);
+		REQUIRE(tools.hint("lock_it", coreapi::ErrorCode::ParentalDefaultLocked).find("at the box") !=
+		        std::string::npos);
+
+		// What changes neither a lock nor a bouquet's channels stays a tool's.
+		REQUIRE(tools.call(callerAt(AuthLevel::Write), "rename_it", "{\"bouquet\":\"Frei\",\"name\":\"Alle\"}").ok());
+		REQUIRE(tools.call(callerAt(AuthLevel::Write), "hide_it", "{\"bouquet\":\"Kinder\",\"on\":true}").ok());
+	}
+}
+
+TEST_CASE("parental settings that cannot be read keep tools off locks and a bouquet's channels", "[mcp-routetools]")
+{
+	enum Fault { Missing, OutOfSet, Unreadable, AppliedUnreadable, AppliedOutOfSet };
+	struct Case { const char *what; Fault fault; };
+	static const Case cases[] = {
+		{ "missing", Missing },
+		{ "neither 0 nor 1", OutOfSet },
+		{ "unreadable", Unreadable },
+		{ "unreadable as the box runs alone", AppliedUnreadable },
+		{ "neither 0 nor 1 as the box runs", AppliedOutOfSet },
+	};
+	for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c)
+	{
+		INFO(cases[c].what);
+		InstalledDependencies deps;
+		ParentalSettings parental;
+		freeAndKids(deps.channels);
+		switch (cases[c].fault)
+		{
+			case Missing: parental.settings.ints.erase("parentallock_defaultlocked"); break;
+			case OutOfSet: parental.settings.ints["parentallock_defaultlocked"] = 7; break;
+			case Unreadable: parental.settings.fail_keys.insert("parentallock_defaultlocked"); break;
+			case AppliedUnreadable: parental.settings.fail_applied_keys.insert("parentallock_defaultlocked"); break;
+			case AppliedOutOfSet: parental.settings.applied_ints["parentallock_defaultlocked"] = -1; break;
+		}
+		const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kLockMarks,
+		                            sizeof(kLockMarks) / sizeof(kLockMarks[0]) };
+		const RouteTable *const tables[] = { &marked };
+		mcp::RouteTools tools(tables, 1, kNoComposed);
+		requireEveryChangeRefused(tools, deps.channels, coreapi::ErrorCode::SettingUnreadable);
+	}
+}
 
 TEST_CASE("a tool locks a bouquet but never lifts a lock", "[mcp-routetools]")
 {
 	InstalledDependencies deps;
+	ParentalSettings parental;
 	lockedFirst(deps.channels);
 	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kLockMarks,
 	                            sizeof(kLockMarks) / sizeof(kLockMarks[0]) };
@@ -740,6 +862,7 @@ TEST_CASE("a tool locks a bouquet but never lifts a lock", "[mcp-routetools]")
 TEST_CASE("a tool neither fills nor deletes a locked bouquet, and renames, hides and moves it", "[mcp-routetools]")
 {
 	InstalledDependencies deps;
+	ParentalSettings parental;
 	lockedFirst(deps.channels);
 	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kLockMarks,
 	                            sizeof(kLockMarks) / sizeof(kLockMarks[0]) };
@@ -786,6 +909,7 @@ TEST_CASE("a person lifts a lock, fills and deletes a locked bouquet as before",
 TEST_CASE("a tool's write to a bouquet is refused when the lock state cannot be read", "[mcp-routetools]")
 {
 	InstalledDependencies deps;
+	ParentalSettings parental;
 	lockedFirst(deps.channels);
 	deps.channels.bouquets[0].locked = false;
 	deps.channels.bouquets_status = coreapi::Status::Internal;
@@ -808,6 +932,7 @@ TEST_CASE("a tool's write to a bouquet is refused while the box rebuilds its lis
 	   rebuild is through, or none locked at all. The name lookup refuses while the box
 	   rebuilds, and the check of the lock with it. */
 	InstalledDependencies deps;
+	ParentalSettings parental;
 	lockedFirst(deps.channels);
 	deps.channels.bouquets[0].locked = false;
 	deps.channels.rebuilding = true;

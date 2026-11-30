@@ -39,6 +39,7 @@ TEST_CASE("the default source answers NotSupported rather than pretending", "[se
 	setSettingsSource(NULL);
 	long v = 0;
 	REQUIRE(settingsSource().readInt("anything", v) == Status::NotSupported);
+	REQUIRE(settingsSource().readAppliedInt("anything", v) == Status::NotSupported);
 	REQUIRE(settingsSource().persist() == Status::NotSupported);
 }
 
@@ -292,6 +293,34 @@ TEST_CASE("a write is held for the loop and reads back before it lands", "[setti
 	REQUIRE((int) values.current_volume == 30);
 	REQUIRE(values.channellist_descmode == true);
 	REQUIRE(values.language == "english");
+}
+
+/* Past a held write to the value the program runs on, for a check that has to hold for the
+   box as it acts now: it reads this beside what readInt answers. */
+TEST_CASE("the applied read answers what the program runs on while a write is held", "[settingssource]")
+{
+	SNeutrinoSettings values = SNeutrinoSettings();
+	values.repeat_blocker = 450;
+
+	FakeCommandSink sink;
+	InstalledSink installed(&sink);
+	ClearedSettingsSource cleared;
+	InstalledSettingsTable table(kRows, kRowCount);
+	installRealSettingsSource(&values, countSave);
+
+	long v = 0;
+	REQUIRE(settingsSource().readAppliedInt("repeat_blocker", v) == Status::Ok);
+	REQUIRE(v == 450);
+	REQUIRE(settingsSource().writeInt("repeat_blocker", 700) == Status::Ok);
+	REQUIRE(settingsSource().readInt("repeat_blocker", v) == Status::Ok);
+	REQUIRE(v == 700);
+	REQUIRE(settingsSource().readAppliedInt("repeat_blocker", v) == Status::Ok);
+	REQUIRE(v == 450);
+	REQUIRE(settingsSource().readAppliedInt("no_row_declares_this", v) == Status::NotFound);
+
+	applyPendingSettings();
+	REQUIRE(settingsSource().readAppliedInt("repeat_blocker", v) == Status::Ok);
+	REQUIRE(v == 700);
 }
 
 // The last write of a setting is the one the loop takes and the one a read

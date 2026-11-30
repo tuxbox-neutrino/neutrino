@@ -238,7 +238,7 @@ const Schema kAudioTrackSchema = { "audio-track", HTTPD_FIELDS(kAudioTrackFields
 	HTTPD_MEMBER("scrambled", FieldType::Bool, \
 		"whether the channel is marked as scrambled, so the box needs a descrambler or softcam to show it"), \
 	HTTPD_MEMBER("locked", FieldType::Bool, \
-		"whether the box asks for the parental code before it plays"), \
+		"whether a parental lock flag concerns the channel, its own or that of a flagged bouquet holding it; the box asks for the PIN where this differs from its setting that locks every bouquet by default, with its PIN prompt on, and an age rating or a recent PIN entry changes that too"), \
 	HTTPD_MEMBER_OF_SET("video_codec_hint", kVideoCodecValues, \
 		"what the picture is most likely coded in, known before the channel is played: as read off the channel where the box has done so, else as its DVB service type names it; a hint, which `video` of the routes answering one channel settles once `streams_known` is true", \
 		kVideoCodecDocs), \
@@ -297,7 +297,7 @@ const FieldDesc kBouquetFields[] = {
 	HTTPD_MEMBER("hidden", FieldType::Bool,
 		"whether the box leaves the bouquet out of the channel lists it shows on screen"),
 	HTTPD_MEMBER("locked", FieldType::Bool,
-		"whether the box asks for the parental code before it opens it"),
+		"the bouquet's parental lock flag: as a rule it makes the box ask for the PIN before the bouquet opens, but where the box locks every bouquet by default the flag lifts that instead, and with the PIN prompt off the box asks for none"),
 	HTTPD_MEMBER("user_bouquet", FieldType::Bool,
 		"whether somebody made it here rather than the provider sending it"),
 	HTTPD_MEMBER("editable", FieldType::Bool,
@@ -1391,7 +1391,7 @@ const Param kLockedParams[] = {
 	HTTPD_SEGMENT_TEXT("bouquet",
 		"the bouquet's `name` as `GET /api/v1/bouquets` answers it, percent encoded in the path", kMaxBouquetName),
 	HTTPD_BODY_REQUIRED("on", ParamType::Bool,
-		"`true` makes the box ask for the parental PIN before it opens the bouquet, `false` removes that lock"),
+		"`true` sets the bouquet's lock flag, `false` clears it; what the flag does follows the box's parental settings, as above"),
 };
 
 /* The body is the list, and the third row is the one that says so. Which half of
@@ -1734,8 +1734,8 @@ const Endpoint kChannelEndpoints[] = {
 	  HTTPD_PARAMS(kHiddenParams), NULL, &hideBouquet, false,
 	  Answers204, HTTPD_REFUSALS(kHideBouquetRefusals) },
 	{ Method::Put, "/api/v1/bouquets/{bouquet}/locked", AuthLevel::Write,
-	  "says whether the box asks for the parental code before it opens it",
-	  "Locks a bouquet behind the box's parental PIN, or unlocks it. The lock applies on the box's own screen; this API does not ask for the PIN.\n\n"
+	  "sets or clears the bouquet's parental lock flag",
+	  "Sets or clears the bouquet's parental lock flag. As a rule a set flag makes the box ask for its parental PIN before the bouquet opens; where the box locks every bouquet by default, a set flag lifts that instead. The lock applies on the box's own screen and only with its PIN prompt on; this API does not ask for the PIN.\n\n"
 	  "**Side effects:** the bouquet files are written, and every client sees a `bouquets-changed` event on `GET /api/v1/events`.\n\n"
 	  "**Refusals:**\n"
 	  "- `404 no-such-bouquet`: no bouquet has that name.\n"
@@ -1823,8 +1823,9 @@ const ToolFlag kChannelTools[] = {
 	HTTPD_TOOL_AS(Method::Delete, "/api/v1/bouquets/{bouquet}", "delete_bouquet",
 		"Deletes one bouquet for good, by its name as list_bouquets gives it; its channels stay on the box, "
 		"and the bouquets after it move up, so their ids change. Refused with bouquet-locked behind the "
-		"parental lock, and with channel-would-be-removed where deleting it would take channels off the "
-		"box. Ask the user before calling this, unless the request asks for exactly this."),
+		"parental lock, with parental-default-locked on a box that locks every bouquet by default, and with "
+		"channel-would-be-removed where deleting it would take channels off the box. Ask the user before "
+		"calling this, unless the request asks for exactly this."),
 	HTTPD_TOOL_AS(Method::Put, "/api/v1/bouquets/{bouquet}/name", "rename_bouquet",
 		"Gives one bouquet a new name no other bouquet has."),
 	HTTPD_TOOL_AS(Method::Put, "/api/v1/bouquets/{bouquet}/position", "move_bouquet",
@@ -1834,12 +1835,15 @@ const ToolFlag kChannelTools[] = {
 		"Hides one bouquet from the channel lists on the television (on true) or shows it again (on false)."),
 	HTTPD_TOOL_DEFAULTS(Method::Put, "/api/v1/bouquets/{bouquet}/locked", "lock_bouquet",
 		"Locks one bouquet behind the parental PIN, so the box asks for it before the bouquet opens. This "
-		"tool only locks: on false is refused with unlock-not-offered, as lifting a lock stays with the user.",
+		"tool only locks: on false is refused with unlock-not-offered, as lifting a lock stays with the user. "
+		"A box that locks every bouquet by default refuses with parental-default-locked: there a lock flag "
+		"lifts the PIN.",
 		NULL, "on: `true` locks the bouquet; this tool never lifts a lock"),
 	HTTPD_TOOL_AS(Method::Put, "/api/v1/bouquets/{bouquet}/channels", "set_bouquet_channels",
 		"Replaces the television or radio channels of one bouquet: channels is a JSON array of hexadecimal "
 		"channel ids from list_channels in the order wanted; [] empties it. mode says which of the two lists. "
-		"A bouquet behind the parental lock is refused with bouquet-locked."),
+		"A bouquet behind the parental lock is refused with bouquet-locked, and every bouquet with "
+		"parental-default-locked on a box that locks every bouquet by default."),
 };
 
 } // namespace
