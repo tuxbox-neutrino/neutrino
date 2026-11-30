@@ -6,6 +6,7 @@
 #include <pthread.h>
 #include <semaphore.h>
 #include <sys/time.h>
+#include <time.h>
 
 #include <cerrno>
 
@@ -51,6 +52,21 @@ int dvbsub_init() {
 	int trc;
 
 	sub_debug.set_level(3);
+
+	/* the reader's retry after a refused filter waits on readerCond with a
+	   deadline; on the monotonic clock, a change of the system time, as the
+	   box makes it from the broadcast's time, does not stretch that wait.
+	   zapit may broadcast on readerCond already, always under readerMutex,
+	   so it is set up anew under that lock; nothing waits on it before the
+	   reader starts below */
+	pthread_condattr_t cond_attr;
+	pthread_condattr_init(&cond_attr);
+	pthread_condattr_setclock(&cond_attr, CLOCK_MONOTONIC);
+	pthread_mutex_lock(&readerMutex);
+	pthread_cond_destroy(&readerCond);
+	pthread_cond_init(&readerCond, &cond_attr);
+	pthread_mutex_unlock(&readerMutex);
+	pthread_condattr_destroy(&cond_attr);
 
 	reader_running = true;
 	dvbsub_stopped = 1;
@@ -248,6 +264,8 @@ static void* reader_thread(void * /*arg*/)
 
 	dmx = new cDemux(0);
 	dmx->Open(DMX_PES_CHANNEL, NULL, 64*1024);
+	/* the pid whose filter was refused last, to say so once */
+	int refused_pid = -1;
 
 	while (reader_running) {
 		if(dvbsub_stopped /*dvbsub_paused*/) {
@@ -276,10 +294,22 @@ static void* reader_thread(void * /*arg*/)
 			/* an invalid pid leaves the demux closed: reading it would
 			   spin without any wait, so go back to waiting instead */
 			if (!dmx->pesFilter(dvbsub_pid)) {
-				sub_debug.print(Debug::VERBOSE, "%s no valid pid 0x%x, stopped\n", __FUNCTION__, dvbsub_pid);
-				dvbsub_stopped = 1;
+				if (dvbsub_pid != refused_pid)
+					sub_debug.print(Debug::VERBOSE, "%s no valid pid 0x%x, waiting\n", __FUNCTION__, dvbsub_pid);
+				refused_pid = dvbsub_pid;
+				/* wait for the next pid or start, a second at most, and try
+				   the filter again then; the reader does not stop itself, so
+				   a start that comes in meanwhile is not undone */
+				pid_change_req = 1;
+				struct timespec until;
+				clock_gettime(CLOCK_MONOTONIC, &until);
+				until.tv_sec += 1;
+				pthread_mutex_lock(&readerMutex);
+				pthread_cond_timedwait(&readerCond, &readerMutex, &until);
+				pthread_mutex_unlock(&readerMutex);
 				continue;
 			}
+			refused_pid = -1;
 			dmx->Start();
 			sub_debug.print(Debug::VERBOSE, "%s changed to pid 0x%x\n", __FUNCTION__, dvbsub_pid);
 		}
