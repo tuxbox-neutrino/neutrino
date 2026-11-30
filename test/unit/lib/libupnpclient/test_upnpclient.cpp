@@ -21,6 +21,7 @@
 #include "support/catch.hpp"
 
 #include <arpa/inet.h>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -118,7 +119,7 @@ class MediaServer
 	private:
 		int fd;
 		int port;
-		volatile bool stop;
+		std::atomic<bool> stop;
 		std::thread acceptor;
 		std::vector<std::thread> handlers;
 		std::mutex mutex;
@@ -251,8 +252,8 @@ class SsdpResponder
 		}
 
 		int port;
-		volatile bool stop;
-		volatile int searches;
+		std::atomic<bool> stop;
+		std::atomic<int> searches;
 
 	private:
 		int fd;
@@ -317,7 +318,7 @@ TEST_CASE("discovery searches more than once and asks for a description again", 
 	std::vector<CUPnPDevice> devices = socket.Discover(kContentDirectory, "127.0.0.1", responder.port);
 	long long took = now_ms() - start;
 
-	CHECK(responder.searches == 3);
+	CHECK(responder.searches.load() == 3);
 	REQUIRE(devices.size() == 2);
 	CHECK(devices[0].friendlyname == "Box/desc.xml");
 	CHECK(devices[1].friendlyname == "Box/flaky.xml");
