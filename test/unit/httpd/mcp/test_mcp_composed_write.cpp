@@ -258,6 +258,26 @@ TEST_CASE("move_bouquet refuses what keeps no place, and arguments it cannot fol
 	REQUIRE(ownOrder(f) == "U1 U2 U3");
 }
 
+TEST_CASE("a write tool that cannot tell two channels apart asks and changes nothing", "[mcp-composed-write]")
+{
+	Box box(T0 - 7200);
+	InstalledDependencies &deps = box.deps;
+	deps.channels.mode = NeutrinoModes::mode_tv;
+	deps.channels.channels.push_back(channel(0x7100, "n-tv", 5));
+	coreapi::ChannelInfo radio = channel(0x7101, "N TV", 5);
+	radio.kind = coreapi::ServiceKind::Radio;
+	deps.channels.channels.push_back(radio);
+	deps.timers.timers.push_back(timer(4, coreapi::TimerType::Zapto, "Nachrichten"));
+
+	REQUIRE(refused("switch_channel", "{\"channel\":\"ntv\"}").code == coreapi::ErrorCode::AmbiguousChannel);
+	REQUIRE(deps.commands.posted.empty());
+	REQUIRE(refused("set_timer", "{\"kind\":\"zap\",\"channel\":\"ntv\",\"start\":" + std::to_string(T0) + "}").code ==
+	        coreapi::ErrorCode::AmbiguousChannel);
+	REQUIRE(refused("change_timer", "{\"id\":4,\"channel\":\"ntv\"}").code == coreapi::ErrorCode::AmbiguousChannel);
+	REQUIRE(deps.timers.timers.size() == 1);
+	REQUIRE(deps.timers.timers[0].channel_id == ERSTE);
+}
+
 TEST_CASE("switch_channel switches by name", "[mcp-composed-write]")
 {
 	Box box(T0);

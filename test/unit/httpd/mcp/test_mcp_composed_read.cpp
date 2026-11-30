@@ -292,3 +292,65 @@ TEST_CASE("find_programme narrows to a channel and cuts at the limit", "[mcp-com
 	REQUIRE(composedRefusal(AuthLevel::Read, "find_programme",
 		"{\"query\":\"Tatort\",\"limit\":51}").code == coreapi::ErrorCode::OutOfRange);
 }
+
+namespace
+{
+
+// Television only: names a folded comparison answers and names written differently.
+void tolerantNames(InstalledDependencies &deps)
+{
+	const char *const names[] = { "n-tv", "ntv HD", "ProSieben", "ProSieben MAXX", "Sky Sport+", "Das Erste HD",
+	                              "Bayern S\xc3\xbc" "d" };
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+		deps.channels.channels.push_back(channel(0x7000 + i, names[i], (int32_t) i + 1));
+}
+
+} // namespace
+
+TEST_CASE("a name the folded comparison answers keeps its answer", "[mcp-composed-read]")
+{
+	InstalledDependencies deps;
+	tolerantNames(deps);
+	REQUIRE(resolvedId("ntv") == 0x7001);
+	REQUIRE(resolvedId("N-TV") == 0x7000);
+	REQUIRE(resolvedId("prosieben maxx") == 0x7003);
+	REQUIRE(resolvedId("Sky Sport") == 0x7004);
+	REQUIRE(resolveRefusal("prosiebe") == coreapi::ErrorCode::AmbiguousChannel);
+	REQUIRE(resolvedId("-") == 0x7000);
+}
+
+TEST_CASE("a name written with other spaces, hyphens, underscores or dots finds its channel", "[mcp-composed-read]")
+{
+	InstalledDependencies deps;
+	tolerantNames(deps);
+	REQUIRE(resolvedId("n tv") == 0x7000);
+	REQUIRE(resolvedId("pro sieben") == 0x7002);
+	REQUIRE(resolvedId("pro sieben maxx") == 0x7003);
+	REQUIRE(resolvedId("n_tv") == 0x7000);
+	REQUIRE(resolvedId("skysport") == 0x7004);
+	REQUIRE(resolvedId("das-erste") == 0x7005);
+	REQUIRE(resolvedId("bayern-s\xc3\xbc" "d") == 0x7006);
+	REQUIRE(resolveRefusal("pro siebe") == coreapi::ErrorCode::AmbiguousChannel);
+	REQUIRE(resolveRefusal(".") == coreapi::ErrorCode::NoSuchChannel);
+}
+
+TEST_CASE("the tolerant comparison asks between television and radio rather than choosing", "[mcp-composed-read]")
+{
+	InstalledDependencies deps;
+	deps.channels.channels.push_back(channel(0x7100, "n-tv", 5));
+	deps.channels.channels.push_back(channel(0x7101, "N TV", 5, coreapi::ServiceKind::Radio));
+	const coreapi::Result<coreapi::ChannelInfo> both = mcp::resolveChannel("ntv");
+	REQUIRE_FALSE(both.ok());
+	REQUIRE(both.error().code == coreapi::ErrorCode::AmbiguousChannel);
+	REQUIRE(both.error().message.find("n-tv") != std::string::npos);
+	REQUIRE(both.error().message.find("N TV") != std::string::npos);
+}
+
+TEST_CASE("a plus stays part of the name the tolerant comparison reads", "[mcp-composed-read]")
+{
+	InstalledDependencies deps;
+	deps.channels.channels.push_back(channel(0x7200, "Sky Sport", 1));
+	deps.channels.channels.push_back(channel(0x7201, "Sky Sport+", 2));
+	REQUIRE(resolvedId("sky-sport+") == 0x7201);
+	REQUIRE(resolvedId("sky-sport") == 0x7200);
+}

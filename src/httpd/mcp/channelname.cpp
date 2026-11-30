@@ -125,6 +125,72 @@ coreapi::Result<coreapi::ChannelList> everyChannel()
 	return coreapi::ok(std::move(all));
 }
 
+namespace
+{
+
+/* A folded name without the separators people write differently: spaces, tabs, hyphens,
+   underscores and dots. Every other byte stays, so a plus or an ampersand still tells two
+   names apart and a UTF-8 letter stays the letter it was. */
+std::string compact(const std::string &folded_text)
+{
+	std::string out;
+	out.reserve(folded_text.size());
+	for (size_t i = 0; i < folded_text.size(); ++i)
+	{
+		const unsigned char c = (unsigned char) folded_text[i];
+		if (c == ' ' || c == '\t' || c == '-' || c == '_' || c == '.')
+			continue;
+		out += (char) c;
+	}
+	return out;
+}
+
+// The channels a comparison found, each once however often the lists carry it.
+std::vector<size_t> distinct(const coreapi::ChannelList &all, const std::vector<size_t> &hits)
+{
+	std::vector<size_t> out;
+	for (size_t i = 0; i < hits.size(); ++i)
+	{
+		bool seen = false;
+		for (size_t k = 0; k < out.size() && !seen; ++k)
+			seen = (all[out[k]].id == all[hits[i]].id);
+		if (!seen)
+			out.push_back(hits[i]);
+	}
+	return out;
+}
+
+/* Asked only where the folded comparison found no channel at all, so every name that one
+   answers keeps its answer: the name written with other spaces, hyphens, underscores or dots,
+   whole first and then as part of a name. More than one channel at a step is asked about and
+   not chosen between, because the numbers of the television and the radio list rank nothing
+   across the two. */
+coreapi::Result<coreapi::ChannelInfo> compactMatch(const std::string &text, const std::string &want,
+                                                   const coreapi::ChannelList &all)
+{
+	const std::string key = compact(want);
+	for (int whole = 1; whole >= 0 && !key.empty(); --whole)
+	{
+		std::vector<size_t> hits;
+		for (size_t i = 0; i < all.size(); ++i)
+		{
+			const std::string name = compact(folded(all[i].name));
+			if (whole ? (name == key) : (name.find(key) != std::string::npos))
+				hits.push_back(i);
+		}
+		hits = distinct(all, hits);
+		if (hits.size() == 1)
+			return coreapi::ok(all[hits[0]]);
+		if (hits.size() > 1)
+			return coreapi::fail(coreapi::Status::InvalidArgument, coreapi::ErrorCode::AmbiguousChannel,
+			                     ambiguity(text, all, hits));
+	}
+	return coreapi::fail(coreapi::Status::NotFound, coreapi::ErrorCode::NoSuchChannel,
+	                     "no channel is called " + text);
+}
+
+} // namespace
+
 coreapi::Result<coreapi::ChannelInfo> resolveChannel(const std::string &text)
 {
 	const std::string want = folded(text);
@@ -169,8 +235,7 @@ coreapi::Result<coreapi::ChannelInfo> resolveChannel(const std::string &text)
 	if (partial.size() == 1)
 		return coreapi::ok(all[partial[0]]);
 	if (partial.empty())
-		return coreapi::fail(coreapi::Status::NotFound, coreapi::ErrorCode::NoSuchChannel,
-		                     "no channel is called " + text);
+		return compactMatch(text, want, all);
 	return coreapi::fail(coreapi::Status::InvalidArgument, coreapi::ErrorCode::AmbiguousChannel,
 	                     ambiguity(text, all, partial));
 }

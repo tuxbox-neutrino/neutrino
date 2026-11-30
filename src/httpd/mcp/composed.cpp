@@ -837,9 +837,12 @@ Response changeTimer(const Request &r)
 	return changedAnswer(was.id, now, false);
 }
 
+// How a channel named in an argument is read, said once for every tool that takes one.
+#define CHANNEL_NAME_READING " Case does not count, and where no channel matches otherwise, neither do spaces, hyphens, underscores and dots."
+
 const Param kWhatsOnParams[] = {
 	HTTPD_QUERY_TEXT("channel",
-		"a channel by its name as the box lists it, or its hexadecimal id; with neither this nor bouquet, the channel the box is playing",
+		"a channel by its name as the box lists it, or its hexadecimal id; with neither this nor bouquet, the channel the box is playing." CHANNEL_NAME_READING,
 		kMaxNameBytes),
 	HTTPD_QUERY_TEXT("bouquet", "a bouquet by its name, for what all of its channels are showing", kMaxNameBytes),
 	HTTPD_QUERY("at", ParamType::Time, "the moment to ask about, seconds since the epoch; now when left out"),
@@ -849,7 +852,7 @@ const Param kFindParams[] = {
 	HTTPD_QUERY_REQUIRED_IN("query", ParamType::String,
 		"words from the title or the texts of the programme, at least two characters and at most 255 bytes",
 		0, kMaxQueryBytes),
-	HTTPD_QUERY_TEXT("channel", "only this channel, by its name or its hexadecimal id", kMaxNameBytes),
+	HTTPD_QUERY_TEXT("channel", "only this channel, by its name or its hexadecimal id." CHANNEL_NAME_READING, kMaxNameBytes),
 	HTTPD_QUERY("from", ParamType::Time,
 		"the earliest moment the programme may still be running, seconds since the epoch; now when left out"),
 	HTTPD_QUERY("to", ParamType::Time,
@@ -886,7 +889,7 @@ const Param kRecordParams[] = {
 };
 
 const Param kSwitchParams[] = {
-	HTTPD_BODY_REQUIRED_TEXT("channel", "the channel by its name as the box lists it, or its hexadecimal id",
+	HTTPD_BODY_REQUIRED_TEXT("channel", "the channel by its name as the box lists it, or its hexadecimal id." CHANNEL_NAME_READING,
 		kMaxNameBytes),
 	HTTPD_BODY("wake", ParamType::Bool,
 		"whether to switch the box on when it is in standby; without it a box in standby refuses with box-in-standby"),
@@ -945,7 +948,7 @@ const long kMaxMessageBytes = 255;
 
 const Param kSetTimerParams[] = {
 	HTTPD_BODY_REQUIRED_FROM_SET("kind", "what the timer does when it fires", kTimerKinds, kTimerKindDocs),
-	HTTPD_BODY_REQUIRED_TEXT("channel", "the channel by its name as the box lists it, or its hexadecimal id",
+	HTTPD_BODY_REQUIRED_TEXT("channel", "the channel by its name as the box lists it, or its hexadecimal id." CHANNEL_NAME_READING,
 		kMaxNameBytes),
 	HTTPD_BODY_REQUIRED("start", ParamType::Time, "when the timer fires, seconds since the epoch"),
 	HTTPD_BODY("end", ParamType::Time,
@@ -985,7 +988,8 @@ const Param kChangeTimerParams[] = {
 	HTTPD_BODY("start", ParamType::Time, "the new moment it fires, seconds since the epoch"),
 	HTTPD_BODY("end", ParamType::Time, "the new end of a recording, seconds since the epoch; record only"),
 	HTTPD_BODY_TEXT("channel",
-		"another channel by its name as the box lists it, or its hexadecimal id; record and zap only", kMaxNameBytes),
+		"another channel by its name as the box lists it, or its hexadecimal id; record and zap only." CHANNEL_NAME_READING,
+		kMaxNameBytes),
 	HTTPD_BODY_FROM_SET("repeat", "how the timer repeats from now on", kRepeatNames, kRepeatNameDocs),
 	HTTPD_BODY_IN("pad_before", ParamType::UInt, "minutes to start earlier; record only", 0, 120),
 	HTTPD_BODY_IN("pad_after", ParamType::UInt, "minutes to end later; record only", 0, 120),
