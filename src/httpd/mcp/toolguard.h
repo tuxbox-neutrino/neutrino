@@ -32,7 +32,7 @@ namespace httpd
 namespace mcp
 {
 
-const size_t kMaxComposedTools = 8;
+const size_t kMaxComposedTools = 9;
 
 struct NeverExposed
 {

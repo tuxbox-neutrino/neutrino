@@ -508,6 +508,57 @@ void screenTooLarge(InstalledDependencies &d)
 	d.screen.content = std::string("\xFF\xD8", 2) + std::string(500, 'x');
 }
 
+// U1 P1 U2 U3 P2: the user's own bouquets with two the box was sent between and after them.
+void ownAndSent(InstalledDependencies &d)
+{
+	base(d);
+	const char *const names[] = { "U1", "P1", "U2", "U3", "P2" };
+	for (uint32_t i = 0; i < 5; i++)
+	{
+		coreapi::BouquetInfo b;
+		b.id = i + 1;
+		b.name = names[i];
+		b.user_bouquet = (names[i][0] == 'U');
+		d.channels.bouquets.push_back(b);
+	}
+}
+
+void ownShared(InstalledDependencies &d)
+{
+	ownAndSent(d);
+	coreapi::BouquetInfo again = d.channels.bouquets[0];
+	again.id = 6;
+	d.channels.bouquets.push_back(again);
+}
+
+void ownBuiltByBox(InstalledDependencies &d)
+{
+	ownAndSent(d);
+	coreapi::BouquetInfo web;
+	web.id = 6;
+	web.name = "Web";
+	web.editable = false;
+	d.channels.bouquets.push_back(web);
+}
+
+void ownUnreadable(InstalledDependencies &d)
+{
+	ownAndSent(d);
+	d.channels.bouquets_status = coreapi::Status::Internal;
+}
+
+void ownMoveDropped(InstalledDependencies &d)
+{
+	ownAndSent(d);
+	d.channels.writes_dropped = true;
+}
+
+void ownNotSaved(InstalledDependencies &d)
+{
+	ownAndSent(d);
+	d.channels.save_status = coreapi::Status::Internal;
+}
+
 const Case kCases[] = {
 	{ "whats_on", "{\"channel\":\"x\",\"bouquet\":\"y\"}", &base },
 	{ "whats_on", "{\"channel\":\"erste\"}", &base },
@@ -548,6 +599,17 @@ const Case kCases[] = {
 	{ "change_timer", "{\"id\":6,\"start\":1}", &zapHeld },
 	{ "change_timer", "{\"id\":4,\"start\":500,\"end\":400}", &timersHeld },
 	{ "change_timer", "{\"id\":4,\"channel\":\"Das Erste HD\"}", &moveUnconfirmed },
+	{ "move_bouquet", "{\"bouquet\":\"X\",\"to\":1}", &ownAndSent },
+	{ "move_bouquet", "{\"bouquet\":\"U1\",\"to\":2}", &ownShared },
+	{ "move_bouquet", "{\"bouquet\":\"P1\",\"to\":1}", &ownAndSent },
+	{ "move_bouquet", "{\"bouquet\":\"U1\",\"to\":9}", &ownAndSent },
+	{ "move_bouquet", "{\"bouquet\":\"U1\",\"direction\":\"up\"}", &ownAndSent },
+	{ "move_bouquet", "{\"bouquet\":\"U1\",\"direction\":\"up\",\"to\":1}", &ownAndSent },
+	{ "move_bouquet", "{\"bouquet\":\"U1\"}", &ownAndSent },
+	{ "move_bouquet", "{\"bouquet\":\"Web\",\"to\":1}", &ownBuiltByBox },
+	{ "move_bouquet", "{\"bouquet\":\"U1\",\"to\":2}", &ownUnreadable },
+	{ "move_bouquet", "{\"bouquet\":\"U1\",\"to\":2}", &ownMoveDropped },
+	{ "move_bouquet", "{\"bouquet\":\"U1\",\"to\":2}", &ownNotSaved },
 	{ "screenshot", "{}", &screenNotCaptured },
 	{ "screenshot", "{}", &screenTooLarge },
 };

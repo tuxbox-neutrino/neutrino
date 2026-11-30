@@ -406,6 +406,208 @@ TEST_CASE("a bouquet moves one place and is refused at either end", "[bouquetedi
 	REQUIRE(e.fake.bouquets[2].name == "Drittes Bouquet");
 }
 
+namespace
+{
+
+/* The user's own bouquets with two the box was sent between and after them, as moves
+   through the REST route can leave the list the box runs: U1 P1 U2 U3 P2. */
+struct OwnAndSent
+{
+	FakeChannelSource      fake;
+	InstalledChannelSource installed;
+
+	OwnAndSent() : installed(&fake)
+	{
+		const char *const names[] = { "U1", "P1", "U2", "U3", "P2" };
+		for (uint32_t i = 0; i < 5; i++)
+		{
+			BouquetInfo b = bq(i + 1, names[i]);
+			b.user_bouquet = (names[i][0] == 'U');
+			fake.bouquets.push_back(b);
+		}
+	}
+
+	private:
+		OwnAndSent(const OwnAndSent &);
+		OwnAndSent &operator=(const OwnAndSent &);
+};
+
+// The names in the order the list carries them, all of them or the user's own alone.
+std::string order(const FakeChannelSource &f, bool own_only)
+{
+	std::string out;
+	for (size_t i = 0; i < f.bouquets.size(); i++)
+	{
+		if (own_only && !f.bouquets[i].user_bouquet)
+			continue;
+		out += (out.empty() ? "" : " ") + f.bouquets[i].name;
+	}
+	return out;
+}
+
+std::string joined(const std::vector<std::string> &names)
+{
+	std::string out;
+	for (size_t i = 0; i < names.size(); i++)
+		out += (out.empty() ? "" : " ") + names[i];
+	return out;
+}
+
+}
+
+TEST_CASE("a bouquet of the user's own moves to a place among the user's own, whatever lies between", "[bouquetedit]")
+{
+	struct Case { const char *name; uint32_t place; const char *own; const char *all; };
+	static const Case cases[] = {
+		{ "U3", 1, "U3 U1 U2", "U3 U1 P1 U2 P2" },
+		{ "U1", 3, "U2 U3 U1", "P1 U2 U3 U1 P2" },
+		{ "U1", 2, "U2 U1 U3", "P1 U2 U1 U3 P2" },
+	};
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+	{
+		INFO(cases[i].name << " to " << cases[i].place);
+		OwnAndSent fresh;
+		const Result<channels::OwnPlace> moved = channels::moveOwnBouquet(cases[i].name, cases[i].place);
+		REQUIRE(moved.ok());
+		REQUIRE(moved.value().place == cases[i].place);
+		REQUIRE(moved.value().of == 3u);
+		REQUIRE(order(fresh.fake, true) == cases[i].own);
+		REQUIRE(order(fresh.fake, false) == cases[i].all);
+		REQUIRE(fresh.fake.saves == 1u);
+		REQUIRE(joined(fresh.fake.saved_own) == cases[i].own);
+		const Result<channels::OwnPlace> now = channels::ownBouquetPlace(cases[i].name);
+		REQUIRE(now.ok());
+		REQUIRE(now.value().place == cases[i].place);
+		REQUIRE(now.value().of == 3u);
+	}
+}
+
+TEST_CASE("the place a bouquet of the user's own holds is ok and writes nothing", "[bouquetedit]")
+{
+	OwnAndSent e;
+	REQUIRE(channels::moveOwnBouquet("U2", 2).ok());
+	REQUIRE(e.fake.bouquet_writes == 0u);
+	REQUIRE(e.fake.saves == 0u);
+	REQUIRE(order(e.fake, false) == "U1 P1 U2 U3 P2");
+}
+
+TEST_CASE("a place the user's own bouquets do not have is refused and nothing moves", "[bouquetedit]")
+{
+	OwnAndSent e;
+	const uint32_t places[] = { 0, 4, 99 };
+	for (size_t i = 0; i < sizeof(places) / sizeof(places[0]); i++)
+	{
+		INFO(places[i]);
+		const Result<channels::OwnPlace> r = channels::moveOwnBouquet("U1", places[i]);
+		REQUIRE_FALSE(r.ok());
+		REQUIRE(r.error().status == Status::InvalidArgument);
+		REQUIRE(r.error().code == ErrorCode::OutOfRange);
+		REQUIRE(r.error().message.find("1 to 3") != std::string::npos);
+	}
+	REQUIRE(e.fake.bouquet_writes == 0u);
+	REQUIRE(e.fake.saves == 0u);
+}
+
+TEST_CASE("a bouquet the box was sent keeps no place of its own", "[bouquetedit]")
+{
+	OwnAndSent e;
+	const Result<channels::OwnPlace> to = channels::moveOwnBouquet("P1", 1);
+	REQUIRE_FALSE(to.ok());
+	REQUIRE(to.error().code == ErrorCode::PlaceNotKept);
+	const Result<channels::OwnPlace> by = channels::moveOwnBouquetBy("P2", channels::Direction::Up);
+	REQUIRE_FALSE(by.ok());
+	REQUIRE(by.error().code == ErrorCode::PlaceNotKept);
+	const Result<channels::OwnPlace> where = channels::ownBouquetPlace("P1");
+	REQUIRE_FALSE(where.ok());
+	REQUIRE(where.error().code == ErrorCode::PlaceNotKept);
+	REQUIRE(e.fake.bouquet_writes == 0u);
+	REQUIRE(e.fake.saves == 0u);
+	REQUIRE(channels::moveOwnBouquet("Nobody", 1).error().code == ErrorCode::NoSuchBouquet);
+}
+
+TEST_CASE("one place up or down among the user's own passes the bouquets the box was sent", "[bouquetedit]")
+{
+	OwnAndSent e;
+	REQUIRE(channels::moveOwnBouquetBy("U3", channels::Direction::Up).ok());
+	REQUIRE(order(e.fake, true) == "U1 U3 U2");
+	REQUIRE(order(e.fake, false) == "U1 P1 U3 U2 P2");
+
+	const Result<channels::OwnPlace> top = channels::moveOwnBouquetBy("U1", channels::Direction::Up);
+	REQUIRE_FALSE(top.ok());
+	REQUIRE(top.error().code == ErrorCode::AlreadyAtTheEnd);
+	const Result<channels::OwnPlace> bottom = channels::moveOwnBouquetBy("U2", channels::Direction::Down);
+	REQUIRE_FALSE(bottom.ok());
+	REQUIRE(bottom.error().code == ErrorCode::AlreadyAtTheEnd);
+	REQUIRE(order(e.fake, false) == "U1 P1 U3 U2 P2");
+	REQUIRE(e.fake.saves == 1u);
+}
+
+TEST_CASE("after a save and a reload the user's own bouquets hold the places they were moved to", "[bouquetedit]")
+{
+	OwnAndSent e;
+	REQUIRE(channels::moveOwnBouquet("U3", 1).ok());
+	REQUIRE(joined(e.fake.saved_own) == "U3 U1 U2");
+
+	// Read again as the box reads its lists: the user's own first in their saved order, then
+	// the bouquets it was sent, sorted.
+	std::vector<BouquetInfo> reloaded;
+	for (size_t i = 0; i < e.fake.saved_own.size(); i++)
+	{
+		BouquetInfo b = bq((uint32_t) reloaded.size() + 1, e.fake.saved_own[i].c_str());
+		b.user_bouquet = true;
+		reloaded.push_back(b);
+	}
+	const char *const sent[] = { "P1", "P2" };
+	for (size_t i = 0; i < 2; i++)
+	{
+		BouquetInfo b = bq((uint32_t) reloaded.size() + 1, sent[i]);
+		b.user_bouquet = false;
+		reloaded.push_back(b);
+	}
+	e.fake.bouquets = reloaded;
+
+	const char *const own[] = { "U3", "U1", "U2" };
+	for (uint32_t i = 0; i < 3; i++)
+	{
+		INFO(own[i]);
+		const Result<channels::OwnPlace> at = channels::ownBouquetPlace(own[i]);
+		REQUIRE(at.ok());
+		REQUIRE(at.value().place == i + 1);
+		REQUIRE(at.value().id == i + 1);
+	}
+}
+
+TEST_CASE("a move of the user's own that the box drops or cannot save is not answered as made", "[bouquetedit]")
+{
+	{
+		OwnAndSent e;
+		e.fake.writes_dropped = true;
+		const Result<channels::OwnPlace> to = channels::moveOwnBouquet("U3", 1);
+		REQUIRE_FALSE(to.ok());
+		REQUIRE(to.error().code == ErrorCode::BouquetNotChanged);
+		const Result<channels::OwnPlace> by = channels::moveOwnBouquetBy("U3", channels::Direction::Up);
+		REQUIRE_FALSE(by.ok());
+		REQUIRE(by.error().code == ErrorCode::BouquetNotChanged);
+	}
+	// A save that failed on a move the list carries is said, and the move is in the list.
+	{
+		OwnAndSent e;
+		e.fake.save_status = Status::Internal;
+		const Result<channels::OwnPlace> to = channels::moveOwnBouquet("U3", 1);
+		REQUIRE_FALSE(to.ok());
+		REQUIRE(to.error().code == ErrorCode::BouquetNotSaved);
+		REQUIRE(order(e.fake, true) == "U3 U1 U2");
+	}
+	{
+		OwnAndSent e;
+		e.fake.save_status = Status::Internal;
+		const Result<channels::OwnPlace> by = channels::moveOwnBouquetBy("U3", channels::Direction::Up);
+		REQUIRE_FALSE(by.ok());
+		REQUIRE(by.error().code == ErrorCode::BouquetNotSaved);
+		REQUIRE(order(e.fake, true) == "U1 U3 U2");
+	}
+}
+
 TEST_CASE("hiding and locking reach the bouquet they name", "[bouquetedit]")
 {
 	Edit e;

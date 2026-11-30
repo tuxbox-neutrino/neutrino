@@ -1071,7 +1071,8 @@ TEST_CASE("the bouquet tools make, fill, rename, move, hide, lock and delete one
 
 	REQUIRE(outcome(tools.call(at(w), "rename_bouquet", "{\"bouquet\":\"Sport\",\"name\":\"Fussball\"}")) == kDone);
 	REQUIRE(deps.channels.bouquets[2].name == "Fussball");
-	REQUIRE(outcome(tools.call(at(w), "move_bouquet", "{\"bouquet\":\"Fussball\",\"direction\":\"up\"}")) == kDone);
+	REQUIRE(outcome(tools.call(at(w), "move_bouquet", "{\"bouquet\":\"Fussball\",\"direction\":\"up\"}")) ==
+	        "{\"status\":\"done\",\"id\":2,\"place\":2,\"of\":3}");
 	REQUIRE(deps.channels.bouquets[1].name == "Fussball");
 	REQUIRE(deps.channels.bouquets[2].name == "Zweites");
 	REQUIRE(outcome(tools.call(at(w), "hide_bouquet", "{\"bouquet\":\"Fussball\",\"on\":true}")) == kDone);

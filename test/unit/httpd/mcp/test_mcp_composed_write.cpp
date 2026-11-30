@@ -179,6 +179,85 @@ TEST_CASE("record_programme refuses what it cannot do", "[mcp-composed-write]")
 	REQUIRE(box.deps.timers.timers.empty());
 }
 
+namespace
+{
+
+// U1 P1 U2 U3 P2: the user's own bouquets with two the box was sent between and after them.
+void ownAndSent(FakeChannelSource &f)
+{
+	const char *const names[] = { "U1", "P1", "U2", "U3", "P2" };
+	for (uint32_t i = 0; i < 5; i++)
+	{
+		coreapi::BouquetInfo b;
+		b.id = i + 1;
+		b.name = names[i];
+		b.user_bouquet = (names[i][0] == 'U');
+		f.bouquets.push_back(b);
+	}
+}
+
+std::string ownOrder(const FakeChannelSource &f)
+{
+	std::string out;
+	for (size_t i = 0; i < f.bouquets.size(); i++)
+		if (f.bouquets[i].user_bouquet)
+			out += (out.empty() ? "" : " ") + f.bouquets[i].name;
+	return out;
+}
+
+}
+
+TEST_CASE("move_bouquet moves one of the user's own to a place and says where it stands", "[mcp-composed-write]")
+{
+	Box box(T0);
+	FakeChannelSource &f = box.deps.channels;
+	ownAndSent(f);
+
+	const ::Json::Value v = ok("move_bouquet", "{\"bouquet\":\"U3\",\"to\":1}", "/mcp/tools/move_bouquet");
+	REQUIRE(v["status"].asString() == "done");
+	REQUIRE(v["place"].asUInt() == 1u);
+	REQUIRE(v["id"].asUInt() == 1u);
+	REQUIRE(v["of"].asUInt() == 3u);
+	REQUIRE(ownOrder(f) == "U3 U1 U2");
+
+	const ::Json::Value up = ok("move_bouquet", "{\"bouquet\":\"U2\",\"direction\":\"up\"}", "/mcp/tools/move_bouquet");
+	REQUIRE(up["place"].asUInt() == 2u);
+	REQUIRE(ownOrder(f) == "U3 U2 U1");
+	REQUIRE(refused("move_bouquet", "{\"bouquet\":\"U1\",\"direction\":\"down\"}").code ==
+	        coreapi::ErrorCode::AlreadyAtTheEnd);
+}
+
+TEST_CASE("move_bouquet refuses what keeps no place, and arguments it cannot follow, moving nothing", "[mcp-composed-write]")
+{
+	Box box(T0);
+	FakeChannelSource &f = box.deps.channels;
+	ownAndSent(f);
+
+	// A bouquet the box was sent: its list may be read, nothing is moved or saved.
+	REQUIRE(refused("move_bouquet", "{\"bouquet\":\"P1\",\"direction\":\"up\"}").code ==
+	        coreapi::ErrorCode::PlaceNotKept);
+	REQUIRE(refused("move_bouquet", "{\"bouquet\":\"P2\",\"to\":1}").code == coreapi::ErrorCode::PlaceNotKept);
+	REQUIRE(refused("move_bouquet", "{\"bouquet\":\"U1\",\"to\":4}").code == coreapi::ErrorCode::OutOfRange);
+
+	struct Bad { const char *args; coreapi::ErrorCode code; };
+	static const Bad bad[] = {
+		{ "{\"bouquet\":\"U1\",\"direction\":\"up\",\"to\":1}", coreapi::ErrorCode::ConflictingParameters },
+		{ "{\"bouquet\":\"U1\"}", coreapi::ErrorCode::MissingParameter },
+		{ "{\"bouquet\":\"U1\",\"to\":\"\"}", coreapi::ErrorCode::BadInt },
+		{ "{\"bouquet\":\"U1\",\"to\":1.5}", coreapi::ErrorCode::BadInt },
+		{ "{\"bouquet\":\"U1\",\"to\":0}", coreapi::ErrorCode::OutOfRange },
+		{ "{\"bouquet\":\"U1\",\"direction\":\"left\"}", coreapi::ErrorCode::BadEnum },
+	};
+	for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+	{
+		INFO(bad[i].args);
+		REQUIRE(refused("move_bouquet", bad[i].args).code == bad[i].code);
+	}
+	REQUIRE(f.bouquet_writes == 0u);
+	REQUIRE(f.saves == 0u);
+	REQUIRE(ownOrder(f) == "U1 U2 U3");
+}
+
 TEST_CASE("switch_channel switches by name", "[mcp-composed-write]")
 {
 	Box box(T0);

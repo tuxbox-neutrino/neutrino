@@ -1839,9 +1839,6 @@ const ToolFlag kChannelTools[] = {
 		"calling this, unless the request asks for exactly this."),
 	HTTPD_TOOL_AS(Method::Put, "/api/v1/bouquets/{bouquet}/name", "rename_bouquet",
 		"Gives one bouquet a new name no other bouquet has."),
-	HTTPD_TOOL_AS(Method::Put, "/api/v1/bouquets/{bouquet}/position", "move_bouquet",
-		"Moves one bouquet one place up or down in the list of bouquets; it swaps ids with the bouquet it "
-		"passes."),
 	HTTPD_TOOL_AS(Method::Put, "/api/v1/bouquets/{bouquet}/hidden", "hide_bouquet",
 		"Hides one bouquet from the channel lists on the television (on true) or shows it again (on false)."),
 	HTTPD_TOOL_ANSWERING(Method::Put, "/api/v1/bouquets/{bouquet}/locked", "lock_bouquet",

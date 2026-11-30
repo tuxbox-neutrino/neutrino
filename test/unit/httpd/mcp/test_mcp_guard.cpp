@@ -257,7 +257,7 @@ const RouteTable kEmptyDone = { HTTPD_TABLE_WITH_TOOLS("g", kEmptyRoutes, kDropT
 
 const RouteTable kPhantom ={ "g", kGoodRoutes, 2, NULL, 1 };
 
-const Endpoint kNine[] = {
+const Endpoint kTen[] = {
 	{ Method::Get, "/mcp/tools/a", AuthLevel::Read, "a", NULL, NULL, 0, &kEcho, &nothing, false, Answers200, HTTPD_NO_REFUSALS },
 	{ Method::Get, "/mcp/tools/b", AuthLevel::Read, "b", NULL, NULL, 0, &kEcho, &nothing, false, Answers200, HTTPD_NO_REFUSALS },
 	{ Method::Get, "/mcp/tools/c", AuthLevel::Read, "c", NULL, NULL, 0, &kEcho, &nothing, false, Answers200, HTTPD_NO_REFUSALS },
@@ -267,8 +267,9 @@ const Endpoint kNine[] = {
 	{ Method::Get, "/mcp/tools/g", AuthLevel::Read, "g", NULL, NULL, 0, &kEcho, &nothing, false, Answers200, HTTPD_NO_REFUSALS },
 	{ Method::Get, "/mcp/tools/h", AuthLevel::Read, "h", NULL, NULL, 0, &kEcho, &nothing, false, Answers200, HTTPD_NO_REFUSALS },
 	{ Method::Get, "/mcp/tools/i", AuthLevel::Read, "i", NULL, NULL, 0, &kEcho, &nothing, false, Answers200, HTTPD_NO_REFUSALS },
+	{ Method::Get, "/mcp/tools/j", AuthLevel::Read, "j", NULL, NULL, 0, &kEcho, &nothing, false, Answers200, HTTPD_NO_REFUSALS },
 };
-const ToolFlag kNineTools[] = {
+const ToolFlag kTenTools[] = {
 	HTTPD_TOOL_AS(Method::Get, "/mcp/tools/a", "a", NULL),
 	HTTPD_TOOL_AS(Method::Get, "/mcp/tools/b", "b", NULL),
 	HTTPD_TOOL_AS(Method::Get, "/mcp/tools/c", "c", NULL),
@@ -278,10 +279,11 @@ const ToolFlag kNineTools[] = {
 	HTTPD_TOOL_AS(Method::Get, "/mcp/tools/g", "g", NULL),
 	HTTPD_TOOL_AS(Method::Get, "/mcp/tools/h", "h", NULL),
 	HTTPD_TOOL_AS(Method::Get, "/mcp/tools/i", "i", NULL),
+	HTTPD_TOOL_AS(Method::Get, "/mcp/tools/j", "j", NULL),
 };
-const RouteTable kNineComposed = { HTTPD_TABLE_WITH_TOOLS("composed", kNine, kNineTools) };
-const RouteTable kEightComposed = { "composed", kNine, 8, kNineTools, 8 };
-const RouteTable kUnoffered = { "composed", kNine, 2, kNineTools, 1 };
+const RouteTable kTenComposed = { HTTPD_TABLE_WITH_TOOLS("composed", kTen, kTenTools) };
+const RouteTable kNineComposed = { "composed", kTen, 9, kTenTools, 9 };
+const RouteTable kUnoffered = { "composed", kTen, 2, kTenTools, 1 };
 
 const Endpoint kOutside[] = {
 	{ Method::Get, "/api/v1/g/composed", AuthLevel::Read, "out", NULL, NULL, 0, &kEcho, &nothing, false, Answers200, HTTPD_NO_REFUSALS },
@@ -422,13 +424,13 @@ TEST_CASE("each rule refuses the flag set that breaks it", "[mcp-guard]")
 	REFUSED_WITH(kEmptyDone, "no document where it describes one");
 }
 
-TEST_CASE("composed tools stay at eight or fewer all offered and under their prefix", "[mcp-guard]")
+TEST_CASE("composed tools stay at nine or fewer all offered and under their prefix", "[mcp-guard]")
 {
 	std::string why;
-	REQUIRE(mcp::kMaxComposedTools == 8);
-	REQUIRE(composedSane(kEightComposed, why));
-	REQUIRE_FALSE(composedSane(kNineComposed, why));
-	REQUIRE(why.find("more composed tools than the ceiling of 8") != std::string::npos);
+	REQUIRE(mcp::kMaxComposedTools == 9);
+	REQUIRE(composedSane(kNineComposed, why));
+	REQUIRE_FALSE(composedSane(kTenComposed, why));
+	REQUIRE(why.find("more composed tools than the ceiling of 9") != std::string::npos);
 	REQUIRE_FALSE(composedSane(kUnoffered, why));
 	REQUIRE(why.find("not offered") != std::string::npos);
 	REQUIRE_FALSE(composedSane(kOutsideComposed, why));

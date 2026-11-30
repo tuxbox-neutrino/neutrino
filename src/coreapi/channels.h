@@ -198,6 +198,35 @@ enum class Direction { Up, Down };
 // answered ok having moved nothing.
 Result<void> moveBouquet(const std::string &name, Direction d);
 
+/* Where one of the user's own bouquets stands: its id in the whole list, as
+   GET /api/v1/bouquets numbers it, its place among the user's own bouquets from 1,
+   and how many those are. */
+struct OwnPlace
+{
+	uint32_t id;
+	uint32_t place;
+	uint32_t of;
+};
+
+/* The user's own bouquets are the ones whose order the box keeps: it writes that
+   order to their file and puts them before every other bouquet when it reads its
+   lists again, while the bouquets it is sent are sorted afresh and the web ones are
+   built anew. These move one of the user's own to a place among those alone,
+   whatever else the list the box runs holds between them, and look for it there
+   afterwards. Both refuse a bouquet the box was sent with place-not-kept, and one the
+   box builds itself, such as a web channel list, with bouquet-not-editable.
+
+   To a place: out-of-range for a place the user's own bouquets do not have, and ok
+   without writing anything for the place it already holds. By one place:
+   already-at-the-end at either end of the user's own bouquets. Ok answers where the
+   bouquet stands, as read back under the same hold of the lock. */
+Result<OwnPlace> moveOwnBouquet(const std::string &name, uint32_t place);
+Result<OwnPlace> moveOwnBouquetBy(const std::string &name, Direction d);
+
+/* Where a bouquet of the user's own stands now; place-not-kept for a bouquet the box was
+   sent, bouquet-not-editable for one it builds itself. */
+Result<OwnPlace> ownBouquetPlace(const std::string &name);
+
 Result<void> deleteBouquet(const std::string &name);
 
 /* The lock every bouquet change of this layer runs under, held for as long as this lives

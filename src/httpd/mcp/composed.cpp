@@ -445,6 +445,52 @@ Response switchChannel(const Request &r)
 	return out;
 }
 
+const FieldDesc kMoveBouquetFields[] = {
+	HTTPD_MEMBER("status", FieldType::String, "done, always: the bouquet stands at the place asked for"),
+	HTTPD_MEMBER("id", FieldType::UInt, "the bouquet's id now, as list_bouquets numbers it"),
+	HTTPD_MEMBER("place", FieldType::UInt, "its place among the user's own bouquets now, 1 being the top"),
+	HTTPD_MEMBER("of", FieldType::UInt, "how many bouquets of the user's own there are"),
+};
+const Schema kMoveBouquetSchema = { "move-bouquet", HTTPD_FIELDS(kMoveBouquetFields) };
+
+/* Exactly one of the two: a direction and a place together are two requests, and preferring
+   one would leave the caller never learning the other was dropped. */
+Response moveOwnBouquetTool(const Request &r)
+{
+	const bool by_one = r.has("direction");
+	const bool to_place = r.has("to");
+	if (by_one && to_place)
+		return problemResponse(StatusBadRequest, coreapi::ErrorCode::ConflictingParameters,
+		                       "give direction or to, not both");
+	if (!by_one && !to_place)
+		return problemResponse(StatusBadRequest, coreapi::ErrorCode::MissingParameter,
+		                       "give direction or to");
+
+	const std::string name = r.asString("bouquet");
+	// Where it stands as the move read it back, under the lock the move held.
+	const coreapi::Result<coreapi::channels::OwnPlace> at = by_one
+		? coreapi::channels::moveOwnBouquetBy(name, (r.asString("direction") == "up")
+			? coreapi::channels::Direction::Up
+			: coreapi::channels::Direction::Down)
+		: coreapi::channels::moveOwnBouquet(name, (uint32_t) r.asInt("to"));
+	if (!at.ok())
+		return problemFor(at.error());
+
+	Response out = okJson();
+	Json j(out.body, 96);
+	j.beginObject();
+	j.key("status");
+	j.value("done");
+	j.key("id");
+	j.value((long) at.value().id);
+	j.key("place");
+	j.value((long) at.value().place);
+	j.key("of");
+	j.value((long) at.value().of);
+	j.endObject();
+	return out;
+}
+
 const char kTimerKinds[] = "record,zap,reminder";
 const char kTimerKindDocs[] =
 	"record: records the channel from start to end, widened by the box's margins unless margins is false\n"
@@ -863,6 +909,38 @@ const RouteRefusal kSwitchRefusals[] = {
 	HTTPD_REFUSES(Conflict, PlaybackRunning, "something is playing in the movie player"),
 };
 
+const char kMoveDirections[] = "up,down";
+const char kMoveDirectionDocs[] =
+	"up: one place towards the top among the user's own bouquets\n"
+	"down: one place towards the bottom among them";
+// A bound for the binding only; the box answers how many places its user's bouquets have.
+const long kMaxBouquetPlace = 10000;
+
+const Param kMoveBouquetParams[] = {
+	HTTPD_BODY_REQUIRED_TEXT("bouquet", "the bouquet by its name as list_bouquets gives it", kMaxNameBytes),
+	HTTPD_BODY_FROM_CLOSED_SET("direction", "one place up or down among the user's own bouquets; give this or to",
+		kMoveDirections, kMoveDirectionDocs),
+	HTTPD_BODY_IN("to", ParamType::Int,
+		"the place among the user's own bouquets, 1 being the top; give this or direction", 1, kMaxBouquetPlace),
+};
+
+const RouteRefusal kMoveBouquetRefusals[] = {
+	HTTPD_REFUSES(NotFound, NoSuchBouquet, "no bouquet of that name"),
+	HTTPD_REFUSES(Conflict, NameShared,
+		"more than one bouquet carries that name; rename one of them on the box first"),
+	HTTPD_REFUSES(InvalidArgument, PlaceNotKept,
+		"the box sorts the bouquets it is sent itself and keeps a place only among the user's own bouquets"),
+	HTTPD_REFUSES(InvalidArgument, OutOfRange, "the user's own bouquets hold places 1 to 3"),
+	HTTPD_REFUSES(InvalidArgument, AlreadyAtTheEnd, "the bouquet is already at that end of the user's own bouquets"),
+	HTTPD_REFUSES(InvalidArgument, ConflictingParameters, "give direction or to, not both"),
+	HTTPD_REFUSES(InvalidArgument, MissingParameter, "give direction or to"),
+	HTTPD_REFUSES(Conflict, BouquetNotEditable, "the box builds this bouquet itself, so a change to it would not last"),
+	HTTPD_REFUSES(Internal, BouquetListUnavailable, "the bouquet list could not be read"),
+	HTTPD_REFUSES(Internal, BouquetNotChanged, "the box took the change and the bouquet list does not carry it"),
+	HTTPD_REFUSES(Internal, BouquetNotSaved,
+		"saving the bouquet files failed: the list the box runs carries the change, the files may not"),
+};
+
 const long kMaxMessageBytes = 255;
 
 const Param kSetTimerParams[] = {
@@ -1017,6 +1095,17 @@ const Endpoint kComposedEndpoints[] = {
 	  "true; a box in standby refuses with box-in-standby unless wake is true.",
 	  HTTPD_PARAMS(kSwitchParams), &kSwitchSchema, &switchChannel, false,
 	  Answers200, HTTPD_REFUSALS(kSwitchRefusals) },
+	{ Method::Put, "/mcp/tools/move_bouquet", AuthLevel::Write,
+	  "moves one of the user's own bouquets one place, or straight to a place among them",
+	  "Moves one of the user's own bouquets, the ones list_bouquets marks as made on the box rather "
+	  "than sent by a provider, one place up or down with direction, or straight to a place with to, "
+	  "1 being the top. Give exactly one of "
+	  "the two. Places count among the user's own bouquets alone: the box keeps their order and "
+	  "lists them first, while it sorts the bouquets it is sent itself, so moving one of those is "
+	  "refused with place-not-kept. The bouquets passed move one place and their ids change; the "
+	  "answer gives the bouquet's id and place now.",
+	  HTTPD_PARAMS(kMoveBouquetParams), &kMoveBouquetSchema, &moveOwnBouquetTool, false,
+	  Answers200, HTTPD_REFUSALS(kMoveBouquetRefusals) },
 	{ Method::Post, "/mcp/tools/set_timer", AuthLevel::Write,
 	  "makes one recording, zap or reminder timer on a channel named by its name or its id",
 	  "Makes one timer on a channel named by its name as the box lists it or by its hexadecimal "
@@ -1064,6 +1153,7 @@ const ToolFlag kComposedTools[] = {
 	HTTPD_TOOL_AS(Method::Get, "/mcp/tools/find_programme", "find_programme", NULL),
 	HTTPD_TOOL_AS(Method::Put, "/mcp/tools/record_programme", "record_programme", NULL),
 	HTTPD_TOOL_AS(Method::Put, "/mcp/tools/switch_channel", "switch_channel", NULL),
+	HTTPD_TOOL_AS(Method::Put, "/mcp/tools/move_bouquet", "move_bouquet", NULL),
 	HTTPD_TOOL_AS(Method::Post, "/mcp/tools/set_timer", "set_timer", NULL),
 	HTTPD_TOOL_AS(Method::Delete, "/mcp/tools/remove_timer/{id}", "remove_timer", NULL),
 	HTTPD_TOOL_AS(Method::Patch, "/mcp/tools/change_timer/{id}", "change_timer", NULL),

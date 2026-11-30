@@ -965,6 +965,147 @@ Result<void> moveBouquet(const std::string &name, Direction d)
 	return settled(done, probePosition(name, to));
 }
 
+namespace
+{
+
+// Where a bouquet stands among the user's own in a list already read; place 0 for any other.
+OwnPlace ownPlaceIn(const BouquetList &all, uint32_t id)
+{
+	OwnPlace at;
+	at.id = id;
+	at.place = 0;
+	at.of = 0;
+	for (size_t i = 0; i < all.size(); ++i)
+	{
+		if (!all[i].user_bouquet)
+			continue;
+		++at.of;
+		if (i + 1 == id)
+			at.place = at.of;
+	}
+	return at;
+}
+
+// The id in the whole list of the user's own bouquet at that place, 0 where none stands there.
+uint32_t ownIdAt(const BouquetList &all, uint32_t place)
+{
+	uint32_t seen = 0;
+	for (size_t i = 0; i < all.size(); ++i)
+	{
+		if (all[i].user_bouquet && ++seen == place)
+			return (uint32_t) (i + 1);
+	}
+	return 0;
+}
+
+Result<void> placeNotKept()
+{
+	return fail(Status::InvalidArgument, ErrorCode::PlaceNotKept,
+		    "the box sorts the bouquets it is sent itself and keeps a place only among "
+		    "the user's own bouquets");
+}
+
+// Where the list carries the bouquet among the user's own now, which is what such a move is.
+Result<OwnPlace> ownPlaceNow(const std::string &name)
+{
+	uint32_t id = 0;
+	Status s = channelSource().bouquetByName(name, id);
+	if (s == Status::NotFound)
+		return fail(notChanged().error());
+	if (s != Status::Ok)
+		return fail(unreadable(s).error());
+	BouquetList all;
+	s = channelSource().allBouquets(all);
+	if (s != Status::Ok)
+		return fail(unreadable(s).error());
+	return ok(ownPlaceIn(all, id));
+}
+
+/* Both moves, from reading the places to looking for the result under one hold of the
+   lock, so no other change of this layer comes between the place read and the move.
+   The source is told the id of the user's own bouquet that holds the place asked for:
+   taken out and put back in there, the bouquet lands before it on the way up and after
+   it on the way down, which is that place among the user's own either way. */
+Result<OwnPlace> moveOwn(const std::string &name, bool by_one, Direction d, uint32_t place)
+{
+	OpenThreads::ScopedLock<OpenThreads::ReentrantMutex> changing(bouquetsLock());
+	Result<uint32_t> at = position(name);
+	if (!at.ok())
+		return fail(at.error());
+	BouquetList all;
+	Status s = channelSource().allBouquets(all);
+	if (s != Status::Ok)
+		return fail(unreadable(s).error());
+	const uint32_t id = at.value();
+	if (id < 1 || id > all.size())
+		return fail(unreadable(Status::Internal).error());
+	if (!all[id - 1].user_bouquet)
+		return fail(placeNotKept().error());
+
+	const OwnPlace now = ownPlaceIn(all, id);
+	uint32_t want = place;
+	if (by_one)
+	{
+		const bool up = (d == Direction::Up);
+		if (up ? (now.place <= 1) : (now.place >= now.of))
+			return fail(Status::InvalidArgument, ErrorCode::AlreadyAtTheEnd,
+				    "the bouquet is already at that end of the user's own bouquets");
+		want = up ? now.place - 1 : now.place + 1;
+	}
+	else if (want < 1 || want > now.of)
+	{
+		char range[96];
+		std::snprintf(range, sizeof(range), "the user's own bouquets hold places 1 to %u",
+			      (unsigned) now.of);
+		return fail(Status::InvalidArgument, ErrorCode::OutOfRange, range);
+	}
+	if (want == now.place)
+		return ok(now);
+
+	const Result<void> done = changed(channelSource().moveBouquet(id, ownIdAt(all, want)));
+	if (!lookFor(done))
+		return fail(done.error());
+	const Result<OwnPlace> there = ownPlaceNow(name);
+	if (!there.ok())
+		return there;
+	if (there.value().place != want)
+		return fail(notChanged().error());
+	// A save that failed on a move the list carries is answered as a save that failed.
+	if (!done.ok())
+		return fail(done.error());
+	return there;
+}
+
+} // namespace
+
+Result<OwnPlace> moveOwnBouquet(const std::string &name, uint32_t place)
+{
+	return moveOwn(name, false, Direction::Up, place);
+}
+
+Result<OwnPlace> moveOwnBouquetBy(const std::string &name, Direction d)
+{
+	return moveOwn(name, true, d, 0);
+}
+
+Result<OwnPlace> ownBouquetPlace(const std::string &name)
+{
+	OpenThreads::ScopedLock<OpenThreads::ReentrantMutex> changing(bouquetsLock());
+	Result<uint32_t> at = position(name);
+	if (!at.ok())
+		return fail(at.error());
+	BouquetList all;
+	const Status s = channelSource().allBouquets(all);
+	if (s != Status::Ok)
+		return fail(s, ErrorCode::BouquetListUnavailable, "the bouquet list could not be read");
+	const uint32_t id = at.value();
+	if (id < 1 || id > all.size())
+		return fail(Status::Internal, ErrorCode::BouquetListUnavailable, "the bouquet list could not be read");
+	if (!all[id - 1].user_bouquet)
+		return fail(placeNotKept().error());
+	return ok(ownPlaceIn(all, id));
+}
+
 BouquetsHeld::BouquetsHeld(bool take)
 	: taken_(take)
 {

@@ -600,9 +600,17 @@ struct FakeChannelSource : public coreapi::ChannelSource
 		return made();
 	}
 
+	/* The user's own bouquets in the order the last save would have written them, which is
+	   the order the box puts them in, first, when it reads its lists again. */
+	std::vector<std::string> saved_own;
+
 	coreapi::Status saveBouquets()
 	{
 		saves++;
+		saved_own.clear();
+		for (size_t i = 0; i < bouquets.size(); i++)
+			if (bouquets[i].user_bouquet)
+				saved_own.push_back(bouquets[i].name);
 		return save_status;
 	}
 
