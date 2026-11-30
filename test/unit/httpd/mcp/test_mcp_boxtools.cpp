@@ -1011,6 +1011,45 @@ TEST_CASE("play_recording hands one finished recording to the player and delete_
 	REQUIRE(outcome(tools.call(at(AuthLevel::Write), "delete_recording", by_id)) == "refused no-such-recording");
 }
 
+TEST_CASE("lock_bouquet announces the answer that says the box asks for no PIN, and gives it", "[mcp-boxtools]")
+{
+	InstalledDependencies deps;
+	ParentalSettings parental;
+	parental.settings.ints["parentallock_prompt"] = 0;
+	twoBouquets(deps.channels);
+	mcpfake::BoxWired box(AuthLevel::System, mcp::kAllGroups);
+
+	const ::Json::Value offered = mcpfake::listedTools();
+	const ::Json::Value lock = mcpfake::listedTool(offered, "lock_bouquet");
+	const ::Json::Value &shape = lock["outputSchema"];
+	REQUIRE(shape["properties"]["status"]["type"].asString() == "string");
+	REQUIRE(shape["properties"]["asks_pin"]["type"].asString() == "boolean");
+	REQUIRE(shape["properties"]["why"]["type"].asString() == "string");
+	REQUIRE(shape["required"].size() == 1u);
+	REQUIRE(shape["required"][0].asString() == "status");
+	REQUIRE_FALSE(shape["additionalProperties"].asBool());
+	// The other bouquet tools without a body keep the bare done.
+	const ::Json::Value hide = mcpfake::listedTool(offered, "hide_bouquet");
+	REQUIRE_FALSE(hide["outputSchema"]["properties"].isMember("asks_pin"));
+
+	// What tools/call hands the client fits what tools/list announced.
+	const ::Json::Value called = mcpfake::calledTool("lock_bouquet", "{\"bouquet\":\"Erstes\",\"on\":true}");
+	INFO(called.toStyledString());
+	REQUIRE_FALSE(called["result"]["isError"].asBool());
+	const ::Json::Value &said = called["result"]["structuredContent"];
+	const std::vector<std::string> members = said.getMemberNames();
+	for (size_t i = 0; i < members.size(); ++i)
+	{
+		INFO(members[i]);
+		REQUIRE(shape["properties"].isMember(members[i]));
+	}
+	REQUIRE(said["status"].asString() == "done");
+	REQUIRE(said["asks_pin"].isBool());
+	REQUIRE_FALSE(said["asks_pin"].asBool());
+	REQUIRE(said.isMember("why"));
+	REQUIRE(deps.channels.bouquets[0].locked);
+}
+
 TEST_CASE("the bouquet tools make, fill, rename, move, hide, lock and delete one bouquet and leave the others", "[mcp-boxtools]")
 {
 	InstalledDependencies deps;

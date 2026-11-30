@@ -1804,6 +1804,17 @@ const Endpoint kChannelEndpoints[] = {
 	  Answers204, HTTPD_REFUSALS(kFillBouquetRefusals) },
 };
 
+/* What lock_bouquet answers: done, and where the box asks for no PIN at all, that and why,
+   so the lock is not reported as one that protects anything. */
+const FieldDesc kLockAnswerFields[] = {
+	HTTPD_MEMBER("status", FieldType::String, "done, always: the bouquet's lock flag is set"),
+	HTTPD_MEMBER_OPTIONAL("asks_pin", FieldType::Bool,
+		"false where the box's parental PIN prompt is set to never, so the lock changes nothing until "
+		"the user turns the prompt on; absent where the box may ask"),
+	HTTPD_MEMBER_OPTIONAL("why", FieldType::String, "why asks_pin is false, in a sentence for the user"),
+};
+const Schema kLockAnswerSchema = { "lock-answer", HTTPD_FIELDS(kLockAnswerFields) };
+
 const ToolFlag kChannelTools[] = {
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/channels/current", "current_channel",
 		"The channel the box is playing live, with its audio and video streams. Refused with no-running-channel in standby "
@@ -1833,12 +1844,13 @@ const ToolFlag kChannelTools[] = {
 		"passes."),
 	HTTPD_TOOL_AS(Method::Put, "/api/v1/bouquets/{bouquet}/hidden", "hide_bouquet",
 		"Hides one bouquet from the channel lists on the television (on true) or shows it again (on false)."),
-	HTTPD_TOOL_DEFAULTS(Method::Put, "/api/v1/bouquets/{bouquet}/locked", "lock_bouquet",
+	HTTPD_TOOL_ANSWERING(Method::Put, "/api/v1/bouquets/{bouquet}/locked", "lock_bouquet",
 		"Locks one bouquet behind the parental PIN, so the box asks for it before the bouquet opens. This "
 		"tool only locks: on false is refused with unlock-not-offered, as lifting a lock stays with the user. "
 		"A box that locks every bouquet by default refuses with parental-default-locked: there a lock flag "
-		"lifts the PIN.",
-		NULL, "on: `true` locks the bouquet; this tool never lifts a lock"),
+		"lifts the PIN. Where the box asks for no PIN at all, the answer says so with asks_pin false "
+		"and why: pass that on rather than calling the bouquet protected.",
+		NULL, "on: `true` locks the bouquet; this tool never lifts a lock", &kLockAnswerSchema),
 	HTTPD_TOOL_AS(Method::Put, "/api/v1/bouquets/{bouquet}/channels", "set_bouquet_channels",
 		"Replaces the television or radio channels of one bouquet: channels is a JSON array of hexadecimal "
 		"channel ids from list_channels in the order wanted; [] empties it. mode says which of the two lists. "

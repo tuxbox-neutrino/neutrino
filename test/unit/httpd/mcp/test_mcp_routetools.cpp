@@ -830,6 +830,59 @@ TEST_CASE("parental settings that cannot be read keep tools off locks and a bouq
 	}
 }
 
+TEST_CASE("a lock the box never asks for says so, and nothing else does", "[mcp-routetools]")
+{
+	InstalledDependencies deps;
+	ParentalSettings parental;
+	freeAndKids(deps.channels);
+	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kLockMarks,
+	                            sizeof(kLockMarks) / sizeof(kLockMarks[0]) };
+	const RouteTable *const tables[] = { &marked };
+	mcp::RouteTools tools(tables, 1, kNoComposed);
+	const std::string lock_frei = "{\"bouquet\":\"Frei\",\"on\":true}";
+
+	parental.settings.ints["parentallock_prompt"] = 0;
+	const coreapi::Result<std::string> never = tools.call(callerAt(AuthLevel::Write), "lock_it", lock_frei);
+	INFO((never.ok() ? never.value() : never.error().message));
+	REQUIRE(never.ok());
+	::Json::Value said;
+	::Json::Reader reader;
+	REQUIRE(reader.parse(never.value(), said));
+	REQUIRE(said["status"].asString() == "done");
+	REQUIRE(said["asks_pin"].isBool());
+	REQUIRE_FALSE(said["asks_pin"].asBool());
+	REQUIRE(said["why"].asString().find("never") != std::string::npos);
+	REQUIRE(said.size() == 3u);
+	REQUIRE(deps.channels.bouquets[0].locked);
+
+	// A prompt that asks, one about to change, or one that cannot be read: the bare done.
+	struct Case { long waiting; long running; bool unreadable; };
+	static const Case cases[] = { { 2, 2, false }, { 3, 3, false }, { 0, 2, false }, { 2, 0, false }, { 0, 0, true } };
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+	{
+		INFO(i);
+		deps.channels.bouquets[0].locked = false;
+		parental.settings.ints["parentallock_prompt"] = cases[i].waiting;
+		parental.settings.applied_ints["parentallock_prompt"] = cases[i].running;
+		parental.settings.fail_keys.clear();
+		if (cases[i].unreadable)
+			parental.settings.fail_keys.insert("parentallock_prompt");
+		const coreapi::Result<std::string> asked = tools.call(callerAt(AuthLevel::Write), "lock_it", lock_frei);
+		REQUIRE(asked.ok());
+		REQUIRE(asked.value() == "{\"status\":\"done\"}");
+		REQUIRE(deps.channels.bouquets[0].locked);
+	}
+
+	// A lock the route refused is the refusal, with no word about the prompt.
+	parental.settings.fail_keys.clear();
+	parental.settings.ints["parentallock_prompt"] = 0;
+	parental.settings.applied_ints.clear();
+	const coreapi::Result<std::string> nobody =
+		tools.call(callerAt(AuthLevel::Write), "lock_it", "{\"bouquet\":\"Niemand\",\"on\":true}");
+	REQUIRE_FALSE(nobody.ok());
+	REQUIRE(nobody.error().code == coreapi::ErrorCode::NoSuchBouquet);
+}
+
 TEST_CASE("a tool locks a bouquet but never lifts a lock", "[mcp-routetools]")
 {
 	InstalledDependencies deps;

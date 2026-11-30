@@ -229,6 +229,11 @@ Result<void> bouquetUnlocked(const std::string &name);
    setting-unreadable for a value that is missing, not 0 or 1, or cannot be read. */
 Result<void> bouquetsStartUnlocked();
 
+/* True only where the box asks for no parental PIN at all: its prompt is set to never both as
+   the program runs and as a write still waiting for its loop leaves it. False for any other
+   value and for one that cannot be read. */
+bool pinPromptNever();
+
 /* Conflict with channel-would-be-removed, naming them, where deleting the bouquet would
    take channels off the box: those the box knows only from bouquet files that no other
    user bouquet names. A name nothing or more than one bouquet carries passes, the delete

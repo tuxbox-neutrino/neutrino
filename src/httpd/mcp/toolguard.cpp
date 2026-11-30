@@ -224,6 +224,29 @@ bool flagIsSane(const RouteTable &t, const ToolFlag &f, std::string *why)
 	}
 	if (ep->schema != NULL && (ep->answers & (Answers202 | Answers204)) != 0)
 		return say(why, at + " answers with no document where it describes one");
+	/* An answer of the tool's own is for a route that sends no document: the tool's done with
+	   members only the tool adds, so status is all it may require. */
+	if (f.answer != NULL)
+	{
+		const char *wrong = NULL;
+		if (f.image)
+			return say(why, at + " answers a picture and names an answer of its own");
+		if (ep->schema != NULL)
+			return say(why, at + " names an answer of its own for a route that describes one");
+		if (!schemaIsSane(*f.answer, &wrong))
+			return say(why, at + " declares an answer of its own that is wrong: " + wrong);
+		bool status = false;
+		for (size_t i = 0; i < f.answer->count; ++i)
+		{
+			const FieldDesc &m = f.answer->fields[i];
+			if (std::strcmp(m.name, "status") == 0)
+				status = !m.optional && m.type == FieldType::String;
+			else if (!m.optional)
+				return say(why, at + " declares an answer of its own that requires " + m.name);
+		}
+		if (!status)
+			return say(why, at + " declares an answer of its own without status as required text");
+	}
 
 	if (!isToolName(toolName(*ep, f)))
 		return say(why, at + " is not a tool name: " + toolName(*ep, f));

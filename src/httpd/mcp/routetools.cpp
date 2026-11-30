@@ -386,12 +386,35 @@ struct BouquetRule
 	Method      method;
 	const char *path;
 	coreapi::Result<void> (*check)(const std::vector<JsonMember> &args);
+	// Applied to the route's answer once it succeeded; NULL hands that on as it is.
+	coreapi::Result<JsonText> (*after)(const JsonText &answer);
 };
 
+/* With the PIN prompt set to never the box asks for no PIN at all, so a lock it took changes
+   nothing yet and the answer says that rather than a bare done. Any other prompt, and one
+   that cannot be read, leaves the route's answer as it is: the flag is set either way. */
+coreapi::Result<JsonText> lockNotice(const JsonText &answer)
+{
+	if (!coreapi::channels::pinPromptNever())
+		return coreapi::ok(answer);
+	std::string out;
+	Json j(out, 256);
+	j.beginObject();
+	j.key("status");
+	j.value("done");
+	j.key("asks_pin");
+	j.value(false);
+	j.key("why");
+	j.value("The box's parental PIN prompt is set to never, so it asks for no PIN at all; the lock "
+	        "takes effect once the user turns the prompt on in the box's parental settings.");
+	j.endObject();
+	return coreapi::ok(out);
+}
+
 const BouquetRule kBouquetRules[] = {
-	{ Put,    "/api/v1/bouquets/{bouquet}/locked",   &locksOnly },
-	{ Put,    "/api/v1/bouquets/{bouquet}/channels", &unlocked },
-	{ Delete, "/api/v1/bouquets/{bouquet}",          &unlockedAndKept },
+	{ Put,    "/api/v1/bouquets/{bouquet}/locked",   &locksOnly,       &lockNotice },
+	{ Put,    "/api/v1/bouquets/{bouquet}/channels", &unlocked,        NULL },
+	{ Delete, "/api/v1/bouquets/{bouquet}",          &unlockedAndKept, NULL },
 };
 
 const BouquetRule *bouquetRuleFor(const Endpoint &ep)
@@ -587,7 +610,7 @@ coreapi::Result<JsonText> RouteTools::call(const Caller &c, const std::string &n
 	                        std::string(), NULL, c.user);
 	const coreapi::Result<JsonText> got = resultFrom(r, *e->route, e->flag != NULL && e->flag->image);
 	if (got.ok())
-		return got;
+		return (rule != NULL && rule->after != NULL) ? rule->after(got.value()) : got;
 	return coreapi::fail(withoutWithheldAdvice(*e->route, got.error()));
 }
 

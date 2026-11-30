@@ -207,6 +207,45 @@ const ToolFlag kHollowTool[] = { HTTPD_TOOL(Method::Get, "/api/v1/g/hollow") };
 const RouteTable kBlind = { HTTPD_TABLE_WITH_TOOLS("g", kBlindRoutes, kBlindTool) };
 const RouteTable kHollowAnswer = { HTTPD_TABLE_WITH_TOOLS("g", kBlindRoutes, kHollowTool) };
 
+// Answers of a tool's own for a route that sends no document, and one that does.
+const FieldDesc kOwnDoneFields[] = {
+	HTTPD_MEMBER("status", FieldType::String, "done"),
+	HTTPD_MEMBER_OPTIONAL("note", FieldType::String, "what the tool adds"),
+};
+const Schema kOwnDone = { "own-done", HTTPD_FIELDS(kOwnDoneFields) };
+const FieldDesc kOwnDemandingFields[] = {
+	HTTPD_MEMBER("status", FieldType::String, "done"),
+	HTTPD_MEMBER("note", FieldType::String, "what the tool adds"),
+};
+const Schema kOwnDemanding = { "own-demanding", HTTPD_FIELDS(kOwnDemandingFields) };
+const FieldDesc kOwnStatuslessFields[] = {
+	HTTPD_MEMBER_OPTIONAL("note", FieldType::String, "what the tool adds"),
+};
+const Schema kOwnStatusless = { "own-statusless", HTTPD_FIELDS(kOwnStatuslessFields) };
+const FieldDesc kOwnNumberStatusFields[] = {
+	HTTPD_MEMBER("status", FieldType::Int, "done, as a number"),
+};
+const Schema kOwnNumberStatus = { "own-number-status", HTTPD_FIELDS(kOwnNumberStatusFields) };
+const Endpoint kOwnAnswerRoutes[] = {
+	{ Method::Put, "/api/v1/g/flag", AuthLevel::Write, "sets a flag", NULL, NULL, 0, NULL, &nothing, false, Answers204, HTTPD_NO_REFUSALS },
+	{ Method::Get, "/api/v1/g/echo", AuthLevel::Read, "reads", NULL, NULL, 0, &kEcho, &nothing, false, Answers200, HTTPD_NO_REFUSALS },
+};
+const ToolFlag kOwnDoneTool[] = { HTTPD_TOOL_ANSWERING(Method::Put, "/api/v1/g/flag", "flag_it", "Sets a flag.", NULL, NULL, &kOwnDone) };
+const ToolFlag kOwnDemandingTool[] = { HTTPD_TOOL_ANSWERING(Method::Put, "/api/v1/g/flag", "flag_it", "Sets a flag.", NULL, NULL, &kOwnDemanding) };
+const ToolFlag kOwnStatuslessTool[] = { HTTPD_TOOL_ANSWERING(Method::Put, "/api/v1/g/flag", "flag_it", "Sets a flag.", NULL, NULL, &kOwnStatusless) };
+const ToolFlag kOwnOverDocTool[] = { HTTPD_TOOL_ANSWERING(Method::Get, "/api/v1/g/echo", "echo_it", "Reads.", NULL, NULL, &kOwnDone) };
+const RouteTable kOwnAnswer = { HTTPD_TABLE_WITH_TOOLS("g", kOwnAnswerRoutes, kOwnDoneTool) };
+const RouteTable kOwnDemandingAnswer = { HTTPD_TABLE_WITH_TOOLS("g", kOwnAnswerRoutes, kOwnDemandingTool) };
+const RouteTable kOwnStatuslessAnswer = { HTTPD_TABLE_WITH_TOOLS("g", kOwnAnswerRoutes, kOwnStatuslessTool) };
+const RouteTable kOwnAnswerOverDoc = { HTTPD_TABLE_WITH_TOOLS("g", kOwnAnswerRoutes, kOwnOverDocTool) };
+const ToolFlag kOwnNumberStatusTool[] = { HTTPD_TOOL_ANSWERING(Method::Put, "/api/v1/g/flag", "flag_it", "Sets a flag.", NULL, NULL, &kOwnNumberStatus) };
+const RouteTable kOwnNumberStatusAnswer = { HTTPD_TABLE_WITH_TOOLS("g", kOwnAnswerRoutes, kOwnNumberStatusTool) };
+const Endpoint kOwnPictureRoutes[] = {
+	{ Method::Get, "/api/v1/g/picture", AuthLevel::Read, "a picture", NULL, NULL, 0, NULL, &nothing, false, Answers200, HTTPD_NO_REFUSALS },
+};
+const ToolFlag kOwnPictureTool[] = { { Method::Get, "/api/v1/g/picture", "picture_it", "A picture.", true, NULL, NULL, &kOwnDone } };
+const RouteTable kOwnPictureAnswer = { HTTPD_TABLE_WITH_TOOLS("g", kOwnPictureRoutes, kOwnPictureTool) };
+
 const Endpoint kEmptyRoutes[] = {
 	{ Method::Post, "/api/v1/g/accept", AuthLevel::Write, "accepts", NULL, NULL, 0, &kEcho, &nothing, false, Answers200 | Answers202, HTTPD_NO_REFUSALS },
 	{ Method::Delete, "/api/v1/g/drop", AuthLevel::Write, "drops", NULL, NULL, 0, &kEcho, &nothing, false, Answers204, HTTPD_NO_REFUSALS },
@@ -342,6 +381,19 @@ TEST_CASE("a flag set that keeps every rule passes with standby included", "[mcp
 	INFO(why);
 	REQUIRE(passed);
 	REQUIRE(why.empty());
+}
+
+TEST_CASE("an answer of a tool's own stays with routes that send none and requires status alone", "[mcp-guard]")
+{
+	std::string fine;
+	const bool own_answer_passes = sane(kOwnAnswer, fine);
+	INFO(fine);
+	REQUIRE(own_answer_passes);
+	REFUSED_WITH(kOwnDemandingAnswer, "requires note");
+	REFUSED_WITH(kOwnStatuslessAnswer, "without status as required text");
+	REFUSED_WITH(kOwnAnswerOverDoc, "for a route that describes one");
+	REFUSED_WITH(kOwnNumberStatusAnswer, "without status as required text");
+	REFUSED_WITH(kOwnPictureAnswer, "answers a picture and names an answer of its own");
 }
 
 TEST_CASE("each rule refuses the flag set that breaks it", "[mcp-guard]")

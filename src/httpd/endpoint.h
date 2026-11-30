@@ -645,13 +645,19 @@ struct ToolFlag
 	   Every name defaults adds has one: the route's text states the route's own default
 	   for it and not the one this tool sends. NULL for none. */
 	const char *argument_docs;
+	/* The tool's answer where it says more than a route without a body: what the tool
+	   adds to the route's done, all of it optional beside status. NULL for the route's
+	   own answer. */
+	const Schema *answer;
 };
 
-#define HTTPD_TOOL(method, path) { (method), (path), NULL, NULL, false, NULL, NULL }
-#define HTTPD_TOOL_AS(method, path, name, description) { (method), (path), (name), (description), false, NULL, NULL }
-#define HTTPD_TOOL_IMAGE(method, path, name, description) { (method), (path), (name), (description), true, NULL, NULL }
+#define HTTPD_TOOL(method, path) { (method), (path), NULL, NULL, false, NULL, NULL, NULL }
+#define HTTPD_TOOL_AS(method, path, name, description) { (method), (path), (name), (description), false, NULL, NULL, NULL }
+#define HTTPD_TOOL_IMAGE(method, path, name, description) { (method), (path), (name), (description), true, NULL, NULL, NULL }
 #define HTTPD_TOOL_DEFAULTS(method, path, name, description, defaults, argument_docs) \
-	{ (method), (path), (name), (description), false, (defaults), (argument_docs) }
+	{ (method), (path), (name), (description), false, (defaults), (argument_docs), NULL }
+#define HTTPD_TOOL_ANSWERING(method, path, name, description, defaults, argument_docs, answer) \
+	{ (method), (path), (name), (description), false, (defaults), (argument_docs), (answer) }
 
 /* Ends the description of every tool whose answer carries titles or texts of the programme
    guide, and is part of the instructions the endpoint hands a client. Those texts are written

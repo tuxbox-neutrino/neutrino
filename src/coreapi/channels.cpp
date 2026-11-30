@@ -1019,6 +1019,16 @@ Result<void> bouquetsStartUnlocked()
 	return ok();
 }
 
+bool pinPromptNever()
+{
+	const char *const key = "parentallock_prompt";
+	const SettingsSource &src = settingsSource();
+	long waiting = -1;
+	long running = -1;
+	return src.readInt(key, waiting) == Status::Ok && src.readAppliedInt(key, running) == Status::Ok
+	       && waiting == 0 && running == 0;
+}
+
 Result<void> deleteKeepsChannels(const std::string &name)
 {
 	OpenThreads::ScopedLock<OpenThreads::ReentrantMutex> changing(bouquetsLock());
