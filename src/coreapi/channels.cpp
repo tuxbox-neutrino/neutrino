@@ -1155,8 +1155,10 @@ Result<void> bouquetsStartUnlocked()
 			    "the parental lock settings could not be read");
 	if (waiting != 0 || running != 0)
 		return fail(Status::Denied, ErrorCode::ParentalDefaultLocked,
-			    "this box locks every bouquet by default, and there a bouquet's lock flag takes "
-			    "the PIN away; locks and the channels of bouquets stay with the user at the box");
+			    "this box locks every bouquet by default, or is about to, and there a bouquet's "
+			    "lock flag takes the pre-lock off its channels; locks, the channels of bouquets and "
+			    "deleting bouquets stay with the user, at the box or in the Web-UI's bouquet "
+			    "editor");
 	return ok();
 }
 

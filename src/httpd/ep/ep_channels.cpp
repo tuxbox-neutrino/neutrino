@@ -238,7 +238,7 @@ const Schema kAudioTrackSchema = { "audio-track", HTTPD_FIELDS(kAudioTrackFields
 	HTTPD_MEMBER("scrambled", FieldType::Bool, \
 		"whether the channel is marked as scrambled, so the box needs a descrambler or softcam to show it"), \
 	HTTPD_MEMBER("locked", FieldType::Bool, \
-		"whether a parental lock flag concerns the channel, its own or that of a flagged bouquet holding it; the box asks for the PIN where this differs from its setting that locks every bouquet by default, with its PIN prompt on, and an age rating or a recent PIN entry changes that too"), \
+		"whether a parental lock flag concerns the channel, its own or that of a flagged bouquet holding it; either counts in every list the channel is picked from, and `holds` on the bouquet list returns the bouquets holding it, each with its own `locked`. The box asks for the PIN where this differs from its setting that locks every bouquet by default, with its PIN prompt on, and an age rating or a recent PIN entry changes that too"), \
 	HTTPD_MEMBER_OF_SET("video_codec_hint", kVideoCodecValues, \
 		"what the picture is most likely coded in, known before the channel is played: as read off the channel where the box has done so, else as its DVB service type names it; a hint, which `video` of the routes answering one channel settles once `streams_known` is true", \
 		kVideoCodecDocs), \
@@ -297,7 +297,7 @@ const FieldDesc kBouquetFields[] = {
 	HTTPD_MEMBER("hidden", FieldType::Bool,
 		"whether the box leaves the bouquet out of the channel lists it shows on screen"),
 	HTTPD_MEMBER("locked", FieldType::Bool,
-		"the bouquet's parental lock flag: as a rule it makes the box ask for the PIN before the bouquet opens, but where the box locks every bouquet by default the flag lifts that instead, and with the PIN prompt off the box asks for none"),
+		"the bouquet's parental lock flag, counted on each of its channels in every list: as a rule it pre-locks them, so with the PIN prompt on the box asks for the PIN when one of them is switched to, while the bouquet itself opens without one; where the box locks every bouquet by default it takes the pre-lock off them instead; where the prompt follows the broadcast age rating, a programme's rating decides when it has one, the pre-lock otherwise"),
 	HTTPD_MEMBER("user_bouquet", FieldType::Bool,
 		"whether somebody made it here rather than the provider sending it"),
 	HTTPD_MEMBER("editable", FieldType::Bool,
@@ -1735,7 +1735,7 @@ const Endpoint kChannelEndpoints[] = {
 	  Answers204, HTTPD_REFUSALS(kHideBouquetRefusals) },
 	{ Method::Put, "/api/v1/bouquets/{bouquet}/locked", AuthLevel::Write,
 	  "sets or clears the bouquet's parental lock flag",
-	  "Sets or clears the bouquet's parental lock flag. As a rule a set flag makes the box ask for its parental PIN before the bouquet opens; where the box locks every bouquet by default, a set flag lifts that instead. The lock applies on the box's own screen and only with its PIN prompt on; this API does not ask for the PIN.\n\n"
+	  "Sets or clears the bouquet's parental lock flag. The flag counts on each of the bouquet's channels, in every list they are picked from and for as long as any flagged bouquet holds them. Where bouquets are unlocked by default, it pre-locks those channels: with the PIN prompt on, the box asks for its parental PIN when one of them is switched to, not when the bouquet is opened, and after the PIN that channel, or the whole bouquet when switched within it, stays open for the zap time set on the box; a channel's time starts again when the box switches away from it. Where the box locks every bouquet by default, the flag takes the pre-lock off those channels instead. Where the prompt follows the broadcast age rating, a programme's rating decides when it has one, and a PIN given for it holds for that programme; without a rating the pre-lock asks as above. The lock applies on the box's own screen and only with its PIN prompt on; this API does not ask for the PIN.\n\n"
 	  "**Side effects:** the bouquet files are written, and every client sees a `bouquets-changed` event on `GET /api/v1/events`.\n\n"
 	  "**Refusals:**\n"
 	  "- `404 no-such-bouquet`: no bouquet has that name.\n"
@@ -1842,11 +1842,16 @@ const ToolFlag kChannelTools[] = {
 	HTTPD_TOOL_AS(Method::Put, "/api/v1/bouquets/{bouquet}/hidden", "hide_bouquet",
 		"Hides one bouquet from the channel lists on the television (on true) or shows it again (on false)."),
 	HTTPD_TOOL_ANSWERING(Method::Put, "/api/v1/bouquets/{bouquet}/locked", "lock_bouquet",
-		"Locks one bouquet behind the parental PIN, so the box asks for it before the bouquet opens. This "
-		"tool only locks: on false is refused with unlock-not-offered, as lifting a lock stays with the user. "
-		"A box that locks every bouquet by default refuses with parental-default-locked: there a lock flag "
-		"lifts the PIN. Where the box asks for no PIN at all, the answer says so with asks_pin false "
-		"and why: pass that on rather than calling the bouquet protected.",
+		"Locks one bouquet behind the parental PIN: its channels become pre-locked in every list they are "
+		"picked from, not only in this bouquet. A pre-locked channel asks for the PIN when it is switched to, "
+		"while the bouquet itself opens without it; after the PIN, that channel, or the whole bouquet when "
+		"switched within it, stays open for the zap time set on the box, a channel's time starting again when "
+		"the box switches away from it. Where the prompt follows the broadcast age rating, a programme's "
+		"rating decides when it has one, its PIN holding for that programme, and the pre-lock otherwise. A "
+		"box that locks every bouquet by default refuses with parental-default-locked, on false included: "
+		"there a lock flag takes the pre-lock off. Elsewhere this tool only locks: on false is refused with "
+		"unlock-not-offered, as lifting a lock stays with the user. Where the box asks for no PIN at all, the "
+		"answer says so with asks_pin false and why: pass that on rather than calling the bouquet protected.",
 		NULL, "on: `true` locks the bouquet; this tool never lifts a lock", &kLockAnswerSchema),
 	HTTPD_TOOL_AS(Method::Put, "/api/v1/bouquets/{bouquet}/channels", "set_bouquet_channels",
 		"Replaces the television or radio channels of one bouquet: channels is a JSON array of hexadecimal "
