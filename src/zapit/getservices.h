@@ -145,6 +145,8 @@ class CServiceManager
 		   bouquet manager zeroes the numbers and hands them out again under
 		   one hold, so that no reader finds them half handed out. */
 		void ResetChannelNumbersLocked(bool bouquets = true, bool numbers = false);
+		// Every channel's count of locked bouquets back to nought; the caller holds the channel lock.
+		void ResetLockCountsLocked();
 		void RemoveChannel(const t_channel_id channel_id);
 		void RemovePosition(t_satellite_position satellitePosition);
 		void RemoveAllChannels();

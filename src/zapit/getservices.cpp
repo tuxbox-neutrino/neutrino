@@ -152,6 +152,12 @@ void CServiceManager::ResetChannelNumbers(bool bouquets, bool numbers)
 	ResetChannelNumbersLocked(bouquets, numbers);
 }
 
+void CServiceManager::ResetLockCountsLocked()
+{
+	for (channel_map_iterator_t it = allchans.begin(); it != allchans.end(); ++it)
+		it->second.bLockCount = 0;
+}
+
 void CServiceManager::ResetChannelNumbersLocked(bool bouquets, bool numbers)
 {
 	for (channel_map_iterator_t it = allchans.begin(); it != allchans.end(); ++it) {

@@ -477,6 +477,9 @@ void CBouquetManager::saveBouquets(const CZapitClient::bouquetMode bouquetMode, 
 				g_bouquetManager->clearAll(false);
 			else
 				g_bouquetManager->deletePosition(satellitePosition);
+			/* Neither gives the counts of the bouquets it drops back, and a scan that ends
+			   early never reaches the reload that would. A scan keeps the channel objects. */
+			g_bouquetManager->recountLocks();
 		}
 	}
 	if (bouquetMode == CZapitClient::BM_DONTTOUCHBOUQUETS)
@@ -721,6 +724,10 @@ void CBouquetManager::loadBouquets(bool ignoreBouquetFile)
 	loadWebradio();
 	parseBouquetsXml(UBOUQUETS_XML, true);
 	renumServices();
+	/* The emptying at the start gave no count back while the channels stayed, so every
+	   locked bouquet read in counted itself in a second time. */
+	if (this == g_bouquetManager)
+		recountLocks();
 	CServiceManager::getInstance()->SetCIFilter();
 	if(!EpgIDMapping.empty()){
 		EpgIDMapping.clear();
@@ -1099,6 +1106,27 @@ void CBouquetManager::clearAll(bool user)
 	if (!user)
 		Bouquets = tmplist;
 	remainChannels = NULL;
+}
+
+void CBouquetManager::recountLocks()
+{
+	CServiceManager::ChannelGuard guard;
+	CServiceManager::getInstance()->ResetLockCountsLocked();
+	// Also the channels a bouquet holds beside the map, which the reset above does not reach.
+	for (unsigned int i = 0; i < Bouquets.size(); i++) {
+		ZapitChannelList *const lists[] = { &Bouquets[i]->tvChannels, &Bouquets[i]->radioChannels };
+		for (unsigned int l = 0; l < 2; l++)
+			for (unsigned int n = 0; n < lists[l]->size(); n++)
+				(*lists[l])[n]->bLockCount = 0;
+	}
+	for (unsigned int i = 0; i < Bouquets.size(); i++) {
+		if (!Bouquets[i]->bLocked)
+			continue;
+		ZapitChannelList *const lists[] = { &Bouquets[i]->tvChannels, &Bouquets[i]->radioChannels };
+		for (unsigned int l = 0; l < 2; l++)
+			for (unsigned int n = 0; n < lists[l]->size(); n++)
+				(*lists[l])[n]->bLockCount++;
+	}
 }
 
 void CBouquetManager::deletePosition(t_satellite_position satellitePosition)

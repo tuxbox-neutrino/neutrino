@@ -245,6 +245,11 @@ class CBouquetManager : public OpenThreads::Thread
 		   caller holds the channel lock, so this does not take it. */
 		void forgetChannelsLocked();
 		void deletePosition(t_satellite_position satellitePosition);
+		/* Each channel's count of the locked bouquets holding it, counted again from the bouquets
+		   as they stand. For the manager the box runs on, after a way that drops bouquets
+		   without giving their counts back, and only while every channel its bouquets hold is
+		   alive. Takes the channel lock. */
+		void recountLocks();
 
 		void sortBouquets(void);
 		void setBouquetLock(const unsigned int id, bool state);
