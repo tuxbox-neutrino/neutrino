@@ -101,8 +101,9 @@ static int connect_with_timeout(const std::string &hostname, int port)
 }
 
 // The request says Connection: Close, so the answer is complete when the
-// server closes; an answer cut short by a timeout or shorter than its
-// Content-Length is an error, not something to parse.
+// server closes, or once its body has the Content-Length the head names;
+// an answer cut short by a timeout or shorter than its Content-Length is
+// an error, not something to parse.
 static void check_complete(std::string &reply)
 {
 	std::string::size_type end = reply.find("\r\n\r\n");
@@ -118,6 +119,23 @@ static void check_complete(std::string &reply)
 	if (reply.size() - body < length)
 		throw std::runtime_error(std::string("reply incomplete"));
 	reply.erase(body + length);
+}
+
+// An answer whose head names a Content-Length is whole once its body has
+// that many bytes: a server that keeps the connection open after it, the
+// request's Connection: Close notwithstanding, is not waited for.
+static bool body_complete(const std::string &reply)
+{
+	std::string::size_type end = reply.find("\r\n\r\n");
+	if (end == std::string::npos)
+		return false;
+	std::string head = reply.substr(0, end);
+	std::transform(head.begin(), head.end(), head.begin(), ::tolower);
+	std::string::size_type pos = head.find("\ncontent-length:");
+	if (pos == std::string::npos)
+		return false;
+	unsigned long length = strtoul(head.c_str() + pos + 16, NULL, 10);
+	return reply.size() - (end + 4) >= length;
 }
 
 struct ToLower
@@ -539,6 +557,8 @@ std::string CUPnPDevice::HTTP(std::string url, std::string post, std::string act
 		if (received == 0)
 			break;
 		reply.append(buf, received);
+		if (body_complete(reply))
+			break;
 	}
 	close(t_socket);
 	check_complete(reply);

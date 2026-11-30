@@ -81,6 +81,7 @@ int closed_port()
      /cut.xml    a Content-Length of 4000 and then 100 bytes and the end
      /slow.xml   the head, five seconds of silence, then the body
      /stall.xml  the head and then nothing until the server is stopped
+     /open.xml   as desc.xml, but the connection stays open after it
      /ctl        a Browse answer
    Nothing in the threads asserts: an assertion throws, and nothing up there
    would catch it. */
@@ -214,7 +215,13 @@ class MediaServer
 				pause(5000);
 				put(conn, body);
 			}
-			else if (path == "/stall.xml")
+			else if (path == "/open.xml")
+		{
+			std::string body = description("Box" + path);
+			put(conn, head(body.size()) + body);
+			pause(60000);
+		}
+		else if (path == "/stall.xml")
 			{
 				put(conn, head(500));
 				pause(60000);
@@ -377,6 +384,18 @@ TEST_CASE("an answer that stops coming is a timeout, not a short answer", "[upnp
 	long long took = now_ms() - start;
 	CHECK(took >= 9000);
 	CHECK(took < 13000);
+}
+
+/* Some servers keep the connection open after their answer, the request's
+   Connection: Close notwithstanding: the answer is whole once its body has
+   the length the head names. */
+TEST_CASE("an answer that has its Content-Length is read without waiting for the close", "[upnp]")
+{
+	MediaServer server;
+	long long start = now_ms();
+	CUPnPDevice device(server.url("/open.xml"));
+	CHECK(device.friendlyname == "Box/open.xml");
+	CHECK(now_ms() - start < 2000);
 }
 
 TEST_CASE("a refused connection fails at once", "[upnp]")
