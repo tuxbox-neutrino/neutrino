@@ -920,6 +920,37 @@ TEST_CASE("a channel answer leaves pin_on_switch out where the settings cannot b
 	CHECK_FALSE(one.isMember("pin_on_switch"));
 }
 
+TEST_CASE("a bouquet answer says where the bouquet comes from", "[endpoints]")
+{
+	ShippedRoutes shipped;
+	FakeChannelSource src;
+	fillChannels(src);
+	REQUIRE(src.bouquets.size() == 3);
+	src.bouquets[0].origin = coreapi::BouquetOrigin::User;
+	src.bouquets[1].origin = coreapi::BouquetOrigin::Webtv;
+	src.bouquets[2].origin = coreapi::BouquetOrigin::Other;
+	coreapi::BouquetInfo more;
+	more.id = 11;
+	more.name = "a provider's";
+	src.bouquets.push_back(more);
+	more.id = 12;
+	more.name = "web radio";
+	more.origin = coreapi::BouquetOrigin::Webradio;
+	src.bouquets.push_back(more);
+	InstalledChannelSource installed(&src);
+
+	const ::Json::Value items = parsed(get("/api/v1/bouquets").body)["items"];
+	REQUIRE(items.size() == 5);
+	std::map<std::string, std::string> origin;
+	for (::Json::ArrayIndex i = 0; i < items.size(); ++i)
+		origin[items[i]["name"].asString()] = items[i]["origin"].asString();
+	CHECK(origin["favourites"] == "user");
+	CHECK(origin["news"] == "webtv");
+	CHECK(origin["empty"] == "other");
+	CHECK(origin["a provider's"] == "provider");
+	CHECK(origin["web radio"] == "webradio");
+}
+
 TEST_CASE("asking for the current channel with none running is not a crash", "[endpoints]")
 {
 	// The old server dereferenced a null pointer here.

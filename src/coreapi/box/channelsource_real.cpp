@@ -221,6 +221,7 @@ class RealChannelSource : public ChannelSource
 				bi.hidden       = b->bHidden;
 				bi.locked       = b->bLocked;
 				bi.user_bouquet = b->bUser;
+				bi.origin       = bouquetOrigin(b->bUser, b->bOther, b->bWebtv, b->bWebradio);
 				// as the channel list on screen offers editing
 				bi.editable     = !b->bOther && !b->bWebtv && !b->bWebradio;
 				bi.tv_count     = (uint32_t) b->tvChannels.size();

@@ -1006,3 +1006,29 @@ TEST_CASE("pin_on_switch is left out while the settings change under the reading
 	}
 }
 
+TEST_CASE("a bouquet's origin follows the box's flags in a fixed order", "[channels]")
+{
+	struct Row
+	{
+		bool user, other, webtv, webradio;
+		BouquetOrigin want;
+	};
+	const Row rows[] = {
+		{ false, false, false, false, BouquetOrigin::Provider },
+		{ true,  false, false, false, BouquetOrigin::User },
+		{ false, true,  false, false, BouquetOrigin::Other },
+		{ false, false, true,  false, BouquetOrigin::Webtv },
+		{ false, false, false, true,  BouquetOrigin::Webradio },
+		// A web list that took over a bouquet a provider's name had made.
+		{ false, false, true,  true,  BouquetOrigin::Webtv },
+		{ true,  false, true,  false, BouquetOrigin::Webtv },
+		{ true,  true,  false, false, BouquetOrigin::Other },
+		{ false, true,  false, true,  BouquetOrigin::Webradio },
+	};
+	for (const Row &r : rows)
+	{
+		CAPTURE(r.user, r.other, r.webtv, r.webradio);
+		CHECK(bouquetOrigin(r.user, r.other, r.webtv, r.webradio) == r.want);
+	}
+}
+

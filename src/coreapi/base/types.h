@@ -235,6 +235,33 @@ struct ChannelStreams
 		  pmt_pid(0), pcr_pid(0), teletext_pid(0) {}
 };
 
+/* Where a bouquet comes from. A bouquet built from a web list is that, also where the
+   list took over a bouquet a provider's name had made; the box's own bouquet of the
+   channels no other bouquet holds is other; a bouquet made at the box or over the
+   API, favourites among them, is the user's; everything else the provider sent. */
+enum class BouquetOrigin
+{
+	User,
+	Provider,
+	Webtv,
+	Webradio,
+	Other
+};
+
+// The flags of a bouquet as the box keeps them, read in the order above.
+inline BouquetOrigin bouquetOrigin(bool user, bool other, bool webtv, bool webradio)
+{
+	if (webtv)
+		return BouquetOrigin::Webtv;
+	if (webradio)
+		return BouquetOrigin::Webradio;
+	if (other)
+		return BouquetOrigin::Other;
+	if (user)
+		return BouquetOrigin::User;
+	return BouquetOrigin::Provider;
+}
+
 struct BouquetInfo
 {
 	uint32_t    id;
@@ -242,6 +269,7 @@ struct BouquetInfo
 	bool        hidden;
 	bool        locked;
 	bool        user_bouquet;
+	BouquetOrigin origin;
 	/* False for a bouquet the box builds itself and writes to none of its
 	   bouquet files: the one of the channels no other bouquet holds, made
 	   again at every renumbering, and the web channel ones, read again from
@@ -253,7 +281,7 @@ struct BouquetInfo
 
 	BouquetInfo()
 		: id(0), hidden(false), locked(false), user_bouquet(false),
-		  editable(true), tv_count(0), radio_count(0) {}
+		  origin(BouquetOrigin::Provider), editable(true), tv_count(0), radio_count(0) {}
 };
 
 /* Two identifiers, because the file is not named after the one every route

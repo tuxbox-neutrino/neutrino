@@ -8501,6 +8501,24 @@
 						"type": "boolean",
 						"description": "whether somebody made it here rather than the provider sending it"
 					},
+					"origin": {
+						"type": "string",
+						"enum": [
+							"user",
+							"provider",
+							"webtv",
+							"webradio",
+							"other"
+						],
+						"description": "where the bouquet comes from, by the first that holds of: built from a web TV list, built from a web radio list, the box's own bouquet of the remaining channels, made here, sent by the provider\n\n- `user`: made at the box or over this API, favourites among them\n- `provider`: sent by the provider, as a scan files it\n- `webtv`: built from a web TV list, also where that list took over a bouquet a provider's name had made\n- `webradio`: built from a web radio list\n- `other`: the one the box builds of the channels no other bouquet holds",
+						"x-enum-descriptions": {
+							"user": "made at the box or over this API, favourites among them",
+							"provider": "sent by the provider, as a scan files it",
+							"webtv": "built from a web TV list, also where that list took over a bouquet a provider's name had made",
+							"webradio": "built from a web radio list",
+							"other": "the one the box builds of the channels no other bouquet holds"
+						}
+					},
 					"editable": {
 						"type": "boolean",
 						"description": "whether a change to it lasts: false for a bouquet the box builds itself, the one of the channels no other bouquet holds and those of WebTV and web radio, which the routes that change a bouquet refuse with `bouquet-not-editable`"
@@ -8522,6 +8540,7 @@
 					"hidden",
 					"locked",
 					"user_bouquet",
+					"origin",
 					"editable",
 					"tv_count",
 					"radio_count"

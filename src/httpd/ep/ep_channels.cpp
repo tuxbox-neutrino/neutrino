@@ -122,6 +122,15 @@ const char kPinOnSwitchDocs[] =
 	"rating: the prompt follows the broadcast age rating, which decides for a rated programme, while the pre-lock asks "
 	"for one without a rating or without guide data";
 
+const char kOriginValues[] = "user,provider,webtv,webradio,other";
+
+const char kOriginDocs[] =
+	"user: made at the box or over this API, favourites among them\n"
+	"provider: sent by the provider, as a scan files it\n"
+	"webtv: built from a web TV list, also where that list took over a bouquet a provider's name had made\n"
+	"webradio: built from a web radio list\n"
+	"other: the one the box builds of the channels no other bouquet holds";
+
 const char kAudioCodecDocs[] =
 	"unknown: a track the box found and could not classify\n"
 	"mp2: MPEG-1 audio layer II\n"
@@ -162,6 +171,19 @@ const char *hintSourceName(coreapi::CodecHintSource s)
 		case coreapi::CodecHintSource::ServiceType: return "service_type";
 	}
 	return "none";
+}
+
+const char *bouquetOriginName(coreapi::BouquetOrigin o)
+{
+	switch (o)
+	{
+		case coreapi::BouquetOrigin::User:     return "user";
+		case coreapi::BouquetOrigin::Provider: return "provider";
+		case coreapi::BouquetOrigin::Webtv:    return "webtv";
+		case coreapi::BouquetOrigin::Webradio: return "webradio";
+		case coreapi::BouquetOrigin::Other:    return "other";
+	}
+	return "provider";
 }
 
 // NULL where the rule is not known; the member is left out there and never written with it.
@@ -327,6 +349,9 @@ const FieldDesc kBouquetFields[] = {
 		"the bouquet's parental lock flag, counted on each of its channels in every list: as a rule it pre-locks them, so with the PIN prompt on the box asks for the PIN when one of them is switched to, while the bouquet itself opens without one; where the box locks every bouquet by default it takes the pre-lock off them instead; where the prompt follows the broadcast age rating, a programme's rating decides when it has one, the pre-lock otherwise"),
 	HTTPD_MEMBER("user_bouquet", FieldType::Bool,
 		"whether somebody made it here rather than the provider sending it"),
+	HTTPD_MEMBER_OF_SET("origin", kOriginValues,
+		"where the bouquet comes from, by the first that holds of: built from a web TV list, built from a web radio list, the box's own bouquet of the remaining channels, made here, sent by the provider",
+		kOriginDocs),
 	HTTPD_MEMBER("editable", FieldType::Bool,
 		"whether a change to it lasts: false for a bouquet the box builds itself, the one of the channels no other bouquet holds and those of WebTV and web radio, which the routes that change a bouquet refuse with `bouquet-not-editable`"),
 	HTTPD_MEMBER("tv_count", FieldType::UInt,
@@ -764,6 +789,8 @@ Response listBouquets(const Request &r)
 		j.value(b.locked);
 		j.key("user_bouquet");
 		j.value(b.user_bouquet);
+		j.key("origin");
+		j.value(bouquetOriginName(b.origin));
 		j.key("editable");
 		j.value(b.editable);
 		j.key("tv_count");
