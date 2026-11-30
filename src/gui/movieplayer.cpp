@@ -2254,7 +2254,7 @@ bool CMoviePlayerGui::sortStreamList(livestream_info_t info1, livestream_info_t 
 	return (info1.res1 < info2.res1);
 }
 
-bool CMoviePlayerGui::scriptGetUrl(const std::string &script, const std::string &file, std::vector<livestream_info_t> &streamList, std::string *error_string, const std::string &display_name, bool show_hint)
+bool CMoviePlayerGui::luaGetUrl(const std::string &script, const std::string &file, std::vector<livestream_info_t> &streamList, std::string *error_string, const std::string &display_name, bool show_hint)
 {
 	CHint* box = NULL;
 	if (show_hint) {
@@ -2524,7 +2524,7 @@ bool CMoviePlayerGui::getLiveUrlDetailed(const std::string &url, const std::stri
 		printf(">>>>> [%s:%s:%d] script error\n", __file__, __func__, __LINE__);
 		return false;
 	}
-	if (!scriptGetUrl(_script, url, liveStreamList, &script_error, _pretty_name, show_hint)) {
+	if (!luaGetUrl(_script, url, liveStreamList, &script_error, _pretty_name, show_hint)) {
 		printf(">>>>> [%s:%s:%d] lua script error\n", __file__, __func__, __LINE__);
 		if (!script_error.empty()) {
 			webtv_error_reason_t script_reason = WEBTV_ERROR_NONE;
