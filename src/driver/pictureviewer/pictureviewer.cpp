@@ -882,20 +882,26 @@ fb_pixel_t * CPictureViewer::int_getImage(const std::string & name, int *width, 
 			dprintf(DEBUG_NORMAL,  "[CPictureViewer] [%s - %d] mode %s: Error: malloc\n", __func__, __LINE__, mode_str.c_str());
 			return NULL;
 		}
+		/* set when the WebP decoder took the file, whatever its name */
+		bool webp = false;
+#ifdef FBV_SUPPORT_WEBP
+		/* known by its content, whatever the name: RGBA where it has alpha;
+		   the handler fh_getsize() chose for the size decides, ahead of the
+		   PNG check by name, which would decode into the same buffer */
+		if (fh->get_pic == fh_webp_load) {
+			webp = true;
+			load_ret = webp_load_ext(name.c_str(), &buffer, &x, &y, &bpp);
+		}
+		else
+#endif
 #ifdef FBV_SUPPORT_PNG
 		if ((name.find(".png") == (name.length() - 4)) && (fh_png_id(name.c_str())))
 			load_ret = png_load_ext(name.c_str(), &buffer, &x, &y, &bpp);
 		else
 #endif
-#ifdef FBV_SUPPORT_WEBP
-		/* known by its content, whatever the name: RGBA where it has alpha */
-		if (fh_webp_id(name.c_str()))
-			load_ret = webp_load_ext(name.c_str(), &buffer, &x, &y, &bpp);
-		else
-#endif
 			load_ret = fh->get_pic(name.c_str (), &buffer, &x, &y);
 #ifdef FBV_SUPPORT_SVG
-		if (name.find(".svg") == (name.length() - 4))
+		if (!webp && name.find(".svg") == (name.length() - 4))
 			bpp = 4;
 #endif
 		dprintf(DEBUG_INFO,  "[CPictureViewer] [%s - %d] load_result: %d \n", __func__, __LINE__, load_ret);
@@ -916,7 +922,7 @@ fb_pixel_t * CPictureViewer::int_getImage(const std::string & name, int *width, 
 				dprintf(DEBUG_INFO,  "[CPictureViewer] [%s - %d] resize  %s to %d x %d \n", __func__, __LINE__, name.c_str(), *width, *height);
 				if (bpp == 4)
 #ifdef FBV_SUPPORT_SVG
-					if (name.find(".svg") == (name.length() - 4))
+					if (!webp && name.find(".svg") == (name.length() - 4))
 					{
 						svg_load_resize(name.c_str(), &buffer, &x, &y, *width, *height);
 						if (x != *width || y != *height)
