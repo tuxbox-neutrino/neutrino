@@ -99,6 +99,9 @@ bool CServiceScan::Stop()
 void CServiceScan::run()
 {
 	set_threadname("zap:servicescan");
+	/* From its start to its end a scan deletes, adds and fills the bouquets of the
+	   list the box runs, and reads the bouquet files again. */
+	CBouquetManager::Rebuild rebuild(g_bouquetManager);
 	running = true;
 
 	CleanAllMaps();

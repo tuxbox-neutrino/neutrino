@@ -230,6 +230,8 @@ bool CServiceScan::ScanFast()
 
 bool CServiceScan::ScanFast(int num, bool reload)
 {
+	// As every scan, and on the box's loop as well, where it runs without the scan thread.
+	CBouquetManager::Rebuild rebuild(g_bouquetManager);
 	fast_scan_operator_t *op;
 	if(num >= OPERATOR_MAX || num < 0) {
 		INFO("[fast scan] invalid operator %d", num);

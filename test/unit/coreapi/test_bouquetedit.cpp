@@ -890,6 +890,45 @@ TEST_CASE("a list that cannot be read back is not a change that did not happen",
 	REQUIRE(holds(e.fake.bouquet_members[1], ZDF));
 }
 
+TEST_CASE("every change is refused while the box rebuilds its lists, and nothing is sent", "[bouquetedit]")
+{
+	/* The box rebuilds its lists on threads of its own, without the lock this layer
+	   holds: a reload of the services empties the bouquets before it reads them in
+	   again, and a reading of the bouquet files builds the list in steps. Every
+	   change finds its bouquet by name first, and the lookup refuses while a rebuild
+	   runs, so none of them acts on a list that is half built, nor on a position
+	   that names another bouquet once the rebuild is through. */
+	Edit e;
+	e.fake.rebuilding = true;
+
+	std::vector<Result<void> > refused;
+	refused.push_back(channels::addBouquet("Viertes Bouquet"));
+	refused.push_back(channels::renameBouquet("Favoriten", "Andere"));
+	refused.push_back(channels::moveBouquet("Favoriten", channels::Direction::Up));
+	refused.push_back(channels::setBouquetHidden("Favoriten", true));
+	refused.push_back(channels::setBouquetLock("Favoriten", true));
+	refused.push_back(channels::setBouquetChannels("Favoriten", one(ZDF), channels::Mode::Tv));
+	refused.push_back(channels::deleteBouquet("Drittes Bouquet"));
+	for (size_t i = 0; i < refused.size(); i++)
+	{
+		INFO("change " << i);
+		REQUIRE_FALSE(refused[i].ok());
+		REQUIRE(refused[i].error().code == ErrorCode::BouquetListUnavailable);
+	}
+	REQUIRE(e.fake.bouquets.size() == 3);
+	REQUIRE(e.fake.bouquets[1].name == "Favoriten");
+	REQUIRE_FALSE(e.fake.bouquets[1].hidden);
+	REQUIRE_FALSE(e.fake.bouquets[1].locked);
+	REQUIRE(e.fake.bouquet_members[2].size() == 2u);
+	REQUIRE_FALSE(holds(e.fake.bouquet_members[2], ZDF));
+	REQUIRE(e.fake.saves == 0u);
+
+	// Once it is through, the same change goes through.
+	e.fake.rebuilding = false;
+	REQUIRE(channels::setBouquetHidden("Favoriten", true).ok());
+	REQUIRE(e.fake.bouquets[1].hidden);
+}
+
 /* Nothing the message loop gets after a save is passed on to the bus, so a page
    holding a list learns that the screen or a second page changed one only from
    the calls below, and shows a list that is no longer there until somebody

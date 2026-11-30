@@ -2021,11 +2021,9 @@ bool CZapit::PrepareChannels()
 {
 	current_channel = 0;
 
-	g_bouquetManager->empty = true;
-	if (!CServiceManager::getInstance()->LoadServices(false, &forgetBorrowedChannels)){
-		g_bouquetManager->empty = false;
+	CBouquetManager::Rebuild rebuild(g_bouquetManager);
+	if (!CServiceManager::getInstance()->LoadServices(false, &forgetBorrowedChannels))
 		return false;
-	}
 	INFO("LoadServices: success");
 
 	/* LoadServices above has destroyed every CZapitChannel, and emptied the
@@ -2038,7 +2036,7 @@ bool CZapit::PrepareChannels()
 	CNeutrinoApp::getInstance()->invalidateChannelLists();
 
 	g_bouquetManager->loadBouquets();
-	g_bouquetManager->empty = false;
+	rebuild.end();
 	/* save if services changed (update from sdt, etc) */
 	CServiceManager::getInstance()->SaveServices(true, true);
 	return true;
@@ -2373,6 +2371,7 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
 			PrepareChannels();
 			list_changed = 0;
 		} else {
+			CBouquetManager::Rebuild rebuild(g_bouquetManager);
 			g_bouquetManager->clearAll();
 			g_bouquetManager->loadBouquets();
 		}

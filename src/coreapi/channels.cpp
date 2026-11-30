@@ -297,10 +297,14 @@ OpenThreads::Mutex &filesLock()
    name and asks the bouquets through the write and its reading back. Two changes at
    once could each pass a check the other then makes untrue: two lists that each leave
    out a channel the other bouquet still holds take it off the box between them. A
-   reading of the channel lists and an uploaded list put in place hold it as well: they
-   change the bouquets under such a check as much as a write does. Taken before the lock
-   of the channel files, which the write takes inside it, and never the other way round;
-   never held by the box's own threads. */
+   reading of the channel lists and an uploaded list put in place, as this layer asks for
+   them, hold it as well: they change the bouquets under such a check as much as a write
+   does. The box's own rebuilds of its lists, a reload of the services or of the bouquet
+   files from its loop or a screen and a scan, never take it: they mark the list as being
+   rebuilt, and the name lookup every check and every change starts with refuses while
+   the mark is set. A rebuild that starts between a check and its write is not covered.
+   Taken before the lock of the channel files, which the write takes inside it, and never
+   the other way round; never held by the box's own threads. */
 OpenThreads::Mutex &bouquetsLock()
 {
 	static OpenThreads::Mutex lock;

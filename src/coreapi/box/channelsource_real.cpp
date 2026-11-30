@@ -408,6 +408,13 @@ class RealChannelSource : public ChannelSource
 			if (!g_bouquetManager)
 				return Status::Internal;
 			CServiceManager::ChannelGuard guard;
+			/* The box rebuilds the list on threads of its own and without the lock of
+			   the layer above: under a rebuild the bouquets hold no channels for a while,
+			   or only the provider ones are back, and a position found then names
+			   another bouquet once it is through. Every change and every check before
+			   one finds its bouquet here first, so each is refused while one runs. */
+			if (g_bouquetManager->rebuilding())
+				return Status::Internal;
 			uint32_t found = 0;
 			for (size_t i = 0; i < g_bouquetManager->Bouquets.size(); i++)
 			{

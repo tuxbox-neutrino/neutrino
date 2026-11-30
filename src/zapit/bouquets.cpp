@@ -700,6 +700,8 @@ void CBouquetManager::parseBouquetsXml(const char *fname, bool bUser)
 void CBouquetManager::loadBouquets(bool ignoreBouquetFile)
 {
 	TIMER_START();
+	// From the emptying to the numbering at the end, the list is half built.
+	Rebuild rebuild(this);
 	clearAll();
 	readEPGMapping();
 

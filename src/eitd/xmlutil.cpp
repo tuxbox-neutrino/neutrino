@@ -598,9 +598,9 @@ t_channel_id getepgid(std::string epg_name)
 		if (m == CZapitClient::MODE_RADIO)
 			cit = g_bouquetManager->radioChannelsBegin();
 
-		for (; g_bouquetManager->empty || !(cit.EndOfChannels()); cit++)
+		for (; g_bouquetManager->rebuilding() || !(cit.EndOfChannels()); cit++)
 		{
-			if(g_bouquetManager->empty)
+			if(g_bouquetManager->rebuilding())
 				break;
 
 			std::string tvg_id = (*cit)->getEPGmap();
@@ -612,7 +612,7 @@ t_channel_id getepgid(std::string epg_name)
 			{
 				if (match_found)
 				{
-					if(g_bouquetManager->empty)
+					if(g_bouquetManager->rebuilding())
 						break;
 					if ((*cit)->getEpgID() == epgid) continue;
 					(*cit)->setEPGid(epgid);
