@@ -571,6 +571,8 @@ void CMovieBrowser::onSetGUIWindow(MB_GUI gui)
 		m_showMovieInfo = false;
 
 		m_pcInfo1->hide();
+		// the frame round it is not the text box's to take away
+		framebuffer->paintBackgroundBoxRel(m_cBoxFrameInfo1.iX, m_cBoxFrameInfo1.iY, m_cBoxFrameInfo1.iWidth, m_cBoxFrameInfo1.iHeight);
 		if (m_windowFocus == MB_FOCUS_BROWSER && m_settings.browserAdditional)
 		{
 			hideMovieCover();

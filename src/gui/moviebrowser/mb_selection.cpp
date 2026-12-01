@@ -39,6 +39,7 @@
 #endif
 
 #include "mb.h"
+#include "mb_constants.h"
 #include "mb_functions.h"
 
 #include <global.h>
@@ -263,8 +264,8 @@ bool CMovieBrowser::infoInterrupted(void)
 void CMovieBrowser::updateInfoSelection(void)
 {
 	int col_frame;
-	int thickness = 2;
-	int radius = m_pcInfo1->getBackGroundRadius();
+	int thickness = MB_INFO1_FRAME_THICKNESS;
+	int radius = RADIUS_LARGE;
 
 	/*
 	   Maybe we should change background of box

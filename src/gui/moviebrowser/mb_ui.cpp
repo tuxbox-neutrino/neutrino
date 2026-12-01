@@ -138,7 +138,13 @@ int CMovieBrowser::paint(void)
 	m_pcFilter = new CListFrame(&m_FilterLines, g_Font[SNeutrinoSettings::FONT_TYPE_MOVIEBROWSER_INFO], CListFrame::SCROLL | CListFrame::TITLE,
 			&m_cBoxFrameFilter, g_Locale->getText(LOCALE_MOVIEBROWSER_HEAD_FILTER),
 			g_Font[SNeutrinoSettings::FONT_TYPE_MOVIEBROWSER_HEAD]);
-	m_pcInfo1 = new CTextBox(" ", g_Font[SNeutrinoSettings::FONT_TYPE_MOVIEBROWSER_INFO], CTextBox::TOP | CTextBox::SCROLL, &m_cBoxFrameInfo1);
+	// inside the frame updateInfoSelection() paints, so it is never painted over
+	CBox boxInfo1Text = m_cBoxFrameInfo1;
+	boxInfo1Text.iX += MB_INFO1_FRAME_THICKNESS;
+	boxInfo1Text.iY += MB_INFO1_FRAME_THICKNESS;
+	boxInfo1Text.iWidth -= 2*MB_INFO1_FRAME_THICKNESS;
+	boxInfo1Text.iHeight -= 2*MB_INFO1_FRAME_THICKNESS;
+	m_pcInfo1 = new CTextBox(" ", g_Font[SNeutrinoSettings::FONT_TYPE_MOVIEBROWSER_INFO], CTextBox::TOP | CTextBox::SCROLL, &boxInfo1Text);
 	m_pcInfo2 = new CTextBox(" ", g_Font[SNeutrinoSettings::FONT_TYPE_MOVIEBROWSER_INFO], CTextBox::TOP | CTextBox::SCROLL, &m_cBoxFrameInfo2);
 
 
@@ -167,7 +173,8 @@ int CMovieBrowser::paint(void)
 
 	m_pcInfo1->setBackGroundColor(COL_MENUCONTENTDARK_PLUS_0);
 	m_pcInfo1->setTextColor(COL_MENUCONTENTDARK_TEXT);
-	m_pcInfo1->setBackGroundRadius(RADIUS_LARGE);
+	// the inner edge of the frame's rounding
+	m_pcInfo1->setBackGroundRadius(std::max(RADIUS_LARGE - MB_INFO1_FRAME_THICKNESS, 0));
 	//m_pcInfo1->setTextBorderWidth(OFFSET_INNER_MID, OFFSET_INNER_SMALL);
 	m_pcInfo2->setTextBorderWidth(OFFSET_INNER_MID, OFFSET_INNER_SMALL);
 
@@ -423,9 +430,6 @@ void CMovieBrowser::refreshMovieInfo(void)
 	if (infoInterrupted())
 		return;
 
-	// clear m_pcInfo1 text before new init
-	m_pcInfo1->clear();
-
 	// whatever was left for later is shown now
 	m_infoPending = false;
 	m_infoPendingEnd = 0;
@@ -442,7 +446,10 @@ void CMovieBrowser::refreshMovieInfo(void)
 		m_pcInfo1->setTextFont(g_Font[SNeutrinoSettings::FONT_TYPE_MOVIEBROWSER_INFO]);
 
 	if (m_vMovieInfo.empty() || m_movieSelectionHandler == NULL)
+	{
+		m_pcInfo1->clear();
 		return;
+	}
 
 	refreshChannelLogo();
 
@@ -475,7 +482,11 @@ void CMovieBrowser::refreshMovieInfo(void)
 	{
 		pcInfo1_content  = m_movieSelectionHandler->epgInfo2;
 	}
-	m_pcInfo1->setText(&pcInfo1_content, m_cBoxFrameInfo1.iWidth - cover_x_offset);
+	// an empty text is taken for no change and leaves the old one standing
+	if (pcInfo1_content.empty())
+		pcInfo1_content = " ";
+	// painted once, over the old text and cover, even if the text is the same
+	m_pcInfo1->setText(&pcInfo1_content, m_cBoxFrameInfo1.iWidth - 2*MB_INFO1_FRAME_THICKNESS - cover_x_offset, true);
 
 	updateInfoSelection();
 
