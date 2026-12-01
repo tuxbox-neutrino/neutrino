@@ -256,6 +256,12 @@ enum class ErrorCode
 	   takes the PIN away from its channels, and a PIN entered for a channel frees
 	   every channel of its bouquet, so none of these is left to a tool. */
 	ParentalDefaultLocked,
+	/* An AI client's tool asked to take a channel that carries a parental lock of its own
+	   out of the last user bouquet holding it, by deleting the bouquet or by a list leaving
+	   it out. The box keeps such a lock in its bouquet files alone and sets it again from a
+	   user bouquet on every reading of its lists, so the channel would run without it after
+	   the next restart. */
+	ChannelLockWouldBeLost,
 	/* A place asked for a bouquet the box does not keep in place: it sorts the bouquets it
 	   is sent itself whenever it reads its lists, and keeps an order only among the
 	   user's own bouquets, which it writes to their file and puts first. */
@@ -646,6 +652,7 @@ inline const char *codeString(ErrorCode c)
 		case ErrorCode::BouquetLocked: return "bouquet-locked";
 		case ErrorCode::UnlockNotOffered: return "unlock-not-offered";
 		case ErrorCode::ParentalDefaultLocked: return "parental-default-locked";
+		case ErrorCode::ChannelLockWouldBeLost: return "channel-lock-would-be-lost";
 		case ErrorCode::PlaceNotKept: return "place-not-kept";
 		case ErrorCode::BouquetNotEditable: return "bouquet-not-editable";
 		case ErrorCode::NotAPlainFile: return "not-a-plain-file";

@@ -1262,9 +1262,9 @@ Response fillBouquet(const Request &r)
 	   Read here rather than bound by the router, because the router binds values
 	   and a list is not one; the row beside the bouquet declares that the body is
 	   a list of identifiers. */
-	std::vector<std::string> items;
-	const ArrayRead read = readStringArray(r.body(), kMaxChannelsInBouquet, items);
-	if (read == ArrayRead::TooMany)
+	coreapi::ChannelIdList ids;
+	const ChannelBodyRead read = readBouquetChannels(r.body(), ids);
+	if (read == ChannelBodyRead::TooMany)
 	{
 		// The number out of the constant and not written again here, a sentence
 		// carrying a ceiling somebody kept in step by hand being one that is
@@ -1275,7 +1275,7 @@ Response fillBouquet(const Request &r)
 		                       std::string("one half of a bouquet takes at most ") + most +
 		                       " channels");
 	}
-	if (read != ArrayRead::Ok)
+	if (read == ChannelBodyRead::NotAnArray)
 		return problemResponse(StatusBadRequest, coreapi::ErrorCode::BadString,
 		                       "the body is not one array of hexadecimal channel identifiers");
 
@@ -1290,8 +1290,7 @@ Response fillBouquet(const Request &r)
 	   way. So the layer below refuses such a list unless the caller said to take
 	   them off the box, and a page asks its user before it says so. */
 
-	coreapi::ChannelIdList ids;
-	if (!readChannelIds(items, ids))
+	if (read != ChannelBodyRead::Ok)
 		return problemResponse(StatusBadRequest, coreapi::ErrorCode::BadInt,
 		                       "the body is not one array of hexadecimal channel identifiers");
 
@@ -1900,9 +1899,11 @@ const ToolFlag kChannelTools[] = {
 	HTTPD_TOOL_AS(Method::Delete, "/api/v1/bouquets/{bouquet}", "delete_bouquet",
 		"Deletes one bouquet for good, by its name as list_bouquets gives it; its channels stay on the box, "
 		"and the bouquets after it move up, so their ids change. Refused with bouquet-locked behind the "
-		"parental lock, with parental-default-locked on a box that locks every bouquet by default, and with "
-		"channel-would-be-removed where deleting it would take channels off the box. Ask the user before "
-		"calling this, unless the request asks for exactly this."),
+		"parental lock, with parental-default-locked on a box that locks every bouquet by default, with "
+		"channel-would-be-removed where deleting it would take channels off the box, and with "
+		"channel-lock-would-be-lost where it holds a channel with a parental lock of its own that no other "
+		"user bouquet holds: the box would lose that lock at its next restart. Ask the user before calling "
+		"this, unless the request asks for exactly this."),
 	HTTPD_TOOL_AS(Method::Put, "/api/v1/bouquets/{bouquet}/name", "rename_bouquet",
 		"Gives one bouquet a new name no other bouquet has."),
 	HTTPD_TOOL_AS(Method::Put, "/api/v1/bouquets/{bouquet}/hidden", "hide_bouquet",
@@ -1923,10 +1924,23 @@ const ToolFlag kChannelTools[] = {
 		"Replaces the television or radio channels of one bouquet: channels is a JSON array of hexadecimal "
 		"channel ids from list_channels in the order wanted; [] empties it. mode says which of the two lists. "
 		"A bouquet behind the parental lock is refused with bouquet-locked, and every bouquet with "
-		"parental-default-locked on a box that locks every bouquet by default."),
+		"parental-default-locked on a box that locks every bouquet by default. A channel with a parental "
+		"lock of its own may leave the list only where another user bouquet holds it; otherwise the call is "
+		"refused with channel-lock-would-be-lost, as the box would lose that lock at its next restart."),
 };
 
 } // namespace
+
+ChannelBodyRead readBouquetChannels(const std::string &body, coreapi::ChannelIdList &ids)
+{
+	std::vector<std::string> items;
+	const ArrayRead read = readStringArray(body, kMaxChannelsInBouquet, items);
+	if (read == ArrayRead::TooMany)
+		return ChannelBodyRead::TooMany;
+	if (read != ArrayRead::Ok)
+		return ChannelBodyRead::NotAnArray;
+	return readChannelIds(items, ids) ? ChannelBodyRead::Ok : ChannelBodyRead::NotIds;
+}
 
 // The pair, written where the array is, so the length beside it is the length of
 // the array and not a number somebody kept in step by hand.

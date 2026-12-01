@@ -26,6 +26,7 @@
 #include "status.h"
 
 #include "coreapi/base/result.h"
+#include "coreapi/base/types.h"
 
 #include <cstdio>
 #include <string>
@@ -195,6 +196,20 @@ bool currentPasswordHolds(const Request &r, const std::string &current, unsigned
    to stop at. Nothing in the product installs one. */
 typedef void (*CheckedProbe)();
 void setCheckedProbeForTest(CheckedProbe p);
+
+/* The channels a request to set one half of a bouquet sends, read from its body as that
+   route reads them: one flat array of hexadecimal identifiers, the case of the digits
+   free, an identifier named twice kept once at its first place, at most as many as the
+   route takes. Shared with the rule the tools keep for that route, so the rule decides on
+   the list the route would write and never on a reading of its own. */
+enum class ChannelBodyRead
+{
+	Ok,
+	NotAnArray,
+	TooMany,
+	NotIds
+};
+ChannelBodyRead readBouquetChannels(const std::string &body, coreapi::ChannelIdList &ids);
 
 /* Every table this server answers a request out of. Each is stated by the module that
    writes the handlers behind it, as the pair rather than as an array and a count: a

@@ -1106,3 +1106,299 @@ TEST_CASE("a lock answer says how many channels it covers, for the bouquet it lo
 	REQUIRE(parsed.isMember("why"));
 	REQUIRE(deps.channels.bouquets[0].locked);
 }
+
+namespace
+{
+
+const uint64_t kOwnTuned = 0x00010001aaaa0011ULL;
+const uint64_t kOwnWeb = 0x7e57000000000011ULL;
+const uint64_t kNoLock = 0x00010001aaaa0012ULL;
+const uint64_t kKidsOnly = 0x00010001aaaa0013ULL;
+
+/* Test, a user bouquet, holds L, a tuned channel with a parental lock of its own, W, a web
+   channel from a web TV source with one, N without any lock, and K, locked through the
+   bouquet Kinder only. Anbieter, a provider bouquet, holds L as well; Web, a web TV list,
+   holds W; Kinder, a user bouquet behind the lock, holds K; Andere, a second user bouquet,
+   holds N. */
+void ownLocks(FakeChannelSource &f)
+{
+	coreapi::ChannelInfo l = tvChannel(kOwnTuned, false);
+	l.locked = true;
+	l.locked_own = true;
+	coreapi::ChannelInfo w = tvChannel(kOwnWeb, false);
+	w.kind = coreapi::ServiceKind::WebTv;
+	w.locked = true;
+	w.locked_own = true;
+	coreapi::ChannelInfo n = tvChannel(kNoLock, false);
+	coreapi::ChannelInfo k = tvChannel(kKidsOnly, false);
+	k.locked = true;
+	f.channels.push_back(l);
+	f.channels.push_back(w);
+	f.channels.push_back(n);
+	f.channels.push_back(k);
+
+	struct Made { const char *name; coreapi::BouquetOrigin origin; bool locked; };
+	static const Made made[] = {
+		{ "Test", coreapi::BouquetOrigin::User, false },
+		{ "Anbieter", coreapi::BouquetOrigin::Provider, false },
+		{ "Web", coreapi::BouquetOrigin::Webtv, false },
+		{ "Kinder", coreapi::BouquetOrigin::User, true },
+		{ "Andere", coreapi::BouquetOrigin::User, false },
+	};
+	for (size_t i = 0; i < sizeof(made) / sizeof(made[0]); ++i)
+	{
+		coreapi::BouquetInfo b;
+		b.id = (uint32_t) i + 1;
+		b.name = made[i].name;
+		b.origin = made[i].origin;
+		b.user_bouquet = made[i].origin == coreapi::BouquetOrigin::User;
+		b.editable = made[i].origin != coreapi::BouquetOrigin::Webtv;
+		b.locked = made[i].locked;
+		f.bouquets.push_back(b);
+	}
+	f.bouquet_members[1].push_back(l);
+	f.bouquet_members[1].push_back(w);
+	f.bouquet_members[1].push_back(n);
+	f.bouquet_members[1].push_back(k);
+	f.bouquet_members[2].push_back(l);
+	f.bouquet_members[3].push_back(w);
+	f.bouquet_members[4].push_back(k);
+	f.bouquet_members[5].push_back(n);
+}
+
+// Nothing reached the source: no write, no save, the bouquets and Test's channels as they were.
+void requireOwnLocksUntouched(const FakeChannelSource &f)
+{
+	REQUIRE(f.bouquet_writes == 0u);
+	REQUIRE(f.saves == 0u);
+	REQUIRE(f.bouquets.size() == 5);
+	REQUIRE(f.bouquet_members.find(1)->second.size() == 4);
+}
+
+bool names(const coreapi::Error &e, uint64_t id)
+{
+	return e.message.find(hexOf(id)) != std::string::npos;
+}
+
+} // namespace
+
+TEST_CASE("a tool's delete keeps the parental lock a channel carries of its own", "[mcp-routetools]")
+{
+	InstalledDependencies deps;
+	ParentalSettings parental;
+	ownLocks(deps.channels);
+	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kLockMarks,
+	                            sizeof(kLockMarks) / sizeof(kLockMarks[0]) };
+	const RouteTable *const tables[] = { &marked };
+	mcp::RouteTools tools(tables, 1, kNoComposed);
+	const std::string del = "{\"bouquet\":\"Test\"}";
+
+	SECTION("a tuned channel a provider bouquet holds besides, a web channel a web list holds besides")
+	{
+		const coreapi::Result<std::string> got = tools.call(callerAt(AuthLevel::Write), "delete_it", del);
+		REQUIRE_FALSE(got.ok());
+		REQUIRE(got.error().code == coreapi::ErrorCode::ChannelLockWouldBeLost);
+		REQUIRE(names(got.error(), kOwnTuned));
+		REQUIRE(names(got.error(), kOwnWeb));
+		// A channel without a lock and one behind a bouquet's lock only are no obstacle.
+		REQUIRE_FALSE(names(got.error(), kNoLock));
+		REQUIRE_FALSE(names(got.error(), kKidsOnly));
+		requireOwnLocksUntouched(deps.channels);
+		REQUIRE(tools.hint("delete_it", coreapi::ErrorCode::ChannelLockWouldBeLost).find("next restart") !=
+		        std::string::npos);
+	}
+	SECTION("a tuned channel Test alone holds")
+	{
+		deps.channels.bouquet_members[2].clear();
+		deps.channels.bouquet_members[5].push_back(deps.channels.channels[1]);
+		const coreapi::Result<std::string> got = tools.call(callerAt(AuthLevel::Write), "delete_it", del);
+		REQUIRE_FALSE(got.ok());
+		REQUIRE(got.error().code == coreapi::ErrorCode::ChannelLockWouldBeLost);
+		REQUIRE(names(got.error(), kOwnTuned));
+		REQUIRE_FALSE(names(got.error(), kOwnWeb));
+		requireOwnLocksUntouched(deps.channels);
+	}
+	SECTION("both held by a second user bouquet")
+	{
+		deps.channels.bouquet_members[5].push_back(deps.channels.channels[0]);
+		deps.channels.bouquet_members[5].push_back(deps.channels.channels[1]);
+		const coreapi::Result<std::string> got = tools.call(callerAt(AuthLevel::Write), "delete_it", del);
+		INFO((got.ok() ? got.value() : got.error().message));
+		REQUIRE(got.ok());
+		REQUIRE(deps.channels.bouquets.size() == 4);
+		REQUIRE(deps.channels.bouquets[3].name == "Andere");
+	}
+	SECTION("both held by bouquets of the user's file: one made and filled first, one a web list took over")
+	{
+		REQUIRE(coreapi::channels::addBouquet("Neu").ok());
+		coreapi::ChannelIdList l;
+		l.push_back(kOwnTuned);
+		REQUIRE(coreapi::channels::setBouquetChannels("Neu", l, coreapi::channels::Mode::Tv, false).ok());
+		deps.channels.bouquets[2].user_bouquet = true;
+		const coreapi::Result<std::string> got = tools.call(callerAt(AuthLevel::Write), "delete_it", del);
+		INFO((got.ok() ? got.value() : got.error().message));
+		REQUIRE(got.ok());
+		REQUIRE(deps.channels.bouquets.size() == 5);
+	}
+	SECTION("a provider bouquet renamed is the user's then, as on the box")
+	{
+		REQUIRE(tools.call(callerAt(AuthLevel::Write), "rename_it", "{\"bouquet\":\"Anbieter\",\"name\":\"Meins\"}").ok());
+		deps.channels.bouquet_members[5].push_back(deps.channels.channels[1]);
+		const coreapi::Result<std::string> got = tools.call(callerAt(AuthLevel::Write), "delete_it", del);
+		INFO((got.ok() ? got.value() : got.error().message));
+		REQUIRE(got.ok());
+		REQUIRE(deps.channels.bouquets.size() == 4);
+	}
+	SECTION("a bouquet that cannot be changed is the route's to refuse")
+	{
+		// W only in the web list now: nothing may leave that bouquet anyway.
+		deps.channels.bouquet_members[1].erase(deps.channels.bouquet_members[1].begin() + 1);
+		const coreapi::Result<std::string> got =
+			tools.call(callerAt(AuthLevel::Write), "delete_it", "{\"bouquet\":\"Web\"}");
+		REQUIRE_FALSE(got.ok());
+		REQUIRE(got.error().code == coreapi::ErrorCode::BouquetNotEditable);
+		const coreapi::Result<std::string> emptied = tools.call(callerAt(AuthLevel::Write), "fill_it",
+			"{\"bouquet\":\"Web\",\"mode\":\"tv\",\"channels\":[]}");
+		REQUIRE_FALSE(emptied.ok());
+		REQUIRE(emptied.error().code == coreapi::ErrorCode::BouquetNotEditable);
+		REQUIRE(deps.channels.bouquet_writes == 0u);
+		REQUIRE(deps.channels.saves == 0u);
+		REQUIRE(deps.channels.bouquets.size() == 5);
+	}
+	SECTION("only channels without a lock of their own")
+	{
+		deps.channels.bouquet_members[1].erase(deps.channels.bouquet_members[1].begin(),
+		                                       deps.channels.bouquet_members[1].begin() + 2);
+		const coreapi::Result<std::string> got = tools.call(callerAt(AuthLevel::Write), "delete_it", del);
+		INFO((got.ok() ? got.value() : got.error().message));
+		REQUIRE(got.ok());
+		REQUIRE(deps.channels.bouquets.size() == 4);
+	}
+	SECTION("a user bouquet that cannot be read")
+	{
+		deps.channels.member_status[5] = coreapi::Status::Busy;
+		const coreapi::Result<std::string> got = tools.call(callerAt(AuthLevel::Write), "delete_it", del);
+		REQUIRE_FALSE(got.ok());
+		REQUIRE(got.error().code == coreapi::ErrorCode::BouquetListUnavailable);
+		requireOwnLocksUntouched(deps.channels);
+	}
+	SECTION("Test behind the parental lock")
+	{
+		deps.channels.bouquets[0].locked = true;
+		const coreapi::Result<std::string> got = tools.call(callerAt(AuthLevel::Write), "delete_it", del);
+		REQUIRE_FALSE(got.ok());
+		REQUIRE(got.error().code == coreapi::ErrorCode::BouquetLocked);
+		requireOwnLocksUntouched(deps.channels);
+	}
+}
+
+TEST_CASE("a tool's list keeps the parental lock a channel carries of its own", "[mcp-routetools]")
+{
+	InstalledDependencies deps;
+	ParentalSettings parental;
+	ownLocks(deps.channels);
+	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kLockMarks,
+	                            sizeof(kLockMarks) / sizeof(kLockMarks[0]) };
+	const RouteTable *const tables[] = { &marked };
+	mcp::RouteTools tools(tables, 1, kNoComposed);
+	const std::string w = hexOf(kOwnWeb);
+	const std::string n = hexOf(kNoLock);
+	const std::string k = hexOf(kKidsOnly);
+
+	SECTION("a list leaving out the tuned channel a provider bouquet holds besides")
+	{
+		const coreapi::Result<std::string> got = tools.call(callerAt(AuthLevel::Write), "fill_it",
+			"{\"bouquet\":\"Test\",\"mode\":\"tv\",\"channels\":[\"" + w + "\",\"" + n + "\",\"" + k + "\"]}");
+		REQUIRE_FALSE(got.ok());
+		REQUIRE(got.error().code == coreapi::ErrorCode::ChannelLockWouldBeLost);
+		REQUIRE(names(got.error(), kOwnTuned));
+		REQUIRE_FALSE(names(got.error(), kOwnWeb));
+		requireOwnLocksUntouched(deps.channels);
+	}
+	SECTION("the empty list")
+	{
+		const coreapi::Result<std::string> got = tools.call(callerAt(AuthLevel::Write), "fill_it",
+			"{\"bouquet\":\"Test\",\"mode\":\"tv\",\"channels\":[]}");
+		REQUIRE_FALSE(got.ok());
+		REQUIRE(got.error().code == coreapi::ErrorCode::ChannelLockWouldBeLost);
+		REQUIRE(names(got.error(), kOwnTuned));
+		REQUIRE(names(got.error(), kOwnWeb));
+		requireOwnLocksUntouched(deps.channels);
+	}
+	SECTION("a list keeping both, the digits of one in capitals")
+	{
+		const coreapi::Result<std::string> got = tools.call(callerAt(AuthLevel::Write), "fill_it",
+			"{\"bouquet\":\"Test\",\"mode\":\"tv\",\"channels\":[\"10001AAAA0011\",\"" + w + "\"]}");
+		INFO((got.ok() ? got.value() : got.error().message));
+		REQUIRE(got.ok());
+		const coreapi::ChannelList &now = deps.channels.bouquet_members[1];
+		REQUIRE(now.size() == 2);
+		REQUIRE(now[0].id == kOwnTuned);
+		REQUIRE(now[1].id == kOwnWeb);
+	}
+	SECTION("a channel named twice is kept once, as the route keeps it")
+	{
+		const std::string l = hexOf(kOwnTuned);
+		const coreapi::Result<std::string> got = tools.call(callerAt(AuthLevel::Write), "fill_it",
+			"{\"bouquet\":\"Test\",\"mode\":\"tv\",\"channels\":[\"" + l + "\",\"" + l + "\",\"" + w + "\"]}");
+		INFO((got.ok() ? got.value() : got.error().message));
+		REQUIRE(got.ok());
+		REQUIRE(deps.channels.bouquet_members[1].size() == 2);
+	}
+	SECTION("more channels than the route takes is the route's to refuse")
+	{
+		std::string list = "[";
+		for (int i = 1; i <= 4097; ++i)
+			list += (i == 1 ? "\"" : ",\"") + hexOf((uint64_t) i) + "\"";
+		list += "]";
+		const coreapi::Result<std::string> got = tools.call(callerAt(AuthLevel::Write), "fill_it",
+			"{\"bouquet\":\"Test\",\"mode\":\"tv\",\"channels\":" + list + "}");
+		REQUIRE_FALSE(got.ok());
+		REQUIRE(got.error().code == coreapi::ErrorCode::TooManyChannels);
+		requireOwnLocksUntouched(deps.channels);
+	}
+	SECTION("the radio half leaves the television channels where they are")
+	{
+		const coreapi::Result<std::string> got = tools.call(callerAt(AuthLevel::Write), "fill_it",
+			"{\"bouquet\":\"Test\",\"mode\":\"radio\",\"channels\":[]}");
+		INFO((got.ok() ? got.value() : got.error().message));
+		REQUIRE(got.ok());
+		REQUIRE(deps.channels.bouquet_members[1].size() == 4);
+	}
+	SECTION("a user bouquet that cannot be read")
+	{
+		deps.channels.member_status[5] = coreapi::Status::Busy;
+		const coreapi::Result<std::string> got = tools.call(callerAt(AuthLevel::Write), "fill_it",
+			"{\"bouquet\":\"Test\",\"mode\":\"tv\",\"channels\":[]}");
+		REQUIRE_FALSE(got.ok());
+		REQUIRE(got.error().code == coreapi::ErrorCode::BouquetListUnavailable);
+		requireOwnLocksUntouched(deps.channels);
+	}
+	SECTION("a call the route cannot read is refused with the route's code, Test locked or not")
+	{
+		/* Each list here would leave both channels out if it were read, so the rule's code
+		   would show where the rule guessed at a mode or a list instead of leaving the call
+		   to the route. */
+		struct Call { const char *args; coreapi::ErrorCode code; };
+		static const Call calls[] = {
+			{ "{\"bouquet\":\"Test\",\"channels\":[]}", coreapi::ErrorCode::MissingParameter },
+			{ "{\"bouquet\":\"Test\",\"mode\":\"TV\",\"channels\":[]}", coreapi::ErrorCode::BadEnum },
+			{ "{\"bouquet\":\"Test\",\"mode\":\"tv\",\"channels\":[\"xyz\"]}", coreapi::ErrorCode::BadInt },
+			{ "{\"bouquet\":\"Test\",\"mode\":\"tv\",\"channels\":[\"\"]}", coreapi::ErrorCode::BadInt },
+		};
+		for (int locked = 0; locked < 2; ++locked)
+		{
+			deps.channels.bouquets[0].locked = locked != 0;
+			for (size_t i = 0; i < sizeof(calls) / sizeof(calls[0]); ++i)
+			{
+				INFO(calls[i].args << (locked ? " locked" : ""));
+				const coreapi::Result<std::string> got =
+					tools.call(callerAt(AuthLevel::Write), "fill_it", calls[i].args);
+				REQUIRE_FALSE(got.ok());
+				// The lock of the bouquet stays the first thing a tool is told.
+				REQUIRE(got.error().code == (locked ? coreapi::ErrorCode::BouquetLocked : calls[i].code));
+				requireOwnLocksUntouched(deps.channels);
+			}
+		}
+	}
+}

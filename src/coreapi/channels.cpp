@@ -959,6 +959,80 @@ std::string removalDetail(const ChannelIdList &alone)
 	return d;
 }
 
+/* Which of the channels leaving the bouquet at would lose the parental lock they carry of
+   their own: those no other bouquet of the user's file holds. That file takes every
+   bouquet the user owns, one a web list took over included, is written with every change
+   and sets such a lock again for every channel it names when the lists are read; the
+   provider file, the bouquet of the remaining channels and the web lists keep nothing that
+   way (CBouquetManager::writeBouquetFile, parseBouquetsXml). Nothing leaves a bouquet that
+   cannot be changed at all: the change itself refuses it. */
+Status ownLocksLost(uint32_t at, const ChannelList &leaving, ChannelIdList &out)
+{
+	out.clear();
+	ChannelList locked;
+	for (size_t i = 0; i < leaving.size(); i++)
+		if (leaving[i].locked_own && !listed(locked, leaving[i].id))
+			locked.push_back(leaving[i]);
+	if (locked.empty())
+		return Status::Ok;
+
+	BouquetList all;
+	Status s = channelSource().allBouquets(all);
+	if (s != Status::Ok)
+		return s;
+	for (size_t b = 0; b < all.size(); b++)
+		if (all[b].id == at && !all[b].editable)
+			return Status::Ok;
+	for (size_t b = 0; b < all.size() && !locked.empty(); b++)
+	{
+		if (all[b].id == at || !all[b].user_bouquet || all[b].origin == BouquetOrigin::Other)
+			continue;
+		ChannelList members;
+		s = channelSource().bouquetChannels(all[b].id, members);
+		if (s == Status::NotFound)
+			continue;
+		if (s != Status::Ok)
+			return s;
+		for (size_t m = 0; m < members.size(); m++)
+		{
+			const ChannelId id = members[m].id;
+			locked.erase(std::remove_if(locked.begin(), locked.end(),
+			                            [id](const ChannelInfo &c) { return c.id == id; }),
+			             locked.end());
+		}
+	}
+	for (size_t i = 0; i < locked.size(); i++)
+		out.push_back(locked[i].id);
+	return Status::Ok;
+}
+
+// The refusal naming them.
+Result<void> lockWouldBeLost(const ChannelIdList &lost)
+{
+	const bool one = lost.size() == 1;
+	return fail(Status::Conflict, ErrorCode::ChannelLockWouldBeLost,
+		    std::string(one ? "a channel" : "channels") + " with a parental lock of " +
+		    (one ? "its" : "their") + " own would run without it after the next restart, as no " +
+		    "other user bouquet holds " + (one ? "it: " : "them: ") + idsText(lost));
+}
+
+// What one half of the bouquet at holds that the list leaves out.
+Status leftOut(uint32_t at, const ChannelIdList &ids, Mode kind, ChannelList &out)
+{
+	out.clear();
+	ChannelList held;
+	const Status s = channelSource().bouquetChannels(at, held);
+	if (s == Status::NotFound)
+		return Status::Ok;
+	if (s != Status::Ok)
+		return s;
+	for (size_t i = 0; i < held.size(); i++)
+		if (isTelevision(held[i].kind) == (kind == Mode::Tv) &&
+		    std::find(ids.begin(), ids.end(), held[i].id) == ids.end())
+			out.push_back(held[i]);
+	return Status::Ok;
+}
+
 } // namespace
 
 Result<void> addBouquet(const std::string &name)
@@ -1283,6 +1357,50 @@ Result<void> deleteKeepsChannels(const std::string &name)
 		    "deleting the bouquet would take off the box " +
 		    std::string(lost.size() == 1 ? "a channel" : "channels") +
 		    " no other user bouquet holds: " + idsText(lost));
+}
+
+Result<void> deleteKeepsOwnLocks(const std::string &name)
+{
+	OpenThreads::ScopedLock<OpenThreads::ReentrantMutex> changing(bouquetsLock());
+	uint32_t at = 0;
+	Status s = channelSource().bouquetByName(name, at);
+	if (s == Status::NotFound || s == Status::Conflict)
+		return ok();
+	if (s != Status::Ok)
+		return unreadable(s);
+
+	ChannelList held;
+	s = channelSource().bouquetChannels(at, held);
+	if (s == Status::NotFound)
+		return ok();
+	if (s != Status::Ok)
+		return unreadable(s);
+	ChannelIdList lost;
+	s = ownLocksLost(at, held, lost);
+	if (s != Status::Ok)
+		return unreadable(s);
+	return lost.empty() ? ok() : lockWouldBeLost(lost);
+}
+
+Result<void> listKeepsOwnLocks(const std::string &name, const ChannelIdList &ids, Mode kind)
+{
+	OpenThreads::ScopedLock<OpenThreads::ReentrantMutex> changing(bouquetsLock());
+	uint32_t at = 0;
+	Status s = channelSource().bouquetByName(name, at);
+	if (s == Status::NotFound || s == Status::Conflict)
+		return ok();
+	if (s != Status::Ok)
+		return unreadable(s);
+
+	ChannelList leaving;
+	s = leftOut(at, ids, kind, leaving);
+	if (s != Status::Ok)
+		return unreadable(s);
+	ChannelIdList lost;
+	s = ownLocksLost(at, leaving, lost);
+	if (s != Status::Ok)
+		return unreadable(s);
+	return lost.empty() ? ok() : lockWouldBeLost(lost);
 }
 
 Result<void> deleteBouquet(const std::string &name)

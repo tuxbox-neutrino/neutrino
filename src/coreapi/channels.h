@@ -275,6 +275,20 @@ bool pinPromptNever();
    refusing it; a list that cannot be read refuses. */
 Result<void> deleteKeepsChannels(const std::string &name);
 
+/* Conflict with channel-lock-would-be-lost, naming them, where deleting the bouquet would
+   leave channels that carry a parental lock of their own in no other bouquet of the user's
+   file. The box keeps such a lock in its bouquet files alone and sets it again, on every
+   reading of its lists, from the user's file always but from a provider bouquet only for a
+   channel it has by then; its bouquet of the remaining channels and the web lists are not
+   written at all. So another bouquet of the user's file is what keeps the lock past the
+   next restart. A name nothing or more than one bouquet carries passes, the delete refusing
+   it, and so does a bouquet that cannot be changed; a list that cannot be read refuses. */
+Result<void> deleteKeepsOwnLocks(const std::string &name);
+
+/* The same for replacing one half of the bouquet with ids: every channel of that half the
+   list leaves out. */
+Result<void> listKeepsOwnLocks(const std::string &name, const ChannelIdList &ids, Mode kind);
+
 Result<void> setBouquetHidden(const std::string &name, bool hidden);
 Result<void> setBouquetLock(const std::string &name, bool locked);
 

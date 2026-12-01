@@ -388,19 +388,46 @@ coreapi::Result<void> unlocked(const std::vector<JsonMember> &args, RuleCall &)
 	return coreapi::channels::bouquetUnlocked(argText(args, "bouquet"));
 }
 
+/* A delete keeps the channels the box knows from this bouquet alone, and the parental lock
+   a channel carries of its own, which only another user bouquet keeps past a restart. */
 coreapi::Result<void> unlockedAndKept(const std::vector<JsonMember> &args, RuleCall &call)
 {
 	const coreapi::Result<void> open = unlocked(args, call);
 	if (!open.ok())
 		return open;
-	return coreapi::channels::deleteKeepsChannels(argText(args, "bouquet"));
+	const std::string name = argText(args, "bouquet");
+	const coreapi::Result<void> kept = coreapi::channels::deleteKeepsChannels(name);
+	if (!kept.ok())
+		return kept;
+	return coreapi::channels::deleteKeepsOwnLocks(name);
+}
+
+/* A list keeps the parental lock a channel carries of its own, as a delete does. Decided only
+   on a mode and a list the route reads as such, the mode spelled as the route's set has it:
+   anything else the route refuses with its own code before it writes, and that refusal is the
+   one to give. */
+coreapi::Result<void> unlockedAndLocksKept(const std::vector<JsonMember> &args, RuleCall &call)
+{
+	const coreapi::Result<void> open = unlocked(args, call);
+	if (!open.ok())
+		return open;
+	const std::string mode = argText(args, "mode");
+	if (mode != "tv" && mode != "radio")
+		return coreapi::ok();
+	coreapi::ChannelIdList ids;
+	if (readBouquetChannels(call.body, ids) != ChannelBodyRead::Ok)
+		return coreapi::ok();
+	return coreapi::channels::listKeepsOwnLocks(argText(args, "bouquet"), ids,
+	                                            (mode == "radio") ? coreapi::channels::Mode::Radio
+	                                                              : coreapi::channels::Mode::Tv);
 }
 
 /* What a tool may not do to a bouquet that a person may. A parental lock is the user's:
    a tool locks, but neither lifts a lock nor changes the channels of a locked bouquet or
-   deletes it. And a person deletes a bouquet whose channels the box knows from it alone
-   in a page that asks first; a model may not have asked anybody. Asked under the lock
-   every bouquet change takes, held until the route has written. */
+   deletes it, nor takes a channel's own lock out of the last user bouquet that keeps it
+   past a restart. And a person deletes a bouquet whose channels the box knows from it
+   alone in a page that asks first; a model may not have asked anybody. Asked under the
+   lock every bouquet change takes, held until the route has written. */
 struct BouquetRule
 {
 	Method      method;
@@ -463,9 +490,9 @@ coreapi::Result<JsonText> lockNotice(const std::vector<JsonMember> &args, const 
 }
 
 const BouquetRule kBouquetRules[] = {
-	{ Put,    "/api/v1/bouquets/{bouquet}/locked",   &locksOnly,       &lockNotice },
-	{ Put,    "/api/v1/bouquets/{bouquet}/channels", &unlocked,        NULL },
-	{ Delete, "/api/v1/bouquets/{bouquet}",          &unlockedAndKept, NULL },
+	{ Put,    "/api/v1/bouquets/{bouquet}/locked",   &locksOnly,            &lockNotice },
+	{ Put,    "/api/v1/bouquets/{bouquet}/channels", &unlockedAndLocksKept, NULL },
+	{ Delete, "/api/v1/bouquets/{bouquet}",          &unlockedAndKept,      NULL },
 };
 
 const BouquetRule *bouquetRuleFor(const Endpoint &ep)

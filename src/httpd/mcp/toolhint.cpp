@@ -70,6 +70,10 @@ const Hint kHints[] = {
 	  "Tell the user this box locks every bouquet by default, or is about to, where a lock flag takes the "
 	  "pre-lock off a bouquet's channels instead: they change locks and the channels of bouquets, and "
 	  "delete bouquets, at the box or in the Web-UI's bouquet editor. Do not retry." },
+	{ coreapi::ErrorCode::ChannelLockWouldBeLost,
+	  "Tell the user this change would drop the parental lock of these channels at the box's next "
+	  "restart, as no other bouquet of the user's own holds them. The user can put the channels into "
+	  "another of their own bouquets first, or make the change at the box knowing that. Do not retry." },
 	{ coreapi::ErrorCode::ChannelWouldBeRemoved,
 	  "This tool never takes a channel off the box: keep the channels the refusal names in the list, or put "
 	  "them in another user bouquet first." },

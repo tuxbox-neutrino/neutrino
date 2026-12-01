@@ -501,6 +501,7 @@ struct FakeChannelSource : public coreapi::ChannelSource
 		coreapi::BouquetInfo one;
 		one.name = name;
 		one.user_bouquet = true;
+		one.origin = coreapi::BouquetOrigin::User;
 		bouquets.push_back(one);
 		renumber();
 		return made();
@@ -519,6 +520,10 @@ struct FakeChannelSource : public coreapi::ChannelSource
 		bouquets[at - 1].name = (rename_cuts_name && !name.empty())
 			? name.substr(0, name.size() - 1)
 			: name;
+		// The box makes a renamed bouquet the user's, so it goes to the user's file.
+		bouquets[at - 1].user_bouquet = true;
+		if (bouquets[at - 1].origin == coreapi::BouquetOrigin::Provider)
+			bouquets[at - 1].origin = coreapi::BouquetOrigin::User;
 		return made();
 	}
 
