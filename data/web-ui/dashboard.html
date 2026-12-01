@@ -456,6 +456,49 @@
 		overflow-wrap: anywhere;
 	}
 
+	/* the legend of a gauge that shows a whole in two parts: a mark in the
+	   ring's colours, the part's name and its amount, the amounts aligned */
+	.webui-gauge .webui-gauge-legend {
+		grid-template-columns: auto auto;
+		justify-content: start;
+		gap: 0.05rem 0.75rem;
+	}
+
+	.webui-gauge .webui-gauge-legend dt {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+	}
+
+	.webui-gauge .webui-gauge-legend dd {
+		text-align: end;
+		white-space: nowrap;
+	}
+
+	.webui-gauge-mark {
+		flex: none;
+		width: 0.6rem;
+		height: 0.6rem;
+		border-radius: 50%;
+		background: var(--webui-accent);
+	}
+
+	.webui-gauge.ok .webui-gauge-mark.used {
+		background: var(--webui-success);
+	}
+
+	.webui-gauge.warn .webui-gauge-mark.used {
+		background: var(--webui-warning);
+	}
+
+	.webui-gauge.danger .webui-gauge-mark.used {
+		background: var(--webui-danger);
+	}
+
+	.webui-gauge-mark.free {
+		background: var(--pico-muted-border-color);
+	}
+
 	/* where the box tells no temperature: its name, how long it has run
 	   and its kernel as rows in place of the ring */
 	.webui-gauge-plain .webui-gauge-ring,
@@ -486,6 +529,10 @@
 			gap: 0.5rem;
 			padding: 0.85rem 0.6rem;
 			text-align: center;
+		}
+
+		.webui-gauge .webui-gauge-legend {
+			justify-content: center;
 		}
 
 		.webui-gauge-ring {
@@ -520,6 +567,10 @@
 				gap: 0.5rem;
 				padding: 0.85rem 0.6rem;
 				text-align: center;
+			}
+
+			.webui-gauge .webui-gauge-legend {
+				justify-content: center;
 			}
 
 			.webui-gauge-ring {
@@ -945,11 +996,21 @@
 				</div>
 				<div class="webui-gauge" id="gauge-ram" data-ext-open="sysinfo" title="Show system details" data-l-title="dash.sys_details">
 					<div class="webui-gauge-ring" role="img"><svg viewBox="0 0 84 84" aria-hidden="true"><circle class="track" cx="42" cy="42" r="36"/><circle class="fill" cx="42" cy="42" r="36"/></svg><b>--</b></div>
-					<div><h3 data-l="dash.ram">RAM</h3><p>--</p></div>
+					<div><h3 data-l="dash.ram">RAM</h3>
+						<dl class="webui-kv webui-gauge-legend">
+							<dt><span class="webui-gauge-mark used" aria-hidden="true"></span><span data-l="dash.part_used">Used</span></dt><dd>--</dd>
+							<dt><span class="webui-gauge-mark free" aria-hidden="true"></span><span data-l="dash.part_free">Free</span></dt><dd>--</dd>
+						</dl>
+					</div>
 				</div>
 				<div class="webui-gauge" id="gauge-disk" data-ext-open="sysinfo" title="Show system details" data-l-title="dash.sys_details">
 					<div class="webui-gauge-ring" role="img"><svg viewBox="0 0 84 84" aria-hidden="true"><circle class="track" cx="42" cy="42" r="36"/><circle class="fill" cx="42" cy="42" r="36"/></svg><b>--</b></div>
-					<div><h3 data-l="dash.disk">Disk</h3><p>--</p></div>
+					<div><h3 data-l="dash.disk">Internal storage</h3>
+						<dl class="webui-kv webui-gauge-legend">
+							<dt><span class="webui-gauge-mark used" aria-hidden="true"></span><span data-l="dash.part_used">Used</span></dt><dd>--</dd>
+							<dt><span class="webui-gauge-mark free" aria-hidden="true"></span><span data-l="dash.part_free">Free</span></dt><dd>--</dd>
+						</dl>
+					</div>
 				</div>
 				<div class="webui-gauge" id="gauge-temp" data-ext-open="sysinfo" title="Show system details" data-l-title="dash.sys_details">
 					<div class="webui-gauge-ring" role="img"><svg viewBox="0 0 84 84" aria-hidden="true"><circle class="track" cx="42" cy="42" r="36"/><circle class="fill" cx="42" cy="42" r="36"/></svg><b>--</b></div>

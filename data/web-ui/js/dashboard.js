@@ -29,9 +29,9 @@ function setText(id, str) {
 }
 
 /* A gauge of the box's load: its ring filled to percent, the value in it
-   (also the ring's name for a screen reader), a line below its own name,
-   and the warning colours from 70 and 90 percent on, or the level asked
-   for ('ok' green, '' the accent). */
+   (also the ring's name for a screen reader), a line below its own name
+   where the gauge has one, and the warning colours from 70 and 90 percent
+   on, or the level asked for ('ok' green, '' the accent). */
 function setGauge(id, percent, value, sub, level) {
 	withEl(id, function(el) {
 		var pct = Math.max(0, Math.min(100, Math.round(percent || 0)));
@@ -39,11 +39,24 @@ function setGauge(id, percent, value, sub, level) {
 		var ring = el.querySelector('.webui-gauge-ring');
 		ring.querySelector('b').textContent = value;
 		ring.setAttribute('aria-label', value);
-		el.querySelector('p').textContent = sub || '';
+		var line = el.querySelector('p');
+		if (line) line.textContent = sub || '';
 		el.classList.remove('ok', 'warn', 'danger', 'empty');
 		var cls = level !== undefined ? level : pct >= 90 ? 'danger' : pct >= 70 ? 'warn' : '';
 		if (cls) el.classList.add(cls);
 		if (pct === 0) el.classList.add('empty');
+	});
+}
+
+/* A gauge of a whole in two parts, as memory and storage are: the ring
+   holds the share in use, and the legend beside it, marked in the ring's
+   colours, the amounts in use and left free (sizes in KB). */
+function setGaugeParts(id, percent, used, free) {
+	setGauge(id, percent, webuiNumber(percent || 0) + ' %');
+	withEl(id, function(el) {
+		var amounts = el.querySelectorAll('.webui-gauge-legend dd');
+		amounts[0].textContent = formatKB(used);
+		amounts[1].textContent = formatKB(free);
 	});
 }
 
@@ -435,15 +448,11 @@ function loadSystemInfo() {
 				webuiL('dash.load_1m', 'Load (1 min)'), getCpuLevel(load1));
 		}
 
-		// Memory and disk: the ring holds what is used, and the line below
-		// says so, with the total or what is left free
+		// Memory and disk, each a whole in two parts
 		if (data.memory)
-			setGauge('gauge-ram', data.memory.percent || 0, webuiNumber(data.memory.percent || 0) + ' %',
-				webuiL('dash.used_of', '{used} of {total} used').replace('{used}', formatKB(data.memory.used))
-					.replace('{total}', formatKB(data.memory.total)));
+			setGaugeParts('gauge-ram', data.memory.percent, data.memory.used, data.memory.total - data.memory.used);
 		if (data.disk)
-			setGauge('gauge-disk', data.disk.percent || 0, webuiNumber(data.disk.percent || 0) + ' %',
-				webuiL('dash.used_free', 'used, {free} free').replace('{free}', formatKB(data.disk.free)));
+			setGaugeParts('gauge-disk', data.disk.percent, data.disk.used, data.disk.free);
 
 		// The temperature, warm from 60 and hot from 70 °C on, and how long
 		// the box has run below it; where it tells no temperature, the box's
