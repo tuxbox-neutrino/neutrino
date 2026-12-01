@@ -482,6 +482,16 @@ void CMovieBrowser::refreshMovieInfo(void)
 	{
 		pcInfo1_content  = m_movieSelectionHandler->epgInfo2;
 	}
+	// The text box keeps the page it was paged to as long as the new text
+	// has that many; the next movie starts on its first one. clear() takes
+	// the box back there, at the price of a second paint, so only after
+	// paging. A hidden box (filter view) ignores clear(), so the flag waits
+	// until the box is shown again.
+	if (m_info1Paged && m_pcInfo1->isPainted())
+	{
+		m_pcInfo1->clear();
+		m_info1Paged = false;
+	}
 	// an empty text is taken for no change and leaves the old one standing
 	if (pcInfo1_content.empty())
 		pcInfo1_content = " ";

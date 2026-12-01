@@ -194,6 +194,7 @@ class CMovieBrowser : public CMenuTarget, public CProgressSignals
 		bool m_infoPending;        // the info pane shows another movie than the one selected
 		uint64_t m_infoPendingEnd; // when it is fetched at the latest, monotonic us
 		bool m_infoInterruptible;  // the fetch running gives way to a key pressed meanwhile
+		bool m_info1Paged;         // the info box below the list was paged on from its first page
 
 		MI_MOVIE_INFO* m_movieSelectionHandler;
 		int m_currentStartPos;

@@ -498,13 +498,17 @@ bool CMovieBrowser::onButtonPressMovieInfoList(neutrino_msg_t msg)
 	if (msg == CRCInput::RC_up)
 		if (m_windowFocus == MB_FOCUS_MOVIE_INFO2 && m_settings.browserAdditional)
 			m_pcInfo2->scrollPageUp(1);
-		else
+		else {
 			m_pcInfo1->scrollPageUp(1);
+			m_info1Paged = true;
+		}
 	else if (msg == CRCInput::RC_down)
 		if (m_windowFocus == MB_FOCUS_MOVIE_INFO2 && m_settings.browserAdditional)
 			m_pcInfo2->scrollPageDown(1);
-		else
+		else {
 			m_pcInfo1->scrollPageDown(1);
+			m_info1Paged = true;
+		}
 	else
 		result = false;
 
