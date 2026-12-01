@@ -1772,7 +1772,18 @@ bool CRCInput::keyPending(void)
 {
 	/* bounds what is held back, should a node never run dry */
 	static const size_t max_peeked = 64;
+	/* bounds the records read from a node in one call, kept or dropped, so
+	   a node that keeps handing records ends the loop all the same; what is
+	   left stays queued for getMsg */
+	static const unsigned int max_reads = 256;
 	bool pending = false;
+
+	/* close() empties indev under this lock and is reached from other
+	   threads too (stopInput() for a remote control lock sent to zapit);
+	   held here, a node and the events kept for it stay while they are
+	   read. The reads do not block and are bounded, so close() waits only
+	   briefly. */
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
 
 	for (unsigned int i = 0; i < indev.size(); i++)
 	{
@@ -1780,8 +1791,9 @@ bool CRCInput::keyPending(void)
 		if (d.fd == -1)
 			continue;
 		t_input_event ev;
+		unsigned int reads = 0;
 		/* the nodes are opened O_NONBLOCK: this ends with what is there */
-		while (d.peeked.size() < max_peeked &&
+		while (d.peeked.size() < max_peeked && reads++ < max_reads &&
 		       read(d.fd, &ev, sizeof(t_input_event)) == sizeof(t_input_event))
 		{
 			/* what getMsg drops anyway (EV_SYN after every key, the
