@@ -1968,8 +1968,10 @@ const ToolFlag kChannelTools[] = {
 		"refused with channel-lock-would-be-lost, as the box would lose that lock at its next restart."),
 	HTTPD_TOOL_AS(Method::Post, "/api/v1/channels/reload", "reload_channels",
 		"Makes the box read its channel, bouquet and WebTV lists again, for example after a list file was changed "
-		"on the box. By default what the box holds in memory is written out first and wins; hard true lets the "
-		"files on the box win instead. The box reloads on its own loop shortly after the answer."),
+		"on the box. By default the channels the box changed in memory since it last read or wrote them are "
+		"written out first and win; hard true lets the files on the box win instead. Bouquets are not written: "
+		"a change made with the bouquet tools is in their files already. The answer comes once the box has read "
+		"its lists; it rebuilds the lists on its screen after that."),
 };
 
 } // namespace
