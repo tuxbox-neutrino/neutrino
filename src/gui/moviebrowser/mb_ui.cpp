@@ -300,14 +300,18 @@ void CMovieBrowser::refreshChannelLogo(void)
 {
 	dprintf(DEBUG_DEBUG, "[mb]->%s:%d\n", __func__, __LINE__);
 
-	// set channel logo
-	if (g_settings.channellist_show_channellogo)
-	{
-		m_header->setChannelLogo(m_movieSelectionHandler->epgId >> 16, m_movieSelectionHandler->channelName, (CCHeaderTypes::cc_logo_alignment_t)g_settings.channellist_show_channellogo);
-	}
-
+	/* The header (title, logo, HDD bar) follows a change of channel only:
+	   setting the logo rebuilds all header items, and refreshTitle() paints
+	   them. hide() clears the values along with the header, so a header made
+	   anew gets its logo. */
 	if (old_EpgId != m_movieSelectionHandler->epgId >> 16 || old_ChannelName != m_movieSelectionHandler->channelName)
 	{
+		old_EpgId = m_movieSelectionHandler->epgId >> 16;
+		old_ChannelName = m_movieSelectionHandler->channelName;
+
+		if (g_settings.channellist_show_channellogo)
+			m_header->setChannelLogo(m_movieSelectionHandler->epgId >> 16, m_movieSelectionHandler->channelName, (CCHeaderTypes::cc_logo_alignment_t)g_settings.channellist_show_channellogo);
+
 		refreshTitle();
 	}
 }
