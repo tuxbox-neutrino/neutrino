@@ -116,9 +116,11 @@ const char kHintSourceDocs[] =
 const char kPinOnSwitchValues[] = "asks,free,rating";
 
 const char kPinOnSwitchDocs[] =
-	"asks: the channel is pre-locked, its lock differing from what every bouquet starts as, and the box asks for the PIN "
-	"when it is switched to; a PIN given holds for the zap time set on the box\n"
-	"free: the box asks for no PIN on a switch, as the prompt is off or the channel is not pre-locked\n"
+	"asks: the box asks for the PIN when the channel is switched to: it is pre-locked, its lock differing from what every "
+	"bouquet starts as, or it is a web channel whose name carries an age (such as 18+) at or above the box's lock age; a "
+	"PIN given holds for the zap time set on the box\n"
+	"free: the box asks for no PIN on a switch, as the prompt is off, or the channel is not pre-locked and, for a web "
+	"channel, its name carries no such age\n"
 	"rating: the prompt follows the broadcast age rating, which decides for a rated programme, while the pre-lock asks "
 	"for one without a rating or without guide data";
 
@@ -286,7 +288,7 @@ const Schema kAudioTrackSchema = { "audio-track", HTTPD_FIELDS(kAudioTrackFields
 	HTTPD_MEMBER("locked_own", FieldType::Bool, \
 		"whether the channel carries a parental lock of its own, set on the channel at the box; false where only a flagged bouquet holding it locks it"), \
 	HTTPD_MEMBER_OF_SET_OPTIONAL("pin_on_switch", kPinOnSwitchValues, \
-		"what switching to the channel asks for by the box's pre-lock rule, from its prompt and default settings; a web channel can also ask for an age marker in its name. Left out where those settings cannot be read", \
+		"what switching to the channel asks for by the box's pre-lock rule, from its prompt and default settings and, for a web channel, an age its name carries. Left out where those settings cannot be read", \
 		kPinOnSwitchDocs), \
 	HTTPD_MEMBER_OF_SET("video_codec_hint", kVideoCodecValues, \
 		"what the picture is most likely coded in, known before the channel is played: as read off the channel where the box has done so, else as its DVB service type names it; a hint, which `video` of the routes answering one channel settles once `streams_known` is true", \

@@ -29,6 +29,7 @@
 #include "coreapi/base/eventbus.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <cstddef>
 #include <cstdio>
@@ -80,19 +81,34 @@ struct PinRule
 	bool known;
 	long prompt;
 	long start_locked;
+	/* The age from which a web channel whose name carries one asks before it plays
+	   (movieplayer.cpp, PlayBackgroundStart), as the box runs with it: the menu offers
+	   12, 16 and 18, the configuration file may hold any number and the box compares
+	   with that. Known only where it was read the same twice. */
+	bool lock_age_known;
+	long lock_age;
 };
 
 PinRule pinRule()
 {
-	PinRule rule = { false, 0, 0 };
+	PinRule rule = { false, 0, 0, false, 0 };
 	const SettingsSource &src = settingsSource();
 	long prompt[2] = { -1, -1 };
 	long start[2] = { -1, -1 };
+	long age[2] = { -1, -1 };
+	bool age_read = true;
 	for (int i = 0; i < 2; ++i)
 	{
 		if (src.readAppliedInt("parentallock_prompt", prompt[i]) != Status::Ok ||
 		    src.readAppliedInt("parentallock_defaultlocked", start[i]) != Status::Ok)
 			return rule;
+		if (src.readAppliedInt("parentallock_lockage", age[i]) != Status::Ok)
+			age_read = false;
+	}
+	if (age_read && age[0] == age[1])
+	{
+		rule.lock_age_known = true;
+		rule.lock_age = age[0];
 	}
 	if (prompt[0] != prompt[1] || start[0] != start[1])
 		return rule;
@@ -107,21 +123,66 @@ PinRule pinRule()
 	return rule;
 }
 
+/* The age a web channel's name carries, as the box reads it before it plays one: the
+   first of 18+, 16+, 12+, 6+ and 0+, in that order, at the start of the name or after
+   a character that is not a digit. -1 for none. */
+int nameAge(const std::string &name)
+{
+	static const char *const marks[] = { "18+", "16+", "12+", "6+", "0+" };
+	static const int ages[] = { 18, 16, 12, 6, 0 };
+	for (size_t i = 0; i < sizeof(marks) / sizeof(marks[0]); ++i)
+		for (size_t at = name.find(marks[i]); at != std::string::npos; at = name.find(marks[i], at + 1))
+			if (at == 0 || !std::isdigit((unsigned char) name[at - 1]))
+				return ages[i];
+	return -1;
+}
+
 /* Never prompts at 0. At 2 a channel asks where its lock differs from what every
    bouquet starts as, so a locked channel asks where bouquets start open and an
    unlocked one where they start locked. At 3 the programme's age rating decides,
    and the pre-lock asks for one without a rating or without guide data, which a
-   listing cannot know. */
+   listing cannot know.
+
+   A web channel is checked once more before it plays, at 2 and at 3 alike: it asks
+   where its lock differs from what every bouquet starts as, or where its name carries
+   an age at or above the lock age, a name such as "Film 18+". An age in the name while
+   the lock age cannot be read is no answer, unless the lock asks anyway. */
 void applyPinRule(const PinRule &rule, ChannelInfo &c)
 {
 	if (!rule.known)
+	{
 		c.pin_on_switch = PinOnSwitch::Unknown;
-	else if (rule.prompt == 0)
+		return;
+	}
+	if (rule.prompt == 0)
+	{
 		c.pin_on_switch = PinOnSwitch::Free;
-	else if (rule.prompt == 3)
+		return;
+	}
+	const bool differs = c.locked != (rule.start_locked != 0);
+	if (c.kind == ServiceKind::WebTv || c.kind == ServiceKind::WebRadio)
+	{
+		if (differs)
+		{
+			c.pin_on_switch = PinOnSwitch::Asks;
+			return;
+		}
+		const int age = nameAge(c.name);
+		if (age >= 0 && !rule.lock_age_known)
+		{
+			c.pin_on_switch = PinOnSwitch::Unknown;
+			return;
+		}
+		if (age >= 0 && age >= rule.lock_age)
+		{
+			c.pin_on_switch = PinOnSwitch::Asks;
+			return;
+		}
+	}
+	if (rule.prompt == 3)
 		c.pin_on_switch = PinOnSwitch::ByRating;
 	else
-		c.pin_on_switch = (c.locked != (rule.start_locked != 0)) ? PinOnSwitch::Asks : PinOnSwitch::Free;
+		c.pin_on_switch = differs ? PinOnSwitch::Asks : PinOnSwitch::Free;
 }
 
 void applyPinRule(ChannelList &all)

@@ -1077,3 +1077,103 @@ TEST_CASE("a bouquet is read whole by its name", "[channels]")
 	REQUIRE_FALSE(busy.ok());
 	CHECK(busy.error().code == ErrorCode::BouquetListUnavailable);
 }
+
+TEST_CASE("pin_on_switch counts the age a web channel's name carries, as the box does before it plays one",
+          "[channels]")
+{
+	struct Row
+	{
+		ServiceKind kind;
+		const char *name;
+		long prompt;
+		long lock_age;  // -1: the setting cannot be read
+		bool locked;
+		PinOnSwitch want;
+	};
+	const Row rows[] = {
+		// a web channel named with an age at or above the lock age asks, without any lock
+		{ ServiceKind::WebTv, "Film 18+", 2, 16, false, PinOnSwitch::Asks },
+		{ ServiceKind::WebTv, "Film 16+", 2, 16, false, PinOnSwitch::Asks },
+		{ ServiceKind::WebTv, "Film 12+", 2, 16, false, PinOnSwitch::Free },
+		{ ServiceKind::WebRadio, "18+ Radio", 2, 18, false, PinOnSwitch::Asks },
+		// at 3 as well, where a tuned channel follows the rating; so does a locked web channel
+		{ ServiceKind::WebTv, "Film 18+", 3, 12, false, PinOnSwitch::Asks },
+		{ ServiceKind::WebTv, "Film", 3, 12, true, PinOnSwitch::Asks },
+		{ ServiceKind::WebTv, "Film", 3, 12, false, PinOnSwitch::ByRating },
+		// the prompt off asks for nothing
+		{ ServiceKind::WebTv, "Film 18+", 0, 12, true, PinOnSwitch::Free },
+		// an age right after a digit is none: 100+ names no age, 1 18+ does
+		{ ServiceKind::WebTv, "Top 100+", 2, 12, false, PinOnSwitch::Free },
+		{ ServiceKind::WebTv, "Kanal 1 18+", 2, 12, false, PinOnSwitch::Asks },
+		// a tuned channel's name is not read
+		{ ServiceKind::Tv, "Film 18+", 2, 12, false, PinOnSwitch::Free },
+		// a lock age that cannot be read: no answer for an age in the name, unless the lock asks anyway
+		{ ServiceKind::WebTv, "Film 18+", 2, -1, false, PinOnSwitch::Unknown },
+		{ ServiceKind::WebTv, "Film 6+", 2, -1, false, PinOnSwitch::Unknown },
+		{ ServiceKind::WebTv, "Film 18+", 2, -1, true, PinOnSwitch::Asks },
+		{ ServiceKind::WebTv, "Film", 2, -1, true, PinOnSwitch::Asks },
+		{ ServiceKind::WebTv, "Film", 2, -1, false, PinOnSwitch::Free },
+		// a lock age the configuration holds beyond the menu's is the one the box compares with
+		{ ServiceKind::WebTv, "Film 18+", 2, 15, false, PinOnSwitch::Asks },
+		{ ServiceKind::WebTv, "Film 6+", 2, 6, false, PinOnSwitch::Asks },
+		{ ServiceKind::WebTv, "Film 0+", 2, 6, false, PinOnSwitch::Free },
+	};
+	for (const Row &r : rows)
+	{
+		FakeChannelSource fake;
+		ChannelInfo c = mk(ERSTE, r.name, r.kind);
+		c.locked = r.locked;
+		fake.channels.push_back(c);
+		InstalledChannelSource installed_source(&fake);
+		FakeSettingsSource settings;
+		parental(settings, r.prompt, 0);
+		if (r.lock_age >= 0)
+			settings.ints["parentallock_lockage"] = r.lock_age;
+		InstalledSettingsSource installed_settings(&settings);
+		CAPTURE(r.name, r.prompt, r.lock_age, r.locked);
+		const bool tv = r.kind == ServiceKind::Tv || r.kind == ServiceKind::WebTv;
+		Result<ChannelList> all = channels::list(tv);
+		REQUIRE(all.ok());
+		REQUIRE(all.value().size() == 1);
+		CHECK(all.value()[0].pin_on_switch == r.want);
+	}
+}
+
+TEST_CASE("pin_on_switch of a web channel with an age in its name needs the lock age read the same twice",
+          "[channels]")
+{
+	FakeChannelSource fake;
+	fake.channels.push_back(mk(ERSTE, "Film 18+", ServiceKind::WebTv));
+	ChannelInfo locked = mk(ZDF, "Kanal 18+", ServiceKind::WebTv);
+	locked.locked = true;
+	fake.channels.push_back(locked);
+	InstalledChannelSource installed_source(&fake);
+	FakeSettingsSource settings;
+	parental(settings, 2, 0);
+	settings.ints["parentallock_lockage"] = 16;
+	InstalledSettingsSource installed_settings(&settings);
+
+	// The lock age changes between the two readings: no answer for the unlocked one.
+	settings.applied_sequence["parentallock_lockage"].push_back(12);
+	settings.applied_sequence["parentallock_lockage"].push_back(18);
+	Result<ChannelList> torn = channels::list(true);
+	REQUIRE(torn.ok());
+	REQUIRE(torn.value().size() == 2);
+	for (const ChannelInfo &c : torn.value())
+		CHECK(c.pin_on_switch == (c.locked ? PinOnSwitch::Asks : PinOnSwitch::Unknown));
+
+	// A reading that fails: the same.
+	settings.applied_sequence.clear();
+	settings.fail_applied_keys.insert("parentallock_lockage");
+	Result<ChannelList> failed = channels::list(true);
+	REQUIRE(failed.ok());
+	for (const ChannelInfo &c : failed.value())
+		CHECK(c.pin_on_switch == (c.locked ? PinOnSwitch::Asks : PinOnSwitch::Unknown));
+
+	// Read alike twice: both ask.
+	settings.fail_applied_keys.clear();
+	Result<ChannelList> read = channels::list(true);
+	REQUIRE(read.ok());
+	for (const ChannelInfo &c : read.value())
+		CHECK(c.pin_on_switch == PinOnSwitch::Asks);
+}
