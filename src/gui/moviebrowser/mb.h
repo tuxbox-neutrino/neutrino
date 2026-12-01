@@ -193,6 +193,7 @@ class CMovieBrowser : public CMenuTarget, public CProgressSignals
 		bool m_deferInfo;          // the key in hand is such a scroll step
 		bool m_infoPending;        // the info pane shows another movie than the one selected
 		uint64_t m_infoPendingEnd; // when it is fetched at the latest, monotonic us
+		bool m_infoInterruptible;  // the fetch running gives way to a key pressed meanwhile
 
 		MI_MOVIE_INFO* m_movieSelectionHandler;
 		int m_currentStartPos;
@@ -347,7 +348,8 @@ class CMovieBrowser : public CMenuTarget, public CProgressSignals
 		bool isSelectionKey(neutrino_msg_t msg);
 		bool deferMovieInfo(neutrino_msg_t msg);
 		void deferMovieInfoUntil(uint64_t end);
-		void refreshPendingMovieInfo(void);
+		void refreshPendingMovieInfo(bool interruptible = false);
+		bool infoInterrupted(void);
 		void updateInfoSelection(void);
 		void updateFilterSelection(void);
 		void updateSerienames(void);

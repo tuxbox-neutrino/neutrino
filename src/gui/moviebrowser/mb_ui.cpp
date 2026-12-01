@@ -418,6 +418,11 @@ void CMovieBrowser::refreshMovieInfo(void)
 {
 	dprintf(DEBUG_DEBUG, "[mb]->%s m_vMovieInfo.size %d\n", __func__, (int)m_vMovieInfo.size());
 
+	// scrolling on: stop before anything is painted, so the info pane is
+	// either the old movie's whole or the new one's (but for the cover)
+	if (infoInterrupted())
+		return;
+
 	// clear m_pcInfo1 text before new init
 	m_pcInfo1->clear();
 
@@ -473,6 +478,10 @@ void CMovieBrowser::refreshMovieInfo(void)
 	m_pcInfo1->setText(&pcInfo1_content, m_cBoxFrameInfo1.iWidth - cover_x_offset);
 
 	updateInfoSelection();
+
+	// scrolling on: stop before the cover is decoded and painted
+	if (infoInterrupted())
+		return;
 
 	refreshMovieCover();
 

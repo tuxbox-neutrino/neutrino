@@ -119,7 +119,9 @@ int CMovieBrowser::exec(const char* path)
 	   - on the release a grace follows, for drivers that hand a release
 	     after every repeat rather than after the hold, and for short
 	     presses in a row: tapped at 4 to 6 a second they come within it
-	     and run through the list as a hold does, with one fetch at the end. */
+	     and run through the list as a hold does, with one fetch at the end.
+	   The fetch itself gives way to a key pressed meanwhile, see
+	   refreshPendingMovieInfo(). */
 	const uint64_t repeat_start_us  = 1000ULL * std::max(g_settings.repeat_blocker, 0);
 	const uint64_t repeat_period_us = 1000ULL * std::max(g_settings.repeat_genericblocker, 50);
 	const uint64_t hold_wait_us     = repeat_start_us + repeat_period_us + 300000ULL;
@@ -151,7 +153,7 @@ int CMovieBrowser::exec(const char* path)
 		if (msg == CRCInput::RC_timeout && m_infoPending && time_monotonic_us() < timeoutEnd)
 		{
 			// no release, no repeat: the key is not held any longer
-			refreshPendingMovieInfo();
+			refreshPendingMovieInfo(true);
 			continue;
 		}
 

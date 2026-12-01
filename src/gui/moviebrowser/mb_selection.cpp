@@ -43,6 +43,7 @@
 
 #include <global.h>
 
+#include <driver/abstime.h>
 #include <driver/rcinput.h>
 
 #include <system/helpers.h>
@@ -225,15 +226,38 @@ void CMovieBrowser::deferMovieInfoUntil(uint64_t end)
 		m_infoPendingEnd = end;
 }
 
-/* The info of the movie selected, left for later while scrolling. */
-void CMovieBrowser::refreshPendingMovieInfo(void)
+/* The info of the movie selected, left for later while scrolling. An
+   interruptible fetch gives way to a key pressed meanwhile: it is not begun
+   (hdd level), or stops before it paints anything or before the cover is
+   decoded, and stays pending; the key comes first, and the fetch is taken
+   up again after it unless the key is another scroll step. A key that acts
+   on the movie selected fetches it uninterrupted. */
+void CMovieBrowser::refreshPendingMovieInfo(bool interruptible)
 {
 	if (!m_infoPending)
 		return;
 
-	dprintf(DEBUG_DEBUG, "[mb]->%s\n", __func__);
-	refreshHDDLevel();
-	refreshMovieInfo();
+	m_infoInterruptible = interruptible;
+	if (!infoInterrupted())
+	{
+		dprintf(DEBUG_DEBUG, "[mb]->%s\n", __func__);
+		refreshHDDLevel();
+		refreshMovieInfo(); // looks again before it paints anything
+	}
+	m_infoInterruptible = false;
+}
+
+/* Whether the fetch running stops here for a key pressed meanwhile. If so,
+   the info stays pending, to be taken up right after the key. */
+bool CMovieBrowser::infoInterrupted(void)
+{
+	if (!m_infoInterruptible || !g_RCInput->keyPending())
+		return false;
+
+	dprintf(DEBUG_DEBUG, "[mb]->%s: key pressed, info left for later\n", __func__);
+	m_infoPending = true;
+	m_infoPendingEnd = time_monotonic_us();
+	return true;
 }
 
 void CMovieBrowser::updateInfoSelection(void)
