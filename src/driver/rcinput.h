@@ -36,6 +36,7 @@
 #include <linux/input.h>
 #include <stdint.h>
 #include <sys/types.h>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -116,6 +117,8 @@ class CRCInput
 			int fd;
 			std::string path;
 			bool releases; // the node handed a key release in so far
+			// key events keyPending() read ahead, handed out first
+			std::deque<struct input_event> peeked;
 			in_dev() : fd(-1), releases(false) {}
 		};
 
@@ -338,6 +341,12 @@ class CRCInput
 		   it handed one, a caller waiting for a release can not count on one
 		   coming. */
 		bool keyReleasesSeen(void) const { return releases_seen; }
+		/* A key is pressed, or held, and not yet handed out: for a caller
+		   that would rather not start a long piece of work now. Reads what
+		   the input nodes have ahead, without waiting, and keeps it for the
+		   next getMsg, so nothing is lost and the order stays; a release
+		   alone does not count. */
+		bool keyPending(void);
 		void getMsg(neutrino_msg_t *msg, neutrino_msg_data_t *data, int Timeout, bool bAllowRepeatLR = false);         // get message, timeout in 1/10 secs
 		void getMsg_ms(neutrino_msg_t *msg, neutrino_msg_data_t *data, int Timeout, bool bAllowRepeatLR = false);      // get message, timeout in msecs
 		void getMsg_us(neutrino_msg_t *msg, neutrino_msg_data_t *data, uint64_t Timeout, bool bAllowRepeatLR = false); // get message, timeout in µsecs

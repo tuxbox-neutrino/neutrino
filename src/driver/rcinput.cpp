@@ -809,7 +809,23 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 		FD_SET(fd_pipe_high_priority[0], &rfds);
 		FD_SET(fd_pipe_low_priority[0], &rfds);
 
+		/* events keyPending() read ahead come first, so do not wait */
+		bool have_peeked = false;
+		for (unsigned int i = 0; i < indev.size(); i++)
+			if (indev[i].fd != -1 && !indev[i].peeked.empty())
+				have_peeked = true;
+		if (have_peeked)
+			tvselect.tv_sec = tvselect.tv_usec = 0;
+
 		int status =  select(fd_max+1, &rfds, NULL, NULL, &tvselect);
+
+		if (have_peeked && status != -1) {
+			for (unsigned int i = 0; i < indev.size(); i++)
+				if (indev[i].fd != -1 && !indev[i].peeked.empty())
+					FD_SET(indev[i].fd, &rfds);
+			if (status == 0)
+				status = 1;
+		}
 
 		if ( status == -1 )
 		{
@@ -1500,7 +1516,13 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 				memset(&ev, 0, sizeof(ev));
 				/* we later check for ev.type = EV_SYN = 0x00, so set something invalid here... */
 				ev.type = EV_MAX;
-				int ret = read((*i).fd, &ev, sizeof(t_input_event));
+				int ret;
+				if (!(*i).peeked.empty()) {
+					ev = (*i).peeked.front();
+					(*i).peeked.pop_front();
+					ret = sizeof(t_input_event);
+				} else
+					ret = read((*i).fd, &ev, sizeof(t_input_event));
 				if (ret != sizeof(t_input_event)) {
 					if (errno == ENODEV) {
 						/* hot-unplugged? */
@@ -1746,12 +1768,42 @@ bool CRCInput::postMsg(const neutrino_msg_t msg, const neutrino_msg_data_t data,
 }
 
 
+bool CRCInput::keyPending(void)
+{
+	/* bounds what is held back, should a node never run dry */
+	static const size_t max_peeked = 64;
+	bool pending = false;
+
+	for (unsigned int i = 0; i < indev.size(); i++)
+	{
+		in_dev &d = indev[i];
+		if (d.fd == -1)
+			continue;
+		t_input_event ev;
+		/* the nodes are opened O_NONBLOCK: this ends with what is there */
+		while (d.peeked.size() < max_peeked &&
+		       read(d.fd, &ev, sizeof(t_input_event)) == sizeof(t_input_event))
+		{
+			/* what getMsg drops anyway (EV_SYN after every key, the
+			   coolstream driver's echo as key 0) is not kept */
+			if (ev.type != EV_KEY || ev.code == KEY_RESERVED)
+				continue;
+			d.peeked.push_back(ev);
+		}
+		for (std::deque<t_input_event>::const_iterator it = d.peeked.begin(); it != d.peeked.end(); ++it)
+			if (it->value != 0)
+				pending = true;
+	}
+	return pending;
+}
+
 void CRCInput::clearRCMsg()
 {
 	t_input_event ev;
 
 	for (unsigned int i = 0; i < indev.size(); i++)
 	{
+		indev[i].peeked.clear();
 		if (indev[i].fd != -1)
 		{
 			while (read(indev[i].fd, &ev, sizeof(t_input_event)) == sizeof(t_input_event))
