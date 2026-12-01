@@ -13,6 +13,8 @@
 
 #include <stddef.h>
 
+#include <functional>
+
 #include <string>
 #include <vector>
 
@@ -87,9 +89,12 @@ struct Source
 void setSource(Source *s);
 
 /* Binds the lists to the program's settings and the save beside them, and
-   carries what was written on the loop's own thread (applyPending). Defined in
-   the part of this layer that reaches the program (box/websources_real.cpp). */
-void installRealSource(bool (*save)());
+   carries what was written on the loop's own thread (applyPending). The reload
+   a write asks for is handed to queue_reload, which runs it once the box has
+   no bouquet edit open; the job answers whether it sent the channel daemon
+   anything. Defined in the part of this layer that reaches the program
+   (box/websources_real.cpp). */
+void installRealSource(bool (*save)(), void (*queue_reload)(const std::function<bool()> &job));
 
 /* On the loop's thread: what was written since the last time, then the save,
    then the reloads asked for. A source that holds nothing does nothing. */

@@ -40,6 +40,7 @@
 #include "gui/user_menue.h"
 #include <timerdclient/timerdtypes.h>
 #include <sigc++/signal.h>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -124,11 +125,16 @@ private:
 	/* Holds kept until the channel daemon confirms, each with what is said
 	   once it has, whose thread could not be started yet (startBoxSettles). */
 	std::vector<std::pair<coreapi::editgate::BoxEdit *, unsigned> > unstarted_settles;
+	/* Reloads of the channel lists asked for while a bouquet edit may be open,
+	   run in order at the top of the main loop, each under a hold of its own;
+	   a job answers whether it sent the channel daemon anything. */
+	std::vector<std::function<bool()> > queued_reloads;
 	bool saveMarkedListEdits();
 	bool createFavoritesBouquet();
 	void settleBoxEdit(coreapi::editgate::BoxEdit *edit, unsigned after = 0);
 	void startBoxSettles();
 	void finishBoxEdits();
+	void runQueuedReloads();
 	// Settings written over the wire while a string input was open.
 	bool                            settings_apply_pending;
 	bool				deferred_deepstandby;
@@ -279,6 +285,8 @@ public:
 	/* A save of the bouquets from a screen outside the editors, under the gate
 	   and held until the channel daemon has confirmed it. */
 	void saveBouquetsWhenFree();
+	// A reload of the channel lists, run at the top of the main loop (runQueuedReloads).
+	void queueChannelReload(const std::function<bool()> &job);
 	int GetChannelMode(void) {
 		return lastChannelMode;
 	};

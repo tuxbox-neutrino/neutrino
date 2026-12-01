@@ -39,6 +39,7 @@ namespace
 {
 
 bool saveSettings();
+void queueReload(const std::function<bool()> &job);
 
 /* The lists as the program last published them, and a write held until the
    program's loop carries it.
@@ -146,16 +147,22 @@ class RealWebSources : public Source
 
 			if (!reload)
 				return;
-			if (g_bouquetManager)
-				g_bouquetManager->setWebchannelsReloadReason("api");
-			if (g_Zapit)
-				g_Zapit->reinitChannels();
-			if (!g_Sectionsd)
-				return;
-			if (guide)
-				readGuides(g_settings.xmltv_xml);
-			// a copy: a load of the bouquets on another thread refills that list
-			readGuides(settingsCopy(g_settings.xmltv_xml_auto));
+			/* The reading of the lists waits until the box has no bouquet edit
+			   open, the guides with it, behind the reading that names them. */
+			queueReload([guide]() -> bool {
+				if (g_bouquetManager)
+					g_bouquetManager->setWebchannelsReloadReason("api");
+				if (g_Zapit)
+					g_Zapit->reinitChannels();
+				if (g_Sectionsd)
+				{
+					if (guide)
+						readGuides(g_settings.xmltv_xml);
+					// a copy: a load of the bouquets on another thread refills that list
+					readGuides(settingsCopy(g_settings.xmltv_xml_auto));
+				}
+				return g_Zapit != NULL;
+			});
 		}
 
 		// On the loop's thread, after the program changed the lists itself.
@@ -209,17 +216,25 @@ class RealWebSources : public Source
 
 RealWebSources g_real;
 bool (*g_save)() = 0;
+void (*g_queue_reload)(const std::function<bool()> &) = 0;
 
 bool saveSettings()
 {
 	return g_save != 0 && g_save();
 }
 
+void queueReload(const std::function<bool()> &job)
+{
+	if (g_queue_reload != 0)
+		g_queue_reload(job);
+}
+
 } // namespace
 
-void installRealSource(bool (*save)())
+void installRealSource(bool (*save)(), void (*queue_reload)(const std::function<bool()> &job))
 {
 	g_save = save;
+	g_queue_reload = queue_reload;
 	// On the program's way up, on the thread that read the settings.
 	g_real.refresh();
 	setSource(&g_real);
