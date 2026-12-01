@@ -187,6 +187,9 @@ CRCInput::CRCInput()
 	timerid= 1;
 	repeatkeys = NULL;
 	longPressAny = false;
+	release_events = false;
+	releases_seen = false;
+	last_key_repeated = false;
 
 	// pipe for internal event-queue
 	// -----------------------------
@@ -749,6 +752,7 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 	fd_set rfds;
 
 	*data = 0;
+	last_key_repeated = false;
 
 	/* reopen a missing input device
 	 * TODO: real hot-plugging, e.g. of keyboards and triggering this loop...
@@ -1546,6 +1550,12 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 					CTimerManager::getInstance()->cancelShutdownOnWakeup();
 				}
 
+				/* Whether this node hands releases at all decides how a
+				   caller waiting for one can count on it; learnt per node, as
+				   a usb keyboard does while a coolstream remote may not. */
+				if (ev.value == 0)
+					(*i).releases = true;
+				releases_seen = (*i).releases;
 				uint32_t trkey = translate(ev.code);
 				d_printf("key: %04x value %d, translate: %04x -%s-\n", ev.code, ev.value, trkey, getKeyName(trkey).c_str());
 				if (trkey == RC_nokey)
@@ -1583,6 +1593,16 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 				if (ev.value) {
 					d_printf("rc_last_key %04x rc_last_repeat_key %04x\n\n", rc_last_key, rc_last_repeat_key);
 					bool keyok = true;
+					/* A key held down: the same key again before it was let go.
+					   A driver that hands no release (hd1/hd2 may not) leaves
+					   rc_last_key set, so a second press of its own counts as
+					   held only while it comes as fast as the driver repeats. */
+					bool held = (trkey == rc_last_key);
+					if (held && !releases_seen) {
+						uint64_t hold_us = 1000ULL * (repeat_start_ms > repeat_period_ms ? repeat_start_ms : repeat_period_ms) + 150000ULL;
+						if (now_pressed < last_keypress || now_pressed > last_keypress + hold_us)
+							held = false;
+					}
 #if 0
 					uint64_t now_pressed;
 					tv = ev.time;
@@ -1627,6 +1647,7 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 #endif
 						{
 							last_keypress = now_pressed;
+							last_key_repeated = held;
 
 							*msg = trkey;
 							*data = 0; /* <- button pressed */
@@ -1639,6 +1660,11 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 					rc_last_key = KEY_MAX;
 					if (trkey == RC_standby) {
 						*msg = RC_standby;
+						*data = 1; /* <- button released */
+						return;
+					}
+					if (release_events) {
+						*msg = trkey | RC_Release;
 						*data = 1; /* <- button released */
 						return;
 					}

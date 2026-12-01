@@ -115,6 +115,8 @@ class CRCInput
 		{
 			int fd;
 			std::string path;
+			bool releases; // the node handed a key release in so far
+			in_dev() : fd(-1), releases(false) {}
 		};
 
 		uint32_t timerid;
@@ -122,6 +124,14 @@ class CRCInput
 
 		uint32_t *repeatkeys;
 		uint64_t longPressEnd;
+		/* Key releases handed out as key | RC_Release, see wantKeyRelease() */
+		bool release_events;
+		/* whether the node the key handed out last came from handed a key
+		   release in so far; the coolstream drivers (hd1 nevis_ir, hd2 cs_ir)
+		   are not counted on to */
+		bool releases_seen;
+		/* whether the key handed out last came from a key held down */
+		bool last_key_repeated;
 		bool longPressAny;
 		int fd_pipe_high_priority[2];
 		int fd_pipe_low_priority[2];
@@ -314,6 +324,20 @@ class CRCInput
 		static int64_t calcTimeoutEnd(const int timeout_in_seconds);
 
 		void getMsgAbsoluteTimeout(neutrino_msg_t *msg, neutrino_msg_data_t *data, uint64_t *TimeoutEnd, bool bAllowRepeatLR = false);
+		/* For a caller that does its expensive work only once a held key is
+		   let go: while on, the release of a key is handed out as
+		   key | RC_Release with data 1 (RC_standby's stays as it was). Off
+		   by default, as the loops in general do not expect it; a caller
+		   turns it on around its own wait only, so the loops it opens never
+		   see one. Returns the old state. */
+		bool wantKeyRelease(bool on) { bool old = release_events; release_events = on; return old; }
+		/* The key the last getMsg handed out came from a key held down, and
+		   not from a press of its own. */
+		bool lastKeyRepeated(void) const { return last_key_repeated; }
+		/* The node the last key came from delivers key releases at all. Until
+		   it handed one, a caller waiting for a release can not count on one
+		   coming. */
+		bool keyReleasesSeen(void) const { return releases_seen; }
 		void getMsg(neutrino_msg_t *msg, neutrino_msg_data_t *data, int Timeout, bool bAllowRepeatLR = false);         // get message, timeout in 1/10 secs
 		void getMsg_ms(neutrino_msg_t *msg, neutrino_msg_data_t *data, int Timeout, bool bAllowRepeatLR = false);      // get message, timeout in msecs
 		void getMsg_us(neutrino_msg_t *msg, neutrino_msg_data_t *data, uint64_t Timeout, bool bAllowRepeatLR = false); // get message, timeout in µsecs
