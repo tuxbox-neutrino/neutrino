@@ -115,6 +115,13 @@ int CMediaPlayerMenu::exec(CMenuTarget *parent, const std::string &actionKey)
 	else if (actionKey == "moviebrowser")
 	{
 		audiomute->enableMuteIcon(false);
+		/* The browser's file selection turns the clock on when it closes, for
+		   the playback that may follow. Reached from a menu the clock is off,
+		   and left running it would paint itself over the menu, whose next
+		   paint blocks it with that picture left on screen. The state from
+		   before the browser is restored, which stops it again there; passing
+		   false is needed for that, not just leaving the clock alone. */
+		bool clock_on = !CInfoClock::getInstance()->isBlocked();
 		CInfoClock::getInstance()->enableInfoClock(false);
 		int mode = CNeutrinoApp::getInstance()->getMode();
 		if (mode == NeutrinoModes::mode_radio)
@@ -123,7 +130,7 @@ int CMediaPlayerMenu::exec(CMenuTarget *parent, const std::string &actionKey)
 		if (mode == NeutrinoModes::mode_radio)
 			CFrameBuffer::getInstance()->showFrame("radiomode.jpg");
 		audiomute->enableMuteIcon(true);
-		CInfoClock::getInstance()->enableInfoClock(true);
+		CInfoClock::getInstance()->enableInfoClock(clock_on);
 		return res;
 	}
 
