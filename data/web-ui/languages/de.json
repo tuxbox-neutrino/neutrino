@@ -244,6 +244,7 @@
 	"err.wake-not-sent": "Das Weckpaket wurde nicht gesendet",
 	"err.script-missing": "Dafür hat die Box kein Skript",
 	"err.bouquet-not-editable": "Dieses Bouquet erstellt die Box selbst, es lässt sich nicht ändern",
+	"err.bouquets-edited-at-box": "An der Box werden gerade die Bouquets bearbeitet oder neu geladen; danach noch einmal versuchen",
 	"err.no-tuner": "Kein Tuner empfängt etwas",
 	"err.key-not-sent": "Die Taste kam bei der Box nicht an",
 	"err.screen-not-captured": "Das Bild ließ sich nicht aufnehmen; gleich noch einmal versuchen",

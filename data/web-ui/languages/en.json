@@ -244,6 +244,7 @@
 	"err.wake-not-sent": "The wake-up packet was not sent",
 	"err.script-missing": "The box has no script for this",
 	"err.bouquet-not-editable": "The box builds this bouquet itself, it cannot be changed",
+	"err.bouquets-edited-at-box": "The bouquets are being edited or reloaded on the box; try again once that is done",
 	"err.no-tuner": "No tuner is receiving anything",
 	"err.key-not-sent": "The key did not reach the box",
 	"err.screen-not-captured": "The picture could not be taken; try again in a moment",

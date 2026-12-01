@@ -4073,6 +4073,7 @@ var WEBUI_ERR_TEXTS = {
 	'wake-not-sent': 'The wake-up packet was not sent',
 	'script-missing': 'The box has no script for this',
 	'bouquet-not-editable': 'The box builds this bouquet itself, it cannot be changed',
+	'bouquets-edited-at-box': 'The bouquets are being edited or reloaded on the box; try again once that is done',
 	'no-tuner': 'No tuner is receiving anything',
 	'key-not-sent': 'The key did not reach the box',
 	'screen-not-captured': 'The picture could not be taken; try again in a moment',
