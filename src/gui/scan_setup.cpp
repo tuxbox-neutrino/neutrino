@@ -768,8 +768,7 @@ int CScanSetup::showScanMenu()
 	//set write_names if changed
 	if(zapitCfg.writeChannelsNames != tmp_writeChannelsNames){
 		CZapit::getInstance()->SetConfig(&zapitCfg);
-		if (!g_Zapit->saveBouquets())
-			printf("[scan_setup] saving the bouquet files failed\n");
+		CNeutrinoApp::getInstance()->saveBouquetsWhenFree();
 	}
 
 	delete satOnOff;

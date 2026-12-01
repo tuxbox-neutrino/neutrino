@@ -49,6 +49,7 @@ CBEBouquetWidget::CBEBouquetWidget()
 	origPosition = 0;
 	newPosition = 0;
 	bouquetsChanged = 0;
+	unsettled = 0;
 	selected = 0;
 	liststart = 0;
 	state = beDefault;
@@ -196,6 +197,14 @@ int CBEBouquetWidget::exec(CMenuTarget* parent, const std::string & /*actionKey*
 
 	if (parent)
 		parent->hide();
+
+	/* Held until this returns, past the save or the discard: until then the
+	   bouquets carry changes of this editor that no file holds yet, and the
+	   editor points into them. */
+	coreapi::editgate::BoxEdit edit;
+	if (!CNeutrinoApp::getInstance()->takeBouquetEdit(edit))
+		return res;
+	unsettled = 0;
 
 	bool loop = true;
 
@@ -400,6 +409,9 @@ int CBEBouquetWidget::exec(CMenuTarget* parent, const std::string & /*actionKey*
 	}
 	hide();
 	ResetModules();
+	// A save or discard the daemon did not confirm keeps the gate until it does.
+	if (unsettled)
+		CNeutrinoApp::getInstance()->keepUntilSettled(edit, unsettled);
 	return res;
 }
 
@@ -564,7 +576,8 @@ void CBEBouquetWidget::saveChanges()
 	   Still under the box that says it is saving, because it waits for the
 	   channel stack to have finished numbering the lists again, and that is
 	   part of the saving rather than something after it. */
-	(void) coreapi::channels::announceBouquetsChanged();
+	if (!coreapi::channels::announceBouquetsChanged().ok())
+		unsettled |= CNeutrinoApp::SETTLED_PUBLISH;
 
 	hintBox.hide();
 
@@ -581,8 +594,16 @@ void CBEBouquetWidget::discardChanges()
 	hintBox.paint();
 	g_Zapit->restoreBouquets();
 	/* The changes thrown away were in the running list while the editor was
-	   open, so a reader over the network may hold them. Said under the box
-	   that says it is discarding, after the daemon has read the files back. */
-	(void) coreapi::channels::announceBouquetsChanged();
+	   open, so a reader over the network may hold them; and the daemon reads
+	   the files back into new bouquets and says nothing to the screens, whose
+	   lists still point at the old ones. Both are told once the daemon has
+	   confirmed that it read the files back: readers under the box that says
+	   it is discarding, the screens by the event they rebuild on, as after a
+	   save. Without that answer the lists may still be in the middle of it,
+	   and the thread that keeps the hold tells both once it has come. */
+	if (coreapi::channels::announceBouquetsChanged().ok())
+		g_RCInput->postMsg(NeutrinoMessages::EVT_BOUQUETSCHANGED, 0);
+	else
+		unsettled |= CNeutrinoApp::SETTLED_PUBLISH | CNeutrinoApp::SETTLED_REBUILD;
 	hintBox.hide();
 }

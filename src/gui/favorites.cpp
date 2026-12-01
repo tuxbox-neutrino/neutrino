@@ -59,6 +59,11 @@ int CFavorites::addChannelToFavorites(bool show_list)
 	t_channel_id channel_id;
 	int status = 0;
 
+	// Held to the end, past the save below.
+	coreapi::editgate::BoxEdit edit;
+	if (!CNeutrinoApp::getInstance()->takeBouquetEdit(edit))
+		return -1;
+
 	if (show_list)
 	{
 		bouquet_id = bouquetList->exec(false);
@@ -74,9 +79,12 @@ int CFavorites::addChannelToFavorites(bool show_list)
 		bouquet_id = g_bouquetManager->existsUBouquet(DEFAULT_BQ_NAME_FAV, true);
 		if (bouquet_id == -1)
 		{
-			g_bouquetManager->addBouquet(DEFAULT_BQ_NAME_FAV, true);
+			/* Made as the favourites bouquet, which the lookup asks for: one made
+			   as a plain bouquet of that name is not found by it. */
+			CNeutrinoApp::getInstance()->ensureFavoritesBouquet();
 			bouquet_id = g_bouquetManager->existsUBouquet(DEFAULT_BQ_NAME_FAV, true);
-			//status |= 1;
+			if (bouquet_id == -1)
+				return bouquet_id;
 		}
 	}
 
@@ -98,7 +106,9 @@ int CFavorites::addChannelToFavorites(bool show_list)
 		   is holding, and the box says nothing about it by itself. Ahead of
 		   the message below, because that one stands until the viewer takes it
 		   away and nothing behind it would be reached in the meantime. */
-		(void) coreapi::channels::announceBouquetsChanged();
+		// A save the daemon did not confirm keeps the gate until it does.
+		if (!coreapi::channels::announceBouquetsChanged().ok())
+			CNeutrinoApp::getInstance()->keepUntilSettled(edit, CNeutrinoApp::SETTLED_PUBLISH);
 
 		/* The channel is in the favourites the box is running on either way.
 		   What a failure can cost is the next start, which may find the list

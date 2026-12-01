@@ -4,12 +4,18 @@
 # and so must every screen that changes the bouquets past those writes:
 #
 # - the channel list, whose edit mode and bouquet list change the bouquets in
-#   place and write them out on the way back through the bouquet manager,
-#   past the channel daemon; it says it after the last write and the rebuild,
-#   and without waiting, nothing of the daemon's being involved;
+#   place and write them out through the bouquet manager, past the channel
+#   daemon, in saveMarkedListEdits, where the outermost list closes and at the
+#   top of the main loop; it says it after the last write and the rebuild, and
+#   without waiting, nothing of the daemon's being involved;
 # - the bouquet editor, which saves through the daemon or throws its changes
-#   away by having the daemon read the files back; it says it after either;
-# - the favourites, which add a channel and save through the daemon.
+#   away by having the daemon read the files back; it says it after either,
+#   at once where the daemon confirms, and otherwise the hold it keeps until
+#   the daemon has confirmed says it then (SETTLED_PUBLISH);
+# - the favourites, which add a channel and save through the daemon, the same;
+# - the thread that keeps such a hold says what it holds back before it gives
+#   the hold back, and posts the rebuild only under the lock that the input it
+#   posts to is deleted under.
 #
 # Checked as text: none of these screens can be linked into the test binary.
 set -e
@@ -58,54 +64,91 @@ block() {
 
 bad=0
 
-# The channel list's save block, inside showChannelList.
-list=`block "$tmp/app" 'int CNeutrinoApp::showChannelList('`
-save=`printf '%s' "$list" | awk '{
-	i = index($0, "if(channels_changed||favorites_changed||bouquets_changed||channels_init){")
-	if (i == 0) exit
-	t = substr($0, i); depth = 0
-	for (j = 1; j <= length(t); j++) {
-		c = substr(t, j, 1)
-		if (c == "{") depth++
-		else if (c == "}") { depth--; if (depth == 0) { print substr(t, 1, j); exit } }
-	}
-}'`
+# The channel list's save, in saveMarkedListEdits, and showChannelList calling it.
+save=`block "$tmp/app" 'bool CNeutrinoApp::saveMarkedListEdits('`
 case "$save" in
 	"")
-		echo "check-channellist-announce.sh: no save block in showChannelList" >&2
+		echo "check-channellist-announce.sh: no saveMarkedListEdits" >&2
 		bad=1
 		;;
 	*"g_bouquetManager->saveBouquets()"*"channelsInit("*"}coreapi::channels::publishBouquetsChanged();"*) ;;
 	*)
-		echo "check-channellist-announce.sh: showChannelList writes the bouquets out and" >&2
+		echo "check-channellist-announce.sh: saveMarkedListEdits writes the bouquets out and" >&2
 		echo "  does not say so on the event bus after the last write and the rebuild" >&2
 		bad=1
 		;;
 esac
+case "`block "$tmp/app" 'int CNeutrinoApp::showChannelList('`" in
+	*"saveMarkedListEdits()"*) ;;
+	*)
+		echo "check-channellist-announce.sh: showChannelList does not save what its lists marked" >&2
+		bad=1
+		;;
+esac
 
-# The bouquet editor, after a save and after throwing its changes away.
-for spec in 'void CBEBouquetWidget::saveChanges(|g_Zapit->saveBouquets()' \
-		'void CBEBouquetWidget::discardChanges(|g_Zapit->restoreBouquets();'; do
+# The bouquet editor, after a save and after throwing its changes away: said at
+# once where the daemon confirms, else kept for the hold to say; the hold kept
+# past exec with it.
+for spec in 'void CBEBouquetWidget::saveChanges(|g_Zapit->saveBouquets()|coreapi::channels::announceBouquetsChanged().ok())unsettled|=CNeutrinoApp::SETTLED_PUBLISH;' \
+		'void CBEBouquetWidget::discardChanges(|g_Zapit->restoreBouquets();|if(coreapi::channels::announceBouquetsChanged().ok())g_RCInput->postMsg(NeutrinoMessages::EVT_BOUQUETSCHANGED,0);elseunsettled|=CNeutrinoApp::SETTLED_PUBLISH|CNeutrinoApp::SETTLED_REBUILD;'; do
 	want=`echo "$spec" | cut -d'|' -f1`
 	after=`echo "$spec" | cut -d'|' -f2`
+	said=`echo "$spec" | cut -d'|' -f3-`
 	b=`block "$tmp/editor" "$want"`
 	case "$b" in
-		*"$after"*"coreapi::channels::announceBouquetsChanged();"*) ;;
+		*"$after"*"$said"*) ;;
 		*)
 			echo "check-channellist-announce.sh: $want changes the bouquets through the" >&2
-			echo "  channel daemon and does not say so afterwards" >&2
+			echo "  channel daemon and does not say so afterwards, at once or once it has confirmed" >&2
 			bad=1
 			;;
 	esac
 done
+case "`block "$tmp/editor" 'int CBEBouquetWidget::exec('`" in
+	*"if(unsettled)CNeutrinoApp::getInstance()->keepUntilSettled(edit,unsettled);"*) ;;
+	*)
+		echo "check-channellist-announce.sh: CBEBouquetWidget::exec does not keep an unconfirmed hold" >&2
+		echo "  with what it has to say" >&2
+		bad=1
+		;;
+esac
+
+# The thread that keeps a hold until the daemon confirms: what it holds back is
+# said once the daemon has confirmed and the program is not closing, before the
+# hold is given back.
+case "`block "$tmp/app" 'void *settleInBackground('`" in
+	*"settleCommands()==coreapi::Status::Ok&&!coreapi::editgate::isClosing()"*"SETTLED_PUBLISH)coreapi::channels::publishBouquetsChanged();"*"SETTLED_REBUILD)postRebuild();"*"deletejob->edit;"*"coreapi::editgate::endSettling();"*) ;;
+	*)
+		echo "check-channellist-announce.sh: the thread that keeps a bouquet hold does not say what" >&2
+		echo "  it holds back, once the daemon has confirmed, before it gives the hold back" >&2
+		bad=1
+		;;
+esac
+case "`block "$tmp/app" 'void postRebuild('`" in
+	*"hold(inputPostLock());if(coreapi::editgate::isClosing()||!g_RCInput)return;if(g_RCInput->postMsg(NeutrinoMessages::EVT_BOUQUETSCHANGED,0))return;"*) ;;
+	*)
+		echo "check-channellist-announce.sh: postRebuild does not post under the input's lock" >&2
+		bad=1
+		;;
+esac
+# Every delete of the input under that lock, the line before it taking it.
+unguarded=`awk '
+	/^[[:blank:]]*$/ { next }
+	index($0, "delete g_RCInput;") > 0 && index(prev, "hold(inputPostLock());") == 0 { print NR }
+	{ prev = $0 }
+' "$tmp/app"`
+if [ -n "$unguarded" ]; then
+	echo "check-channellist-announce.sh: g_RCInput is deleted without the lock postRebuild posts under" >&2
+	bad=1
+fi
 
 # The favourites, after the save.
 b=`block "$tmp/fav" 'int CFavorites::addChannelToFavorites('`
 case "$b" in
-	*"g_Zapit->saveBouquets()"*"coreapi::channels::announceBouquetsChanged();"*) ;;
+	*"g_Zapit->saveBouquets()"*"if(!coreapi::channels::announceBouquetsChanged().ok())CNeutrinoApp::getInstance()->keepUntilSettled(edit,CNeutrinoApp::SETTLED_PUBLISH);"*) ;;
 	*)
 		echo "check-channellist-announce.sh: CFavorites::addChannelToFavorites saves the" >&2
-		echo "  bouquets and does not say so afterwards" >&2
+		echo "  bouquets and does not say so afterwards, at once or once the daemon has confirmed" >&2
 		bad=1
 		;;
 esac

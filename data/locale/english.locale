@@ -233,6 +233,7 @@ bouqueteditor.lock Lock
 bouqueteditor.move Move
 bouqueteditor.move_to Move to
 bouqueteditor.name Bouquet editor
+bouqueteditor.network_busy The bouquets are being changed over the network or reloaded right now. Please try again in a moment.
 bouqueteditor.newbouquetname New name
 bouqueteditor.rename Rename
 bouqueteditor.return ready

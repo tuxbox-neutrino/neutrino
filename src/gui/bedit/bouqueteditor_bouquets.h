@@ -62,6 +62,10 @@ class CBEBouquetWidget : public CBEGlobals, public CMenuTarget, public CListHelp
 		int iconoffset;
 
 		bool bouquetsChanged;
+		/* The daemon did not confirm the save or discard: the hold is kept past
+		   exec, and this says what is said once it has confirmed
+		   (CNeutrinoApp::SETTLED_PUBLISH, SETTLED_REBUILD); zero when it has. */
+		unsigned unsettled;
 
 		void paintHead();
 

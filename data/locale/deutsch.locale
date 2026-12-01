@@ -233,6 +233,7 @@ bouqueteditor.lock Sperren
 bouqueteditor.move Bewegen
 bouqueteditor.move_to Bewegen zu
 bouqueteditor.name Bouquet-Verwaltung
+bouqueteditor.network_busy Die Bouquets werden gerade über das Netzwerk geändert oder neu geladen. Bitte gleich noch einmal versuchen.
 bouqueteditor.newbouquetname Neuer Name
 bouqueteditor.rename Umbenennen
 bouqueteditor.return Fertig

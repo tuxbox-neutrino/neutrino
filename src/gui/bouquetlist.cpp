@@ -235,6 +235,11 @@ int CBouquetList::doMenu()
 	if (Bouquets.empty() || g_settings.minimode)
 		return 0;
 
+	/* Before the bouquet is read: its choosers write into it while the menu is
+	   open, and what they change is saved only once the lists have closed. */
+	if (!CNeutrinoApp::getInstance()->beginListEdit())
+		return 0;
+
 	zapitBouquet = Bouquets[selected]->zapitBouquet;
 
 	// zapitBouquet not NULL only on real bouquets, satellitePosition is set for providers or SAT

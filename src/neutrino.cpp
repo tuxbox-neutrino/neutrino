@@ -58,6 +58,7 @@
 #include <coreapi/archive.h>
 #include <coreapi/backup.h>
 #include <coreapi/channels.h>
+#include <coreapi/base/deps.h>
 #include <coreapi/osd.h>
 #include <coreapi/playback.h>
 #include <coreapi/system.h>
@@ -174,6 +175,7 @@ static bool saveNeutrinoSettings();
 #include <zapit/debug.h>
 #include <zapit/zapit.h>
 #include <zapit/livetp.h>
+#include <OpenThreads/Mutex>
 #include <OpenThreads/ScopedLock>
 #include <zapit/getservices.h>
 #include <zapit/satconfig.h>
@@ -330,6 +332,7 @@ CNeutrinoApp::CNeutrinoApp()
 	bouquets_changed	= false;
 	channels_init		= false;
 	reload_setup_pending	= false;
+	favorites_missing	= false;
 	channelList_allowed	= true;
 	channelList_painted	= false;
 
@@ -2440,8 +2443,7 @@ void CNeutrinoApp::channelsInit(bool bOnly)
 	memset(tvsort, -1, sizeof(tvsort));
 	memset(radiosort, -1, sizeof(tvsort));
 
-	if(g_bouquetManager && g_bouquetManager->existsUBouquet(DEFAULT_BQ_NAME_FAV, true) == -1)
-		g_bouquetManager->addBouquet(DEFAULT_BQ_NAME_FAV, true, true);
+	ensureFavoritesBouquet();
 
 	if(TVbouquetList) delete TVbouquetList;
 	if(RADIObouquetList) delete RADIObouquetList;
@@ -2938,6 +2940,247 @@ void CNeutrinoApp::reloadSetup()
 		g_Zapit->reinitChannels();
 
 	SendSectionsdConfig();
+}
+
+/* What the channel list and the bouquet list changed in place and only marked:
+   written out, the lists built again where that was asked for, and the lists
+   set to the channel that plays. Where the outermost list closes
+   (showChannelList), and at the top of the main loop for a list opened
+   another way. True when there was something to save. */
+bool CNeutrinoApp::saveMarkedListEdits()
+{
+	if (!(channels_changed || favorites_changed || bouquets_changed || channels_init))
+		return false;
+
+	neutrino_locale_t loc = channels_init ? LOCALE_SERVICEMENU_RELOAD_HINT : LOCALE_BOUQUETEDITOR_SAVINGCHANGES;
+	CHintBox hintBox(LOCALE_MESSAGEBOX_INFO, g_Locale->getText(loc));
+	hintBox.paint();
+
+	if (favorites_changed) {
+		if (!g_bouquetManager->saveUBouquets())
+			printf("[neutrino] saving the user bouquets failed\n");
+		if (!channels_init)
+			CEpgScan::getInstance()->ConfigureEIT();
+	}
+
+	if (channels_changed)
+		CServiceManager::getInstance()->SaveServices(true);
+
+	if (bouquets_changed && !g_bouquetManager->saveBouquets())
+		printf("[neutrino] saving the bouquets failed\n");
+
+	if (channels_init) {
+		g_bouquetManager->renumServices();
+		channelsInit(/*true*/);
+	}
+
+	/* Whoever reads this box over the network holds the bouquets the
+	   channel list or the bouquet list has just changed in place, and
+	   they are written out above straight through the bouquet manager,
+	   past the channel daemon and past everything that would have said
+	   so. Said whether or not the files came out, as the bouquet editor
+	   says it: the list the box runs changed either way. Without the
+	   wait, because nothing here went through the daemon. */
+	coreapi::channels::publishBouquetsChanged();
+
+	favorites_changed = false;
+	channels_changed = false;
+	bouquets_changed = false;
+	channels_init = false;
+
+	t_channel_id live_channel_id = channelList->getActiveChannel_ChannelID();
+	if(!live_channel_id)
+		live_channel_id = CZapit::getInstance()->GetCurrentChannelID();
+	adjustToChannelID(live_channel_id);//FIXME what if deleted ?
+	hintBox.hide();
+	return true;
+}
+
+bool CNeutrinoApp::takeBouquetEdit(coreapi::editgate::BoxEdit &edit)
+{
+	if (edit.take())
+	{
+		/* A reload of the lists runs on the channel daemon's thread and empties
+		   them meanwhile, so a screen would point into lists being taken down. */
+		if (!g_bouquetManager || !g_bouquetManager->rebuilding())
+			return true;
+		edit.giveBack();
+	}
+	/* A notice that handles no message, and not a message box: that would handle
+	   what arrives meanwhile, among it the event the writer's change sends, and
+	   the lists it rebuilds may still be on the screens below this one. */
+	CHintBox hint(LOCALE_MESSAGEBOX_INFO, g_Locale->getText(LOCALE_BOUQUETEDITOR_NETWORK_BUSY));
+	hint.paint();
+	usleep(2 * 1000 * 1000);
+	hint.hide();
+	return false;
+}
+
+bool CNeutrinoApp::beginListEdit()
+{
+	return list_edits.held() || takeBouquetEdit(list_edits);
+}
+
+// Under a hold the caller has; true when the bouquet was made.
+bool CNeutrinoApp::createFavoritesBouquet()
+{
+	if (g_bouquetManager->existsUBouquet(DEFAULT_BQ_NAME_FAV, true) != -1)
+		return false;
+	g_bouquetManager->addBouquet(DEFAULT_BQ_NAME_FAV, true, true);
+	return true;
+}
+
+void CNeutrinoApp::ensureFavoritesBouquet()
+{
+	if (!g_bouquetManager)
+		return;
+	coreapi::editgate::BoxEdit edit;
+	if (!edit.take() || g_bouquetManager->rebuilding())
+	{
+		// Taken up at the top of the main loop.
+		favorites_missing = true;
+		return;
+	}
+	favorites_missing = false;
+	createFavoritesBouquet();
+}
+
+namespace
+{
+
+// A hold kept until the daemon has confirmed, and what is said once it has.
+struct BoxSettle
+{
+	coreapi::editgate::BoxEdit *edit;
+	unsigned after;
+};
+
+/* Held while a thread that keeps a bouquet hold posts to the input the screens
+   read, and taken before that input is deleted: a post under way is waited for,
+   and one asked for afterwards finds the program closing. Never taken down, as
+   such a thread may still ask for it while the program exits. */
+OpenThreads::Mutex &inputPostLock()
+{
+	static OpenThreads::Mutex *lock = new OpenThreads::Mutex();
+	return *lock;
+}
+
+/* The event the screens rebuild their lists on. A queue that is full takes it
+   once the screens have read from it, so it is offered again for a while. */
+void postRebuild()
+{
+	for (int tries = 0; tries < 50; tries++)
+	{
+		{
+			OpenThreads::ScopedLock<OpenThreads::Mutex> hold(inputPostLock());
+			if (coreapi::editgate::isClosing() || !g_RCInput)
+				return;
+			if (g_RCInput->postMsg(NeutrinoMessages::EVT_BOUQUETSCHANGED, 0))
+				return;
+		}
+		usleep(100 * 1000);
+	}
+	printf("[neutrino] the screens could not be told to rebuild their bouquet lists\n");
+}
+
+/* On a thread of its own, so that the screen goes on: the daemon answers a
+   save before it numbers the lists again, and a hold ends only once it has
+   answered a question sent after that, asked again where no answer came.
+   What the screen could not say while no answer had come is said now, before
+   the hold ends; nothing is said where the program closes meanwhile. */
+void *settleInBackground(void *arg)
+{
+	BoxSettle *job = static_cast<BoxSettle *>(arg);
+	if (coreapi::channelSource().settleCommands() == coreapi::Status::Ok
+	    && !coreapi::editgate::isClosing())
+	{
+		if (job->after & CNeutrinoApp::SETTLED_PUBLISH)
+			coreapi::channels::publishBouquetsChanged();
+		if (job->after & CNeutrinoApp::SETTLED_REBUILD)
+			postRebuild();
+	}
+	delete job->edit;
+	delete job;
+	coreapi::editgate::endSettling();
+	return NULL;
+}
+
+} // namespace
+
+/* Takes over edit, which holds the gate, and gives it back once the daemon
+   has confirmed what was sent under it, after saying what after names. Until
+   then no new box edit is let in (coreapi::editgate::beginSettling). */
+void CNeutrinoApp::settleBoxEdit(coreapi::editgate::BoxEdit *edit, unsigned after)
+{
+	coreapi::editgate::beginSettling();
+	unstarted_settles.push_back(std::make_pair(edit, after));
+	startBoxSettles();
+}
+
+/* Each kept hold gets its thread. One that cannot be started stays held and is
+   tried again at the top of the main loop (finishBoxEdits): this thread runs
+   the screens and does not wait for the daemon in its place. */
+void CNeutrinoApp::startBoxSettles()
+{
+	while (!unstarted_settles.empty())
+	{
+		BoxSettle *job = new BoxSettle();
+		job->edit = unstarted_settles.front().first;
+		job->after = unstarted_settles.front().second;
+		pthread_t thread;
+		if (pthread_create(&thread, NULL, settleInBackground, job) != 0)
+		{
+			delete job;
+			return;
+		}
+		pthread_detach(thread);
+		unstarted_settles.erase(unstarted_settles.begin());
+	}
+}
+
+void CNeutrinoApp::keepUntilSettled(coreapi::editgate::BoxEdit &hold, unsigned after)
+{
+	coreapi::editgate::BoxEdit *kept = new coreapi::editgate::BoxEdit();
+	hold.handOver(*kept);
+	settleBoxEdit(kept, after);
+}
+
+void CNeutrinoApp::saveBouquetsWhenFree()
+{
+	coreapi::editgate::BoxEdit *edit = new coreapi::editgate::BoxEdit();
+	const bool held = edit->take() && !(g_bouquetManager && g_bouquetManager->rebuilding());
+	if (!g_Zapit->saveBouquets())
+		printf("[neutrino] saving the bouquet files failed\n");
+	if (held)
+		settleBoxEdit(edit);
+	else
+		delete edit;
+}
+
+/* At the top of the main loop, where no list and no editor is open: kept holds
+   whose thread could not be started get one, what the lists marked is saved
+   and their hold given back, and the favourites bouquet a busy gate kept from
+   being made is made. */
+void CNeutrinoApp::finishBoxEdits()
+{
+	startBoxSettles();
+	if (list_edits.held())
+	{
+		saveMarkedListEdits();
+		list_edits.giveBack();
+	}
+	/* One hold over making the bouquet and the lists built from it, so that no
+	   reload over the network comes in between. */
+	if (favorites_missing && g_bouquetManager)
+	{
+		coreapi::editgate::BoxEdit edit;
+		if (edit.take() && !g_bouquetManager->rebuilding())
+		{
+			favorites_missing = false;
+			if (createFavoritesBouquet())
+				channelsInit();
+		}
+	}
 }
 
 /* What waited for the string inputs to close, taken up in the order that keeps
@@ -3767,6 +4010,9 @@ void CNeutrinoApp::RealRun()
 			timeshift_pending = false;
 			startAskedTimeshift();
 		}
+		/* A bouquet edit of the lists ends here at the latest, where no
+		   screen is open; before UnBlock, so a script finds it ended. */
+		finishBoxEdits();
 #ifdef ENABLE_LUA
 		luaServer->UnBlock();
 #endif
@@ -4252,49 +4498,7 @@ _repeat:
 		nNewChannel = bouquetList->exec(true);
 		goto _repeat;
 	}
-	if (channels_changed || favorites_changed || bouquets_changed || channels_init) {
-		neutrino_locale_t loc = channels_init ? LOCALE_SERVICEMENU_RELOAD_HINT : LOCALE_BOUQUETEDITOR_SAVINGCHANGES;
-		CHintBox hintBox(LOCALE_MESSAGEBOX_INFO, g_Locale->getText(loc));
-		hintBox.paint();
-
-		if (favorites_changed) {
-			if (!g_bouquetManager->saveUBouquets())
-				printf("[neutrino] saving the user bouquets failed\n");
-			if (!channels_init)
-				CEpgScan::getInstance()->ConfigureEIT();
-		}
-
-		if (channels_changed)
-			CServiceManager::getInstance()->SaveServices(true);
-
-		if (bouquets_changed && !g_bouquetManager->saveBouquets())
-			printf("[neutrino] saving the bouquets failed\n");
-
-		if (channels_init) {
-			g_bouquetManager->renumServices();
-			channelsInit(/*true*/);
-		}
-
-		/* Whoever reads this box over the network holds the bouquets the
-		   channel list or the bouquet list has just changed in place, and
-		   they are written out above straight through the bouquet manager,
-		   past the channel daemon and past everything that would have said
-		   so. Said whether or not the files came out, as the bouquet editor
-		   says it: the list the box runs changed either way. Without the
-		   wait, because nothing here went through the daemon. */
-		coreapi::channels::publishBouquetsChanged();
-
-		favorites_changed = false;
-		channels_changed = false;
-		bouquets_changed = false;
-		channels_init = false;
-
-		t_channel_id live_channel_id = channelList->getActiveChannel_ChannelID();
-		if(!live_channel_id)
-			live_channel_id = CZapit::getInstance()->GetCurrentChannelID();
-		adjustToChannelID(live_channel_id);//FIXME what if deleted ?
-		hintBox.hide();
-	}
+	saveMarkedListEdits();
 
 	channelList_painted = false;
 
@@ -6041,8 +6245,12 @@ void CNeutrinoApp::ExitRun(int exit_code)
 			perror("fopen /tmp/.timer");
 	}
 
-	delete g_RCInput;
-	g_RCInput = NULL;
+	{
+		// A thread that keeps a bouquet hold may be posting to it (postRebuild).
+		OpenThreads::ScopedLock<OpenThreads::Mutex> hold(inputPostLock());
+		delete g_RCInput;
+		g_RCInput = NULL;
+	}
 
 	if (g_info.hw_caps->has_fan)
 		CFanControlNotifier::setSpeed(0);
@@ -6908,7 +7116,12 @@ int CNeutrinoApp::exec(CMenuTarget* parent, const std::string & actionKey)
 			saveSetup(NEUTRINO_SETTINGS_FILE);
 
 			/* this is an ugly mess :-( */
-			delete g_RCInput;
+			{
+				// A thread that keeps a bouquet hold may be posting to it (postRebuild).
+				OpenThreads::ScopedLock<OpenThreads::Mutex> hold(inputPostLock());
+				delete g_RCInput;
+				g_RCInput = NULL;
+			}
 			delete g_Sectionsd;
 			delete g_RemoteControl;
 			delete g_fontRenderer;

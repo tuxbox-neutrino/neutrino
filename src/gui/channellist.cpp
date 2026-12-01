@@ -333,6 +333,12 @@ int CChannelList::doChannelMenu(void)
 	if(g_settings.minimode)
 		return 0;
 
+	/* Before anything below reads the list or its bouquet: the menu and the
+	   edit mode it leads to change both in place, and the changes are saved
+	   only once the lists have closed. */
+	if (!CNeutrinoApp::getInstance()->beginListEdit())
+		return 0;
+
 	CMenuWidget* menu = new CMenuWidget(LOCALE_CHANNELLIST_EDIT, NEUTRINO_ICON_SETTINGS);
 	menu->enableFade(false);
 	menu->enableSaveScreen(true);
