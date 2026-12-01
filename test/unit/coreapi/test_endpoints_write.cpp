@@ -6451,6 +6451,50 @@ TEST_CASE("a logo route says whether logos are offered and whether there is one"
 	REQUIRE(none.body.find("no-such-logo") != std::string::npos);
 }
 
+TEST_CASE("a channel's picture goes out as the type its name ends in", "[write]")
+{
+	ShippedRoutes shipped;
+	BoxFixture box;
+	FakeLogoSource logos;
+	InstalledLogoSource installed_logos(&logos);
+	WebConfigKept kept;
+	Sandbox pictures;
+	REQUIRE_FALSE(pictures.dir.empty());
+
+	WebConfig c = config();
+	c.channel_logos = true;
+	setConfigForTest(c);
+
+	struct Ending
+	{
+		const char *name;
+		const char *type;
+	};
+	/* every ending the box's search looks for, one in capitals as a logo
+	   downloaded for a channel can carry it, and one the search does not
+	   know */
+	const Ending endings[] = {
+		{ "logo.svg",  "image/svg+xml" },
+		{ "logo.png",  "image/png" },
+		{ "logo.jpg",  "image/jpeg" },
+		{ "logo.gif",  "image/gif" },
+		{ "logo.webp", "image/webp" },
+		{ "logo.WEBP", "image/webp" },
+		{ "logo.tif",  "application/octet-stream" },
+	};
+	for (size_t i = 0; i < sizeof(endings) / sizeof(endings[0]); ++i)
+	{
+		INFO(endings[i].name);
+		const std::string path = pictures.at(endings[i].name);
+		REQUIRE(writeText(path, "picture"));
+		logos.put(0x2b66, path);
+
+		const Reply r = authedGet("/api/v1/channels/2b66/logo");
+		CHECK(r.code == 200);
+		CHECK(r.content_type == endings[i].type);
+	}
+}
+
 TEST_CASE("the guide as XMLTV says when the bouquet list cannot be read", "[write][refusals]")
 {
 	ShippedRoutes shipped;
