@@ -187,6 +187,13 @@ class CMovieBrowser : public CMenuTarget, public CProgressSignals
 		bool m_doRefresh;
 		bool m_doLoadMovies;
 
+		/* Scrolling with a key held: the info pane (cover, text, hdd level)
+		   of the movie selected is fetched once the key is let go, not for
+		   every movie passed on the way. */
+		bool m_deferInfo;          // the key in hand is such a scroll step
+		bool m_infoPending;        // the info pane shows another movie than the one selected
+		uint64_t m_infoPendingEnd; // when it is fetched at the latest, monotonic us
+
 		MI_MOVIE_INFO* m_movieSelectionHandler;
 		int m_currentStartPos;
 		std::string m_selectedDir;
@@ -336,6 +343,11 @@ class CMovieBrowser : public CMenuTarget, public CProgressSignals
 		std::string replaceInGUI(std::string text);
 		bool getMovieInfoItem(MI_MOVIE_INFO& movie_info, MB_INFO_ITEM item, std::string* item_string);
 		void updateMovieSelection(void);
+		bool isScrollKey(neutrino_msg_t msg);
+		bool isSelectionKey(neutrino_msg_t msg);
+		bool deferMovieInfo(neutrino_msg_t msg);
+		void deferMovieInfoUntil(uint64_t end);
+		void refreshPendingMovieInfo(void);
 		void updateInfoSelection(void);
 		void updateFilterSelection(void);
 		void updateSerienames(void);

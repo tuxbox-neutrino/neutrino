@@ -43,6 +43,8 @@
 
 #include <global.h>
 
+#include <driver/rcinput.h>
+
 #include <system/helpers.h>
 
 #include <algorithm>
@@ -155,10 +157,83 @@ void CMovieBrowser::updateMovieSelection(void)
 
 	if (new_selection == true)
 	{
-		refreshHDDLevel();
-		refreshMovieInfo();
+		if (m_deferInfo)
+		{
+			// key held: only the list follows, the info comes on release;
+			// the line from the entry to the info is cheap and goes along
+			m_infoPending = true;
+			if (m_windowFocus == MB_FOCUS_BROWSER)
+				refreshDetailsLine(m_pcBrowser->getSelectedLineRel());
+		}
+		else
+		{
+			refreshHDDLevel();
+			refreshMovieInfo();
+		}
 		refreshLCD();
 	}
+}
+
+/* Up, down and the page keys in one of the movie lists: the keys that are
+   held to run through the movies. */
+bool CMovieBrowser::isScrollKey(neutrino_msg_t msg)
+{
+	if (m_windowFocus != MB_FOCUS_BROWSER
+	 && m_windowFocus != MB_FOCUS_LAST_PLAY
+	 && m_windowFocus != MB_FOCUS_LAST_RECORD)
+		return false;
+
+	return msg == CRCInput::RC_up
+	    || msg == CRCInput::RC_down
+	    || msg == (neutrino_msg_t) g_settings.key_pageup
+	    || msg == (neutrino_msg_t) g_settings.key_pagedown;
+}
+
+/* Keys in one of the movie lists that move the selection themselves and
+   fetch the info of where they land: play marks the movie and goes on to the
+   next, a digit looks for a title. The info pending is not fetched before
+   them, it would be thrown away at once. */
+bool CMovieBrowser::isSelectionKey(neutrino_msg_t msg)
+{
+	if (m_windowFocus != MB_FOCUS_BROWSER
+	 && m_windowFocus != MB_FOCUS_LAST_PLAY
+	 && m_windowFocus != MB_FOCUS_LAST_RECORD)
+		return false;
+
+	if (msg == CRCInput::RC_play || msg == CRCInput::RC_playpause)
+		return true;
+
+	return g_settings.sms_movie && msg >= CRCInput::RC_1 && msg <= CRCInput::RC_9;
+}
+
+/* Whether the scroll step msg leaves the info of the movie for later. A key
+   held down always does. A single press does where the remote control hands
+   its releases: the release follows right away and brings the info. A driver
+   without releases (the coolstream ones may be such) shows the info of a
+   single press at once, as there is nothing to wait for but the timeout. */
+bool CMovieBrowser::deferMovieInfo(neutrino_msg_t msg)
+{
+	if (!isScrollKey(msg))
+		return false;
+
+	return g_RCInput->lastKeyRepeated() || g_RCInput->keyReleasesSeen();
+}
+
+void CMovieBrowser::deferMovieInfoUntil(uint64_t end)
+{
+	if (m_infoPending && (m_infoPendingEnd == 0 || end < m_infoPendingEnd))
+		m_infoPendingEnd = end;
+}
+
+/* The info of the movie selected, left for later while scrolling. */
+void CMovieBrowser::refreshPendingMovieInfo(void)
+{
+	if (!m_infoPending)
+		return;
+
+	dprintf(DEBUG_DEBUG, "[mb]->%s\n", __func__);
+	refreshHDDLevel();
+	refreshMovieInfo();
 }
 
 void CMovieBrowser::updateInfoSelection(void)

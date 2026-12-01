@@ -42,12 +42,15 @@
 
 #include <global.h>
 
+#include <driver/abstime.h>
 #include <driver/display.h>
 #include <gui/infoviewer.h>
 #include <gui/nfs.h>
 #include <neutrino.h>
 
 #include <sys/mount.h>
+
+#include <algorithm>
 
 #ifdef ENABLE_LCD4LINUX
 #include "driver/lcd4l.h"
@@ -103,11 +106,68 @@ int CMovieBrowser::exec(const char* path)
 	bool result;
 	int timeout = g_settings.timing[SNeutrinoSettings::TIMING_FILEBROWSER];
 	uint64_t timeoutEnd = CRCInput::calcTimeoutEnd(timeout);
+
+	/* Scrolling with a key held leaves the info of the movies passed (cover,
+	   text, hdd level) for later; it comes for the one selected once the key
+	   is let go. The release is waited for only as long as the remote
+	   control would repeat, so a driver that hands none, or a release lost,
+	   brings the info all the same:
+	   - remote control with releases: a step may be the first of a hold, so
+	     the wait covers the delay to the first repeat;
+	   - without (hd1/hd2 drivers may be such): only repeats are left for
+	     later, and a gap of two repeat periods ends the hold;
+	   - on the release a short grace follows, for drivers that hand a
+	     release after every repeat rather than after the hold. */
+	const uint64_t repeat_start_us  = 1000ULL * std::max(g_settings.repeat_blocker, 0);
+	const uint64_t repeat_period_us = 1000ULL * std::max(g_settings.repeat_genericblocker, 50);
+	const uint64_t hold_wait_us     = repeat_start_us + repeat_period_us + 300000ULL;
+	const uint64_t repeat_wait_us   = 2 * repeat_period_us + 150000ULL;
+	const uint64_t release_grace_us = repeat_period_us + 50000ULL;
+
+	m_infoPending = false;
+	m_infoPendingEnd = 0;
+
 	while (loop)
 	{
-		g_RCInput->getMsgAbsoluteTimeout(&msg, &data, &timeoutEnd);
+		uint64_t waitEnd = timeoutEnd;
+		if (m_infoPending && m_infoPendingEnd < waitEnd)
+			waitEnd = m_infoPendingEnd;
+
+		// releases only for this wait, the loops opened from here see none
+		bool oldRelease = g_RCInput->wantKeyRelease(true);
+		g_RCInput->getMsgAbsoluteTimeout(&msg, &data, &waitEnd);
+		g_RCInput->wantKeyRelease(oldRelease);
+
+		if (msg <= CRCInput::RC_MaxRC && (msg & CRCInput::RC_Release))
+		{
+			// key let go: the info of the movie selected follows
+			deferMovieInfoUntil(time_monotonic_us() + release_grace_us);
+			timeoutEnd = CRCInput::calcTimeoutEnd(timeout);
+			continue;
+		}
+
+		if (msg == CRCInput::RC_timeout && m_infoPending && time_monotonic_us() < timeoutEnd)
+		{
+			// no release, no repeat: the key is not held any longer
+			refreshPendingMovieInfo();
+			continue;
+		}
+
+		m_deferInfo = deferMovieInfo(msg);
+
+		// any other key acts on the movie selected, so it is shown first;
+		// not so for leaving, nor for a key that moves on and fetches
+		// where it lands: either would fetch it just to throw it away
+		if (m_infoPending && msg <= CRCInput::RC_MaxRC && !isScrollKey(msg)
+		 && !isSelectionKey(msg)
+		 && !CNeutrinoApp::getInstance()->backKey(msg))
+			refreshPendingMovieInfo();
 
 		result = onButtonPress(msg);
+
+		if (m_deferInfo && m_infoPending)
+			m_infoPendingEnd = time_monotonic_us() + (g_RCInput->keyReleasesSeen() ? hold_wait_us : repeat_wait_us);
+		m_deferInfo = false;
 		if (result == false)
 		{
 			if (msg == CRCInput::RC_timeout && returnDefaultOnTimeout)

@@ -421,6 +421,10 @@ void CMovieBrowser::refreshMovieInfo(void)
 	// clear m_pcInfo1 text before new init
 	m_pcInfo1->clear();
 
+	// whatever was left for later is shown now
+	m_infoPending = false;
+	m_infoPendingEnd = 0;
+
 	// clear m_pcInfo2 text, reset position and dimensions before new init
 	m_pcInfo2->movePosition(m_cBoxFrameInfo2.iX, m_cBoxFrameInfo2.iY);
 	m_pcInfo2->setWindowMaxDimensions(m_cBoxFrameInfo2.iWidth, m_cBoxFrameInfo2.iHeight);
