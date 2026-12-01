@@ -434,6 +434,32 @@ class RealChannelSource : public ChannelSource
 			return Status::Ok;
 		}
 
+		// As bouquetByName, and what it found read in the same hold.
+		Status bouquetSnapshot(const std::string &name, BouquetSnapshot &out) const
+		{
+			if (!g_bouquetManager)
+				return Status::Internal;
+			CServiceManager::ChannelGuard guard;
+			if (g_bouquetManager->rebuilding())
+				return Status::Internal;
+			const CZapitBouquet *found = NULL;
+			for (size_t i = 0; i < g_bouquetManager->Bouquets.size(); i++)
+			{
+				const CZapitBouquet *b = g_bouquetManager->Bouquets[i];
+				if (b->Name != name && b->bName != name)
+					continue;
+				if (found)
+					return Status::Conflict;
+				found = b;
+			}
+			if (!found)
+				return Status::NotFound;
+			out.serial = found->serial;
+			out.locked = found->bLocked;
+			out.count  = (uint32_t) (found->tvChannels.size() + found->radioChannels.size());
+			return Status::Ok;
+		}
+
 		/* Every write below goes to the channel stack over its own socket and not into
 		   the vector directly, so the change is made on the thread that owns it. What
 		   comes back is whether the command reached the channel stack at all: with the

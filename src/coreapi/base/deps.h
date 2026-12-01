@@ -127,6 +127,12 @@ struct ChannelSource
 	   name's absence are the same question asked once. */
 	virtual Status bouquetByName(const std::string &name, uint32_t &id) const = 0;
 
+	/* The bouquet a name means, read whole in one hold of the channel lock, by either
+	   of its names as bouquetByName finds it: NotFound for none, Conflict for more than
+	   one, Internal while the box rebuilds its list, which empties the bouquets and
+	   leaves their numbers and flags. */
+	virtual Status bouquetSnapshot(const std::string &name, BouquetSnapshot &out) const = 0;
+
 	// At the end of the list. The caller has already found that nothing
 	// carries the name, so an implementation does not ask again.
 	virtual Status addBouquet(const std::string &name) = 0;

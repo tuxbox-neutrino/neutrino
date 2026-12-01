@@ -1247,6 +1247,20 @@ bool pinPromptNever()
 	       && waiting == 0 && running == 0;
 }
 
+Result<BouquetSnapshot> bouquetSnapshot(const std::string &name)
+{
+	OpenThreads::ScopedLock<OpenThreads::ReentrantMutex> changing(bouquetsLock());
+	BouquetSnapshot out;
+	const Status s = channelSource().bouquetSnapshot(name, out);
+	if (s == Status::NotFound)
+		return fail(s, ErrorCode::NoSuchBouquet, "no bouquet of that name");
+	if (s == Status::Conflict)
+		return fail(s, ErrorCode::NameShared, "more than one bouquet carries that name");
+	if (s != Status::Ok)
+		return fail(s, ErrorCode::BouquetListUnavailable, "the bouquet list could not be read");
+	return ok(out);
+}
+
 Result<void> deleteKeepsChannels(const std::string &name)
 {
 	OpenThreads::ScopedLock<OpenThreads::ReentrantMutex> changing(bouquetsLock());

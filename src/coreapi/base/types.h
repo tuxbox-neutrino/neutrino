@@ -284,6 +284,18 @@ struct BouquetInfo
 		  origin(BouquetOrigin::Provider), editable(true), tv_count(0), radio_count(0) {}
 };
 
+/* One bouquet as a single reading saw it: the number it was made with, which no
+   later bouquet gets, whether its flag is set, and how many channels it holds,
+   television and radio together. */
+struct BouquetSnapshot
+{
+	uint32_t serial;
+	bool     locked;
+	uint32_t count;
+
+	BouquetSnapshot() : serial(0), locked(false), count(0) {}
+};
+
 /* Two identifiers, because the file is not named after the one every route
    names the channel by: the box looks for a file called after the lower forty
    eight bits. path is the name that was found, resolved where it leads when it

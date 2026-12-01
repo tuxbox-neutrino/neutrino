@@ -852,10 +852,12 @@ TEST_CASE("a lock the box never asks for says so, and nothing else does", "[mcp-
 	REQUIRE(said["asks_pin"].isBool());
 	REQUIRE_FALSE(said["asks_pin"].asBool());
 	REQUIRE(said["why"].asString().find("never") != std::string::npos);
-	REQUIRE(said.size() == 3u);
+	// and the two channels Frei holds, which the lock reaches
+	REQUIRE(said["covers"].asUInt() == 2u);
+	REQUIRE(said.size() == 4u);
 	REQUIRE(deps.channels.bouquets[0].locked);
 
-	// A prompt that asks, one about to change, or one that cannot be read: the bare done.
+	// A prompt that asks, one about to change, or one that cannot be read: done and the count.
 	struct Case { long waiting; long running; bool unreadable; };
 	static const Case cases[] = { { 2, 2, false }, { 3, 3, false }, { 0, 2, false }, { 2, 0, false }, { 0, 0, true } };
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
@@ -869,7 +871,7 @@ TEST_CASE("a lock the box never asks for says so, and nothing else does", "[mcp-
 			parental.settings.fail_keys.insert("parentallock_prompt");
 		const coreapi::Result<std::string> asked = tools.call(callerAt(AuthLevel::Write), "lock_it", lock_frei);
 		REQUIRE(asked.ok());
-		REQUIRE(asked.value() == "{\"status\":\"done\"}");
+		REQUIRE(asked.value() == "{\"status\":\"done\",\"covers\":2}");
 		REQUIRE(deps.channels.bouquets[0].locked);
 	}
 
@@ -1000,4 +1002,107 @@ TEST_CASE("a tool's write to a bouquet is refused while the box rebuilds its lis
 	REQUIRE(fill.error().code == coreapi::ErrorCode::BouquetListUnavailable);
 	REQUIRE(deps.channels.bouquet_members[1].size() == 1);
 	REQUIRE(deps.channels.saves == 0u);
+}
+
+namespace
+{
+
+// The source the lock answer reads back, and what happens to it right before that reading.
+FakeChannelSource *answerSource = NULL;
+int changeBeforeAnswer = 0;
+
+void changeAfterLock()
+{
+	// The reading before the lock finds Frei without its flag and is left alone.
+	if (answerSource == NULL || !answerSource->bouquets[0].locked)
+		return;
+	switch (changeBeforeAnswer)
+	{
+	case 1: // made again under its name
+		answerSource->bouquet_serials[1] = 99;
+		break;
+	case 2: // renamed at the box
+		answerSource->bouquets[0].name = "Anders";
+		break;
+	case 3: // its name given to a second bouquet
+		answerSource->bouquets[1].name = "Frei";
+		break;
+	case 4: // unlocked at the box
+		answerSource->bouquets[0].locked = false;
+		break;
+	case 5: // the lists being rebuilt
+		answerSource->rebuilding = true;
+		break;
+	}
+}
+
+} // namespace
+
+TEST_CASE("a lock answer says how many channels it covers, for the bouquet it locked only", "[mcp-routetools]")
+{
+	InstalledDependencies deps;
+	ParentalSettings parental;
+	freeAndKids(deps.channels);
+	// Frei: the two television channels of the fixture, a third one and a radio channel.
+	deps.channels.channels.push_back(tvChannel(0x00010001aaaa0003ULL, false));
+	coreapi::ChannelInfo radio = tvChannel(0x00010001aaaa0004ULL, false);
+	radio.kind = coreapi::ServiceKind::Radio;
+	deps.channels.channels.push_back(radio);
+	deps.channels.bouquet_members[1].push_back(deps.channels.channels[2]);
+	deps.channels.bouquet_members[1].push_back(deps.channels.channels[3]);
+	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kLockMarks,
+	                            sizeof(kLockMarks) / sizeof(kLockMarks[0]) };
+	const RouteTable *const tables[] = { &marked };
+	mcp::RouteTools tools(tables, 1, kNoComposed);
+	const std::string lock_frei = "{\"bouquet\":\"Frei\",\"on\":true}";
+
+	// Read back as the bouquet locked: its channels, television and radio together.
+	coreapi::Result<std::string> said = tools.call(callerAt(AuthLevel::Write), "lock_it", lock_frei);
+	INFO((said.ok() ? said.value() : said.error().message));
+	REQUIRE(said.ok());
+	REQUIRE(said.value() == "{\"status\":\"done\",\"covers\":4}");
+	REQUIRE(deps.channels.bouquets[0].locked);
+
+	// Whatever became of the bouquet between the lock and the answer: no count, the lock done.
+	static const char *const between[] = {
+		"made again under its name", "renamed at the box", "its name given to a second bouquet",
+		"unlocked at the box", "the lists being rebuilt",
+	};
+	answerSource = &deps.channels;
+	deps.channels.on_snapshot = &changeAfterLock;
+	for (int c = 1; c <= 5; ++c)
+	{
+		INFO(between[c - 1]);
+		deps.channels.bouquets[0].name = "Frei";
+		deps.channels.bouquets[0].locked = false;
+		deps.channels.bouquets[1].name = "Kinder";
+		deps.channels.bouquet_serials.clear();
+		deps.channels.rebuilding = false;
+		changeBeforeAnswer = c;
+		said = tools.call(callerAt(AuthLevel::Write), "lock_it", lock_frei);
+		INFO((said.ok() ? said.value() : said.error().message));
+		REQUIRE(said.ok());
+		REQUIRE(said.value() == "{\"status\":\"done\"}");
+	}
+	deps.channels.on_snapshot = NULL;
+	answerSource = NULL;
+	changeBeforeAnswer = 0;
+	deps.channels.rebuilding = false;
+	deps.channels.bouquets[0].name = "Frei";
+	deps.channels.bouquets[1].name = "Kinder";
+	deps.channels.bouquet_serials.clear();
+
+	// With the prompt set to never, the count and the notice together.
+	deps.channels.bouquets[0].locked = false;
+	parental.settings.ints["parentallock_prompt"] = 0;
+	said = tools.call(callerAt(AuthLevel::Write), "lock_it", lock_frei);
+	REQUIRE(said.ok());
+	::Json::Value parsed;
+	::Json::Reader reader;
+	REQUIRE(reader.parse(said.value(), parsed));
+	REQUIRE(parsed["status"].asString() == "done");
+	REQUIRE(parsed["covers"].asUInt() == 4u);
+	REQUIRE_FALSE(parsed["asks_pin"].asBool());
+	REQUIRE(parsed.isMember("why"));
+	REQUIRE(deps.channels.bouquets[0].locked);
 }

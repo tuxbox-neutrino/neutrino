@@ -63,6 +63,12 @@ Result<ChannelStreams> streams(ChannelId id);
 
 Result<BouquetList> bouquets();
 
+/* One bouquet read whole in one reading, by either of its names. For an answer that
+   says what a change it just made reaches: the serial tells that bouquet from one made
+   in its place meanwhile. Fails for no bouquet of the name, for more than one, and
+   while the box rebuilds its list. */
+Result<BouquetSnapshot> bouquetSnapshot(const std::string &name);
+
 // Bouquets are numbered from one.
 Result<ChannelList> bouquetChannels(uint32_t bouquet_id);
 

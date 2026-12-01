@@ -344,23 +344,43 @@ std::string argText(const std::vector<JsonMember> &args, const char *name)
 	return std::string();
 }
 
+/* What one call carries from its rule to its answer: the whole body the route is sent,
+   and the serial of the bouquet a lock is about to be set on. */
+struct RuleCall
+{
+	std::string body;
+	uint32_t    serial;
+	bool        have_serial;
+
+	RuleCall() : serial(0), have_serial(false) {}
+};
+
 /* Only locking: lifting a parental lock stays with the user. Where every bouquet starts
-   locked, a lock flag lifts the PIN instead, so there no tool sets one either. */
-coreapi::Result<void> locksOnly(const std::vector<JsonMember> &args)
+   locked, a lock flag lifts the PIN instead, so there no tool sets one either. The
+   bouquet's serial is taken here, before the lock, so that the answer can tell the
+   bouquet it counts from one made in its place meanwhile. */
+coreapi::Result<void> locksOnly(const std::vector<JsonMember> &args, RuleCall &call)
 {
 	const coreapi::Result<void> flags_lock = coreapi::channels::bouquetsStartUnlocked();
 	if (!flags_lock.ok())
 		return flags_lock;
-	if (argText(args, "on") != "false")
-		return coreapi::ok();
-	return coreapi::fail(coreapi::Status::Denied, coreapi::ErrorCode::UnlockNotOffered,
-	                     "no tool lifts a parental lock; this tool only locks a bouquet");
+	if (argText(args, "on") == "false")
+		return coreapi::fail(coreapi::Status::Denied, coreapi::ErrorCode::UnlockNotOffered,
+		                     "no tool lifts a parental lock; this tool only locks a bouquet");
+	const coreapi::Result<coreapi::BouquetSnapshot> before =
+		coreapi::channels::bouquetSnapshot(argText(args, "bouquet"));
+	if (before.ok())
+	{
+		call.serial = before.value().serial;
+		call.have_serial = true;
+	}
+	return coreapi::ok();
 }
 
 /* Where every bouquet starts locked, a PIN entered for a channel frees all channels of its
    bouquet and a flagged bouquet frees its channels outright, so changing what a bouquet
    holds or deleting one is no tool's there either. */
-coreapi::Result<void> unlocked(const std::vector<JsonMember> &args)
+coreapi::Result<void> unlocked(const std::vector<JsonMember> &args, RuleCall &)
 {
 	const coreapi::Result<void> flags_lock = coreapi::channels::bouquetsStartUnlocked();
 	if (!flags_lock.ok())
@@ -368,9 +388,9 @@ coreapi::Result<void> unlocked(const std::vector<JsonMember> &args)
 	return coreapi::channels::bouquetUnlocked(argText(args, "bouquet"));
 }
 
-coreapi::Result<void> unlockedAndKept(const std::vector<JsonMember> &args)
+coreapi::Result<void> unlockedAndKept(const std::vector<JsonMember> &args, RuleCall &call)
 {
-	const coreapi::Result<void> open = unlocked(args);
+	const coreapi::Result<void> open = unlocked(args, call);
 	if (!open.ok())
 		return open;
 	return coreapi::channels::deleteKeepsChannels(argText(args, "bouquet"));
@@ -385,28 +405,59 @@ struct BouquetRule
 {
 	Method      method;
 	const char *path;
-	coreapi::Result<void> (*check)(const std::vector<JsonMember> &args);
+	coreapi::Result<void> (*check)(const std::vector<JsonMember> &args, RuleCall &call);
 	// Applied to the route's answer once it succeeded; NULL hands that on as it is.
-	coreapi::Result<JsonText> (*after)(const JsonText &answer);
+	coreapi::Result<JsonText> (*after)(const std::vector<JsonMember> &args, const JsonText &answer,
+	                                   RuleCall &call);
 };
 
-/* With the PIN prompt set to never the box asks for no PIN at all, so a lock it took changes
-   nothing yet and the answer says that rather than a bare done. Any other prompt, and one
-   that cannot be read, leaves the route's answer as it is: the flag is set either way. */
-coreapi::Result<JsonText> lockNotice(const JsonText &answer)
+/* What a lock reaches and whether it changes anything yet.
+
+   covers is the number of channels of the locked bouquet, each of which now counts as
+   locked wherever it is picked from. It is said only where the bouquet read after the
+   lock is the one read before it, by its serial, and carries the flag: a bouquet made
+   again in its place, renamed or unlocked meanwhile, a name two bouquets share and a list
+   being rebuilt leave it out, and the lock is done all the same.
+
+   With the PIN prompt set to never the box asks for no PIN at all, so a lock it took
+   changes nothing yet and the answer says that as well. Any other prompt, and one that
+   cannot be read, adds nothing: the flag is set either way. */
+coreapi::Result<JsonText> lockNotice(const std::vector<JsonMember> &args, const JsonText &answer,
+                                     RuleCall &call)
 {
-	if (!coreapi::channels::pinPromptNever())
+	bool covered = false;
+	uint32_t covers = 0;
+	if (call.have_serial)
+	{
+		const coreapi::Result<coreapi::BouquetSnapshot> now =
+			coreapi::channels::bouquetSnapshot(argText(args, "bouquet"));
+		if (now.ok() && now.value().serial == call.serial && now.value().locked)
+		{
+			covered = true;
+			covers = now.value().count;
+		}
+	}
+	const bool never = coreapi::channels::pinPromptNever();
+	if (!covered && !never)
 		return coreapi::ok(answer);
 	std::string out;
 	Json j(out, 256);
 	j.beginObject();
 	j.key("status");
 	j.value("done");
-	j.key("asks_pin");
-	j.value(false);
-	j.key("why");
-	j.value("The box's parental PIN prompt is set to never, so it asks for no PIN at all; the lock "
-	        "takes effect once the user turns the prompt on in the box's parental settings.");
+	if (covered)
+	{
+		j.key("covers");
+		j.value((unsigned long) covers);
+	}
+	if (never)
+	{
+		j.key("asks_pin");
+		j.value(false);
+		j.key("why");
+		j.value("The box's parental PIN prompt is set to never, so it asks for no PIN at all; the lock "
+		        "takes effect once the user turns the prompt on in the box's parental settings.");
+	}
 	j.endObject();
 	return coreapi::ok(out);
 }
@@ -596,9 +647,11 @@ coreapi::Result<JsonText> RouteTools::call(const Caller &c, const std::string &n
 
 	const BouquetRule *rule = bouquetRuleFor(*e->route);
 	coreapi::channels::BouquetsHeld held(rule != NULL);
+	RuleCall call;
 	if (rule != NULL)
 	{
-		const coreapi::Result<void> may = rule->check(members);
+		call.body = body;
+		const coreapi::Result<void> may = rule->check(members, call);
 		if (!may.ok())
 			return coreapi::fail(may.error());
 	}
@@ -610,7 +663,7 @@ coreapi::Result<JsonText> RouteTools::call(const Caller &c, const std::string &n
 	                        std::string(), NULL, c.user);
 	const coreapi::Result<JsonText> got = resultFrom(r, *e->route, e->flag != NULL && e->flag->image);
 	if (got.ok())
-		return (rule != NULL && rule->after != NULL) ? rule->after(got.value()) : got;
+		return (rule != NULL && rule->after != NULL) ? rule->after(members, got.value(), call) : got;
 	return coreapi::fail(withoutWithheldAdvice(*e->route, got.error()));
 }
 

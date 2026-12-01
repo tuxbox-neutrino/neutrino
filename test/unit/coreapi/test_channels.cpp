@@ -1032,3 +1032,48 @@ TEST_CASE("a bouquet's origin follows the box's flags in a fixed order", "[chann
 	}
 }
 
+TEST_CASE("a bouquet is read whole by its name", "[channels]")
+{
+	FakeChannelSource fake;
+	BouquetInfo frei;
+	frei.id = 1;
+	frei.name = "Frei";
+	frei.locked = true;
+	fake.bouquets.push_back(frei);
+	BouquetInfo twice;
+	twice.id = 2;
+	twice.name = "Doppelt";
+	fake.bouquets.push_back(twice);
+	twice.id = 3;
+	fake.bouquets.push_back(twice);
+	ChannelInfo one;
+	one.id = 0x00010001aaaa0001ULL;
+	fake.bouquet_members[1].push_back(one);
+	one.id = 0x00010001aaaa0002ULL;
+	fake.bouquet_members[1].push_back(one);
+	one.id = 0x00010001aaaa0003ULL;
+	one.kind = ServiceKind::Radio;
+	fake.bouquet_members[1].push_back(one);
+	fake.bouquet_serials[1] = 41;
+	InstalledChannelSource installed_source(&fake);
+
+	Result<BouquetSnapshot> got = channels::bouquetSnapshot("Frei");
+	REQUIRE(got.ok());
+	CHECK(got.value().serial == 41u);
+	CHECK(got.value().locked);
+	CHECK(got.value().count == 3u);
+
+	Result<BouquetSnapshot> none = channels::bouquetSnapshot("Niemand");
+	REQUIRE_FALSE(none.ok());
+	CHECK(none.error().code == ErrorCode::NoSuchBouquet);
+
+	Result<BouquetSnapshot> shared = channels::bouquetSnapshot("Doppelt");
+	REQUIRE_FALSE(shared.ok());
+	CHECK(shared.error().code == ErrorCode::NameShared);
+
+	// While the box rebuilds its lists the bouquets are empty and keep their numbers.
+	fake.rebuilding = true;
+	Result<BouquetSnapshot> busy = channels::bouquetSnapshot("Frei");
+	REQUIRE_FALSE(busy.ok());
+	CHECK(busy.error().code == ErrorCode::BouquetListUnavailable);
+}

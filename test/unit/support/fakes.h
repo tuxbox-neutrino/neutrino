@@ -153,6 +153,7 @@ struct FakeChannelSource : public coreapi::ChannelSource
 		  on_await(NULL),
 		  on_members(NULL),
 		  on_reload(NULL),
+		  on_snapshot(NULL),
 		  rebuilding(false),
 		  writes_dropped(false),
 		  rename_cuts_name(false),
@@ -393,6 +394,9 @@ struct FakeChannelSource : public coreapi::ChannelSource
 	void (*on_members)();
 	// Called at every reading of the channel lists, for the same.
 	void (*on_reload)();
+	// Called at every reading of one bouquet whole, before it reads, for a case that
+	// changes the list right then.
+	void (*on_snapshot)();
 	// Whether the box is rebuilding its lists, which only the name lookup answers.
 	bool rebuilding;
 
@@ -440,6 +444,26 @@ struct FakeChannelSource : public coreapi::ChannelSource
 	{
 		if (reads_fail_after_write)
 			bouquets_status = coreapi::Status::Busy;
+		return coreapi::Status::Ok;
+	}
+
+	/* The numbers bouquetSnapshot hands out, by position; a bouquet without one here
+	   has its position. Its count is what its members hold. */
+	std::map<uint32_t, uint32_t> bouquet_serials;
+
+	coreapi::Status bouquetSnapshot(const std::string &name, coreapi::BouquetSnapshot &out) const
+	{
+		if (on_snapshot != NULL)
+			on_snapshot();
+		uint32_t id = 0;
+		const coreapi::Status s = bouquetByName(name, id);
+		if (s != coreapi::Status::Ok)
+			return s;
+		std::map<uint32_t, uint32_t>::const_iterator n = bouquet_serials.find(id);
+		out.serial = (n == bouquet_serials.end()) ? id : n->second;
+		out.locked = bouquets[id - 1].locked;
+		std::map<uint32_t, coreapi::ChannelList>::const_iterator held = bouquet_members.find(id);
+		out.count = (held == bouquet_members.end()) ? 0 : (uint32_t) held->second.size();
 		return coreapi::Status::Ok;
 	}
 

@@ -1025,6 +1025,7 @@ TEST_CASE("lock_bouquet announces the answer that says the box asks for no PIN, 
 	REQUIRE(shape["properties"]["status"]["type"].asString() == "string");
 	REQUIRE(shape["properties"]["asks_pin"]["type"].asString() == "boolean");
 	REQUIRE(shape["properties"]["why"]["type"].asString() == "string");
+	REQUIRE(shape["properties"]["covers"]["type"].asString() == "integer");
 	REQUIRE(shape["required"].size() == 1u);
 	REQUIRE(shape["required"][0].asString() == "status");
 	REQUIRE_FALSE(shape["additionalProperties"].asBool());
@@ -1047,6 +1048,8 @@ TEST_CASE("lock_bouquet announces the answer that says the box asks for no PIN, 
 	REQUIRE(said["asks_pin"].isBool());
 	REQUIRE_FALSE(said["asks_pin"].asBool());
 	REQUIRE(said.isMember("why"));
+	// Erstes holds Das Erste and ZDF.
+	REQUIRE(said["covers"].asUInt() == 2u);
 	REQUIRE(deps.channels.bouquets[0].locked);
 }
 
@@ -1076,7 +1079,9 @@ TEST_CASE("the bouquet tools make, fill, rename, move, hide, lock and delete one
 	REQUIRE(deps.channels.bouquets[1].name == "Fussball");
 	REQUIRE(deps.channels.bouquets[2].name == "Zweites");
 	REQUIRE(outcome(tools.call(at(w), "hide_bouquet", "{\"bouquet\":\"Fussball\",\"on\":true}")) == kDone);
-	REQUIRE(outcome(tools.call(at(w), "lock_bouquet", "{\"bouquet\":\"Fussball\",\"on\":true}")) == kDone);
+	// Done, and the two channels Fussball holds, which the lock reaches.
+	REQUIRE(outcome(tools.call(at(w), "lock_bouquet", "{\"bouquet\":\"Fussball\",\"on\":true}")) ==
+	        "{\"status\":\"done\",\"covers\":2}");
 	REQUIRE(deps.channels.bouquets[1].hidden);
 	REQUIRE(deps.channels.bouquets[1].locked);
 	REQUIRE_FALSE(deps.channels.bouquets[0].hidden);

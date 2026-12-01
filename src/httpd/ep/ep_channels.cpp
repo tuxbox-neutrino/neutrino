@@ -1865,14 +1865,19 @@ const Endpoint kChannelEndpoints[] = {
 	  Answers204, HTTPD_REFUSALS(kFillBouquetRefusals) },
 };
 
-/* What lock_bouquet answers: done, and where the box asks for no PIN at all, that and why,
-   so the lock is not reported as one that protects anything. */
+/* What lock_bouquet answers: done, how many channels the lock reaches, and where the box
+   asks for no PIN at all, that and why, so the lock is not reported as one that protects
+   anything. */
 const FieldDesc kLockAnswerFields[] = {
 	HTTPD_MEMBER("status", FieldType::String, "done, always: the bouquet's lock flag is set"),
 	HTTPD_MEMBER_OPTIONAL("asks_pin", FieldType::Bool,
 		"false where the box's parental PIN prompt is set to never, so the lock changes nothing until "
 		"the user turns the prompt on; absent where the box may ask"),
 	HTTPD_MEMBER_OPTIONAL("why", FieldType::String, "why asks_pin is false, in a sentence for the user"),
+	HTTPD_MEMBER_OPTIONAL("covers", FieldType::UInt,
+		"how many channels the locked bouquet holds, television and radio together; each of them "
+		"now counts as locked wherever it is picked from. Absent where the bouquet could not be "
+		"read back as the one that was locked"),
 };
 const Schema kLockAnswerSchema = { "lock-answer", HTTPD_FIELDS(kLockAnswerFields) };
 
