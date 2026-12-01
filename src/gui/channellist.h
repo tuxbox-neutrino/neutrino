@@ -98,6 +98,8 @@ private:
 	unsigned int            origPosition;
 	unsigned int            newPosition;
 	bool			channelsChanged;
+	// channelsChanged as a move found it, given back when the move is cancelled
+	bool			changedBeforeMove;
 	bool			liveBouquet;
 
 	unsigned int		tuned;
