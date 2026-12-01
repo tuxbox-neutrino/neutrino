@@ -116,13 +116,15 @@ int CMovieBrowser::exec(const char* path)
 	     the wait covers the delay to the first repeat;
 	   - without (hd1/hd2 drivers may be such): only repeats are left for
 	     later, and a gap of two repeat periods ends the hold;
-	   - on the release a short grace follows, for drivers that hand a
-	     release after every repeat rather than after the hold. */
+	   - on the release a grace follows, for drivers that hand a release
+	     after every repeat rather than after the hold, and for short
+	     presses in a row: tapped at 4 to 6 a second they come within it
+	     and run through the list as a hold does, with one fetch at the end. */
 	const uint64_t repeat_start_us  = 1000ULL * std::max(g_settings.repeat_blocker, 0);
 	const uint64_t repeat_period_us = 1000ULL * std::max(g_settings.repeat_genericblocker, 50);
 	const uint64_t hold_wait_us     = repeat_start_us + repeat_period_us + 300000ULL;
 	const uint64_t repeat_wait_us   = 2 * repeat_period_us + 150000ULL;
-	const uint64_t release_grace_us = repeat_period_us + 50000ULL;
+	const uint64_t release_grace_us = std::max(repeat_period_us + 50000ULL, 300000ULL);
 
 	m_infoPending = false;
 	m_infoPendingEnd = 0;
