@@ -44,6 +44,7 @@
 
 #include <fcntl.h>
 #include <stdint.h>
+#include <strings.h>
 
 namespace httpd
 {
@@ -807,11 +808,13 @@ Response listBouquets(const Request &r)
 }
 
 /* What a picture goes out as, taken from the end of the name the box's own search
-   picked. Four of them, because those are the four that search looks for and in
-   this order; anything else is handed over as bytes rather than called a picture.
+   picked: one for each ending that search looks for, in its order; anything else is
+   handed over as bytes rather than called a picture. WebP is named also where the
+   box does not decode it, because the search also hands back a logo downloaded for
+   a channel, and that file keeps the ending of the address it came from.
 
-   Compared as written, without folding case, because every name the search builds
-   carries one of these four spellings. */
+   Compared without regard to case for the same reason: such an address may write
+   its ending in capitals. */
 struct PictureType
 {
 	const char *suffix;
@@ -823,6 +826,7 @@ const PictureType kPictureTypes[] = {
 	{ ".png", "image/png" },
 	{ ".jpg", "image/jpeg" },
 	{ ".gif", "image/gif" },
+	{ ".webp", "image/webp" },
 };
 
 const char *pictureTypeFor(const std::string &path)
@@ -831,7 +835,7 @@ const char *pictureTypeFor(const std::string &path)
 	{
 		const size_t n = std::strlen(kPictureTypes[i].suffix);
 		if (path.size() >= n &&
-		    path.compare(path.size() - n, n, kPictureTypes[i].suffix) == 0)
+		    strcasecmp(path.c_str() + path.size() - n, kPictureTypes[i].suffix) == 0)
 			return kPictureTypes[i].media;
 	}
 	return "application/octet-stream";
@@ -1692,7 +1696,7 @@ const Endpoint kChannelEndpoints[] = {
 	  Answers200, HTTPD_REFUSALS(kGetChannelRefusals) },
 	{ Method::Get, "/api/v1/channels/{id}/logo", AuthLevel::Read,
 	  "the picture the box shows that channel with, as the file it is",
-	  "Answers the channel's picture (logo) file itself, with the media type its name ends in: `image/svg+xml`, `image/png`, `image/jpeg` or `image/gif`, otherwise `application/octet-stream`. Byte ranges (`Range` header) are answered with `206`.\n\n"
+	  "Answers the channel's picture (logo) file itself, with the media type its name ends in: `image/svg+xml`, `image/png`, `image/jpeg`, `image/gif` or `image/webp`, otherwise `application/octet-stream`. Byte ranges (`Range` header) are answered with `206`.\n\n"
 	  "**Preconditions:** this server is set to hand channel pictures out (`channel_logos` of `GET /api/v1/system/webserver`).\n\n"
 	  "**Refusals:**\n"
 	  "- `404 logos-not-offered`: the server is set not to hand channel pictures out; treat it like a channel without a picture.\n"

@@ -38,7 +38,7 @@ namespace
    reaches through it are only pulled into a binary that installs this.
 
    Nothing here decides where a picture may be. The box already has one search
-   that knows the directories it keeps pictures in, the four extensions one may
+   that knows the directories it keeps pictures in, the extensions one may
    carry and the several names one file may go under, and a second copy written
    here would be a second answer to the question which file a channel is shown
    with. */

@@ -5141,7 +5141,7 @@ static std::string config_key_of(const std::string &param)
  *
  * @par output
  * @code
- * the image, as image/png, image/jpeg, image/gif or image/svg+xml
+ * the image, as image/png, image/jpeg, image/gif, image/svg+xml or image/webp
  * @endcode
  */
 void CControlAPI::LogoCGI(CyhookHandler *hh)
@@ -5181,6 +5181,8 @@ void CControlAPI::LogoCGI(CyhookHandler *hh)
 		mime = "image/gif";
 	else if (ext == "svg")
 		mime = "image/svg+xml";
+	else if (ext == "webp")
+		mime = "image/webp";
 
 	// BuildHeader() announces Accept-Ranges for HANDLED_SENDFILE, so honour a
 	// Range request. Note that mod_sendfile only switches to 206 when

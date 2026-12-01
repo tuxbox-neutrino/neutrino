@@ -118,6 +118,9 @@ CPictureViewerGui::CPictureViewerGui()
 	picture_filter.addFilter("jpeg");
 	picture_filter.addFilter("gif");
 	picture_filter.addFilter("crw");
+#ifdef ENABLE_WEBP
+	picture_filter.addFilter("webp");
+#endif
 
 	decodeT		= 0;
 	decodeTflag	= false;

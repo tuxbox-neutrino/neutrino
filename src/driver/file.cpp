@@ -84,6 +84,9 @@ static const file_ext_s file_ext[] =
 	{ "url",	CFile::STREAM_AUDIO	},
 	{ "vob",	CFile::FILE_VOB		},
 	{ "wav",	CFile::FILE_WAV		},
+#ifdef ENABLE_WEBP
+	{ "webp",	CFile::FILE_PICTURE	},
+#endif
 	{ "xml",	CFile::FILE_XML		},
 	{ "zip",	CFile::FILE_ZIP_PACKAGE	}
 };
