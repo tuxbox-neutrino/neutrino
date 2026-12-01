@@ -7,6 +7,7 @@
  */
 
 #include "support/catch.hpp"
+#include "coreapi/base/editgate.h"
 #include "support/fakes.h"
 
 #include "httpd/endpoint.h"
@@ -803,4 +804,19 @@ TEST_CASE("change_timer moves a timer's announcement with its start", "[mcp-comp
 		REQUIRE(deps.timers.timers[0].start == T0 + day);
 		REQUIRE(deps.timers.timers[0].announce == T0 + day - 180);
 	}
+}
+
+TEST_CASE("move_bouquet is refused while the box edits its bouquets, moving nothing", "[mcp-composed-write][editgate]")
+{
+	Box box(T0);
+	FakeChannelSource &f = box.deps.channels;
+	ownAndSent(f);
+	coreapi::editgate::BoxEdit edit;
+	REQUIRE(edit.take());
+
+	REQUIRE(refused("move_bouquet", "{\"bouquet\":\"U1\",\"to\":2}").code ==
+	        coreapi::ErrorCode::BouquetsEditedAtBox);
+	REQUIRE(f.bouquet_writes == 0u);
+	REQUIRE(f.saves == 0u);
+	REQUIRE(ownOrder(f) == "U1 U2 U3");
 }

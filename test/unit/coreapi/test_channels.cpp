@@ -22,6 +22,7 @@
 #include "support/fakes.h"
 #include "coreapi/archive.h"
 #include "coreapi/channels.h"
+#include "coreapi/base/editgate.h"
 
 #include <neutrinoMessages.h>
 #include <timerdclient/timerdtypes.h>
@@ -1176,4 +1177,145 @@ TEST_CASE("pin_on_switch of a web channel with an age in its name needs the lock
 	REQUIRE(read.ok());
 	for (const ChannelInfo &c : read.value())
 		CHECK(c.pin_on_switch == PinOnSwitch::Asks);
+}
+
+namespace
+{
+
+/* What the gate let the box do while a writer waited for the daemon: set by the hook the
+   fake runs on every try of the wait. */
+editgate::BoxEdit *box_probe = NULL;
+bool box_got_in = false;
+
+void boxTriesToEdit()
+{
+	if (box_probe->take())
+	{
+		box_got_in = true;
+		box_probe->giveBack();
+	}
+}
+
+void ownBouquet(FakeChannelSource &fake)
+{
+	BouquetInfo own;
+	own.id = 1;
+	own.name = "Eigen";
+	own.user_bouquet = true;
+	fake.bouquets.push_back(own);
+	BouquetInfo other;
+	other.id = 2;
+	other.name = "Zweites";
+	other.user_bouquet = true;
+	fake.bouquets.push_back(other);
+}
+
+} // namespace
+
+TEST_CASE("every bouquet change is refused while the box edits its bouquets, and reaches nothing",
+          "[channels][editgate]")
+{
+	FakeChannelSource fake;
+	ownBouquet(fake);
+	InstalledChannelSource installed_source(&fake);
+	editgate::BoxEdit edit;
+	REQUIRE(edit.take());
+
+	const Result<void> answers[] = {
+		channels::addBouquet("Neu"),
+		channels::renameBouquet("Eigen", "Anders"),
+		channels::moveBouquet("Eigen", channels::Direction::Down),
+		channels::deleteBouquet("Eigen"),
+		channels::setBouquetHidden("Eigen", true),
+		channels::setBouquetLock("Eigen", true),
+		channels::setBouquetChannels("Eigen", ChannelIdList(), channels::Mode::Tv, false),
+		channels::reloadChannels(false),
+		channels::reloadChannels(true),
+	};
+	for (size_t i = 0; i < sizeof(answers) / sizeof(answers[0]); i++)
+	{
+		INFO(i);
+		REQUIRE_FALSE(answers[i].ok());
+		CHECK(answers[i].error().code == ErrorCode::BouquetsEditedAtBox);
+		CHECK(answers[i].error().status == Status::Busy);
+	}
+	const Result<channels::OwnPlace> placed = channels::moveOwnBouquet("Eigen", 2);
+	REQUIRE_FALSE(placed.ok());
+	CHECK(placed.error().code == ErrorCode::BouquetsEditedAtBox);
+	const Result<channels::OwnPlace> stepped = channels::moveOwnBouquetBy("Eigen", channels::Direction::Down);
+	REQUIRE_FALSE(stepped.ok());
+	CHECK(stepped.error().code == ErrorCode::BouquetsEditedAtBox);
+
+	CHECK(fake.bouquet_writes == 0u);
+	CHECK(fake.saves == 0u);
+	CHECK(fake.reloads == 0u);
+	CHECK(fake.reinits == 0u);
+	CHECK(fake.awaits == 0u);
+	CHECK(fake.settles == 0u);
+	CHECK(fake.bouquets[0].name == "Eigen");
+
+	// With the box out of it the same change goes through.
+	edit.giveBack();
+	CHECK(channels::renameBouquet("Eigen", "Anders").ok());
+	CHECK(fake.bouquets[0].name == "Anders");
+}
+
+TEST_CASE("a change whose own wait saw the daemon through does not wait again", "[channels][editgate]")
+{
+	FakeChannelSource fake;
+	ownBouquet(fake);
+	InstalledChannelSource installed_source(&fake);
+
+	REQUIRE(channels::setBouquetHidden("Eigen", true).ok());
+	CHECK(fake.awaits == 1u);
+	CHECK(fake.settles == 0u);
+
+	// A change refused before anything is sent has nothing to wait for.
+	REQUIRE_FALSE(channels::deleteBouquet("Niemand").ok());
+	REQUIRE_FALSE(channels::renameBouquet("Eigen", "Zweites").ok());
+	CHECK(fake.settles == 0u);
+}
+
+TEST_CASE("a change holds the box out until the daemon has confirmed it", "[channels][editgate]")
+{
+	FakeChannelSource fake;
+	ownBouquet(fake);
+	InstalledChannelSource installed_source(&fake);
+	editgate::BoxEdit edit;
+	box_probe = &edit;
+	box_got_in = false;
+	fake.on_settle = &boxTriesToEdit;
+
+	SECTION("its own wait did not come back")
+	{
+		fake.await_status = Status::Internal;
+		CHECK_FALSE(channels::setBouquetHidden("Eigen", true).ok());
+		CHECK(fake.settles == 1u);
+		CHECK(fake.settle_tries == 1u);
+	}
+	SECTION("the daemon did not take the command")
+	{
+		fake.write_status = Status::Internal;
+		CHECK_FALSE(channels::setBouquetLock("Eigen", true).ok());
+		CHECK(fake.settles == 1u);
+	}
+	SECTION("the daemon answers only after two tries")
+	{
+		fake.await_status = Status::Internal;
+		fake.settle_failures = 2;
+		CHECK_FALSE(channels::deleteBouquet("Eigen").ok());
+		CHECK(fake.settles == 1u);
+		CHECK(fake.settle_tries == 3u);
+	}
+	SECTION("a reading of the lists the daemon did not answer")
+	{
+		fake.reload_channels_status = Status::Internal;
+		CHECK_FALSE(channels::reloadChannels(false).ok());
+		CHECK(fake.settles == 1u);
+	}
+	CHECK_FALSE(box_got_in);
+	CHECK(edit.take());
+	edit.giveBack();
+	fake.on_settle = NULL;
+	box_probe = NULL;
 }

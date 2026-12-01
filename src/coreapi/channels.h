@@ -22,6 +22,7 @@
 #ifndef __coreapi_channels_h__
 #define __coreapi_channels_h__
 
+#include "coreapi/base/editgate.h"
 #include "coreapi/base/result.h"
 #include "coreapi/base/types.h"
 
@@ -235,18 +236,52 @@ Result<OwnPlace> ownBouquetPlace(const std::string &name);
 
 Result<void> deleteBouquet(const std::string &name);
 
+/* One change of the bouquets, or one reading of the channel lists, made for an interface
+   over the network. Let in unless the box edits its bouquets on a screen of its own or
+   runs a reload it put off (editgate); a caller not admitted changes nothing and answers
+   editedAtBox(). The outermost one of a thread holds the box out until the channel daemon
+   has confirmed what was sent for it: when it goes, it waits for that where no wait since
+   the last command has (settleCommands). A function declares it before it takes the lock
+   below, so the wait comes after the lock is given back. */
+class BouquetWrite
+{
+	public:
+		BouquetWrite();
+		~BouquetWrite();
+		bool admitted() const;
+		/* Said where a command goes to the daemon, and where a wait saw the daemon
+		   through with every command sent so far. Both go to the outermost write of
+		   the calling thread and do nothing without one. */
+		static void markSent();
+		static void markSettled();
+
+	private:
+		editgate::InterfaceWrite gate_;
+		bool outermost_;
+		bool unsettled_;
+
+		BouquetWrite(const BouquetWrite &);
+		BouquetWrite &operator=(const BouquetWrite &);
+};
+
+/* Busy with bouquets-edited-at-box: what a change answers that was not admitted. */
+Result<void> editedAtBox();
+
 /* The lock every bouquet change of this layer runs under, held for as long as this lives
    where take is true. For a caller that asks about a bouquet and then has it changed,
    so that no other change comes between the answer and the change, which takes the lock
-   again on the same thread. */
+   again on the same thread. With take it is a BouquetWrite as well, asked for before the
+   lock; admitted() false means the lock was not taken and the caller asks nothing. */
 class BouquetsHeld
 {
 	public:
 		explicit BouquetsHeld(bool take = true);
 		~BouquetsHeld();
+		bool admitted() const;
 
 	private:
 		bool taken_;
+		BouquetWrite *write_;
 
 		BouquetsHeld(const BouquetsHeld &);
 		BouquetsHeld &operator=(const BouquetsHeld &);

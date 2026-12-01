@@ -184,6 +184,18 @@ struct ChannelSource
 
 	   Internal when there is no channel stack to wait on. */
 	virtual Status awaitCommands() = 0;
+
+	/* The same wait for a writer that holds the box out until the daemon is through
+	   with what it sent: asked again after an answer that did not come, until one
+	   comes, since a command queued behind a reload has not even started and nothing
+	   else can tell when it is done. Ok as well once nobody listens at the daemon's
+	   socket any more. On a connection of its own, so the screen's calls to the
+	   daemon do not queue behind it, and each question with a bound of its own, so
+	   that the program closing is seen within seconds; for that the calling thread
+	   sets no CBasicClient::Deadline around it, which would cut every question short
+	   once it ran out. Internal only once the program is closing
+	   (editgate::closing). */
+	virtual Status settleCommands() = 0;
 };
 
 ChannelSource &channelSource();

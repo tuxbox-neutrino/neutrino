@@ -20,15 +20,18 @@
  */
 
 #include "coreapi/base/deps.h"
+#include "coreapi/base/editgate.h"
 
 #include "coreapi/bouquetorder.h"
 #include "channelstreams_internal.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <vector>
 
 #include <time.h>
+#include <unistd.h>
 
 #include <connection/basicclient.h>
 #include <eitd/sectionsd.h>
@@ -48,6 +51,9 @@ namespace coreapi
 
 namespace
 {
+
+// How long one question of settleCommands waits for its answer.
+const unsigned SETTLE_QUESTION_MS = 2000;
 
 void fill(CZapitChannel &src, ChannelInfo &dst)
 {
@@ -695,6 +701,33 @@ class RealChannelSource : public ChannelSource
 			if (!g_Zapit->awaitCommands())
 				return Status::Internal;
 			return Status::Ok;
+		}
+
+		/* A client of its own: the screen's calls to the daemon share one lock on
+		   g_Zapit, and a writer waiting on it for a minute would hold them all up.
+		   The daemon still answers it only after every command sent before, by
+		   anyone, which is the point of asking. */
+		Status settleCommands()
+		{
+			const bool settled = coreapi::editgate::settleWith(
+				[]() {
+					/* A busy daemon takes the question up only after what is
+					   in front of it. Asked anew after the bound rather than
+					   waited for through the transport's minute, so that the
+					   program closing is seen in between; on a client of its
+					   own, whose lock no other writer waits for. */
+					CBasicClient::Deadline bound(SETTLE_QUESTION_MS);
+					CZapitClient settler;
+					bool gone = false;
+					if (settler.awaitCommands(gone))
+						return coreapi::editgate::Attempt::Answered;
+					if (gone)
+						return coreapi::editgate::Attempt::Gone;
+					printf("[coreapi] the channel daemon did not confirm the commands sent to it, asking again\n");
+					return coreapi::editgate::Attempt::NoAnswer;
+				},
+				[]() { sleep(1); });
+			return settled ? Status::Ok : Status::Internal;
 		}
 };
 

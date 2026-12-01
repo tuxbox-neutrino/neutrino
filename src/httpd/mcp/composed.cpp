@@ -928,6 +928,8 @@ const Param kMoveBouquetParams[] = {
 };
 
 const RouteRefusal kMoveBouquetRefusals[] = {
+	HTTPD_REFUSES(Busy, BouquetsEditedAtBox,
+		"the box is editing or reloading its bouquets; nothing was changed"),
 	HTTPD_REFUSES(NotFound, NoSuchBouquet, "no bouquet of that name"),
 	HTTPD_REFUSES(Conflict, NameShared,
 		"more than one bouquet carries that name; rename one of them on the box first"),

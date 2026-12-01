@@ -674,6 +674,9 @@ coreapi::Result<JsonText> RouteTools::call(const Caller &c, const std::string &n
 
 	const BouquetRule *rule = bouquetRuleFor(*e->route);
 	coreapi::channels::BouquetsHeld held(rule != NULL);
+	// Before the rule, so a refusal of the rule's own does not win over this one.
+	if (!held.admitted())
+		return coreapi::fail(coreapi::channels::editedAtBox().error());
 	RuleCall call;
 	if (rule != NULL)
 	{

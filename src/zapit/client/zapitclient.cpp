@@ -405,14 +405,26 @@ int CZapitClient::getMode()
    until the daemon is done waits for this and nothing else. */
 bool CZapitClient::awaitCommands()
 {
+	bool gone;
+	return awaitCommands(gone);
+}
+
+bool CZapitClient::awaitCommands(bool &gone)
+{
 	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(mutex);
-	const bool sent = send(CZapitMessages::CMD_GET_MODE);
+	gone = false;
+	if (!send(CZapitMessages::CMD_GET_MODE))
+	{
+		gone = peerAbsent();
+		close_connection();
+		return false;
+	}
 
 	CZapitMessages::responseGetMode response;
 	const bool answered = CBasicClient::receive_data((char* )&response, sizeof(response));
 
 	close_connection();
-	return sent && answered;
+	return answered;
 }
 
 void CZapitClient::setSubServices( subServiceList& subServices )

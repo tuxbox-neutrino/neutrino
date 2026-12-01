@@ -49,6 +49,11 @@ class CBasicClient
 	static const struct timespec * deadline();
 
 	bool open_connection();
+	/* Whether the last open_connection() on this thread found nobody
+	   listening: no socket at the name, or one that refuses. Any other
+	   failure says nothing about the peer, a busy one among them, and
+	   leaves this false, as does a connection that was made. */
+	static bool peerAbsent();
 	bool send_data(const char * data, const size_t size);
 	bool send_string(const char * data);
 	bool receive_data(char* data, const size_t size, bool use_max_timeout = false);

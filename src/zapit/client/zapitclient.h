@@ -413,6 +413,10 @@ class CZapitClient:public CBasicClient
 	/* whether the daemon answered once it was through with every command sent
 	   before this one */
 	bool awaitCommands();
+	/* The same, and says in gone, where there was no answer, whether nobody
+	   listens at the daemon's socket any more. A daemon that is busy, or a
+	   question cut off by the thread's deadline, is not gone. */
+	bool awaitCommands(bool &gone);
 
 	/* called when sectionsd updates currentservices.xml */
 	void reloadCurrentServices();

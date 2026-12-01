@@ -8,6 +8,7 @@
 
 #include "support/catch.hpp"
 #include "support/fakes.h"
+#include "coreapi/base/editgate.h"
 
 #include "httpd/endpoint.h"
 #include "httpd/endpoints.h"
@@ -553,6 +554,16 @@ void ownMoveDropped(InstalledDependencies &d)
 	d.channels.writes_dropped = true;
 }
 
+/* Held by the case that finds the box editing its bouquets, and given back after every
+   case, so no other case meets it. */
+coreapi::editgate::BoxEdit box_editing;
+
+void ownEditedAtBox(InstalledDependencies &d)
+{
+	ownAndSent(d);
+	box_editing.take();
+}
+
 void ownNotSaved(InstalledDependencies &d)
 {
 	ownAndSent(d);
@@ -610,6 +621,7 @@ const Case kCases[] = {
 	{ "move_bouquet", "{\"bouquet\":\"U1\",\"to\":2}", &ownUnreadable },
 	{ "move_bouquet", "{\"bouquet\":\"U1\",\"to\":2}", &ownMoveDropped },
 	{ "move_bouquet", "{\"bouquet\":\"U1\",\"to\":2}", &ownNotSaved },
+	{ "move_bouquet", "{\"bouquet\":\"U1\",\"to\":2}", &ownEditedAtBox },
 	{ "screenshot", "{}", &screenNotCaptured },
 	{ "screenshot", "{}", &screenTooLarge },
 };
@@ -637,6 +649,7 @@ TEST_CASE("every refusal a composed tool declares is one it gives and the other 
 			kCases[i].prepare(deps);
 		mcp::RouteTools tools(NULL, 0, mcp::composedTable());
 		const coreapi::Result<std::string> got = tools.call(writer, tool, extra ? long_query : kCases[i].args);
+		box_editing.giveBack();
 		mcp::setToolClockForTest(0);
 		coreapi::archive::notePlaying(std::string());
 		INFO(tool << " " << (extra ? long_query : kCases[i].args));

@@ -13,7 +13,11 @@
 #     closes its calls before it stops the carried answers and the event
 #     streams, and waits for all of them together last;
 #  4. all of it stands under ENABLE_MCP, so a build without the endpoint
-#     carries none of it.
+#     carries none of it;
+#  5. on each of the four ways the program ends, the gate of the bouquet
+#     writers closes ahead of the drain and under no preprocessor condition:
+#     it only sets a flag, takes nothing down, and lets a writer that waits
+#     for the channel daemon stop waiting, in every build.
 # The program cannot be linked into the test binary, so it is checked as text,
 # in every build.
 set -e
@@ -82,6 +86,15 @@ guarded() {
 		END { if (!found) print "no" }
 	' "$1"
 }
+# Whether the first line carrying the text stands outside every preprocessor condition.
+unconditional() {
+	awk -v text="$2" '
+		/^[[:blank:]]*#[[:blank:]]*if/ { d++; next }
+		/^[[:blank:]]*#[[:blank:]]*endif/ { if (d > 0) d--; next }
+		index($0, text) > 0 { print d == 0 ? "yes" : "no"; found = 1; exit }
+		END { if (!found) print "no" }
+	' "$1"
+}
 # The lines strictly between the first carrying one text and the first carrying another
 # that are more than blank, a brace or a preprocessor line.
 between() {
@@ -92,6 +105,7 @@ between() {
 
 # 1. ExitRun: taken up, drained, then taken down.
 drain='httpd::mcp::drain(httpd::mcp::limits().call_timeout_ms)'
+close='coreapi::editgate::closing();'
 body "$tmp/neutrino" 'void CNeutrinoApp::ExitRun(' > "$tmp/exitrun"
 if ! inOrder "$tmp/exitrun" 'carryWaitingSettings();' "$drain" 'OnShutDown();'; then
 	echo "$F: ExitRun does not drain the calls of AI clients between carryWaitingSettings() and OnShutDown()" >&2
@@ -129,7 +143,7 @@ if ! inOrder "$tmp/flash" 'stopDaemonsForFlash(' "$drain" 'stop_daemons(false, t
 	echo "$F: stopDaemonsForFlash does not drain the calls of AI clients before stop_daemons()" >&2
 	fail=1
 else
-	ahead=`between "$tmp/flash" 'stopDaemonsForFlash(' "$drain"`
+	ahead=`between "$tmp/flash" 'stopDaemonsForFlash(' "$drain" | grep -v -F "$close" || true`
 	if [ -n "$ahead" ]; then
 		echo "$F: stopDaemonsForFlash runs something before the drain of the calls:" >&2
 		printf '%s\n' "$ahead" | sed 's/^/  /' >&2
@@ -155,6 +169,18 @@ inOrder "$tmp/stop" 'httpd::mcp::uninstall();' 'httpd::mcp::closeCalls(true);' \
 	{ echo "$B: stopStreams does not unwire /mcp and close its calls before it stops the rest and waits" >&2; fail=1; }
 [ "`guarded "$tmp/stop" 'httpd::mcp::uninstall();'`" = yes ] ||
 	{ echo "$B: stopStreams unwires /mcp outside ENABLE_MCP" >&2; fail=1; }
+
+# 5. The gate of the bouquet writers, closed ahead of each drain and in every build.
+closesFirst() {
+	inOrder "$1" "$2" "$close" "$3" ||
+		{ echo "$F: $4 does not close the gate of the bouquet writers between $2 and $3" >&2; fail=1; }
+	[ "`unconditional "$1" "$close"`" = yes ] ||
+		{ echo "$F: $4 closes the gate of the bouquet writers under a preprocessor condition" >&2; fail=1; }
+}
+closesFirst "$tmp/exitrun" 'shutdown_in_progress = 1;' 'carryWaitingSettings();' ExitRun
+closesFirst "$tmp/signal" 'shutdown_in_progress = 1;' "$sigdrain" sighandler
+closesFirst "$tmp/flash" 'stopDaemonsForFlash(' "$drain" stopDaemonsForFlash
+closesFirst "$tmp/restart" 'if (recordingstatus)' "$drain" 'the restart'
 
 [ $fail -eq 0 ] && echo "check-mcp-stop-order.sh: the calls of AI clients are closed first at a stop and drained before the first teardown on every way the program ends"
 exit $fail

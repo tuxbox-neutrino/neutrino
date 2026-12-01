@@ -283,6 +283,7 @@ class SocketProbe : public CBasicClient
 		explicit SocketProbe(const std::string & p) : path(p) {}
 
 		bool open() { return open_connection(); }
+		bool absent() { return peerAbsent(); }
 		bool read(char * buf, size_t n) { return receive_data(buf, n); }
 		void shut() { close_connection(); }
 
@@ -474,6 +475,14 @@ void connectToFullBacklog()
 	_exit(client.open() ? 0 : 1);
 }
 
+// 1 only where the connect failed and the peer was not taken for one that is gone.
+void connectToFullBacklogNotAbsent()
+{
+	SocketProbe client(backlog_path);
+	CBasicClient::Deadline bound(200);
+	_exit(!client.open() && !client.absent() ? 1 : 0);
+}
+
 /* Runs the body in a child and requires it to give up within the span. The
    parent cannot do this itself: a connect with no bound never returns, and a
    case that hangs is one nobody can tell from a case that is slow. */
@@ -556,10 +565,76 @@ TEST_CASE("a deadline ends a connect that cannot be made", "[ipc]")
 	   instead of failing, and a case that can only hang is not a case. */
 	backlog_path = path;
 	REQUIRE(refusedInChild(connectToFullBacklog, 5.0));
+	/* A peer whose queue is full is a busy one: a wait for the commands sent
+	   to it has to go on, so it must never read as a peer that is gone. */
+	REQUIRE(refusedInChild(connectToFullBacklogNotAbsent, 5.0));
 
 	for (size_t i = 0; i < queued.size(); i++)
 		close(queued[i]);
 	close(listen_fd);
+	unlink(path.c_str());
+}
+
+namespace
+{
+
+// The blocking connect without a deadline, or the one under a deadline.
+bool openAs(SocketProbe & client, bool bounded)
+{
+	if (!bounded)
+		return client.open();
+	CBasicClient::Deadline bound(500);
+	return client.open();
+}
+
+// A socket bound at the path that nobody listens on.
+int boundNotListening(const std::string & path)
+{
+	unlink(path.c_str());
+	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (fd < 0)
+		return -1;
+	sockaddr_un addr;
+	memset(&addr, 0, sizeof(addr));
+	addr.sun_family = AF_UNIX;
+	strncpy(addr.sun_path, path.c_str(), sizeof(addr.sun_path) - 1);
+	if (bind(fd, (sockaddr *) &addr, sizeof(addr)) != 0)
+	{
+		close(fd);
+		return -1;
+	}
+	return fd;
+}
+
+} // namespace
+
+/* What a wait for the channel daemon ends on when no answer comes: only a
+   socket that is missing or refuses says the peer is gone. Both ways of
+   connecting are asked, the blocking one and the one under a deadline. */
+TEST_CASE("only a missing or refusing socket finds the peer absent", "[ipc]")
+{
+	std::string path = socketPath("absent");
+
+	for (int bounded = 0; bounded < 2; bounded++)
+	{
+		CAPTURE(bounded);
+		SocketProbe client(path);
+
+		unlink(path.c_str());
+		REQUIRE_FALSE(openAs(client, bounded != 0));
+		CHECK(client.absent());
+
+		int fd = boundNotListening(path);
+		REQUIRE(fd >= 0);
+		REQUIRE_FALSE(openAs(client, bounded != 0));
+		CHECK(client.absent());
+		close(fd);
+
+		Peer peer(path, 0, 0);
+		REQUIRE(openAs(client, bounded != 0));
+		CHECK_FALSE(client.absent());
+		client.shut();
+	}
 	unlink(path.c_str());
 }
 

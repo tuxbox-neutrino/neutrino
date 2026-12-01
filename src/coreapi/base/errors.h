@@ -262,6 +262,11 @@ enum class ErrorCode
 	   user bouquet on every reading of its lists, so the channel would run without it after
 	   the next restart. */
 	ChannelLockWouldBeLost,
+	/* A change of the bouquets, or a reading of the channel lists, asked for over the network
+	   while the box edits its bouquets on a screen of its own or runs a reload it put off.
+	   Nothing was changed; the edit at the box ends when its user leaves it, a reload by
+	   itself. */
+	BouquetsEditedAtBox,
 	/* A place asked for a bouquet the box does not keep in place: it sorts the bouquets it
 	   is sent itself whenever it reads its lists, and keeps an order only among the
 	   user's own bouquets, which it writes to their file and puts first. */
@@ -653,6 +658,7 @@ inline const char *codeString(ErrorCode c)
 		case ErrorCode::UnlockNotOffered: return "unlock-not-offered";
 		case ErrorCode::ParentalDefaultLocked: return "parental-default-locked";
 		case ErrorCode::ChannelLockWouldBeLost: return "channel-lock-would-be-lost";
+		case ErrorCode::BouquetsEditedAtBox: return "bouquets-edited-at-box";
 		case ErrorCode::PlaceNotKept: return "place-not-kept";
 		case ErrorCode::BouquetNotEditable: return "bouquet-not-editable";
 		case ErrorCode::NotAPlainFile: return "not-a-plain-file";

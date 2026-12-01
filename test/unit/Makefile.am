@@ -114,6 +114,7 @@ coreapi_tests_SOURCES = \
 	coreapi/test_archive.cpp \
 	coreapi/test_playback.cpp \
 	coreapi/test_result.cpp \
+	coreapi/test_editgate.cpp \
 	coreapi/test_keys.cpp \
 	coreapi/test_choicesources.cpp \
 	coreapi/test_conditions.cpp \
@@ -127,6 +128,7 @@ coreapi_tests_SOURCES = \
 	zapit/test_bouquetname.cpp \
 	zapit/test_zapitclient_getpids.cpp \
 	zapit/test_zapitclient_bouquetwrite.cpp \
+	zapit/test_zapitclient_await.cpp \
 	zapit/test_fesearch.cpp \
 	zapit/test_streamhold.cpp \
 	zapit/test_streamadmission.cpp \

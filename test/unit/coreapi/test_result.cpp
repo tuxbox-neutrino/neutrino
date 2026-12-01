@@ -144,6 +144,7 @@ const Walked kWalked[] = {
 	CODE(UnlockNotOffered),
 	CODE(ParentalDefaultLocked),
 	CODE(ChannelLockWouldBeLost),
+	CODE(BouquetsEditedAtBox),
 	CODE(PlaceNotKept),
 	CODE(BouquetNotEditable),
 	CODE(NotAPlainFile),

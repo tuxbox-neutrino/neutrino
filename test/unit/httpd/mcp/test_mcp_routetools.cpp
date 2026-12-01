@@ -8,6 +8,7 @@
  */
 
 #include "support/catch.hpp"
+#include "coreapi/base/editgate.h"
 #include "support/fakes.h"
 
 #include "httpd/endpoint.h"
@@ -1401,4 +1402,63 @@ TEST_CASE("a tool's list keeps the parental lock a channel carries of its own", 
 			}
 		}
 	}
+}
+
+TEST_CASE("a tool's bouquet change is refused while the box edits its bouquets, before the rule",
+          "[mcp-routetools][editgate]")
+{
+	InstalledDependencies deps;
+	ParentalSettings parental;
+	lockedFirst(deps.channels);
+	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kLockMarks,
+	                            sizeof(kLockMarks) / sizeof(kLockMarks[0]) };
+	const RouteTable *const tables[] = { &marked };
+	mcp::RouteTools tools(tables, 1, kNoComposed);
+	coreapi::editgate::BoxEdit edit;
+	REQUIRE(edit.take());
+
+	// The rule would refuse Erstes as locked; the box's edit is said first.
+	const coreapi::Result<std::string> removed =
+		tools.call(callerAt(AuthLevel::Write), "delete_it", "{\"bouquet\":\"Erstes\"}");
+	REQUIRE_FALSE(removed.ok());
+	REQUIRE(removed.error().code == coreapi::ErrorCode::BouquetsEditedAtBox);
+	REQUIRE(tools.hint("delete_it", coreapi::ErrorCode::BouquetsEditedAtBox).find("editing or reloading") !=
+	        std::string::npos);
+	const coreapi::Result<std::string> hidden =
+		tools.call(callerAt(AuthLevel::Write), "hide_it", "{\"bouquet\":\"Zweites\",\"on\":true}");
+	REQUIRE_FALSE(hidden.ok());
+	REQUIRE(hidden.error().code == coreapi::ErrorCode::BouquetsEditedAtBox);
+	REQUIRE(deps.channels.bouquet_writes == 0u);
+	REQUIRE(deps.channels.saves == 0u);
+	REQUIRE(deps.channels.settles == 0u);
+
+	// With the box out of it the rule speaks again, and a refusal of the rule's own
+	// sent nothing, so nothing is waited for.
+	edit.giveBack();
+	const coreapi::Result<std::string> again =
+		tools.call(callerAt(AuthLevel::Write), "delete_it", "{\"bouquet\":\"Erstes\"}");
+	REQUIRE_FALSE(again.ok());
+	REQUIRE(again.error().code == coreapi::ErrorCode::BouquetLocked);
+	REQUIRE(deps.channels.settles == 0u);
+}
+
+TEST_CASE("a tool's bouquet change waits for the daemon once, after the rule's lock", "[mcp-routetools][editgate]")
+{
+	InstalledDependencies deps;
+	ParentalSettings parental;
+	lockedFirst(deps.channels);
+	const RouteTable marked = { channelsTable.tag, channelsTable.endpoints, channelsTable.count, kLockMarks,
+	                            sizeof(kLockMarks) / sizeof(kLockMarks[0]) };
+	const RouteTable *const tables[] = { &marked };
+	mcp::RouteTools tools(tables, 1, kNoComposed);
+
+	// Its own wait seen through: nothing more to wait for.
+	REQUIRE(tools.call(callerAt(AuthLevel::Write), "hide_it", "{\"bouquet\":\"Zweites\",\"on\":true}").ok());
+	REQUIRE(deps.channels.settles == 0u);
+
+	// Its own wait not answered: one wait for the whole call, the rule's and the route's
+	// writes nested in it.
+	deps.channels.await_status = coreapi::Status::Internal;
+	(void) tools.call(callerAt(AuthLevel::Write), "hide_it", "{\"bouquet\":\"Zweites\",\"on\":false}");
+	REQUIRE(deps.channels.settles == 1u);
 }

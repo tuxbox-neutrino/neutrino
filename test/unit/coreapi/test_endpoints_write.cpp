@@ -42,6 +42,7 @@
 #include "coreapi/archive.h"
 #include "coreapi/daemons.h"
 #include "coreapi/base/errors.h"
+#include "coreapi/base/editgate.h"
 #include "coreapi/base/settingswrites.h"
 #include "configfile.h"
 #include "coreapi/netfs.h"
@@ -10159,4 +10160,81 @@ TEST_CASE("right answers being checked at once give back exactly what their atte
 		endLoginAttempt(peer, false);
 	}
 	REQUIRE(beginLoginAttempt("198.18.4.1", &retry) == LoginAttempt::TooManyWrong);
+}
+
+TEST_CASE("every bouquet route is refused while the box edits its bouquets, and changes nothing",
+          "[write][editgate]")
+{
+	ShippedRoutes shipped;
+	BoxFixture box;
+	giveBouquets(box.channels);
+	coreapi::editgate::BoxEdit edit;
+	REQUIRE(edit.take());
+
+	const Reply answers[] = {
+		authedPost("/api/v1/bouquets", "{\"name\":\"Neu\"}"),
+		authedDelete("/api/v1/bouquets/Erstes"),
+		authedPut("/api/v1/bouquets/Erstes/name", "{\"name\":\"Anders\"}"),
+		authedPut("/api/v1/bouquets/Zweites/position", "{\"direction\":\"up\"}"),
+		authedPut("/api/v1/bouquets/Erstes/hidden", "{\"on\":true}"),
+		authedPut("/api/v1/bouquets/Erstes/locked", "{\"on\":true}"),
+		authedPut("/api/v1/bouquets/Erstes/channels?mode=tv", "[\"2b66\"]"),
+		authedPost("/api/v1/channels/reload", "{}"),
+	};
+	for (size_t i = 0; i < sizeof(answers) / sizeof(answers[0]); ++i)
+	{
+		INFO(i);
+		REQUIRE(answers[i].code == 409);
+		REQUIRE(answers[i].body.find("bouquets-edited-at-box") != std::string::npos);
+	}
+	REQUIRE(box.channels.bouquets.size() == 2u);
+	REQUIRE(box.channels.bouquets[0].name == "Erstes");
+	REQUIRE(box.channels.bouquet_writes == 0u);
+	REQUIRE(box.channels.saves == 0u);
+	REQUIRE(box.channels.reinits == 0u);
+
+	edit.giveBack();
+	REQUIRE(authedPut("/api/v1/bouquets/Erstes/name", "{\"name\":\"Anders\"}").code == 204);
+}
+
+TEST_CASE("an uploaded channel file is left where it is while the box edits its bouquets", "[write][editgate]")
+{
+	ShippedRoutes shipped;
+	BoxFixture box;
+	ChannelFileFixture c;
+	const std::string own = c.zapit + "/ubouquets.xml";
+	c.write(c.uploads + "/up.xml", kBouquetsUp);
+	coreapi::editgate::BoxEdit edit;
+	REQUIRE(edit.take());
+
+	const Reply refused = putFile("ubouquets", "up.xml");
+	REQUIRE(refused.code == 409);
+	REQUIRE(refused.body.find("bouquets-edited-at-box") != std::string::npos);
+	struct stat st;
+	REQUIRE(lstat((c.uploads + "/up.xml").c_str(), &st) == 0);
+	REQUIRE(c.read(own) == ChannelFileFixture::kOwnBouquets);
+	REQUIRE(box.channels.reinits == 0u);
+
+	// Asked again once the box is out of it, the same upload goes in.
+	edit.giveBack();
+	REQUIRE(putFile("ubouquets", "up.xml").code == 204);
+	REQUIRE(c.read(own) == kBouquetsUp);
+}
+
+TEST_CASE("a web source list that asks for a reload is refused while the box edits its bouquets",
+          "[write][editgate]")
+{
+	ShippedRoutes shipped;
+	WebSourcesFixture sources;
+	coreapi::editgate::BoxEdit edit;
+	REQUIRE(edit.take());
+
+	const Response refused = putWebSources("webtv", "[]", "reload=true");
+	REQUIRE(refused.code == 409);
+	REQUIRE(refused.body.find("bouquets-edited-at-box") != std::string::npos);
+	REQUIRE(sources.fake.writes == 0);
+
+	// The list alone changes no bouquet and is taken while the box edits.
+	REQUIRE(putWebSources("webtv", "[]").code == 200);
+	REQUIRE(sources.fake.writes == 1);
 }

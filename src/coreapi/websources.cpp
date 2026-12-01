@@ -10,6 +10,7 @@
 
 #include "coreapi/websources.h"
 #include "coreapi/base/errors.h"
+#include "coreapi/channels.h"
 
 #include <cstdio>
 #include <string>
@@ -112,6 +113,15 @@ Result<void> write(Kind kind, const std::vector<std::string> &entries, bool relo
 	if (g_source == NULL)
 		return fail(Status::NotSupported, ErrorCode::CommandNotSent,
 			    "this box keeps no web channel or guide lists");
+	/* A reload asked for while the box edits its bouquets is refused here, so the
+	   caller hears it; one that arrives at the box's loop during such an edit
+	   waits there until the edit has ended. */
+	if (reload)
+	{
+		const editgate::InterfaceWrite probe;
+		if (!probe.admitted())
+			return channels::editedAtBox();
+	}
 	const Status s = g_source->write(kind, entries, reload);
 	if (s != Status::Ok)
 		return fail(s, ErrorCode::CommandNotPosted,

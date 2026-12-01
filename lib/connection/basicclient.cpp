@@ -53,6 +53,10 @@ static __thread struct timespec t_deadline_at;
    method below leaves it alone. */
 static __thread int t_turn_denied = 0;
 
+/* Why the last connect this thread made failed, zero after one that was made
+   and after a turn given up. Per thread for the reason the deadline is. */
+static __thread int t_connect_error = 0;
+
 static bool turn_denied()
 {
 	return t_turn_denied != 0;
@@ -116,16 +120,27 @@ CBasicClient::Deadline::~Deadline()
 static const long RETRY_NS = 20 * 1000 * 1000;
 
 /* Without a deadline this is the blocking connect it has always been, which is
-   what every caller in the GUI gets. */
+   what every caller in the GUI gets. error is why it failed, ETIMEDOUT where
+   the deadline ended it. Under a deadline a socket that cannot be made
+   non-blocking fails, rather than connecting without the bound. */
 static bool connect_until(int fd, const struct sockaddr * addr, socklen_t len,
-			  const struct timespec * deadline)
+			  const struct timespec * deadline, int & error)
 {
+	error = 0;
 	if (!deadline)
-		return connect(fd, addr, len) == 0;
+	{
+		if (connect(fd, addr, len) == 0)
+			return true;
+		error = errno;
+		return false;
+	}
 
 	int flags = fcntl(fd, F_GETFL, 0);
 	if (flags == -1 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1)
-		return connect(fd, addr, len) == 0;
+	{
+		error = errno;
+		return false;
+	}
 
 	bool done = false;
 	for (;;)
@@ -142,7 +157,10 @@ static bool connect_until(int fd, const struct sockaddr * addr, socklen_t len,
 			break;
 		}
 		if (err != EAGAIN && err != EINPROGRESS && err != EALREADY && err != EINTR)
+		{
+			error = err;
 			break;
+		}
 
 		/* Seeded with the wait every other leg falls back on, because a clock
 		   that cannot be read leaves this untouched and a zero here would turn
@@ -151,7 +169,10 @@ static bool connect_until(int fd, const struct sockaddr * addr, socklen_t len,
 		left.tv_sec = TIMEOUT_SEC;
 		left.tv_usec = TIMEOUT_USEC;
 		if (!deadline_left(deadline, left))
+		{
+			error = ETIMEDOUT;
 			break;
+		}
 
 		if (err == EINPROGRESS || err == EALREADY)
 		{
@@ -159,11 +180,17 @@ static bool connect_until(int fd, const struct sockaddr * addr, socklen_t len,
 			FD_ZERO(&writefds);
 			FD_SET(fd, &writefds);
 			if (select(fd + 1, NULL, &writefds, NULL, &left) <= 0)
+			{
+				error = ETIMEDOUT;
 				break;
+			}
 			int pending = 0;
 			socklen_t plen = sizeof(pending);
 			if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &pending, &plen) != 0 || pending != 0)
+			{
+				error = pending != 0 ? pending : errno;
 				break;
+			}
 			done = true;
 			break;
 		}
@@ -249,6 +276,7 @@ CBasicClient::RequestGuard::~RequestGuard()
 
 bool CBasicClient::open_connection()
 {
+	t_connect_error = 0;
 	if (turn_denied())
 		return false;
 
@@ -264,20 +292,28 @@ bool CBasicClient::open_connection()
 
 	if ((sock_fd = socket(AF_UNIX, SOCK_STREAM, 0)) < 0)
 	{
+		t_connect_error = errno;
 		printf("[CBasicClient] socket failed.\n");
 		perror(getSocketName());
 		sock_fd = -1;
 		return false;
 	}
 
-	if (!connect_until(sock_fd, (struct sockaddr*) &servaddr, clilen, deadline()))
+	int error = 0;
+	if (!connect_until(sock_fd, (struct sockaddr*) &servaddr, clilen, deadline(), error))
 	{
+		t_connect_error = error;
 		printf("[CBasicClient] connect failed.\n");
 		perror(getSocketName());
 		close_connection();
 		return false;
 	}
 	return true;
+}
+
+bool CBasicClient::peerAbsent()
+{
+	return t_connect_error == ENOENT || t_connect_error == ECONNREFUSED;
 }
 
 void CBasicClient::close_connection()

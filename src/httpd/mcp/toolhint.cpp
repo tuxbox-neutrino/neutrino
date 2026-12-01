@@ -74,6 +74,10 @@ const Hint kHints[] = {
 	  "Tell the user this change would drop the parental lock of these channels at the box's next "
 	  "restart, as no other bouquet of the user's own holds them. The user can put the channels into "
 	  "another of their own bouquets first, or make the change at the box knowing that. Do not retry." },
+	{ coreapi::ErrorCode::BouquetsEditedAtBox,
+	  "Tell the user the box is editing or reloading its bouquets right now, so nothing was changed. If "
+	  "someone edits them at the box, they finish there first: leave the bouquet editor, or close the "
+	  "channel list they changed. A reload ends by itself. Then ask again. Do not retry on your own." },
 	{ coreapi::ErrorCode::ChannelWouldBeRemoved,
 	  "This tool never takes a channel off the box: keep the channels the refusal names in the list, or put "
 	  "them in another user bouquet first." },

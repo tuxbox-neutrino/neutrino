@@ -160,7 +160,11 @@ struct FakeChannelSource : public coreapi::ChannelSource
 		  rename_lands_beside(false),
 		  order_ignored(false),
 		  repeats_kept(false),
-		  reads_fail_after_write(false) {}
+		  reads_fail_after_write(false),
+		  settles(0),
+		  settle_tries(0),
+		  settle_failures(0),
+		  on_settle(NULL) {}
 
 	coreapi::Status allChannels(bool tv, coreapi::ChannelList &out) const
 	{
@@ -658,6 +662,29 @@ struct FakeChannelSource : public coreapi::ChannelSource
 		if (on_await != NULL)
 			on_await();
 		return await_status;
+	}
+
+	/* The writer's wait for the daemon: counted per call and per try, so a case
+	   can say a write waited once, not at all, or asked again; settle_failures
+	   tries fail before one is answered, as a daemon too busy to answer in time.
+	   on_settle runs on every try, while the writer still holds the gate. */
+	unsigned settles;
+	unsigned settle_tries;
+	unsigned settle_failures;
+	void (*on_settle)();
+
+	coreapi::Status settleCommands()
+	{
+		settles++;
+		for (;;)
+		{
+			settle_tries++;
+			if (on_settle != NULL)
+				on_settle();
+			if (settle_failures == 0)
+				return coreapi::Status::Ok;
+			settle_failures--;
+		}
 	}
 
 	bool holds(uint32_t id) const
