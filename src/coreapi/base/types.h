@@ -125,6 +125,32 @@ enum class PinOnSwitch
 	ByRating
 };
 
+/* Which part of that rule decided a PinOnSwitch, set with it. Unknown goes with
+   Unknown, and each other value with one answer only:
+
+   Asks: OwnLock and BouquetLock, a lock while bouquets start unlocked, the channel's
+   own named before one of a bouquet holding it; StartLocked, bouquets start locked
+   and no lock lifts that for the channel; NameAge, a web channel whose name carries
+   an age at or above the lock age.
+
+   Free: PromptOff, the prompt is off; NotLocked, nothing locks the channel while
+   bouquets start unlocked; LockLifted, bouquets start locked and a lock, the
+   channel's own or one of a bouquet holding it, lifts that.
+
+   ByRating: Rating. */
+enum class PinReason
+{
+	Unknown,
+	OwnLock,
+	BouquetLock,
+	StartLocked,
+	NameAge,
+	PromptOff,
+	NotLocked,
+	LockLifted,
+	Rating
+};
+
 struct ChannelInfo
 {
 	ChannelId   id;
@@ -148,6 +174,7 @@ struct ChannelInfo
 	// The channel's own lock, set on the channel itself rather than by a bouquet.
 	bool        locked_own;
 	PinOnSwitch pin_on_switch;
+	PinReason   pin_reason;
 	/* The box knows the channel only from the bouquet files: no scan and no web list has
 	   it, and the services never hold it. A reading of the lists makes it again from the
 	   user bouquets alone, so it is gone once no user bouquet names it. */
@@ -160,7 +187,7 @@ struct ChannelInfo
 		: id(0), epg_id(0), number(0), service_id(0), transport_stream_id(0),
 		  original_network_id(0), satellite_position(0), freq_id(0),
 		  kind(ServiceKind::Unknown), scrambled(false), locked(false), locked_own(false),
-		  pin_on_switch(PinOnSwitch::Unknown), bouquet_only(false),
+		  pin_on_switch(PinOnSwitch::Unknown), pin_reason(PinReason::Unknown), bouquet_only(false),
 		  video_hint(VideoCodec::Unknown), video_hint_source(CodecHintSource::None) {}
 };
 

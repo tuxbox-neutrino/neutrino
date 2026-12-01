@@ -137,6 +137,24 @@ int nameAge(const std::string &name)
 	return -1;
 }
 
+// The answer and the branch of the rule that gave it, always written together.
+void decide(ChannelInfo &c, PinOnSwitch pin, PinReason reason)
+{
+	c.pin_on_switch = pin;
+	c.pin_reason = reason;
+}
+
+/* Why a lock that differs from what every bouquet starts as asks. The rule compares
+   the lock in effect, so that is read first: a channel without one asks because
+   every bouquet starts locked; a locked one for its own lock where it carries one,
+   else for that of a bouquet holding it. */
+PinReason differingLock(const ChannelInfo &c)
+{
+	if (!c.locked)
+		return PinReason::StartLocked;
+	return c.locked_own ? PinReason::OwnLock : PinReason::BouquetLock;
+}
+
 /* Never prompts at 0. At 2 a channel asks where its lock differs from what every
    bouquet starts as, so a locked channel asks where bouquets start open and an
    unlocked one where they start locked. At 3 the programme's age rating decides,
@@ -146,17 +164,20 @@ int nameAge(const std::string &name)
    A web channel is checked once more before it plays, at 2 and at 3 alike: it asks
    where its lock differs from what every bouquet starts as, or where its name carries
    an age at or above the lock age, a name such as "Film 18+". An age in the name while
-   the lock age cannot be read is no answer, unless the lock asks anyway. */
+   the lock age cannot be read is no answer, unless the lock asks anyway.
+
+   Each branch sets the reason with the answer, so the two are known or unknown
+   together. */
 void applyPinRule(const PinRule &rule, ChannelInfo &c)
 {
 	if (!rule.known)
 	{
-		c.pin_on_switch = PinOnSwitch::Unknown;
+		decide(c, PinOnSwitch::Unknown, PinReason::Unknown);
 		return;
 	}
 	if (rule.prompt == 0)
 	{
-		c.pin_on_switch = PinOnSwitch::Free;
+		decide(c, PinOnSwitch::Free, PinReason::PromptOff);
 		return;
 	}
 	const bool differs = c.locked != (rule.start_locked != 0);
@@ -164,25 +185,29 @@ void applyPinRule(const PinRule &rule, ChannelInfo &c)
 	{
 		if (differs)
 		{
-			c.pin_on_switch = PinOnSwitch::Asks;
+			decide(c, PinOnSwitch::Asks, differingLock(c));
 			return;
 		}
 		const int age = nameAge(c.name);
 		if (age >= 0 && !rule.lock_age_known)
 		{
-			c.pin_on_switch = PinOnSwitch::Unknown;
+			decide(c, PinOnSwitch::Unknown, PinReason::Unknown);
 			return;
 		}
 		if (age >= 0 && age >= rule.lock_age)
 		{
-			c.pin_on_switch = PinOnSwitch::Asks;
+			decide(c, PinOnSwitch::Asks, PinReason::NameAge);
 			return;
 		}
 	}
 	if (rule.prompt == 3)
-		c.pin_on_switch = PinOnSwitch::ByRating;
+		decide(c, PinOnSwitch::ByRating, PinReason::Rating);
+	else if (differs)
+		decide(c, PinOnSwitch::Asks, differingLock(c));
+	else if (rule.start_locked != 0)
+		decide(c, PinOnSwitch::Free, PinReason::LockLifted);
 	else
-		c.pin_on_switch = differs ? PinOnSwitch::Asks : PinOnSwitch::Free;
+		decide(c, PinOnSwitch::Free, PinReason::NotLocked);
 }
 
 void applyPinRule(ChannelList &all)

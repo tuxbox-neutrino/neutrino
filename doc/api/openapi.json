@@ -8072,6 +8072,30 @@
 							"rating": "the prompt follows the broadcast age rating, which decides for a rated programme, while the pre-lock asks for one without a rating or without guide data"
 						}
 					},
+					"pin_reason": {
+						"type": "string",
+						"enum": [
+							"own_lock",
+							"bouquet_lock",
+							"start_locked",
+							"name_age",
+							"prompt_off",
+							"not_locked",
+							"lock_lifted",
+							"rating"
+						],
+						"description": "which part of the box's pre-lock rule decided `pin_on_switch`, each value going with the one answer its text starts with. Left out exactly where `pin_on_switch` is\n\n- `own_lock`: `asks`, because the channel carries a parental lock of its own while bouquets start unlocked\n- `bouquet_lock`: `asks`, because a flagged bouquet holding the channel locks it while bouquets start unlocked\n- `start_locked`: `asks`, because the box locks every bouquet by default and no lock of the channel or of a bouquet holding it lifts that\n- `name_age`: `asks`, because the channel is a web channel whose name carries an age (such as 18+) at or above the box's lock age\n- `prompt_off`: `free`, because the box's PIN prompt is off\n- `not_locked`: `free`, because bouquets start unlocked and neither the channel nor a bouquet holding it is locked\n- `lock_lifted`: `free`, because the box locks every bouquet by default and a lock of the channel, its own or that of a bouquet holding it, lifts that\n- `rating`: `rating`, because the prompt follows the broadcast age rating",
+						"x-enum-descriptions": {
+							"own_lock": "`asks`, because the channel carries a parental lock of its own while bouquets start unlocked",
+							"bouquet_lock": "`asks`, because a flagged bouquet holding the channel locks it while bouquets start unlocked",
+							"start_locked": "`asks`, because the box locks every bouquet by default and no lock of the channel or of a bouquet holding it lifts that",
+							"name_age": "`asks`, because the channel is a web channel whose name carries an age (such as 18+) at or above the box's lock age",
+							"prompt_off": "`free`, because the box's PIN prompt is off",
+							"not_locked": "`free`, because bouquets start unlocked and neither the channel nor a bouquet holding it is locked",
+							"lock_lifted": "`free`, because the box locks every bouquet by default and a lock of the channel, its own or that of a bouquet holding it, lifts that",
+							"rating": "`rating`, because the prompt follows the broadcast age rating"
+						}
+					},
 					"video_codec_hint": {
 						"type": "string",
 						"enum": [
@@ -8218,6 +8242,30 @@
 							"asks": "the box asks for the PIN when the channel is switched to: it is pre-locked, its lock differing from what every bouquet starts as, or it is a web channel whose name carries an age (such as 18+) at or above the box's lock age; a PIN given holds for the zap time set on the box",
 							"free": "the box asks for no PIN on a switch, as the prompt is off, or the channel is not pre-locked and, for a web channel, its name carries no such age",
 							"rating": "the prompt follows the broadcast age rating, which decides for a rated programme, while the pre-lock asks for one without a rating or without guide data"
+						}
+					},
+					"pin_reason": {
+						"type": "string",
+						"enum": [
+							"own_lock",
+							"bouquet_lock",
+							"start_locked",
+							"name_age",
+							"prompt_off",
+							"not_locked",
+							"lock_lifted",
+							"rating"
+						],
+						"description": "which part of the box's pre-lock rule decided `pin_on_switch`, each value going with the one answer its text starts with. Left out exactly where `pin_on_switch` is\n\n- `own_lock`: `asks`, because the channel carries a parental lock of its own while bouquets start unlocked\n- `bouquet_lock`: `asks`, because a flagged bouquet holding the channel locks it while bouquets start unlocked\n- `start_locked`: `asks`, because the box locks every bouquet by default and no lock of the channel or of a bouquet holding it lifts that\n- `name_age`: `asks`, because the channel is a web channel whose name carries an age (such as 18+) at or above the box's lock age\n- `prompt_off`: `free`, because the box's PIN prompt is off\n- `not_locked`: `free`, because bouquets start unlocked and neither the channel nor a bouquet holding it is locked\n- `lock_lifted`: `free`, because the box locks every bouquet by default and a lock of the channel, its own or that of a bouquet holding it, lifts that\n- `rating`: `rating`, because the prompt follows the broadcast age rating",
+						"x-enum-descriptions": {
+							"own_lock": "`asks`, because the channel carries a parental lock of its own while bouquets start unlocked",
+							"bouquet_lock": "`asks`, because a flagged bouquet holding the channel locks it while bouquets start unlocked",
+							"start_locked": "`asks`, because the box locks every bouquet by default and no lock of the channel or of a bouquet holding it lifts that",
+							"name_age": "`asks`, because the channel is a web channel whose name carries an age (such as 18+) at or above the box's lock age",
+							"prompt_off": "`free`, because the box's PIN prompt is off",
+							"not_locked": "`free`, because bouquets start unlocked and neither the channel nor a bouquet holding it is locked",
+							"lock_lifted": "`free`, because the box locks every bouquet by default and a lock of the channel, its own or that of a bouquet holding it, lifts that",
+							"rating": "`rating`, because the prompt follows the broadcast age rating"
 						}
 					},
 					"video_codec_hint": {

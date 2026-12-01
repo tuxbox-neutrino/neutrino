@@ -881,21 +881,25 @@ TEST_CASE("a channel answer says whose lock holds it and what a switch asks for"
 	CHECK(own["locked"].asBool());
 	CHECK(own["locked_own"].asBool());
 	CHECK(own["pin_on_switch"].asString() == "asks");
+	CHECK(own["pin_reason"].asString() == "own_lock");
 
 	const ::Json::Value held = parsed(get("/api/v1/channels/" + hex(kFirstTv + 1)).body);
 	CHECK(held["locked"].asBool());
 	CHECK_FALSE(held["locked_own"].asBool());
 	CHECK(held["pin_on_switch"].asString() == "asks");
+	CHECK(held["pin_reason"].asString() == "bouquet_lock");
 
 	const ::Json::Value open = parsed(get("/api/v1/channels/" + hex(kFirstTv + 2)).body);
 	CHECK_FALSE(open["locked_own"].asBool());
 	CHECK(open["pin_on_switch"].asString() == "free");
+	CHECK(open["pin_reason"].asString() == "not_locked");
 
 	src.current = src.channels[0];
 	src.current_status = coreapi::Status::Ok;
 	const ::Json::Value running = parsed(get("/api/v1/channels/current").body);
 	CHECK(running["locked_own"].asBool());
 	CHECK(running["pin_on_switch"].asString() == "asks");
+	CHECK(running["pin_reason"].asString() == "own_lock");
 
 	const ::Json::Value items = parsed(get("/api/v1/channels?mode=tv").body)["items"];
 	REQUIRE(items.size() > 0);
@@ -903,6 +907,7 @@ TEST_CASE("a channel answer says whose lock holds it and what a switch asks for"
 	{
 		REQUIRE(items[i].isMember("locked_own"));
 		REQUIRE(items[i].isMember("pin_on_switch"));
+		REQUIRE(items[i].isMember("pin_reason"));
 	}
 }
 
@@ -918,6 +923,60 @@ TEST_CASE("a channel answer leaves pin_on_switch out where the settings cannot b
 	CHECK(one["locked"].asBool());
 	REQUIRE(one.isMember("locked_own"));
 	CHECK_FALSE(one.isMember("pin_on_switch"));
+	CHECK_FALSE(one.isMember("pin_reason"));
+}
+
+TEST_CASE("pin_reason is answered exactly where pin_on_switch is", "[endpoints]")
+{
+	ShippedRoutes shipped;
+	FakeChannelSource src;
+	fillChannels(src);
+	src.channels[0].locked = true;
+	src.channels[0].locked_own = true;
+	src.channels[1].locked = true;
+	/* A web channel whose name carries an age, while the box's lock age cannot be read:
+	   the rule answers for every other channel of the list and not for this one. */
+	src.channels[2].kind = coreapi::ServiceKind::WebTv;
+	src.channels[2].name = "Film 18+";
+	src.channels[2].url = "http://example.invalid/stream";
+	InstalledChannelSource installed(&src);
+
+	{
+		ParentalSettings parental;
+		const Reply r = get("/api/v1/channels?mode=tv");
+		REQUIRE(r.code == 200);
+		const ::Json::Value items = parsed(r.body)["items"];
+		REQUIRE(items.size() == kTvCount);
+		for (::Json::ArrayIndex i = 0; i < items.size(); ++i)
+		{
+			INFO(items[i]["id"].asString());
+			CHECK(items[i].isMember("pin_reason") == items[i].isMember("pin_on_switch"));
+		}
+		REQUIRE(items[0]["id"].asString() == hex(kFirstTv));
+		CHECK(items[0]["pin_on_switch"].asString() == "asks");
+		CHECK(items[0]["pin_reason"].asString() == "own_lock");
+		REQUIRE(items[1]["id"].asString() == hex(kFirstTv + 1));
+		CHECK(items[1]["pin_on_switch"].asString() == "asks");
+		CHECK(items[1]["pin_reason"].asString() == "bouquet_lock");
+		REQUIRE(items[2]["id"].asString() == hex(kFirstTv + 2));
+		CHECK_FALSE(items[2].isMember("pin_on_switch"));
+		CHECK_FALSE(items[2].isMember("pin_reason"));
+		REQUIRE(items[3]["id"].asString() == hex(kFirstTv + 3));
+		CHECK(items[3]["pin_on_switch"].asString() == "free");
+		CHECK(items[3]["pin_reason"].asString() == "not_locked");
+	}
+
+	// No settings to read at all: neither member in any item.
+	const Reply r = get("/api/v1/channels?mode=tv");
+	REQUIRE(r.code == 200);
+	const ::Json::Value items = parsed(r.body)["items"];
+	REQUIRE(items.size() == kTvCount);
+	for (::Json::ArrayIndex i = 0; i < items.size(); ++i)
+	{
+		INFO(items[i]["id"].asString());
+		CHECK_FALSE(items[i].isMember("pin_on_switch"));
+		CHECK_FALSE(items[i].isMember("pin_reason"));
+	}
 }
 
 TEST_CASE("a bouquet answer says where the bouquet comes from", "[endpoints]")

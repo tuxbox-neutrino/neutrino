@@ -1,6 +1,6 @@
 # Read over counts.txt in an --enable-mcp build only: a line here replaces the figure of its name or adds one.
 # The routes under /api/v1/ai, with their rows, shapes and refusals, and the cases that drive them.
-answer members narrower than free text	68
+answer members narrower than free text	70
 body examples their routes accepted	44
 parameters the document describes	213
 refusals the document states against a route	1443

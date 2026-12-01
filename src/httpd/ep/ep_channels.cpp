@@ -125,6 +125,21 @@ const char kPinOnSwitchDocs[] =
 	"rating: the prompt follows the broadcast age rating, which decides for a rated programme, while the pre-lock asks "
 	"for one without a rating or without guide data";
 
+const char kPinReasonValues[] = "own_lock,bouquet_lock,start_locked,name_age,prompt_off,not_locked,lock_lifted,rating";
+
+const char kPinReasonDocs[] =
+	"own_lock: `asks`, because the channel carries a parental lock of its own while bouquets start unlocked\n"
+	"bouquet_lock: `asks`, because a flagged bouquet holding the channel locks it while bouquets start unlocked\n"
+	"start_locked: `asks`, because the box locks every bouquet by default and no lock of the channel or of a bouquet "
+	"holding it lifts that\n"
+	"name_age: `asks`, because the channel is a web channel whose name carries an age (such as 18+) at or above the "
+	"box's lock age\n"
+	"prompt_off: `free`, because the box's PIN prompt is off\n"
+	"not_locked: `free`, because bouquets start unlocked and neither the channel nor a bouquet holding it is locked\n"
+	"lock_lifted: `free`, because the box locks every bouquet by default and a lock of the channel, its own or that of "
+	"a bouquet holding it, lifts that\n"
+	"rating: `rating`, because the prompt follows the broadcast age rating";
+
 const char kOriginValues[] = "user,provider,webtv,webradio,other";
 
 const char kOriginDocs[] =
@@ -198,6 +213,24 @@ const char *pinOnSwitchName(coreapi::PinOnSwitch p)
 		case coreapi::PinOnSwitch::Free:     return "free";
 		case coreapi::PinOnSwitch::ByRating: return "rating";
 		case coreapi::PinOnSwitch::Unknown:  break;
+	}
+	return NULL;
+}
+
+// NULL where the rule is not known, as for pinOnSwitchName.
+const char *pinReasonName(coreapi::PinReason r)
+{
+	switch (r)
+	{
+		case coreapi::PinReason::OwnLock:     return "own_lock";
+		case coreapi::PinReason::BouquetLock: return "bouquet_lock";
+		case coreapi::PinReason::StartLocked: return "start_locked";
+		case coreapi::PinReason::NameAge:     return "name_age";
+		case coreapi::PinReason::PromptOff:   return "prompt_off";
+		case coreapi::PinReason::NotLocked:   return "not_locked";
+		case coreapi::PinReason::LockLifted:  return "lock_lifted";
+		case coreapi::PinReason::Rating:      return "rating";
+		case coreapi::PinReason::Unknown:     break;
 	}
 	return NULL;
 }
@@ -291,6 +324,9 @@ const Schema kAudioTrackSchema = { "audio-track", HTTPD_FIELDS(kAudioTrackFields
 	HTTPD_MEMBER_OF_SET_OPTIONAL("pin_on_switch", kPinOnSwitchValues, \
 		"what switching to the channel asks for by the box's pre-lock rule, from its prompt and default settings and, for a web channel, an age its name carries. Left out where those settings cannot be read", \
 		kPinOnSwitchDocs), \
+	HTTPD_MEMBER_OF_SET_OPTIONAL("pin_reason", kPinReasonValues, \
+		"which part of the box's pre-lock rule decided `pin_on_switch`, each value going with the one answer its text starts with. Left out exactly where `pin_on_switch` is", \
+		kPinReasonDocs), \
 	HTTPD_MEMBER_OF_SET("video_codec_hint", kVideoCodecValues, \
 		"what the picture is most likely coded in, known before the channel is played: as read off the channel where the box has done so, else as its DVB service type names it; a hint, which `video` of the routes answering one channel settles once `streams_known` is true", \
 		kVideoCodecDocs), \
@@ -451,10 +487,14 @@ void appendChannelMembers(Json &j, const coreapi::ChannelInfo &c)
 	j.value(c.locked);
 	j.key("locked_own");
 	j.value(c.locked_own);
-	if (c.pin_on_switch != coreapi::PinOnSwitch::Unknown)
+	// Both or neither: the document promises pin_reason exactly where pin_on_switch is,
+	// and the rule sets the two together.
+	if (c.pin_on_switch != coreapi::PinOnSwitch::Unknown && c.pin_reason != coreapi::PinReason::Unknown)
 	{
 		j.key("pin_on_switch");
 		j.value(pinOnSwitchName(c.pin_on_switch));
+		j.key("pin_reason");
+		j.value(pinReasonName(c.pin_reason));
 	}
 	j.key("video_codec_hint");
 	j.value(videoCodecName(c.video_hint));

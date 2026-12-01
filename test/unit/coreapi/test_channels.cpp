@@ -1181,6 +1181,142 @@ TEST_CASE("pin_on_switch of a web channel with an age in its name needs the lock
 
 namespace
 {
+// Which lock a channel of the reason table carries.
+enum class LockedBy
+{
+	Own,
+	Bouquet,
+	Nothing
+};
+
+ChannelInfo lockedBy(ChannelId id, const char *name, ServiceKind kind, LockedBy by)
+{
+	ChannelInfo c = mk(id, name, kind);
+	c.locked_own = by == LockedBy::Own;
+	c.locked = by != LockedBy::Nothing;
+	return c;
+}
+
+struct PinPair
+{
+	PinOnSwitch pin;
+	PinReason   reason;
+};
+
+/* The answer a reason goes with. Checked on every channel of the table besides what
+   its row expects, so a reason naming a branch of the rule that cannot give the
+   answer beside it fails even where a row itself was written wrong. */
+PinOnSwitch answerOf(PinReason r)
+{
+	switch (r)
+	{
+		case PinReason::OwnLock:
+		case PinReason::BouquetLock:
+		case PinReason::StartLocked:
+		case PinReason::NameAge:
+			return PinOnSwitch::Asks;
+		case PinReason::PromptOff:
+		case PinReason::NotLocked:
+		case PinReason::LockLifted:
+			return PinOnSwitch::Free;
+		case PinReason::Rating:
+			return PinOnSwitch::ByRating;
+		case PinReason::Unknown:
+			break;
+	}
+	return PinOnSwitch::Unknown;
+}
+}
+
+TEST_CASE("the reason matches the rule that decided", "[channels]")
+{
+	const PinPair off     = { PinOnSwitch::Free, PinReason::PromptOff };
+	const PinPair open    = { PinOnSwitch::Free, PinReason::NotLocked };
+	const PinPair lifted  = { PinOnSwitch::Free, PinReason::LockLifted };
+	const PinPair own     = { PinOnSwitch::Asks, PinReason::OwnLock };
+	const PinPair bouquet = { PinOnSwitch::Asks, PinReason::BouquetLock };
+	const PinPair start   = { PinOnSwitch::Asks, PinReason::StartLocked };
+	const PinPair aged    = { PinOnSwitch::Asks, PinReason::NameAge };
+	const PinPair rated   = { PinOnSwitch::ByRating, PinReason::Rating };
+	const PinPair unknown = { PinOnSwitch::Unknown, PinReason::Unknown };
+
+	struct Row
+	{
+		long     prompt;
+		long     start_locked;
+		LockedBy lock;
+		// A television channel, with an age in its name or without: the name of one is not read.
+		PinPair  tv;
+		// A web channel whose name carries no age.
+		PinPair  web;
+		// A web channel named "Film 18+" with the lock age at 16, and the same while the lock
+		// age cannot be read.
+		PinPair  aged_web;
+		PinPair  aged_web_unread;
+	};
+	const Row rows[] = {
+		// The prompt off asks for nothing, whatever locks the channel.
+		{ 0, 0, LockedBy::Own,     off,     off,     off,     off },
+		{ 0, 0, LockedBy::Bouquet, off,     off,     off,     off },
+		{ 0, 0, LockedBy::Nothing, off,     off,     off,     off },
+		{ 0, 1, LockedBy::Own,     off,     off,     off,     off },
+		{ 0, 1, LockedBy::Bouquet, off,     off,     off,     off },
+		{ 0, 1, LockedBy::Nothing, off,     off,     off,     off },
+		// Bouquets start open: a lock asks, and the channel's own is named before a bouquet's.
+		{ 2, 0, LockedBy::Own,     own,     own,     own,     own },
+		{ 2, 0, LockedBy::Bouquet, bouquet, bouquet, bouquet, bouquet },
+		{ 2, 0, LockedBy::Nothing, open,    open,    aged,    unknown },
+		// Bouquets start locked: a lock of either kind lifts that, and without one the channel asks.
+		{ 2, 1, LockedBy::Own,     lifted,  lifted,  aged,    unknown },
+		{ 2, 1, LockedBy::Bouquet, lifted,  lifted,  aged,    unknown },
+		{ 2, 1, LockedBy::Nothing, start,   start,   start,   start },
+		// At 3 a tuned channel follows the rating; a web channel is checked as before it plays.
+		{ 3, 0, LockedBy::Own,     rated,   own,     own,     own },
+		{ 3, 0, LockedBy::Bouquet, rated,   bouquet, bouquet, bouquet },
+		{ 3, 0, LockedBy::Nothing, rated,   rated,   aged,    unknown },
+		{ 3, 1, LockedBy::Own,     rated,   rated,   aged,    unknown },
+		{ 3, 1, LockedBy::Bouquet, rated,   rated,   aged,    unknown },
+		{ 3, 1, LockedBy::Nothing, rated,   start,   start,   start },
+		// A prompt the menu does not offer is no rule: neither an answer nor a reason.
+		{ 1, 0, LockedBy::Own,     unknown, unknown, unknown, unknown },
+	};
+	for (const Row &r : rows)
+	{
+		for (int unread = 0; unread < 2; ++unread)
+		{
+			FakeChannelSource fake;
+			fake.channels.push_back(lockedBy(ERSTE, ERSTE_NAME, ServiceKind::Tv, r.lock));
+			fake.channels.push_back(lockedBy(ZDF, "Spielfilm 18+", ServiceKind::Tv, r.lock));
+			fake.channels.push_back(lockedBy(DLF, "Webkanal", ServiceKind::WebTv, r.lock));
+			fake.channels.push_back(lockedBy(BYTEFM, "Film 18+", ServiceKind::WebTv, r.lock));
+			InstalledChannelSource installed_source(&fake);
+			FakeSettingsSource settings;
+			parental(settings, r.prompt, r.start_locked);
+			if (unread == 0)
+				settings.ints["parentallock_lockage"] = 16;
+			InstalledSettingsSource installed_settings(&settings);
+
+			Result<ChannelList> all = channels::list(true);
+			REQUIRE(all.ok());
+			REQUIRE(all.value().size() == 4);
+			for (const ChannelInfo &c : all.value())
+			{
+				PinPair want = r.tv;
+				if (c.id == DLF)
+					want = r.web;
+				else if (c.id == BYTEFM)
+					want = (unread != 0) ? r.aged_web_unread : r.aged_web;
+				CAPTURE(r.prompt, r.start_locked, (int) r.lock, unread, c.name);
+				CHECK(c.pin_on_switch == want.pin);
+				CHECK(c.pin_reason == want.reason);
+				CHECK(answerOf(c.pin_reason) == c.pin_on_switch);
+			}
+		}
+	}
+}
+
+namespace
+{
 
 /* What the gate let the box do while a writer waited for the daemon: set by the hook the
    fake runs on every try of the wait. */
