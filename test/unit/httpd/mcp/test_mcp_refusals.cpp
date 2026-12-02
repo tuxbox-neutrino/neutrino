@@ -2,6 +2,7 @@
  * test_mcp_refusals.cpp - what a tool says can go wrong, and what to do then
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (tests)
  *
  * License: GPL-2.0-or-later, see COPYING.
  */

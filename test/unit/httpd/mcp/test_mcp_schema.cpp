@@ -2,6 +2,7 @@
  * test_mcp_schema.cpp - the schemas a tool is described with
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (tests)
  *
  * License: GPL-2.0-or-later, see COPYING.
  */
