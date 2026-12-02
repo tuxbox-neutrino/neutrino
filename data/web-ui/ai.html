@@ -336,10 +336,12 @@
 	}
 
 	/* Save and what waits beside it stay at the bottom of the view while the
-	   lists are in it, the entries passing under them */
+	   lists are in it, the entries passing under them. The scrolling main
+	   keeps a padding below it (its block spacing), which a sticky bottom of 0
+	   leaves open to the entries: the row reaches down over it. */
 	.webui-ai-lists-acts {
 		position: sticky;
-		bottom: 0;
+		bottom: calc(-1 * var(--pico-block-spacing-vertical, 1rem));
 		z-index: 1;
 		display: flex;
 		flex-wrap: wrap;
