@@ -307,6 +307,16 @@ void Json::key(const char *k)
 	// stopping here is reading through the pointer anyway.
 	if (k == NULL)
 		std::abort();
+	keyOf(k, strlen(k));
+}
+
+void Json::key(const std::string &k)
+{
+	keyOf(k.data(), k.size());
+}
+
+void Json::keyOf(const char *k, size_t n)
+{
 	// Two names in a row leaves the first without a value, the same mistake a
 	// name against a close makes.
 	if (after_key_)
@@ -314,7 +324,7 @@ void Json::key(const char *k)
 
 	beforeValue(true);
 	*out_ += '"';
-	appendEscaped(*out_, k, strlen(k));
+	appendEscaped(*out_, k, n);
 	*out_ += "\":";
 	after_key_ = true;
 }

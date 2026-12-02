@@ -234,7 +234,7 @@ bool buildRequest(const Endpoint &ep, const std::vector<JsonMember> &args, std::
 		}
 		if (rows[i]->in != In::Body)
 			continue;
-		j.key(args[i].name.c_str());
+		j.key(args[i].name);
 		switch (args[i].kind)
 		{
 			case JsonValueKind::String:
@@ -261,6 +261,22 @@ const Param *wholeBodyOf(const Endpoint &ep)
 			return &ep.params[i];
 	}
 	return NULL;
+}
+
+/* The first name among the arguments that holds a NUL, every byte of it; empty where none
+   does. The reader of flat objects refuses such a name, which is no argument of any tool. */
+std::string nameHoldingNul(const JsonText &args)
+{
+	JsonValue v;
+	if (!parseJson(args, limits().max_json_depth, v) || !v.isObject())
+		return std::string();
+	const std::vector<std::string> names = v.getMemberNames();
+	for (size_t i = 0; i < names.size(); ++i)
+	{
+		if (names[i].find('\0') != std::string::npos)
+			return names[i];
+	}
+	return std::string();
 }
 
 // The whole-body argument comes out as the body; the rest goes back as flat text.
@@ -870,8 +886,14 @@ coreapi::Result<JsonText> RouteTools::call(const Caller &c, const std::string &n
 	// Clients send null for an argument they leave out.
 	std::vector<JsonMember> members;
 	if (!readFlatObject(flat, members, true))
+	{
+		// The reader takes no name holding a NUL, and no route declares one.
+		const std::string held = nameHoldingNul(flat);
+		if (!held.empty())
+			return coreapi::fail(notAnArgument(held));
 		return coreapi::fail(coreapi::Status::InvalidArgument, coreapi::ErrorCode::BadString,
 		                     "the arguments are not one flat object of strings, numbers and booleans");
+	}
 
 	std::string path;
 	std::string query;

@@ -1363,3 +1363,16 @@ TEST_CASE("a refusal keeps its words on one line and shows an argument nobody de
 	CHECK(declared["result"]["content"][0]["text"].asString().find("remove_from_box is not an argument") !=
 	      std::string::npos);
 }
+
+TEST_CASE("an argument's name reaches the route whole, a NUL in it and all", "[mcp-boxtools]")
+{
+	InstalledDependencies deps;
+	mcpfake::BoxWired box(AuthLevel::System, mcp::kAllGroups);
+	// cut where the NUL is, the name would be mode, and the call would list the radio channels
+	const mcp::JsonValue sent = mcpfake::calledTool("list_channels", "{\"mode\\u0000x\":\"radio\"}");
+	REQUIRE(sent["result"]["isError"].asBool());
+	const std::string text = sent["result"]["content"][0]["text"].asString();
+	INFO(text);
+	CHECK(text.find("Error no-such-parameter: an argument whose name cannot be shown, 6 bytes long, is not one "
+	                "this tool takes") == 0);
+}

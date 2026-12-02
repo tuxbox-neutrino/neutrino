@@ -90,7 +90,7 @@ void writeValue(httpd::Json &j, const JsonValue &v)
 			j.beginObject();
 			for (JsonValue::const_iterator it = v.begin(); it != v.end(); ++it)
 			{
-				j.key(it.name().c_str());
+				j.key(it.name());
 				writeValue(j, *it);
 			}
 			j.endObject();

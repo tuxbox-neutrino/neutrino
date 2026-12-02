@@ -174,6 +174,9 @@ class Json
 		// The name of the member that the next value written belongs to. That
 		// value takes no separator of its own, the two being one member.
 		void key(const char *k);
+		// The same for a name that is text read from somewhere, every byte of it,
+		// a NUL among them, which a C string would end at.
+		void key(const std::string &k);
 
 		/* A null pointer is what a C interface answers when it has no string,
 		   and the absence of a value is what null means. Ending the process
@@ -220,6 +223,7 @@ class Json
 		// is_name says the write is itself a member's name, which is the one
 		// write inside an object that does not need a name in front of it.
 		void beforeValue(bool is_name);
+		void keyOf(const char *k, size_t n);
 		void push(bool object);
 		void pop(bool object);
 

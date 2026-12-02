@@ -23,6 +23,7 @@
 #include "httpd/mcp/jsonrpc.h"
 
 #include <string>
+#include <vector>
 
 using httpd::mcp::JsonValue;
 using httpd::mcp::Message;
@@ -181,6 +182,18 @@ TEST_CASE("a value is written compactly and text that is not UTF-8 is mended", "
 	REQUIRE(httpd::mcp::parseJson(out, 8, back));
 	const JsonValue &cback = back;
 	REQUIRE(cback["t"].asString() == "\xef\xbf\xbd" "rger");
+}
+
+TEST_CASE("a member name is written with every byte it has, a NUL among them", "[mcp]")
+{
+	JsonValue v(::Json::objectValue);
+	v[std::string("channel_id\0x", 12)] = "1";
+	std::string out;
+	REQUIRE(httpd::mcp::toJson(v, out));
+	REQUIRE(out == "{\"channel_id\\u0000x\":\"1\"}");
+	JsonValue back;
+	REQUIRE(httpd::mcp::parseJson(out, 8, back));
+	REQUIRE(back.getMemberNames() == std::vector<std::string>(1, std::string("channel_id\0x", 12)));
 }
 
 TEST_CASE("a value nested past what the writer takes is not written", "[mcp]")
