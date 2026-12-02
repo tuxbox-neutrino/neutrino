@@ -94,6 +94,9 @@ const Hint kHints[] = {
 	{ coreapi::ErrorCode::SettingsSectionDenied,
 	  "No AI client may change this, whatever the owner opens: tell the user it can be changed at the box or "
 	  "in the Web-UI's settings. Do not try another way." },
+	{ coreapi::ErrorCode::AllowlistsChanged,
+	  "The owner's allowlists changed since they were read. Only the owner changes them, on the AI access page "
+	  "of the Web-UI. Do not try another way." },
 	{ coreapi::ErrorCode::SettingLocked,
 	  "The box's parental lock fixes this setting, or the box cannot say whether it does; settings_schema marks "
 	  "such a setting locked. Tell the user it cannot be changed from here. Do not try another way." },

@@ -10,13 +10,18 @@
  * through the functions the management routes call. What is in effect is read back as
  * a snapshot, and what the file says by loading it again.
  *
- * The cases at the end call write_settings and start_plugin as the box offers them,
+ * The cases after them call write_settings and start_plugin as the box offers them,
  * through its own tools and over /mcp, and drive the route that writes settings with a
  * tool call's mark and a limit of their own.
+ *
+ * The cases at the end drive the routes that manage the lists, under
+ * /api/v1/ai/allowlists, through the router at the level they ask.
  */
 
+#include "support/answers.h"
 #include "support/catch.hpp"
 #include "support/fakes.h"
+#include "support/shape.h"
 
 #include <config.h>
 
@@ -44,6 +49,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -2380,4 +2386,941 @@ TEST_CASE("settings_schema hands keys to the route, which answers only those row
 	CHECK(forged.error().message.find("key 2 of keys") != std::string::npos);
 	CHECK(forged.error().message.find('\n') == std::string::npos);
 	CHECK(forged.error().message.find("Hint") == std::string::npos);
+}
+
+namespace
+{
+
+const char kLists[] = "/api/v1/ai/allowlists";
+
+// An answer of a route under /api/v1/ai/allowlists, with its document read.
+struct Asked
+{
+	int                   code;
+	std::string           body;
+	httpd::mcp::JsonValue doc;
+
+	Asked() : code(0) {}
+
+	// The code of a refusal as the problem document names it, empty for an answer that is none.
+	std::string refusal() const
+	{
+		const std::string type = doc.isObject() ? doc["type"].asString() : std::string();
+		return type.compare(0, 8, "/errors/") == 0 ? type.substr(8) : std::string();
+	}
+
+	std::string detail() const
+	{
+		return doc.isObject() ? doc["detail"].asString() : std::string();
+	}
+};
+
+// Through the routes the server ships, at the level they ask, from an address of the home network.
+Asked askLists(httpd::Method m, const std::string &path, const std::string &body = std::string())
+{
+	httpd::setRoutesForTest(NULL);
+	const httpd::Response r =
+		httpd::dispatch(m, path, std::string(), body, "198.51.100.7", httpd::AuthLevel::System);
+	Asked a;
+	a.code = r.code;
+	a.body = r.body;
+	if (!r.body.empty())
+		REQUIRE(httpd::mcp::parseJson(r.body, 64, a.doc));
+	return a;
+}
+
+/* The body of a replacement, each list one text of entries separated by spaces. The texts go
+   into the JSON as they are given, so a case writes an escape such as \t as the two bytes. */
+std::string putBody(const std::string &revision, const std::string &plugins, const std::string &sections)
+{
+	return "{\"revision\":\"" + revision + "\",\"plugins\":\"" + plugins + "\",\"sections\":\"" + sections + "\"}";
+}
+
+std::string revisionNow()
+{
+	return httpd::mcp::allowlistSnapshot().revision();
+}
+
+// The entry of a list whose member holds value, NULL for none.
+const httpd::mcp::JsonValue *entryOf(const httpd::mcp::JsonValue &list, const char *member,
+                                     const std::string &value)
+{
+	for (httpd::mcp::JsonValue::ArrayIndex i = 0; list.isArray() && i < list.size(); ++i)
+	{
+		if (list[i][member].asString() == value)
+			return &list[i];
+	}
+	return NULL;
+}
+
+// An answer held to the shape the route that gave it declares.
+void checkListsShape(const Asked &a, httpd::Method m, const char *path)
+{
+	size_t tables = 0;
+	const httpd::RouteTable *const *t = httpd::allRoutes(&tables);
+	const httpd::Endpoint *ep = NULL;
+	for (size_t i = 0; i < tables && ep == NULL; ++i)
+	{
+		for (size_t j = 0; j < t[i]->count && ep == NULL; ++j)
+		{
+			if (t[i]->endpoints[j].method == m && std::strcmp(t[i]->endpoints[j].path, path) == 0)
+				ep = &t[i]->endpoints[j];
+		}
+	}
+	REQUIRE(ep != NULL);
+	REQUIRE(ep->schema != NULL);
+	checkShape(a.doc, *ep->schema, std::string(httpd::methodName(m)) + " " + path);
+}
+
+} // namespace
+
+TEST_CASE("the allowlists answer every plugin with its state and every section with what AI clients may write in it",
+          "[mcp][allowlist][routes]")
+{
+	AccessBox box(std::string(kLines) + "mcp_allowed_plugins=Alpha,Gone\nmcp_allowed_sections=audio\n");
+	InstalledDependencies deps;
+	deps.plugins.add("Alpha", "Alpha the plugin");
+	deps.plugins.add("Hidden", "Hidden the plugin");
+	deps.plugins.plugins.back().hidden = true;
+	deps.plugins.add("Untitled", "");
+	deps.plugins.add("Tier park", "Tier park the plugin");
+	FakeLocaleSource cat;
+	cat.texts["mainsettings.audio"] = "Ton";
+	cat.texts["settings.menu_pos"] = "Menüposition";
+	InstalledLocaleSource in_cat(&cat);
+
+	const Asked a = askLists(httpd::Get, kLists);
+	INFO(a.body);
+	REQUIRE(a.code == 200);
+	checkListsShape(a, httpd::Get, kLists);
+	CHECK(a.doc["revision"].asString() == revisionNow());
+
+	// the plugins the box has, in its order, then the ids the list names that it no longer has
+	const httpd::mcp::JsonValue &p = a.doc["plugins"];
+	REQUIRE(p.size() == 5u);
+	CHECK(p[0]["id"] == "Alpha");
+	CHECK(p[0]["title"] == "Alpha the plugin");
+	CHECK(p[0]["hidden"] == false);
+	CHECK(p[0]["installed"] == true);
+	CHECK(p[0]["allowed"] == true);
+	CHECK(p[1]["id"] == "Hidden");
+	CHECK(p[1]["hidden"] == true);
+	CHECK(p[1]["installed"] == true);
+	CHECK(p[1]["allowed"] == false);
+	CHECK(p[2]["id"] == "Untitled");
+	CHECK_FALSE(p[2].isMember("title"));
+	CHECK(p[2]["allowed"] == false);
+	CHECK_FALSE(p[2].isMember("never"));
+	// one whose id the list cannot hold says why, and is never allowed
+	CHECK(p[3]["id"] == "Tier park");
+	CHECK(p[3]["installed"] == true);
+	CHECK(p[3]["allowed"] == false);
+	REQUIRE(httpd::mcp::pluginIdFault("Tier park") != NULL);
+	CHECK(p[3]["never"].asString() == httpd::mcp::pluginIdFault("Tier park"));
+	CHECK(p[4]["id"] == "Gone");
+	CHECK(p[4]["installed"] == false);
+	CHECK(p[4]["allowed"] == true);
+	CHECK_FALSE(p[4].isMember("title"));
+	CHECK_FALSE(p[4].isMember("hidden"));
+	CHECK_FALSE(p[4].isMember("never"));
+	CHECK_FALSE(p[0].isMember("never"));
+
+	// every section of the settings in their order, each with the settings AI clients may write once it is open
+	const coreapi::Result<std::vector<std::string> > sections = coreapi::settings::sections();
+	const coreapi::Result<std::vector<coreapi::Descriptor> > rows = coreapi::settings::schema();
+	REQUIRE(sections.ok());
+	REQUIRE(rows.ok());
+	const httpd::mcp::JsonValue &s = a.doc["sections"];
+	REQUIRE(s.size() == sections.value().size());
+	size_t writable = 0;
+	for (httpd::mcp::JsonValue::ArrayIndex i = 0; i < s.size(); ++i)
+	{
+		const std::string &name = sections.value()[i];
+		INFO(name);
+		CHECK(s[i]["name"].asString() == name);
+		CHECK(s[i]["allowed"].asBool() == (name == "audio"));
+		const char *never = httpd::mcp::sectionNeverAllowable(name);
+		REQUIRE(s[i].isMember("never") == (never != NULL));
+		if (never != NULL)
+		{
+			CHECK(s[i]["never"].asString() == never);
+			CHECK(s[i]["writable"].size() == 0u);
+		}
+		std::vector<std::string> expected;
+		for (size_t r = 0; r < rows.value().size(); ++r)
+		{
+			const coreapi::Descriptor &d = rows.value()[r];
+			if (d.section != NULL && name == d.section && httpd::mcp::classifyRow(d).writable)
+				expected.push_back(d.key);
+		}
+		std::vector<std::string> answered;
+		for (httpd::mcp::JsonValue::ArrayIndex k = 0; k < s[i]["writable"].size(); ++k)
+			answered.push_back(s[i]["writable"][k]["key"].asString());
+		CHECK(answered == expected);
+		writable += answered.size();
+	}
+	CHECK(writable > 0u);
+
+	// a label where the catalog has one, and none where it lacks one
+	const httpd::mcp::JsonValue *audio = entryOf(s, "name", "audio");
+	REQUIRE(audio != NULL);
+	CHECK((*audio)["label"] == "Ton");
+	// open, and nothing in it an AI client may write
+	CHECK((*audio)["writable"].size() == 0u);
+	const httpd::mcp::JsonValue *osd = entryOf(s, "name", "osd");
+	REQUIRE(osd != NULL);
+	CHECK_FALSE(osd->isMember("label"));
+	CHECK((*osd)["allowed"] == false);
+	const httpd::mcp::JsonValue *pos = entryOf((*osd)["writable"], "key", "menu_pos");
+	REQUIRE(pos != NULL);
+	CHECK((*pos)["label"] == "Menüposition");
+	const httpd::mcp::JsonValue *width = entryOf((*osd)["writable"], "key", "window_width");
+	REQUIRE(width != NULL);
+	CHECK_FALSE(width->isMember("label"));
+	CHECK(entryOf((*osd)["writable"], "key", "screenshot_dir") == NULL);
+	CHECK(a.doc["saved"] == true);
+	const httpd::mcp::JsonValue *network = entryOf(s, "name", "network");
+	REQUIRE(network != NULL);
+	CHECK((*network)["never"].asString().find("network") != std::string::npos);
+}
+
+TEST_CASE("every setting the allowlists answer as writable is one the gate admits once its section is open",
+          "[mcp][allowlist][routes]")
+{
+	AccessBox box;
+	InstalledDependencies deps;
+	const Asked a = askLists(httpd::Get, kLists);
+	REQUIRE(a.code == 200);
+	const coreapi::Result<std::vector<coreapi::Descriptor> > rows = coreapi::settings::schema();
+	REQUIRE(rows.ok());
+
+	/* Every section that can be opened, opened alone: what the page promises is what
+	   write_settings then writes, and nothing it would write is left off the page. */
+	size_t opened = 0;
+	size_t writable = 0;
+	const httpd::mcp::JsonValue &s = a.doc["sections"];
+	for (httpd::mcp::JsonValue::ArrayIndex i = 0; i < s.size(); ++i)
+	{
+		const std::string name = s[i]["name"].asString();
+		INFO(name);
+		if (httpd::mcp::sectionNeverAllowable(name) != NULL)
+			continue;
+		++opened;
+		const AllowlistSnapshot open(Names(), names(name.c_str()), "x");
+		std::set<std::string> listed;
+		for (httpd::mcp::JsonValue::ArrayIndex k = 0; k < s[i]["writable"].size(); ++k)
+		{
+			const std::string key = s[i]["writable"][k]["key"].asString();
+			std::string why;
+			const bool admitted = httpd::mcp::keyAdmitted(open, name, key, &why);
+			INFO(key << ": " << why);
+			CHECK(admitted);
+			listed.insert(key);
+		}
+		writable += listed.size();
+		for (size_t r = 0; r < rows.value().size(); ++r)
+		{
+			const coreapi::Descriptor &d = rows.value()[r];
+			if (d.key == NULL || d.section == NULL || name != d.section)
+				continue;
+			INFO(d.key);
+			CHECK(httpd::mcp::keyAdmitted(open, name, d.key) == (listed.count(d.key) != 0));
+		}
+	}
+	CHECK(opened > 0u);
+	CHECK(writable > 0u);
+}
+
+TEST_CASE("a replacement puts both lists in effect and into the file, and empty texts take everything back",
+          "[mcp][allowlist][routes]")
+{
+	AccessBox box;
+	InstalledDependencies deps;
+	deps.plugins.add("Alpha", "Alpha the plugin");
+	deps.plugins.add("Beta", "Beta the plugin");
+	deps.plugins.add("Hidden", "Hidden the plugin");
+	deps.plugins.plugins.back().hidden = true;
+
+	const std::string was = askLists(httpd::Get, kLists).doc["revision"].asString();
+	REQUIRE_FALSE(was.empty());
+	Asked a = askLists(httpd::Put, kLists, putBody(was, "Beta Alpha Beta", "video osd"));
+	INFO(a.body);
+	REQUIRE(a.code == 200);
+	checkListsShape(a, httpd::Put, kLists);
+	CHECK(a.doc["revision"].asString() != was);
+	CHECK(a.doc["revision"].asString() == revisionNow());
+	CHECK(httpd::mcp::allowlistSnapshot().plugins() == names("Beta", "Alpha"));
+	CHECK(httpd::mcp::allowlistSnapshot().sections() == names("video", "osd"));
+	REQUIRE(entryOf(a.doc["plugins"], "id", "Alpha") != NULL);
+	CHECK((*entryOf(a.doc["plugins"], "id", "Alpha"))["allowed"] == true);
+	REQUIRE(entryOf(a.doc["sections"], "name", "video") != NULL);
+	CHECK((*entryOf(a.doc["sections"], "name", "video"))["allowed"] == true);
+	CHECK(textOf(box.path).find("mcp_allowed_plugins=Beta,Alpha\nmcp_allowed_sections=video,osd\n") !=
+	      std::string::npos);
+
+	/* a hidden plugin is opened by naming it and no other way; runs of spaces and spaces at
+	   either end separate nothing more */
+	REQUIRE(entryOf(a.doc["plugins"], "id", "Hidden") != NULL);
+	CHECK((*entryOf(a.doc["plugins"], "id", "Hidden"))["allowed"] == false);
+	a = askLists(httpd::Put, kLists, putBody(revisionNow(), "  Alpha   Hidden ", " osd  "));
+	REQUIRE(a.code == 200);
+	CHECK((*entryOf(a.doc["plugins"], "id", "Hidden"))["allowed"] == true);
+	CHECK((*entryOf(a.doc["plugins"], "id", "Beta"))["allowed"] == false);
+	CHECK(httpd::mcp::allowlistSnapshot().plugins() == names("Alpha", "Hidden"));
+
+	CHECK(httpd::mcp::allowlistSnapshot().sections() == names("osd"));
+
+	// empty texts open nothing any more, and nor does one of spaces alone
+	a = askLists(httpd::Put, kLists, putBody(revisionNow(), "", "   "));
+	REQUIRE(a.code == 200);
+	CHECK(httpd::mcp::allowlistSnapshot().plugins().empty());
+	CHECK(httpd::mcp::allowlistSnapshot().sections().empty());
+	CHECK((*entryOf(a.doc["plugins"], "id", "Alpha"))["allowed"] == false);
+	CHECK((*entryOf(a.doc["sections"], "name", "video"))["allowed"] == false);
+	CHECK(textOf(box.path).find("mcp_allowed_plugins=\nmcp_allowed_sections=\n") != std::string::npos);
+
+	// and the body the document gives is taken, sent with the revision in effect
+	deps.plugins.add("Tierpark", "Tierpark the plugin");
+	REQUIRE(sendBodyExample("PUT", kLists, std::map<std::string, std::string>(), "8c1f0e72a4d93b65-3",
+	                        revisionNow()) == 200);
+	CHECK(httpd::mcp::allowlistSnapshot().plugins() == names("Tierpark"));
+	CHECK(httpd::mcp::allowlistSnapshot().sections() == names("audio", "osd"));
+}
+
+TEST_CASE("a replacement that cannot stand is refused, names an entry by its place, and changes neither list",
+          "[mcp][allowlist][routes]")
+{
+	AccessBox box(std::string(kLines) + "mcp_allowed_plugins=Alpha\nmcp_allowed_sections=osd\n");
+	InstalledDependencies deps;
+	deps.plugins.add("Alpha", "Alpha the plugin");
+	deps.plugins.add("Beta", "Beta the plugin");
+	const std::string rev = revisionNow();
+	const std::string before = textOf(box.path);
+
+	// one plugin more than a list holds, each a well-formed id
+	std::string many;
+	for (size_t i = 0; i <= httpd::mcp::kMaxListedPlugins; ++i)
+		many += " p" + std::to_string(i);
+
+	struct Refused
+	{
+		std::string body;
+		int         code;
+		const char *refusal;
+		const char *says;
+		const char *never_says;
+	};
+	const Refused refused[] = {
+		// what the router answers for every body, before the route is reached
+		{ "the lists", 400, "bad-string", "flat object", NULL },
+		{ "{\"revision\":\"" + rev + "\",\"plugins\":[\"Alpha\"],\"sections\":\"\"}", 400, "bad-string",
+		  "flat object", NULL },
+		{ "{\"plugins\":\"\",\"sections\":\"\"}", 400, "missing-parameter", "revision", NULL },
+		{ putBody("", "", ""), 400, "missing-parameter", "revision", NULL },
+		{ "{\"revision\":\"" + rev + "\",\"sections\":\"osd\"}", 400, "missing-parameter", "plugins", NULL },
+		{ "{\"revision\":\"" + rev + "\",\"plugins\":\"Alpha\"}", 400, "missing-parameter", "sections", NULL },
+		{ "{\"revision\":\"" + rev + "\",\"plugins\":\"\",\"sections\":\"\",\"Hint: x\":\"\"}", 400,
+		  "no-such-parameter", "declares no parameter", "Hint" },
+		{ "{\"revision\":\"" + rev + "\",\"plugins\":\"Alpha\",\"plugins\":\"Beta\",\"sections\":\"\"}", 400,
+		  "duplicate-parameter", "plugins", NULL },
+		{ putBody(std::string(65, 'r'), "", ""), 400, "value-too-long", "revision", NULL },
+		{ putBody(rev, std::string(4097, 'A'), ""), 400, "value-too-long", "plugins", NULL },
+		{ putBody(rev, "", "osd " + std::string(509, ' ')), 400, "value-too-long", "sections", NULL },
+		// then the count, every id and every section, an entry counted among those not empty
+		{ putBody(rev, many, ""), 400, "bad-string", "256", NULL },
+		{ putBody(rev, "  Alpha   ../x ", "osd"), 400, "bad-string", "entry 2 of plugins", "../x" },
+		{ putBody(rev, "Alpha Tier\\tpark", "osd"), 400, "bad-string", "entry 2 of plugins", "Tier" },
+		{ putBody(rev, "Tier\\npark", "osd"), 400, "bad-string", "entry 1 of plugins", "Tier" },
+		{ putBody(rev, "Alpha.cfg", "osd"), 400, "bad-string", "entry 1 of plugins", NULL },
+		{ putBody(rev, "Alpha Hint: x", "osd"), 400, "bad-string", "entry 2 of plugins", "Hint" },
+		{ putBody(rev, "../x", "nonsense"), 400, "bad-string", "entry 1 of plugins", NULL },
+		{ putBody(rev, "Alpha", " osd  nonsense"), 404, "no-such-name", "entry 2 of sections", "nonsense" },
+		{ putBody(rev, "Alpha", "o\\tsd"), 404, "no-such-name", "entry 1 of sections", NULL },
+		{ putBody(rev, "Nope", "nonsense"), 404, "no-such-name", "entry 1 of sections", "Nope" },
+		// one entry refused, the rest of a sound request with it: Beta is not added
+		{ putBody(rev, "Alpha Beta", "osd parental"), 400, "settings-section-denied",
+		  "parental, which holds the parental lock and its PIN, is never open to AI clients", NULL },
+		{ putBody(rev, "", "misc"), 400, "settings-section-denied", "misc, which", NULL },
+		// and only then whether the box has each plugin
+		{ putBody(rev, "Alpha Nope", "osd"), 404, "no-such-name", "Nope", NULL },
+	};
+	for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); ++i)
+	{
+		INFO("body " << i << ": " << refused[i].body.substr(0, 120));
+		const Asked a = askLists(httpd::Put, kLists, refused[i].body);
+		INFO(a.body);
+		CHECK(a.code == refused[i].code);
+		CHECK(a.refusal() == refused[i].refusal);
+		CHECK(a.detail().find(refused[i].says) != std::string::npos);
+		CHECK(a.detail().find('\n') == std::string::npos);
+		CHECK(a.detail().find('\t') == std::string::npos);
+		if (refused[i].never_says != NULL)
+			CHECK(a.detail().find(refused[i].never_says) == std::string::npos);
+
+		CHECK(httpd::mcp::allowlistSnapshot().plugins() == names("Alpha"));
+		CHECK(httpd::mcp::allowlistSnapshot().sections() == names("osd"));
+		CHECK(revisionNow() == rev);
+	}
+	CHECK(textOf(box.path) == before);
+}
+
+TEST_CASE("a replacement from a revision the lists have left changes nothing, also once they are as it read them",
+          "[mcp][allowlist][routes]")
+{
+	AccessBox box;
+	InstalledDependencies deps;
+	deps.plugins.add("Alpha", "Alpha the plugin");
+
+	// empty, then a grant, then its revocation: the lists are empty again
+	const std::string empty_at = askLists(httpd::Get, kLists).doc["revision"].asString();
+	const Asked granted = askLists(httpd::Put, kLists, putBody(empty_at, "Alpha", ""));
+	REQUIRE(granted.code == 200);
+	const std::string granted_at = granted.doc["revision"].asString();
+	REQUIRE(askLists(httpd::Delete, std::string(kLists) + "/plugins/Alpha").code == 200);
+	REQUIRE(httpd::mcp::allowlistSnapshot().plugins().empty());
+	const std::string now = revisionNow();
+	const std::string text = textOf(box.path);
+
+	// a form read at either revision grants nothing
+	const std::string stale[] = { empty_at, granted_at, "made-up" };
+	for (size_t i = 0; i < sizeof(stale) / sizeof(stale[0]); ++i)
+	{
+		INFO("revision " << i);
+		const Asked a = askLists(httpd::Put, kLists, putBody(stale[i], "Alpha", "osd"));
+		INFO(a.body);
+		CHECK(a.code == 409);
+		CHECK(a.refusal() == "allowlists-changed");
+		CHECK(httpd::mcp::allowlistSnapshot().plugins().empty());
+		CHECK(httpd::mcp::allowlistSnapshot().sections().empty());
+		CHECK(revisionNow() == now);
+		CHECK(textOf(box.path) == text);
+	}
+
+	// the revision in effect goes through
+	REQUIRE(askLists(httpd::Put, kLists, putBody(now, "Alpha", "")).code == 200);
+	CHECK(httpd::mcp::allowlistSnapshot().plugins() == names("Alpha"));
+}
+
+TEST_CASE("a removal takes one entry out at once and needs no revision, a plugin the box no longer has as well",
+          "[mcp][allowlist][routes]")
+{
+	AccessBox box(std::string(kLines) + "mcp_allowed_plugins=Alpha,Gone\nmcp_allowed_sections=audio,osd\n");
+	InstalledDependencies deps;
+	deps.plugins.add("Alpha", "Alpha the plugin");
+
+	Asked a = askLists(httpd::Get, kLists);
+	REQUIRE(entryOf(a.doc["plugins"], "id", "Gone") != NULL);
+	CHECK((*entryOf(a.doc["plugins"], "id", "Gone"))["installed"] == false);
+	const std::string path = std::string(kLists) + "/{kind}/{name}";
+
+	a = askLists(httpd::Delete, std::string(kLists) + "/plugins/Gone");
+	INFO(a.body);
+	REQUIRE(a.code == 200);
+	checkListsShape(a, httpd::Delete, path.c_str());
+	CHECK(entryOf(a.doc["plugins"], "id", "Gone") == NULL);
+	CHECK(a.doc["revision"].asString() == revisionNow());
+	CHECK(httpd::mcp::allowlistSnapshot().plugins() == names("Alpha"));
+
+	a = askLists(httpd::Delete, std::string(kLists) + "/sections/osd");
+	REQUIRE(a.code == 200);
+	CHECK((*entryOf(a.doc["sections"], "name", "osd"))["allowed"] == false);
+	CHECK(httpd::mcp::allowlistSnapshot().sections() == names("audio"));
+	CHECK(textOf(box.path).find("mcp_allowed_plugins=Alpha\nmcp_allowed_sections=audio\n") != std::string::npos);
+
+	// what the list does not name is not found, and is not quoted back
+	const char *const unlisted[] = { "/plugins/Gone", "/sections/osd", "/sections/network", "/plugins/..%2Fx",
+	                                 "/sections/Alpha" };
+	for (size_t i = 0; i < sizeof(unlisted) / sizeof(unlisted[0]); ++i)
+	{
+		INFO(unlisted[i]);
+		a = askLists(httpd::Delete, std::string(kLists) + unlisted[i]);
+		CHECK(a.code == 404);
+		CHECK(a.refusal() == "no-such-name");
+		CHECK(a.detail().find("..") == std::string::npos);
+	}
+	// a name longer than the route that starts a plugin takes is refused before anything is looked at
+	a = askLists(httpd::Delete, std::string(kLists) + "/plugins/" + std::string(65, 'A'));
+	CHECK(a.code == 400);
+	CHECK(a.refusal() == "value-too-long");
+	a = askLists(httpd::Delete, std::string(kLists) + "/plugins/" + std::string(64, 'A'));
+	CHECK(a.code == 404);
+	// and a list that is none of the two is refused before anything is looked at
+	a = askLists(httpd::Delete, std::string(kLists) + "/widgets/Alpha");
+	CHECK(a.code == 400);
+	CHECK(a.refusal() == "bad-enum");
+	CHECK(httpd::mcp::allowlistSnapshot().plugins() == names("Alpha"));
+	CHECK(httpd::mcp::allowlistSnapshot().sections() == names("audio"));
+}
+
+TEST_CASE("a removal the file does not take is in effect all the same and says so, an addition is not",
+          "[mcp][allowlist][routes]")
+{
+	AccessBox box(std::string(kLines) + "mcp_allowed_plugins=Alpha,Beta\nmcp_allowed_sections=audio,osd\n");
+	InstalledDependencies deps;
+	deps.plugins.add("Alpha", "Alpha the plugin");
+	deps.plugins.add("Beta", "Beta the plugin");
+	deps.plugins.add("Gamma", "Gamma the plugin");
+	const std::string before = textOf(box.path);
+
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailDup);
+	Asked a = askLists(httpd::Delete, std::string(kLists) + "/plugins/Alpha");
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailNone);
+	INFO(a.body);
+	CHECK(a.code == 500);
+	CHECK(a.refusal() == "webserver-not-configured");
+	CHECK(a.detail().find(kGivesBack) != std::string::npos);
+	CHECK(httpd::mcp::allowlistSnapshot().plugins() == names("Beta"));
+
+	{
+		Frozen frozen;
+		a = askLists(httpd::Delete, std::string(kLists) + "/sections/osd");
+		CHECK(a.code == 409);
+		CHECK(a.refusal() == "webserver-not-configured");
+		CHECK(a.detail().find(kGivesBack) != std::string::npos);
+		CHECK(httpd::mcp::allowlistSnapshot().sections() == names("audio"));
+
+		// what a replacement adds waits for the file
+		a = askLists(httpd::Put, kLists, putBody(revisionNow(), "Beta Gamma", "audio"));
+		CHECK(a.code == 409);
+		CHECK(a.refusal() == "webserver-not-configured");
+		CHECK(httpd::mcp::allowlistSnapshot().plugins() == names("Beta"));
+	}
+
+	// a replacement that takes Beta away and adds Gamma: away at once, Gamma not added
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailDup);
+	a = askLists(httpd::Put, kLists, putBody(revisionNow(), "Gamma", "audio"));
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailNone);
+	CHECK(a.code == 500);
+	CHECK(a.refusal() == "webserver-not-configured");
+	CHECK(a.detail().find(kGivesBack) != std::string::npos);
+	CHECK(httpd::mcp::allowlistSnapshot().plugins().empty());
+	CHECK(httpd::mcp::allowlistSnapshot().sections() == names("audio"));
+
+	// the file still names all of it, and a restart reads it back
+	CHECK(textOf(box.path) == before);
+	REQUIRE(httpd::load(box.path));
+	CHECK(httpd::mcp::allowlistSnapshot().plugins() == names("Alpha", "Beta"));
+	CHECK(httpd::mcp::allowlistSnapshot().sections() == names("audio", "osd"));
+}
+
+TEST_CASE("a removal the file did not take is tried again by the same request, and the lists say whether they are saved",
+          "[mcp][allowlist][routes]")
+{
+	AccessBox box(std::string(kLines) + "mcp_allowed_plugins=Alpha,Beta\nmcp_allowed_sections=audio,osd\n");
+	InstalledDependencies deps;
+	deps.plugins.add("Alpha", "Alpha the plugin");
+	deps.plugins.add("Beta", "Beta the plugin");
+	const std::string before = textOf(box.path);
+	const std::string path = std::string(kLists) + "/{kind}/{name}";
+
+	Asked a = askLists(httpd::Get, kLists);
+	REQUIRE(a.code == 200);
+	checkListsShape(a, httpd::Get, kLists);
+	CHECK(a.doc["saved"] == true);
+
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailDup);
+	a = askLists(httpd::Delete, std::string(kLists) + "/plugins/Alpha");
+	CHECK(a.code == 500);
+	// tried again while the file still cannot be written
+	a = askLists(httpd::Delete, std::string(kLists) + "/plugins/Alpha");
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailNone);
+	INFO(a.body);
+	CHECK(a.code == 500);
+	CHECK(a.refusal() == "webserver-not-configured");
+	CHECK(a.detail().find(kGivesBack) != std::string::npos);
+	CHECK(textOf(box.path) == before);
+	a = askLists(httpd::Get, kLists);
+	REQUIRE(a.code == 200);
+	CHECK(a.doc["saved"] == false);
+	REQUIRE(entryOf(a.doc["plugins"], "id", "Alpha") != NULL);
+	CHECK((*entryOf(a.doc["plugins"], "id", "Alpha"))["allowed"] == false);
+
+	// once the file can be written, the same request goes through, and the file no longer names it
+	a = askLists(httpd::Delete, std::string(kLists) + "/plugins/Alpha");
+	REQUIRE(a.code == 200);
+	checkListsShape(a, httpd::Delete, path.c_str());
+	CHECK(a.doc["saved"] == true);
+	CHECK(textOf(box.path).find("mcp_allowed_plugins=Beta\nmcp_allowed_sections=audio,osd\n") != std::string::npos);
+	// with the file holding the lists, it is not found again
+	a = askLists(httpd::Delete, std::string(kLists) + "/plugins/Alpha");
+	CHECK(a.code == 404);
+	CHECK(a.refusal() == "no-such-name");
+
+	// the same through a replacement that sends the lists back as they stand
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailDup);
+	a = askLists(httpd::Delete, std::string(kLists) + "/sections/osd");
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailNone);
+	CHECK(a.code == 500);
+	a = askLists(httpd::Get, kLists);
+	CHECK(a.doc["saved"] == false);
+	a = askLists(httpd::Put, kLists, putBody(revisionNow(), "Beta", "audio"));
+	INFO(a.body);
+	REQUIRE(a.code == 200);
+	checkListsShape(a, httpd::Put, kLists);
+	CHECK(a.doc["saved"] == true);
+	CHECK(textOf(box.path).find("mcp_allowed_plugins=Beta\nmcp_allowed_sections=audio\n") != std::string::npos);
+}
+
+TEST_CASE("a hand edit of the lists in the access file is neither written over by a removal tried again nor by a "
+          "replacement", "[mcp][allowlist][routes]")
+{
+	AccessBox box(std::string(kLines) + "mcp_allowed_plugins=Alpha,Beta\nmcp_allowed_sections=osd\n");
+	InstalledDependencies deps;
+	deps.plugins.add("Alpha", "Alpha the plugin");
+	deps.plugins.add("Beta", "Beta the plugin");
+	const std::string path = std::string(kLists) + "/{kind}/{name}";
+
+	// a revocation the file does not take, then Beta taken out of the file by hand
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailDup);
+	Asked a = askLists(httpd::Delete, std::string(kLists) + "/plugins/Alpha");
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailNone);
+	REQUIRE(a.code == 500);
+	writeText(box.path, std::string(kLines) + "mcp_allowed_plugins=Alpha\nmcp_allowed_sections=osd\n");
+	const std::string edited = textOf(box.path);
+
+	// tried again, and refused: the box would put back Beta, which the owner took out
+	a = askLists(httpd::Delete, std::string(kLists) + "/plugins/Alpha");
+	INFO(a.body);
+	CHECK(a.code == 409);
+	CHECK(a.refusal() == "allowlists-changed");
+	CHECK(a.detail().find("edit by hand") != std::string::npos);
+	CHECK(textOf(box.path) == edited);
+	// and so is a replacement from the revision in effect
+	a = askLists(httpd::Put, kLists, putBody(revisionNow(), "Beta", "osd"));
+	CHECK(a.code == 409);
+	CHECK(a.refusal() == "allowlists-changed");
+	CHECK(a.detail().find("edit by hand") != std::string::npos);
+	CHECK(textOf(box.path) == edited);
+	// reading the lists again does not bring the edit in, and they say they are not saved
+	a = askLists(httpd::Get, kLists);
+	REQUIRE(a.code == 200);
+	CHECK(a.doc["saved"] == false);
+	CHECK(askLists(httpd::Put, kLists, putBody(revisionNow(), "Beta", "osd")).code == 409);
+
+	// a load of the file does, and the next change goes through
+	REQUIRE(httpd::load(box.path));
+	a = askLists(httpd::Get, kLists);
+	CHECK(a.doc["saved"] == true);
+	REQUIRE(entryOf(a.doc["plugins"], "id", "Alpha") != NULL);
+	CHECK((*entryOf(a.doc["plugins"], "id", "Alpha"))["allowed"] == true);
+	CHECK((*entryOf(a.doc["plugins"], "id", "Beta"))["allowed"] == false);
+	a = askLists(httpd::Delete, std::string(kLists) + "/plugins/Alpha");
+	REQUIRE(a.code == 200);
+	checkListsShape(a, httpd::Delete, path.c_str());
+	CHECK(textOf(box.path).find("mcp_allowed_plugins=\nmcp_allowed_sections=osd\n") != std::string::npos);
+
+	// an edit by hand that a replacement taking nothing away finds: refused, and not saved at the same revision
+	writeText(box.path, std::string(kLines) + "mcp_allowed_plugins=Beta\nmcp_allowed_sections=osd\n");
+	const std::string at = revisionNow();
+	a = askLists(httpd::Put, kLists, putBody(at, "", "osd"));
+	CHECK(a.code == 409);
+	CHECK(a.refusal() == "allowlists-changed");
+	CHECK(a.detail().find("edit by hand") != std::string::npos);
+	a = askLists(httpd::Get, kLists);
+	REQUIRE(a.code == 200);
+	CHECK(a.doc["saved"] == false);
+	CHECK(a.doc["revision"].asString() == at);
+}
+
+TEST_CASE("a plugin the lists already name may stay where it left the box, and only one the change adds is looked for",
+          "[mcp][allowlist][routes]")
+{
+	AccessBox box(std::string(kLines) + "mcp_allowed_plugins=Alpha,Gone\nmcp_allowed_sections=osd\n");
+	InstalledDependencies deps;
+	deps.plugins.add("Alpha", "Alpha the plugin");
+
+	// a revocation the file does not take, then the lists sent back as they stand, Gone among them
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailDup);
+	Asked a = askLists(httpd::Delete, std::string(kLists) + "/plugins/Alpha");
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailNone);
+	REQUIRE(a.code == 500);
+	a = askLists(httpd::Put, kLists, putBody(revisionNow(), "Gone", "osd"));
+	INFO(a.body);
+	REQUIRE(a.code == 200);
+	checkListsShape(a, httpd::Put, kLists);
+	CHECK(a.doc["saved"] == true);
+	CHECK(textOf(box.path).find("mcp_allowed_plugins=Gone\nmcp_allowed_sections=osd\n") != std::string::npos);
+
+	// one more the box does not have is refused, and changes nothing
+	a = askLists(httpd::Put, kLists, putBody(revisionNow(), "Gone Gone2", "osd"));
+	CHECK(a.code == 404);
+	CHECK(a.refusal() == "no-such-name");
+	CHECK(httpd::mcp::allowlistSnapshot().plugins() == names("Gone"));
+
+	// keeping the plugins needs no list of them, only the answer would
+	deps.plugins.list_status = coreapi::Status::NotSupported;
+	const unsigned reads = deps.plugins.reads;
+	a = askLists(httpd::Put, kLists, putBody(revisionNow(), "Gone", ""));
+	CHECK(a.code == 501);
+	CHECK(a.detail().find("the lists are replaced and in the access file") != std::string::npos);
+	CHECK(deps.plugins.reads == reads + 1);
+	CHECK(httpd::mcp::allowlistSnapshot().sections().empty());
+	CHECK(textOf(box.path).find("mcp_allowed_plugins=Gone\nmcp_allowed_sections=\n") != std::string::npos);
+}
+
+namespace
+{
+
+/* The plugins of the box, read while something else changes the lists: what runs between a
+   route's look at the lists and the store's own. */
+struct PluginsMeanwhile : public FakePluginSource
+{
+	void (*meanwhile)();
+
+	PluginsMeanwhile() : meanwhile(NULL) {}
+
+	coreapi::Status list(coreapi::PluginList &out) const
+	{
+		if (meanwhile != NULL)
+			meanwhile();
+		return FakePluginSource::list(out);
+	}
+};
+
+void takeOutGone()
+{
+	httpd::mcp::removeFromAllowlist(AllowlistKind::Plugins, "Gone");
+}
+
+// The revision after the one given, as anybody could guess it from the generation it ends in.
+std::string revisionAfter(const std::string &revision)
+{
+	const size_t dash = revision.rfind('-');
+	REQUIRE(dash != std::string::npos);
+	const unsigned long long generation = std::strtoull(revision.c_str() + dash + 1, NULL, 10);
+	return revision.substr(0, dash + 1) + std::to_string(generation + 1);
+}
+
+} // namespace
+
+TEST_CASE("a replacement is judged against the lists at the revision it sends and no other",
+          "[mcp][allowlist][routes]")
+{
+	AccessBox box(std::string(kLines) + "mcp_allowed_plugins=Alpha,Gone\nmcp_allowed_sections=osd\n");
+	InstalledDependencies deps;
+	deps.plugins.add("Alpha", "Alpha the plugin");
+	deps.plugins.add("Beta", "Beta the plugin");
+	const std::string at = revisionNow();
+	const std::string later = revisionAfter(at);
+
+	// a revision the lists do not stand at is refused before the plugins are read, also where they cannot be
+	deps.plugins.list_status = coreapi::Status::NotSupported;
+	const unsigned reads = deps.plugins.reads;
+	Asked a = askLists(httpd::Put, kLists, putBody(later, "Alpha Gone Beta", "osd"));
+	INFO(a.body);
+	CHECK(a.code == 409);
+	CHECK(a.refusal() == "allowlists-changed");
+	CHECK(deps.plugins.reads == reads);
+	CHECK(revisionNow() == at);
+	CHECK(httpd::mcp::allowlistSnapshot().plugins() == names("Alpha", "Gone"));
+
+	/* and so where a change while the plugins are read would bring the lists to that revision:
+	   Gone, taken out meanwhile, is not put back as one the change keeps */
+	PluginsMeanwhile plugins;
+	plugins.plugins = deps.plugins.plugins;
+	plugins.meanwhile = &takeOutGone;
+	InstalledPluginSource installed(&plugins);
+	a = askLists(httpd::Put, kLists, putBody(later, "Alpha Gone Beta", "osd"));
+	INFO(a.body);
+	CHECK(a.code == 409);
+	CHECK(a.refusal() == "allowlists-changed");
+	CHECK(plugins.reads == 0u);
+	CHECK(httpd::mcp::allowlistSnapshot().plugins() == names("Alpha", "Gone"));
+}
+
+TEST_CASE("a replacement that could not read the access file leaves the lists not saved, and saved once it can",
+          "[mcp][allowlist][routes]")
+{
+	AccessBox box(std::string(kLines) + "mcp_allowed_plugins=Alpha\nmcp_allowed_sections=osd\n");
+	InstalledDependencies deps;
+	deps.plugins.add("Alpha", "Alpha the plugin");
+	const std::string text = textOf(box.path);
+
+	// the access file taken away, then the lists sent as they stand
+	REQUIRE(::unlink(box.path.c_str()) == 0);
+	Asked a = askLists(httpd::Put, kLists, putBody(revisionNow(), "Alpha", "osd"));
+	CHECK(a.code == 500);
+	CHECK(a.refusal() == "webserver-not-configured");
+	a = askLists(httpd::Get, kLists);
+	REQUIRE(a.code == 200);
+	CHECK(a.doc["saved"] == false);
+
+	// the same file put back unchanged, and the same again
+	writeText(box.path, text);
+	a = askLists(httpd::Put, kLists, putBody(revisionNow(), "Alpha", "osd"));
+	INFO(a.body);
+	REQUIRE(a.code == 200);
+	CHECK(a.doc["saved"] == true);
+	CHECK(textOf(box.path) == text);
+}
+
+TEST_CASE("a change of the allowlists through the routes counts from the next tool call on",
+          "[mcp][allowlist][routes]")
+{
+	AccessBox box;
+	InstalledDependencies deps;
+	deps.plugins.add("Alpha", "Alpha the plugin");
+	FakeSettingsSource store;
+	InstalledSettingsSource in_store(&store);
+	store.ints["window_width"] = 60;
+	const std::string width = writeArgs("osd", "{\"window_width\":\"70\"}");
+
+	REQUIRE(askLists(httpd::Put, kLists, putBody(revisionNow(), "Alpha", "osd")).code == 200);
+	const coreapi::Result<std::string> started = called("start_plugin", "{\"name\":\"Alpha\"}");
+	INFO((started.ok() ? started.value() : started.error().message));
+	REQUIRE(started.ok());
+	CHECK(deps.events.sent.size() == 1);
+	const coreapi::Result<std::string> written = called("write_settings", width);
+	INFO((written.ok() ? written.value() : written.error().message));
+	REQUIRE(written.ok());
+	CHECK(store.ints["window_width"] == 70);
+
+	// one entry taken out
+	REQUIRE(askLists(httpd::Delete, std::string(kLists) + "/plugins/Alpha").code == 200);
+	CHECK(refusedWith(called("start_plugin", "{\"name\":\"Alpha\"}")) == coreapi::ErrorCode::PluginNotAllowed);
+	CHECK(deps.events.sent.size() == 1);
+	REQUIRE(askLists(httpd::Delete, std::string(kLists) + "/sections/osd").code == 200);
+	store.ints["window_width"] = 60;
+	CHECK(refusedWith(called("write_settings", width)) == coreapi::ErrorCode::SettingsSectionNotAllowed);
+	CHECK(store.ints["window_width"] == 60);
+
+	// opened again, and taken back with empty lists
+	REQUIRE(askLists(httpd::Put, kLists, putBody(revisionNow(), "Alpha", "osd")).code == 200);
+	REQUIRE(called("start_plugin", "{\"name\":\"Alpha\"}").ok());
+	CHECK(deps.events.sent.size() == 2);
+	REQUIRE(askLists(httpd::Put, kLists, putBody(revisionNow(), "", "")).code == 200);
+	CHECK(refusedWith(called("start_plugin", "{\"name\":\"Alpha\"}")) == coreapi::ErrorCode::PluginNotAllowed);
+	CHECK(refusedWith(called("write_settings", width)) == coreapi::ErrorCode::SettingsSectionNotAllowed);
+	CHECK(deps.events.sent.size() == 2);
+	CHECK(store.ints["window_width"] == 60);
+}
+
+TEST_CASE("plugins that cannot be read leave the lists unanswered, and one naming a plugin unreplaced, while a removal "
+          "and a replacement naming none go through", "[mcp][allowlist][routes]")
+{
+	AccessBox box(std::string(kLines) + "mcp_allowed_plugins=Alpha\nmcp_allowed_sections=osd\n");
+	InstalledDependencies deps;
+	deps.plugins.add("Alpha", "Alpha the plugin");
+	deps.plugins.list_status = coreapi::Status::NotSupported;
+	const std::string before = textOf(box.path);
+
+	Asked a = askLists(httpd::Get, kLists);
+	CHECK(a.code == 501);
+	CHECK(a.refusal() == "plugin-list-unavailable");
+
+	// a request wrong in itself is answered as such, before the plugins are read
+	struct Wrong
+	{
+		const char *plugins;
+		const char *sections;
+		int         code;
+		const char *refusal;
+	};
+	const Wrong wrong[] = {
+		{ "Alpha ../x", "osd", 400, "bad-string" },
+		{ "Alpha", "osd nonsense", 404, "no-such-name" },
+		{ "Alpha", "parental", 400, "settings-section-denied" },
+	};
+	for (size_t i = 0; i < sizeof(wrong) / sizeof(wrong[0]); ++i)
+	{
+		INFO(wrong[i].plugins << " / " << wrong[i].sections);
+		const unsigned reads = deps.plugins.reads;
+		a = askLists(httpd::Put, kLists, putBody(revisionNow(), wrong[i].plugins, wrong[i].sections));
+		CHECK(a.code == wrong[i].code);
+		CHECK(a.refusal() == wrong[i].refusal);
+		CHECK(deps.plugins.reads == reads);
+	}
+
+	// one sound in itself that names a plugin is refused, as it needs them, and changes nothing
+	a = askLists(httpd::Put, kLists, putBody(revisionNow(), "Alpha", "osd"));
+	CHECK(a.code == 501);
+	CHECK(a.refusal() == "plugin-list-unavailable");
+	CHECK(httpd::mcp::allowlistSnapshot().plugins() == names("Alpha"));
+	CHECK(httpd::mcp::allowlistSnapshot().sections() == names("osd"));
+	CHECK(textOf(box.path) == before);
+
+	// a revocation needs no list of the plugins, only the answer would
+	a = askLists(httpd::Delete, std::string(kLists) + "/plugins/Alpha");
+	INFO(a.body);
+	CHECK(a.code == 501);
+	CHECK(a.refusal() == "plugin-list-unavailable");
+	CHECK(a.detail().find("Alpha is out of the list") != std::string::npos);
+	CHECK(httpd::mcp::allowlistSnapshot().plugins().empty());
+	CHECK(textOf(box.path).find("mcp_allowed_plugins=\nmcp_allowed_sections=osd\n") != std::string::npos);
+
+	// nor does a replacement that names no plugin, an empty text or one of spaces alone
+	REQUIRE(replaced(names("Alpha"), names("osd")).outcome == ChangeOutcome::Done);
+	a = askLists(httpd::Put, kLists, putBody(revisionNow(), "   ", "osd"));
+	INFO(a.body);
+	CHECK(a.code == 501);
+	CHECK(a.refusal() == "plugin-list-unavailable");
+	CHECK(a.detail().find("the lists are replaced and in the access file") != std::string::npos);
+	CHECK(httpd::mcp::allowlistSnapshot().plugins().empty());
+	CHECK(httpd::mcp::allowlistSnapshot().sections() == names("osd"));
+	CHECK(textOf(box.path).find("mcp_allowed_plugins=\nmcp_allowed_sections=osd\n") != std::string::npos);
+	a = askLists(httpd::Put, kLists, putBody(revisionNow(), "", ""));
+	CHECK(a.code == 501);
+	CHECK(httpd::mcp::allowlistSnapshot().sections().empty());
+	CHECK(textOf(box.path).find("mcp_allowed_plugins=\nmcp_allowed_sections=\n") != std::string::npos);
+	// a stale revision is still refused before anything changes
+	a = askLists(httpd::Put, kLists, putBody("stale", "", "osd"));
+	CHECK(a.code == 409);
+	CHECK(a.refusal() == "allowlists-changed");
+	CHECK(httpd::mcp::allowlistSnapshot().sections().empty());
+}
+
+TEST_CASE("each change of the allowlists is said with what it changed, by whom and from where",
+          "[mcp][allowlist][routes]")
+{
+	AccessBox box;
+	InstalledDependencies deps;
+	deps.plugins.add("Alpha", "Alpha the plugin");
+	deps.plugins.add("Beta", "Beta the plugin");
+	mcpfake::StderrLines said;
+	REQUIRE(said.ok());
+	const char kFrom[] = "by a token of the API from 198.51.100.7";
+
+	REQUIRE(askLists(httpd::Put, kLists, putBody(revisionNow(), "Alpha Beta", "audio")).code == 200);
+	CHECK(said.count("httpd: the allowlists of AI clients set to plugins Alpha Beta, settings sections audio",
+	                 kFrom) == 1u);
+	// the same lists again change nothing, and nothing is said
+	REQUIRE(askLists(httpd::Put, kLists, putBody(revisionNow(), "Alpha Beta", "audio")).code == 200);
+	CHECK(said.count("the allowlists of AI clients set to") == 1u);
+	// nor by a refusal
+	CHECK(askLists(httpd::Put, kLists, putBody("made-up", "", "")).code == 409);
+	CHECK(said.count("the allowlists of AI clients set to") == 1u);
+
+	REQUIRE(askLists(httpd::Delete, std::string(kLists) + "/plugins/Beta").code == 200);
+	CHECK(said.count("httpd: plugin Beta taken out of the allowlists of AI clients", kFrom) == 1u);
+	REQUIRE(askLists(httpd::Put, kLists, putBody(revisionNow(), "", "audio")).code == 200);
+	CHECK(said.count("httpd: the allowlists of AI clients set to plugins none, settings sections audio",
+	                 kFrom) == 1u);
+
+	// a removal the file refuses is in effect all the same, and said as such
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailDup);
+	CHECK(askLists(httpd::Delete, std::string(kLists) + "/sections/audio").code == 500);
+	coreapi::accessfiles::setFailForTest(coreapi::accessfiles::FailNone);
+	CHECK(said.count("httpd: settings section audio taken out of the allowlists of AI clients",
+	                 "in effect until a restart: the access file could not be written") == 1u);
+	/* While the file does not hold the lists, a removal of what they no longer hold writes them
+	   as they stand, and says so without naming what it was asked for. */
+	CHECK(askLists(httpd::Delete, std::string(kLists) + "/plugins/Beta").code == 200);
+	CHECK(said.count("httpd: the allowlists of AI clients written as they stand", kFrom) == 1u);
+	CHECK(said.count("plugin Beta taken out") == 1u);
+	// and once the file holds them, one that finds nothing says nothing
+	CHECK(askLists(httpd::Delete, std::string(kLists) + "/plugins/Beta").code == 404);
+	CHECK(said.count("plugin Beta taken out") == 1u);
+	CHECK(said.count("written as they stand") == 1u);
+
+	// a removal refused over a change by hand of the file is said as nothing written over it
+	REQUIRE(askLists(httpd::Put, kLists, putBody(revisionNow(), "Alpha", "")).code == 200);
+	std::string text = textOf(box.path);
+	const size_t at = text.find("mcp_allowed_sections=\n");
+	REQUIRE(at != std::string::npos);
+	text.replace(at, 22, "mcp_allowed_sections=osd\n");
+	writeText(box.path, text);
+	CHECK(askLists(httpd::Delete, std::string(kLists) + "/plugins/Alpha").code == 409);
+	CHECK(said.count("httpd: plugin Alpha taken out of the allowlists of AI clients",
+	                 "in effect until a restart: nothing was written over a change by hand of the access file") == 1u);
+	CHECK(said.count("plugin Alpha taken out", "could not be written") == 0u);
 }

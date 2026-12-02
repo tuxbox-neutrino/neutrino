@@ -233,6 +233,7 @@ const Walked kWalked[] = {
 	CODE(PluginNotAllowed),
 	CODE(SettingsSectionNotAllowed),
 	CODE(SettingsSectionDenied),
+	CODE(AllowlistsChanged),
 	CODE(AiPublicUrlRefused),
 	CODE(AiTrustedProxiesRefused),
 	CODE(CommandNotStarted),

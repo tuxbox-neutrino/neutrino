@@ -1473,8 +1473,8 @@ TEST_CASE("every route that changes something asks for more than a read", "[writ
 	// A walk that found nothing would pass this whatever the tables held, and a
 	// route added at a level below a write has to move this number by hand.
 #ifdef ENABLE_MCP
-	// The four under /api/v1/ai that change the access of AI clients.
-	REQUIRE(changing == 74);
+	// The six under /api/v1/ai that change the access of AI clients.
+	REQUIRE(changing == 76);
 #else
 	REQUIRE(changing == 70);
 #endif

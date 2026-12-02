@@ -177,7 +177,7 @@ coreapi::Result<JsonText> settingsIndex(bool can_read, bool can_write)
 		j.key("name");
 		j.value(name);
 		std::string label;
-		if (coreapi::settings::resolveLabel(labelKeyOf(name), label))
+		if (sectionLabel(name, label))
 		{
 			j.key("label");
 			j.value(label);
@@ -193,6 +193,11 @@ coreapi::Result<JsonText> settingsIndex(bool can_read, bool can_write)
 	j.endArray();
 	j.endObject();
 	return coreapi::ok(out);
+}
+
+bool sectionLabel(const std::string &section, std::string &label)
+{
+	return coreapi::settings::resolveLabel(labelKeyOf(section), label);
 }
 
 } // namespace mcp

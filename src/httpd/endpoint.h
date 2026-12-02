@@ -259,6 +259,10 @@ struct Param
 	(name), (type), httpd::In::Body, true, (doc), (lo), (hi), NULL, NULL, NULL, false
 #define HTTPD_BODY_REQUIRED_TEXT(name, doc, bytes) \
 	(name), httpd::ParamType::String, httpd::In::Body, true, (doc), 0, (bytes), NULL, NULL, NULL, false
+/* A text member a body has to name, where the empty text is a value the caller means, such
+   as an empty list (closed_empty above): left out it is missing, sent empty it is there. */
+#define HTTPD_BODY_REQUIRED_TEXT_CLEARABLE(name, doc, bytes) \
+	(name), httpd::ParamType::String, httpd::In::Body, true, (doc), 0, (bytes), NULL, NULL, NULL, true
 #define HTTPD_BODY_REQUIRED_FROM_SET(name, doc, set, value_docs) \
 	(name), httpd::ParamType::Enum, httpd::In::Body, true, (doc), 0, 0, (set), (value_docs), NULL, false
 

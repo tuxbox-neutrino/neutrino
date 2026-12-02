@@ -523,6 +523,9 @@ enum class ErrorCode
 	PluginNotAllowed,
 	SettingsSectionNotAllowed,
 	SettingsSectionDenied,
+	/* A change of those allowlists sent with a revision they no longer stand at: they
+	   changed since it was read, and the change would undo what changed them. */
+	AllowlistsChanged,
 	/* A public address, or proxies in front of the box, for the access of AI
 	   clients: neither is taken, those clients reaching the box from the home
 	   network only. A code for each, so a page can say it beside the field it
@@ -753,6 +756,7 @@ inline const char *codeString(ErrorCode c)
 		case ErrorCode::PluginNotAllowed: return "plugin-not-allowed";
 		case ErrorCode::SettingsSectionNotAllowed: return "settings-section-not-allowed";
 		case ErrorCode::SettingsSectionDenied: return "settings-section-denied";
+		case ErrorCode::AllowlistsChanged: return "allowlists-changed";
 		case ErrorCode::AiPublicUrlRefused: return "ai-public-url-refused";
 		case ErrorCode::AiTrustedProxiesRefused: return "ai-trusted-proxies-refused";
 		case ErrorCode::CommandNotStarted: return "command-not-started";

@@ -67,6 +67,9 @@ const char kCreatedMembers[] = "id name kind scopes groups token created";
 const char kGuideMembers[] = "id needs url command ready";
 const char kTunnelMembers[] = "id file snippet warnings ready";
 const char kGroupMembers[] = "key tools least default approx_tokens";
+const char kAllowlistsMembers[] = "revision saved plugins sections";
+const char kAllowedPluginMembers[] = "id title hidden installed allowed never";
+const char kAllowedSectionMembers[] = "name label allowed never writable";
 
 // An id of the form the store draws, which no client of a case has.
 const char kNobody[] = "0123456789abcdef";
@@ -376,7 +379,7 @@ TEST_CASE("the routes under /api/v1/ai answer the shapes their clients read, mem
 	AiBox box;
 	const httpd::RouteTable *ai = aiRoutes();
 	REQUIRE(ai != NULL);
-	CHECK(ai->count == 8u);
+	CHECK(ai->count == 11u);
 	CHECK(ai->tool_count == 0u);
 	for (size_t i = 0; i < ai->count; ++i)
 	{
@@ -402,6 +405,10 @@ TEST_CASE("the routes under /api/v1/ai answer the shapes their clients read, mem
 		{ httpd::Post,  "/api/v1/ai/clients",      "ai-client-created",  kCreatedMembers, httpd::Answers201 },
 		{ httpd::Patch, "/api/v1/ai/clients/{id}", "ai-client",          kClientMembers, httpd::Answers200 },
 		{ httpd::Get,   "/api/v1/ai/groups",       "ai-group-list",      "groups", httpd::Answers200 },
+		{ httpd::Get,   "/api/v1/ai/allowlists",   "ai-allowlists",      kAllowlistsMembers, httpd::Answers200 },
+		{ httpd::Put,   "/api/v1/ai/allowlists",   "ai-allowlists",      kAllowlistsMembers, httpd::Answers200 },
+		{ httpd::Delete, "/api/v1/ai/allowlists/{kind}/{name}", "ai-allowlists", kAllowlistsMembers,
+		  httpd::Answers200 },
 	};
 	for (size_t i = 0; i < sizeof(shapes) / sizeof(shapes[0]); ++i)
 	{
@@ -433,6 +440,8 @@ TEST_CASE("the routes under /api/v1/ai answer the shapes their clients read, mem
 		{ "/api/v1/ai/guides",   httpd::Get, "tunnels", "ai-tunnel-guide", kTunnelMembers },
 		{ "/api/v1/ai/clients",  httpd::Get, "clients", "ai-client",       kClientMembers },
 		{ "/api/v1/ai/groups",   httpd::Get, "groups",  "ai-group",        kGroupMembers },
+		{ "/api/v1/ai/allowlists", httpd::Get, "plugins",  "ai-allowed-plugin",  kAllowedPluginMembers },
+		{ "/api/v1/ai/allowlists", httpd::Get, "sections", "ai-allowed-section", kAllowedSectionMembers },
 	};
 	for (size_t i = 0; i < sizeof(inner) / sizeof(inner[0]); ++i)
 	{
@@ -444,6 +453,13 @@ TEST_CASE("the routes under /api/v1/ai answer the shapes their clients read, mem
 		CHECK(std::string(s->name) == inner[i].schema);
 		CHECK(fieldsOf(*s) == named(inner[i].members));
 	}
+	// and the settings a section lists as writable once it is open
+	const httpd::Schema *section = nestedOf(*route(httpd::Get, "/api/v1/ai/allowlists")->schema, "sections");
+	REQUIRE(section != NULL);
+	const httpd::Schema *row = nestedOf(*section, "writable");
+	REQUIRE(row != NULL);
+	CHECK(std::string(row->name) == "ai-writable-setting");
+	CHECK(fieldsOf(*row) == named("key label"));
 }
 
 TEST_CASE("the settings answer the two switches and say there is no way in from outside the home network", "[mcp][airoutes]")
@@ -1231,6 +1247,17 @@ TEST_CASE("no route under /api/v1/ai can be offered as a tool", "[mcp][airoutes]
 		std::string why;
 		CHECK_FALSE(httpd::mcp::toolsAreSane(list, 1, composed, &why));
 		CHECK(why.find("never offered") != std::string::npos);
+	}
+
+	// the three that manage the allowlists among them
+	const httpd::Method managing[] = { httpd::Get, httpd::Put, httpd::Delete };
+	const char *const managed[] = { "/api/v1/ai/allowlists", "/api/v1/ai/allowlists",
+	                                "/api/v1/ai/allowlists/{kind}/{name}" };
+	for (size_t i = 0; i < sizeof(managing) / sizeof(managing[0]); ++i)
+	{
+		INFO(httpd::methodName(managing[i]) << " " << managed[i]);
+		CHECK(route(managing[i], managed[i]) != NULL);
+		CHECK(httpd::mcp::neverExposed(managing[i], managed[i]));
 	}
 
 	// and none of the tools the box offers stands for one of them

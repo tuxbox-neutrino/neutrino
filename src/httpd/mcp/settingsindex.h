@@ -45,6 +45,10 @@ std::string withSettingsIndex(const std::string &output);
    whether the connection is offered read_settings and write_settings. */
 coreapi::Result<JsonText> settingsIndex(bool can_read, bool can_write);
 
+/* The box menu's heading of a section, in the language the box has loaded; false for a
+   section whose heading the catalog does not carry. */
+bool sectionLabel(const std::string &section, std::string &label);
+
 } // namespace mcp
 } // namespace httpd
 
