@@ -346,6 +346,26 @@
 			grid-column: 3;
 		}
 	}
+
+	/* the narrowest phones: a smaller logo, narrower gaps and the switch
+	   button padded like the menu button beside it leave the name more
+	   room. The logo in the rows only: the programme dialog's logo carries
+	   the same class. */
+	@media (max-width: 480px) {
+		.webui-channel-list {
+			--webui-channel-cols: 48px minmax(0, 1fr) auto;
+			--webui-channel-gap: 0.5rem;
+		}
+
+		.webui-channel-row .webui-channel-logo {
+			width: 48px;
+			height: 24px;
+		}
+
+		.webui-channel-acts .webui-channel-zap {
+			padding-inline: 0.4rem;
+		}
+	}
 	</style>
 </head>
 <body>

@@ -79,10 +79,13 @@ html.webui-i18n-pending body {
 	   indicator), and the keys reach under the indicator there */
 	--webui-tabbar-h: 3.4rem;
 
-	/* Font sizes - relative to viewport */
-	--webui-font-xs: clamp(0.6rem, 1.5vw, 0.75rem);
-	--webui-font-sm: clamp(0.7rem, 1.8vw, 0.85rem);
-	--webui-font-base: clamp(0.8rem, 2vw, 1rem);
+	/* Font sizes. The two small steps keep their size at every width:
+	   they are the smallest text that stays legible, on a desktop as on
+	   a phone. The larger steps shrink with the viewport, but never
+	   below the step under them */
+	--webui-font-xs: 0.75rem;
+	--webui-font-sm: 0.85rem;
+	--webui-font-base: clamp(0.85rem, 2vw, 1rem);
 	--webui-font-lg: clamp(1rem, 2.5vw, 1.25rem);
 	--webui-font-xl: clamp(1.1rem, 3vw, 1.5rem);
 }
