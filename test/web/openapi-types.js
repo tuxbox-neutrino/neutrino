@@ -253,11 +253,38 @@ function renderResult(operation, where, depth) {
 	const said = answers.filter(function (code) {
 		return Object.keys(responses[code].content || {}).length > 0;
 	});
-	if (said.length > 1 && JSON.stringify(responses[said[0]].content) !== JSON.stringify(responses[said[1]].content)) {
-		die(where, 'two success answers carrying different things, and one call returns one');
+	if (said.length === 0) {
+		return renderAnswer(responses[answers[0]], where, depth);
 	}
-	const ok = responses[said.length > 0 ? said[0] : answers[0]];
-	const content = ok.content || {};
+	/* One call returns one answer, so the success answers that carry something carry the
+	   same thing, but for a 207: it says what a call did in part, and may say it in a shape
+	   of its own. The result is then either shape, each written once. */
+	const same = function (a, b) {
+		return JSON.stringify(responses[a].content) === JSON.stringify(responses[b].content);
+	};
+	const whole = said.filter(function (code) { return code !== '207'; });
+	for (const code of whole) {
+		if (!same(code, whole[0])) {
+			die(where, 'two success answers carrying different things, and one call returns one');
+		}
+	}
+	const carried = whole.length > 0 ? [whole[0]] : [];
+	if (said.indexOf('207') !== -1 && (whole.length === 0 || !same('207', whole[0]))) {
+		carried.push('207');
+	}
+	const shapes = [];
+	for (const code of carried) {
+		const shape = renderAnswer(responses[code], where, depth);
+		if (shapes.indexOf(shape) === -1) {
+			shapes.push(shape);
+		}
+	}
+	return shapes.join(' | ');
+}
+
+// What one success answer carries.
+function renderAnswer(answer, where, depth) {
+	const content = answer.content || {};
 	const kinds = Object.keys(content);
 	if (kinds.length === 0) {
 		return 'null';
