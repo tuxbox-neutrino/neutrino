@@ -339,6 +339,8 @@ remotebox_client_SOURCES = \
 # tool and json helper with.
 remotebox_client_CPPFLAGS = -I$(srcdir)/interop/peer $(AM_CPPFLAGS) -I$(top_srcdir)/lib/jsoncpp @SIGC_CFLAGS@
 
+# libutil answers the pseudo terminal helpers.o opens; a C library before 2.34
+# keeps it outside libc.
 remotebox_client_LDADD = \
 	$(top_builddir)/src/system/helpers.o \
 	$(top_builddir)/src/system/debug.o \
@@ -349,6 +351,7 @@ remotebox_client_LDADD = \
 	-lOpenThreads \
 	-lcurl \
 	-lz \
+	-lutil \
 	-lpthread
 
 TESTS = coreapi_tests
