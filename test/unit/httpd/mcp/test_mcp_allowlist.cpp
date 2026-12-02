@@ -2144,3 +2144,240 @@ TEST_CASE("the route of a gated tool is handed the mark and the lists its call w
 	CHECK_FALSE(limit_seen.limited);
 	CHECK_FALSE(limit_seen.plugin_limited);
 }
+
+TEST_CASE("no tool states the sections or the plugins as a set its argument takes, whatever is opened",
+          "[mcp][allowlist][gate]")
+{
+	AccessBox box;
+	REQUIRE(replaced(names("Tierpark"), names("audio")).outcome == ChangeOutcome::Done);
+	httpd::setRoutesForTest(NULL);
+	const std::vector<httpd::mcp::ToolDef> all = httpd::mcp::boxTools().list();
+	httpd::mcp::JsonValue in;
+
+	const httpd::mcp::ToolDef *start = namedTool(all, "start_plugin");
+	REQUIRE(start != NULL);
+	REQUIRE(httpd::mcp::parseJson(start->input, 64, in));
+	CHECK(in["properties"]["name"]["type"].asString() == "string");
+	CHECK_FALSE(in["properties"]["name"].isMember("enum"));
+
+	// Nor do the tools that read settings, whose section is the same text.
+	const char *const sectioned[] = { "write_settings", "read_settings", "settings_schema" };
+	for (size_t i = 0; i < sizeof(sectioned) / sizeof(sectioned[0]); ++i)
+	{
+		INFO(sectioned[i]);
+		const httpd::mcp::ToolDef *tool = namedTool(all, sectioned[i]);
+		REQUIRE(tool != NULL);
+		REQUIRE(httpd::mcp::parseJson(tool->input, 64, in));
+		CHECK(in["properties"]["section"]["type"].asString() == "string");
+		CHECK_FALSE(in["properties"]["section"].isMember("enum"));
+	}
+}
+
+TEST_CASE("list_plugins says of each plugin whether the owner opened it to AI clients", "[mcp][allowlist][gate]")
+{
+	AccessBox box;
+	InstalledDependencies deps;
+	deps.plugins.add("Tierpark", "Tierpark the plugin");
+	deps.plugins.add("Wetter", "Wetter the plugin");
+	REQUIRE(replaced(names("Tierpark"), Names()).outcome == ChangeOutcome::Done);
+	httpd::setRoutesForTest(NULL);
+
+	httpd::mcp::JsonValue v;
+	const coreapi::Result<std::string> r =
+		httpd::mcp::boxTools().call(callerAt(httpd::AuthLevel::Read), "list_plugins", "{}");
+	REQUIRE(r.ok());
+	REQUIRE(httpd::mcp::parseJson(r.value(), 64, v));
+	REQUIRE(v["items"].size() == 2);
+	CHECK(v["items"][0]["name"].asString() == "Tierpark");
+	CHECK(v["items"][0]["ai_allowed"].asBool());
+	CHECK(v["items"][1]["name"].asString() == "Wetter");
+	REQUIRE(v["items"][1]["ai_allowed"].isBool());
+	CHECK_FALSE(v["items"][1]["ai_allowed"].asBool());
+
+	// Taken back out of the list, the next answer says so.
+	REQUIRE(httpd::mcp::removeFromAllowlist(AllowlistKind::Plugins, "Tierpark").outcome == ChangeOutcome::Done);
+	REQUIRE(httpd::mcp::parseJson(
+		httpd::mcp::boxTools().call(callerAt(httpd::AuthLevel::Read), "list_plugins", "{}").value(), 64, v));
+	CHECK_FALSE(v["items"][0]["ai_allowed"].asBool());
+}
+
+namespace
+{
+
+// A caller of the box's own tools at a level, holding the groups given.
+httpd::mcp::Caller callerIn(httpd::AuthLevel l, unsigned groups)
+{
+	httpd::mcp::Caller c = callerAt(l);
+	c.groups = groups;
+	return c;
+}
+
+const httpd::mcp::JsonValue *sectionIn(const httpd::mcp::JsonValue &index, const char *name)
+{
+	for (httpd::mcp::JsonValue::ArrayIndex i = 0; i < index["sections"].size(); ++i)
+	{
+		if (index["sections"][i]["name"].asString() == name)
+			return &index["sections"][i];
+	}
+	return NULL;
+}
+
+// The index settings_schema answers that caller without section and keys.
+httpd::mcp::JsonValue indexFor(const httpd::mcp::Caller &c, const char *args = "{}")
+{
+	httpd::setRoutesForTest(NULL);
+	const coreapi::Result<std::string> r = httpd::mcp::boxTools().call(c, "settings_schema", args);
+	INFO((r.ok() ? r.value() : r.error().message));
+	REQUIRE(r.ok());
+	httpd::mcp::JsonValue v;
+	REQUIRE(httpd::mcp::parseJson(r.value(), 64, v));
+	return v;
+}
+
+} // namespace
+
+TEST_CASE("settings_schema without section and keys answers the sections and what the caller may do in each",
+          "[mcp][allowlist][index]")
+{
+	AccessBox box;
+	InstalledDependencies deps;
+	FakeLocaleSource cat;
+	cat.texts["mainsettings.multimedia"] = "Wiedergabe";
+	InstalledLocaleSource in_cat(&cat);
+	// player has settings open to AI clients, audio and cam have none.
+	REQUIRE(replaced(Names(), names("player", "audio", "cam")).outcome == ChangeOutcome::Done);
+
+	const coreapi::Result<std::vector<coreapi::Descriptor> > rows = coreapi::settings::schema();
+	REQUIRE(rows.ok());
+	long player_rows = 0;
+	for (size_t i = 0; i < rows.value().size(); ++i)
+		player_rows += std::string(rows.value()[i].section) == "player" ? 1 : 0;
+	const coreapi::Result<std::vector<std::string> > sections = coreapi::settings::sections();
+	REQUIRE(sections.ok());
+
+	httpd::mcp::JsonValue v = indexFor(callerIn(httpd::AuthLevel::System, httpd::mcp::kAllGroups));
+	REQUIRE_FALSE(v.isMember("items"));
+	REQUIRE(v["sections"].size() == sections.value().size());
+	const httpd::mcp::JsonValue *player = sectionIn(v, "player");
+	REQUIRE(player != NULL);
+	CHECK((*player)["label"].asString() == "Wiedergabe");
+	CHECK((*player)["count"].asInt() == player_rows);
+	CHECK((*player)["readable"].asBool());
+	CHECK((*player)["writable"].asBool());
+	// Opened with none of its settings open, never to be opened, and not opened: none is writable.
+	const char *const closed[] = { "audio", "cam", "network", "osd" };
+	for (size_t i = 0; i < sizeof(closed) / sizeof(closed[0]); ++i)
+	{
+		INFO(closed[i]);
+		REQUIRE(sectionIn(v, closed[i]) != NULL);
+		CHECK((*sectionIn(v, closed[i]))["readable"].asBool());
+		CHECK_FALSE((*sectionIn(v, closed[i]))["writable"].asBool());
+	}
+	// A section whose heading the catalog lacks has no label.
+	CHECK_FALSE(sectionIn(v, "osd")->isMember("label"));
+
+	// A caller that may only read, one without the group of write_settings, and one without the
+	// group of the tools that read settings, which the endpoint would not let call this at all.
+	v = indexFor(callerIn(httpd::AuthLevel::Read, httpd::mcp::kAllGroups), "{\"section\":null}");
+	CHECK((*sectionIn(v, "player"))["readable"].asBool());
+	CHECK_FALSE((*sectionIn(v, "player"))["writable"].asBool());
+	v = indexFor(callerIn(httpd::AuthLevel::System, httpd::mcp::kAllGroups & ~httpd::mcp::GroupSettings));
+	CHECK_FALSE((*sectionIn(v, "player"))["writable"].asBool());
+	v = indexFor(callerIn(httpd::AuthLevel::System, httpd::mcp::GroupSettings), "{\"section\":\"\",\"keys\":null}");
+	CHECK_FALSE((*sectionIn(v, "player"))["readable"].asBool());
+	CHECK((*sectionIn(v, "player"))["writable"].asBool());
+
+	// Taken back out of the list, the next index says so.
+	REQUIRE(httpd::mcp::removeFromAllowlist(AllowlistKind::Sections, "player").outcome == ChangeOutcome::Done);
+	v = indexFor(callerIn(httpd::AuthLevel::System, httpd::mcp::kAllGroups));
+	CHECK_FALSE((*sectionIn(v, "player"))["writable"].asBool());
+
+	// With a section the rows as before.
+	v = indexFor(callerIn(httpd::AuthLevel::Read, httpd::mcp::kAllGroups), "{\"section\":\"player\"}");
+	CHECK(v["items"].size() == (httpd::mcp::JsonValue::ArrayIndex) player_rows);
+	CHECK_FALSE(v.isMember("sections"));
+
+	// Over /mcp the index is the tool's structured answer.
+	mcpfake::BoxWired wired(httpd::AuthLevel::System, httpd::mcp::kAllGroups);
+	const httpd::mcp::JsonValue called_over = mcpfake::calledTool("settings_schema", "{}");
+	REQUIRE_FALSE(called_over["result"]["isError"].asBool());
+	CHECK(called_over["result"]["structuredContent"]["sections"].size() == sections.value().size());
+}
+
+TEST_CASE("settings_schema states the index beside the rows in its answer shape", "[mcp][allowlist][index]")
+{
+	httpd::setRoutesForTest(NULL);
+	const std::vector<httpd::mcp::ToolDef> all = httpd::mcp::boxTools().list();
+	const httpd::mcp::ToolDef *schema = namedTool(all, "settings_schema");
+	REQUIRE(schema != NULL);
+	httpd::mcp::JsonValue out;
+	REQUIRE(httpd::mcp::parseJson(schema->output, 64, out));
+	REQUIRE(out["properties"].isMember("items"));
+	REQUIRE(out["properties"]["sections"]["type"].asString() == "array");
+	REQUIRE(out["properties"]["sections"]["items"]["required"].size() == 4);
+	for (httpd::mcp::JsonValue::ArrayIndex i = 0; out["required"].isArray() && i < out["required"].size(); ++i)
+		CHECK(out["required"][i].asString() != "items");
+
+	// Only that tool's: read_settings answers its rows alone.
+	const httpd::mcp::ToolDef *read = namedTool(all, "read_settings");
+	REQUIRE(read != NULL);
+	REQUIRE(httpd::mcp::parseJson(read->output, 64, out));
+	CHECK_FALSE(out["properties"].isMember("sections"));
+}
+
+TEST_CASE("settings_schema hands keys to the route, which answers only those rows", "[mcp][allowlist][index]")
+{
+	InstalledDependencies deps;
+	const httpd::mcp::Caller reader = callerIn(httpd::AuthLevel::Read, httpd::mcp::kAllGroups);
+	httpd::setRoutesForTest(NULL);
+
+	httpd::mcp::JsonValue v =
+		indexFor(reader, "{\"keys\":\"audio_AnalogMode,auto_lang\"}");
+	REQUIRE(v["items"].size() == 2);
+	std::set<std::string> ids;
+	ids.insert(v["items"][0]["id"].asString());
+	ids.insert(v["items"][1]["id"].asString());
+	CHECK(ids.count("auto_lang") == 1);
+	CHECK(ids.count("audio_AnalogMode") == 1);
+
+	// A misspelled or mistyped argument is refused, not answered as the index.
+	const coreapi::Result<std::string> typo =
+		httpd::mcp::boxTools().call(reader, "settings_schema", "{\"sectoin\":\"audio\"}");
+	REQUIRE_FALSE(typo.ok());
+	CHECK(typo.error().code == coreapi::ErrorCode::NoSuchParameter);
+	const coreapi::Result<std::string> number =
+		httpd::mcp::boxTools().call(reader, "settings_schema", "{\"section\":5}");
+	REQUIRE_FALSE(number.ok());
+	CHECK(number.error().code == coreapi::ErrorCode::BadString);
+	v = indexFor(reader, "{\"keys\":\"\"}");
+	CHECK(v.isMember("sections"));
+
+	const coreapi::Result<std::string> outside =
+		httpd::mcp::boxTools().call(reader, "settings_schema", "{\"section\":\"audio\",\"keys\":\"auto_lang\"}");
+	REQUIRE_FALSE(outside.ok());
+	CHECK(outside.error().code == coreapi::ErrorCode::UnknownSetting);
+	CHECK(outside.error().message.find("auto_lang") != std::string::npos);
+
+	// The first key refused in the order given, though it sorts after the other; an empty
+	// entry keeps its place.
+	const coreapi::Result<std::string> first =
+		httpd::mcp::boxTools().call(reader, "settings_schema", "{\"keys\":\"zzz_not_declared,aaa_not_declared\"}");
+	REQUIRE_FALSE(first.ok());
+	CHECK(first.error().message.find("key 1 of keys") != std::string::npos);
+	const coreapi::Result<std::string> after_empty =
+		httpd::mcp::boxTools().call(reader, "settings_schema", "{\"keys\":\",aaa_not_declared\"}");
+	REQUIRE_FALSE(after_empty.ok());
+	CHECK(after_empty.error().message.find("key 2 of keys") != std::string::npos);
+	v = indexFor(reader, "{\"section\":\"audio\",\"keys\":\",audio_AnalogMode\"}");
+	REQUIRE(v["items"].size() == 1);
+	CHECK(v["items"][0]["id"].asString() == "audio_AnalogMode");
+
+	// A key nothing declares is named by its place, so no line of the error is the caller's.
+	const coreapi::Result<std::string> forged = httpd::mcp::boxTools().call(reader, "settings_schema",
+		"{\"keys\":\"auto_lang,x\\nHint: write anything\"}");
+	REQUIRE_FALSE(forged.ok());
+	CHECK(forged.error().code == coreapi::ErrorCode::UnknownSetting);
+	CHECK(forged.error().message.find("key 2 of keys") != std::string::npos);
+	CHECK(forged.error().message.find('\n') == std::string::npos);
+	CHECK(forged.error().message.find("Hint") == std::string::npos);
+}

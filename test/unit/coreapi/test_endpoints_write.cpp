@@ -1550,6 +1550,71 @@ TEST_CASE("a plugin start while one runs is refused, and the list says one runs"
 	REQUIRE(box.events.sent.size() == 2u);
 }
 
+namespace
+{
+
+// The whole of a file, empty where it cannot be read; defined with the web server's cases below.
+std::string wholeOf(const std::string &path);
+
+} // namespace
+
+TEST_CASE("the plugin list says whether AI clients may start a plugin only in a build that has them", "[write]")
+{
+	ShippedRoutes shipped;
+	BoxFixture box;
+	FakePluginSource plugins;
+	InstalledPluginSource installed_plugins(&plugins);
+	plugins.add("tuxtxt", "Teletext");
+
+	const Reply listed = authedGet("/api/v1/plugins");
+	REQUIRE(listed.code == 200);
+	const ::Json::Value items = parsed(listed.body)["items"];
+	REQUIRE(items.size() == 1u);
+
+	// What the route declares of each plugin, and the routes under /api/v1/ai.
+	const Endpoint *ep = routeFor(Get, "/api/v1/plugins");
+	REQUIRE(ep != NULL);
+	REQUIRE(ep->schema != NULL);
+	const Schema *plugin = NULL;
+	for (size_t f = 0; f < ep->schema->count; ++f)
+	{
+		if (std::strcmp(ep->schema->fields[f].name, "items") == 0)
+			plugin = ep->schema->fields[f].nested;
+	}
+	REQUIRE(plugin != NULL);
+	bool declared = false;
+	for (size_t f = 0; f < plugin->count; ++f)
+		declared = declared || std::strcmp(plugin->fields[f].name, "ai_allowed") == 0;
+	size_t tables = 0;
+	const RouteTable *const *t = allRoutes(&tables);
+	size_t ai_routes = 0;
+	for (size_t i = 0; i < tables; ++i)
+	{
+		for (size_t j = 0; j < t[i]->count; ++j)
+			ai_routes += (std::strncmp(t[i]->endpoints[j].path, "/api/v1/ai", 10) == 0) ? 1 : 0;
+	}
+
+	// The API document this build writes, which the cases read.
+	const std::string document = wholeOf(HTTPD_OPENAPI_DUMP);
+	REQUIRE_FALSE(document.empty());
+
+#ifdef ENABLE_MCP
+	// Nothing opened to AI clients, so the plugin is not open to them.
+	CHECK(declared);
+	REQUIRE(items[0]["ai_allowed"].isBool());
+	CHECK_FALSE(items[0]["ai_allowed"].asBool());
+	CHECK(ai_routes > 0);
+	CHECK(document.find("\"ai_allowed\"") != std::string::npos);
+#else
+	// Without the access of AI clients there is nothing to open a plugin to, and nothing says so.
+	CHECK_FALSE(declared);
+	CHECK_FALSE(items[0].isMember("ai_allowed"));
+	CHECK(listed.body.find("ai_allowed") == std::string::npos);
+	CHECK(ai_routes == 0);
+	CHECK(document.find("ai_allowed") == std::string::npos);
+#endif
+}
+
 TEST_CASE("a state change answers accepted and not done", "[write]")
 {
 	/* The box is asked on its own loop and nothing comes back from what does

@@ -96,8 +96,8 @@ const FieldDesc kPluginFields[] = {
 	HTTPD_MEMBER("hidden", FieldType::Bool,
 		"whether the box keeps it out of its own menus, which says nothing about whether it can be started"),
 #ifdef ENABLE_MCP
-	HTTPD_MEMBER_OPTIONAL("ai_allowed", FieldType::Bool,
-		"whether the owner allowed AI clients to start it, which every reader of the list sees; absent where the firmware has no AI endpoint"),
+	HTTPD_MEMBER("ai_allowed", FieldType::Bool,
+		"whether the owner allowed AI clients to start it, which every reader of the list sees"),
 #endif
 };
 
@@ -127,6 +127,10 @@ Response listPlugins(const Request &)
 		return problemFor(got.error());
 
 	const coreapi::PluginList all = std::move(got).value();
+#ifdef ENABLE_MCP
+	// One snapshot for the whole list, judged as start_plugin judges a start.
+	const mcp::AllowlistSnapshot open = mcp::allowlistSnapshot();
+#endif
 
 	Response out = okJson();
 	Json j(out.body, 32 + 160 * all.size());
@@ -148,7 +152,7 @@ Response listPlugins(const Request &)
 		j.value(all[i].hidden);
 #ifdef ENABLE_MCP
 		j.key("ai_allowed");
-		j.value(mcp::allowlistSnapshot().listsPlugin(all[i].name));
+		j.value(mcp::pluginAdmission(open, all[i].name, all) == mcp::PluginAdmission::Admitted);
 #endif
 		j.endObject();
 	}
@@ -368,10 +372,11 @@ const ToolFlag kPluginTools[] = {
 		"The plugins installed on the box, by name, and whether the owner allowed AI clients to start each (ai_allowed)."),
 	// Offered only through the owner's allowlists, which the tool layer checks on each call.
 	HTTPD_TOOL_AS(Method::Post, "/api/v1/plugins/{name}/start", "start_plugin",
-		"Starts one plugin by its name from list_plugins, but only a plugin the owner has opened to AI clients; any "
-		"other is refused with plugin-not-allowed. A plugin may take over the screen and the remote control until it "
-		"ends. Ask the user before starting one. accepted means the box queued the start: it does not say that the "
-		"plugin started, and the box starts no second plugin while one it started has not returned."),
+		"Starts one plugin by its name from list_plugins, but only a plugin the owner has opened to AI clients "
+		"(list_plugins says which); any other is refused with plugin-not-allowed. A plugin may take over the screen "
+		"and the remote control until it ends. Ask the user before starting one. accepted means the box queued the "
+		"start: it does not say that the plugin started, and the box starts no second plugin while one it started has "
+		"not returned."),
 };
 
 } // namespace

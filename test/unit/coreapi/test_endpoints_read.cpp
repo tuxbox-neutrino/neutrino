@@ -2573,21 +2573,88 @@ TEST_CASE("the schema narrowed to keys answers those rows and refuses a key it d
 	REQUIRE(one.code == 200);
 	REQUIRE(parsed(one.body)["items"].size() == 1);
 
-	const Reply unknown = get("/api/v1/settings/schema?keys=audio_AnalogMode,nonsense");
+	// Named by its place in keys: what the caller wrote there is not quoted back.
+	const Reply unknown = get("/api/v1/settings/schema?keys=audio_AnalogMode,non%0Asense");
 	REQUIRE(unknown.code == 404);
 	CHECK(unknown.body.find("no-such-setting") != std::string::npos);
-	CHECK(unknown.body.find("nonsense") != std::string::npos);
+	CHECK(unknown.body.find("key 2 of keys") != std::string::npos);
+	CHECK(unknown.body.find("sense") == std::string::npos);
 
 	const Reply spaced = get("/api/v1/settings/schema?keys=audio_AnalogMode,%20auto_lang%20");
 	REQUIRE(spaced.code == 200);
 	CHECK(parsed(spaced.body)["items"].size() == 2);
 
 	// A keys that names nothing is not the same as no keys.
-	CHECK(get("/api/v1/settings/schema?keys=,%20,").code == 400);
+	const Reply empty = get("/api/v1/settings/schema?keys=,%20,");
+	CHECK(empty.code == 400);
+	CHECK(empty.body.find("bad-string") != std::string::npos);
 
+	// A key of another section is named, in the spelling the settings give it.
 	const Reply elsewhere = get("/api/v1/settings/schema?section=audio&keys=auto_lang");
 	REQUIRE(elsewhere.code == 404);
 	CHECK(elsewhere.body.find("no-such-setting") != std::string::npos);
+	CHECK(elsewhere.body.find("auto_lang") != std::string::npos);
+
+	// Of two keys refused, the first in the order given is named, though it sorts after the other.
+	const Reply first = get("/api/v1/settings/schema?keys=zzz_not_declared,aaa_not_declared");
+	REQUIRE(first.code == 404);
+	CHECK(first.body.find("key 1 of keys") != std::string::npos);
+
+	// An empty entry keeps its place in keys, and names no setting of its own.
+	const Reply after_empty = get("/api/v1/settings/schema?keys=,aaa_not_declared");
+	REQUIRE(after_empty.code == 404);
+	CHECK(after_empty.body.find("key 2 of keys") != std::string::npos);
+	const Reply only = get("/api/v1/settings/schema?section=audio&keys=,audio_AnalogMode");
+	REQUIRE(only.code == 200);
+	const ::Json::Value only_items = parsed(only.body)["items"];
+	REQUIRE(only_items.size() == 1);
+	CHECK(only_items[0]["id"].asString() == "audio_AnalogMode");
+}
+
+TEST_CASE("the schema narrowed to keys states a shared list only where two rows it answers carry it",
+          "[settings][schema][named]")
+{
+	FakeSystemSource unlocked;
+	InstalledSystemSource installed_unlocked(&unlocked);
+	FakeTunerSource tuner;
+	InstalledTunerSource installed_tuner(&tuner);
+	ShippedRoutes shipped;
+	static const coreapi::EnumValue shared[] =
+	{
+		{ 0, "options.off", NULL, NULL, NULL, 0 },
+		{ 1, "options.on", NULL, NULL, NULL, 0 },
+	};
+	static const coreapi::Descriptor rows[] =
+	{
+		{ "t_a", coreapi::ValueType::Int, "fixture", "label", NULL, 0, 9, shared, 2, 0, NULL, false, false,
+		  COREAPI_ALWAYS, COREAPI_NUMBER_FIELD(repeat_blocker), NULL, NULL, NULL, NULL, NULL, NULL, NULL },
+		{ "t_b", coreapi::ValueType::Int, "fixture", "label", NULL, 0, 9, shared, 2, 0, NULL, false, false,
+		  COREAPI_ALWAYS, COREAPI_NUMBER_FIELD(repeat_blocker), NULL, NULL, NULL, NULL, NULL, NULL, NULL },
+		{ "t_c", coreapi::ValueType::Int, "other", "label", NULL, 0, 9, shared, 2, 0, NULL, false, false,
+		  COREAPI_ALWAYS, COREAPI_NUMBER_FIELD(repeat_blocker), NULL, NULL, NULL, NULL, NULL, NULL, NULL },
+	};
+	InstalledSettingsTable table(rows, 3);
+
+	// Asked for both rows of one section and the row of the other, all three name the list.
+	const ::Json::Value all = parsed(get("/api/v1/settings/schema?keys=t_c,t_a,t_b").body);
+	REQUIRE(all["items"].size() == 3);
+	REQUIRE(all["value_lists"].size() == 1);
+	CHECK(all["items"][0]["id"].asString() == "t_a");
+	CHECK(all["items"][2]["values_from"].asString() == all["items"][0]["values_from"].asString());
+
+	// One row asked for keeps the list with it, and no list is stated.
+	const ::Json::Value one = parsed(get("/api/v1/settings/schema?keys=t_b").body);
+	REQUIRE(one["items"].size() == 1);
+	CHECK_FALSE(one.isMember("value_lists"));
+	CHECK(one["items"][0]["values"].size() == 2);
+
+	// A key named twice is answered once.
+	CHECK(parsed(get("/api/v1/settings/schema?keys=t_a,t_a").body)["items"].size() == 1);
+
+	// With section, the keys have to be of that section.
+	const Reply outside = get("/api/v1/settings/schema?section=fixture&keys=t_a,t_c");
+	REQUIRE(outside.code == 404);
+	CHECK(outside.body.find("t_c") != std::string::npos);
 }
 
 TEST_CASE("the schema of the shipped rows states every shared list once", "[endpoints][named]")

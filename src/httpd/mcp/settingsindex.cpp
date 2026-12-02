@@ -2,6 +2,7 @@
  * settingsindex.cpp - settings_schema without a section: the sections for one connection
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (additions)
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -62,7 +63,7 @@ const SectionLabel kSectionLabels[] = {
 	{ "recording", "mainsettings.recording" },
 	{ "update", "flashupdate.head" },
 	{ "video", "mainsettings.video" },
-	{ "weather", "miscsettings.infobar_weather" },
+	{ "weather", "weather.enabled" },
 };
 
 const char *labelKeyOf(const std::string &section)
@@ -82,8 +83,25 @@ const char kIndexShape[] =
 	"\"label\":{\"type\":\"string\",\"description\":\"what the box menu calls it, where the catalog has it\"},"
 	"\"count\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"how many settings it holds\"},"
 	"\"readable\":{\"type\":\"boolean\",\"description\":\"whether this connection may read its values\"},"
-	"\"writable\":{\"type\":\"boolean\",\"description\":\"whether this connection may change it\"}},"
+	"\"writable\":{\"type\":\"boolean\",\"description\":\"whether this connection may change settings of it: it "
+	"is offered write_settings, the owner opened the section to AI clients and one of its settings at least is "
+	"open to them\"}},"
 	"\"required\":[\"name\",\"count\",\"readable\",\"writable\"],\"additionalProperties\":false}}";
+
+/* Whether s lets a write change any setting of section: the section is open, and so is at
+   least one row it declares. A section opened with no such row writes nothing. */
+bool opensARow(const AllowlistSnapshot &s, const std::string &section, const std::vector<coreapi::Descriptor> &rows)
+{
+	if (sectionAdmission(s, section) != SectionAdmission::Admitted)
+		return false;
+	for (size_t r = 0; r < rows.size(); ++r)
+	{
+		const coreapi::Descriptor &d = rows[r];
+		if (d.key != NULL && d.section != NULL && section == d.section && keyAdmitted(s, section, d.key))
+			return true;
+	}
+	return false;
+}
 
 } // namespace
 
@@ -141,6 +159,8 @@ coreapi::Result<JsonText> settingsIndex(bool can_read, bool can_write)
 	coreapi::Result<std::vector<coreapi::Descriptor> > rows = coreapi::settings::schema();
 	if (!rows.ok())
 		return coreapi::fail(rows.error());
+	// One snapshot for every section, as a call is judged on one.
+	const AllowlistSnapshot open = allowlistSnapshot();
 
 	std::string out;
 	Json j(out, 64 + 96 * names.value().size());
@@ -167,7 +187,7 @@ coreapi::Result<JsonText> settingsIndex(bool can_read, bool can_write)
 		j.key("readable");
 		j.value(can_read);
 		j.key("writable");
-		j.value(can_write && sectionAdmission(allowlistSnapshot(), name) == SectionAdmission::Admitted);
+		j.value(can_write && opensARow(open, name, rows.value()));
 		j.endObject();
 	}
 	j.endArray();

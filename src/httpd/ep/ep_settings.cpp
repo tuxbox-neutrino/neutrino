@@ -703,7 +703,7 @@ Response settingsSchema(const Request &r)
 
 	std::set<std::string> keys;
 	const std::string &asked = r.asString("keys");
-	for (size_t at = 0; r.has("keys") && at <= asked.size();)
+	for (size_t at = 0, place = 1; r.has("keys") && at <= asked.size(); ++place)
 	{
 		size_t end = asked.find(',', at);
 		if (end == std::string::npos)
@@ -714,28 +714,34 @@ Response settingsSchema(const Request &r)
 			++from;
 		while (to > from && (asked[to - 1] == ' ' || asked[to - 1] == '\t'))
 			--to;
-		if (to > from)
-			keys.insert(asked.substr(from, to - from));
 		at = end + 1;
+		if (to == from)
+			continue;
+		const std::string key = asked.substr(from, to - from);
+		/* A key nothing declares is named by its place in keys and not quoted: a line break
+		   in it would stand on a line of its own in the refusal a tool hands a model. One of
+		   another section is named as the settings spell it. */
+		const coreapi::Descriptor *d = rowFor(rows, key);
+		if (d == NULL)
+			return problemResponse(StatusNotFound, coreapi::ErrorCode::UnknownSetting,
+			                       "no setting is declared under key " + decimal((long) place) + " of keys");
+		if (narrowed && (d->section == NULL || section != d->section))
+			return problemResponse(StatusNotFound, coreapi::ErrorCode::UnknownSetting,
+			                       std::string("the section declares no setting ") + d->key);
+		keys.insert(key);
 	}
 	// Answering the whole schema to a keys that names nothing would hide the typo.
 	if (r.has("keys") && keys.empty())
 		return problemResponse(StatusBadRequest, coreapi::ErrorCode::BadString,
 		                       "keys names no setting; pass setting keys separated by commas");
-	for (std::set<std::string>::const_iterator k = keys.begin(); k != keys.end(); ++k)
-	{
-		const coreapi::Descriptor *d = rowFor(rows, *k);
-		if (d == NULL || (narrowed && (d->section == NULL || section != d->section)))
-			return problemResponse(StatusNotFound, coreapi::ErrorCode::UnknownSetting,
-			                       (narrowed ? "the section declares no setting " : "no setting is declared under the key ") + *k);
-	}
 
+	// Chosen before the shared lists below are found, so they are those of the rows answered.
 	std::vector<size_t> chosen;
 	for (size_t i = 0; i < rows.size(); ++i)
 	{
 		if (narrowed && (rows[i].section == NULL || section != rows[i].section))
 			continue;
-		if (!keys.empty() && keys.count(rows[i].key) == 0)
+		if (!keys.empty() && (rows[i].key == NULL || keys.count(rows[i].key) == 0))
 			continue;
 		chosen.push_back(i);
 	}
@@ -1404,12 +1410,15 @@ const Endpoint kSettingsEndpoints[] = {
 	  "`values`; read its entries the same way.\n"
 	  "\n"
 	  "`section` narrows the list to one section, which keeps the answer small. `keys` narrows it to "
-	  "the settings named, separated by commas; with `section` they have to be in that section.\n"
+	  "the settings named, separated by commas; with `section` they have to be in that section. "
+	  "`value_lists` then holds only the lists two or more of the settings named carry.\n"
 	  "\n"
 	  "**Refusals:**\n"
+	  "- `400 bad-string`: `keys` is given but names no setting.\n"
 	  "- `404 no-such-name`: no setting is declared under a section of that name. Take section ids "
 	  "from `GET /api/v1/settings/sections`.\n"
-	  "- `404 no-such-setting`: a key in `keys` is not declared, or not in `section`.\n"
+	  "- `404 no-such-setting`: a key in `keys` is not declared, or not in `section`. A key nothing "
+	  "declares is named by its place in `keys`.\n"
 	  "\n"
 	  "**Related:** `GET /api/v1/settings/sections`, `GET /api/v1/settings/{section}`, "
 	  "`PATCH /api/v1/settings/{section}`.",
@@ -1577,19 +1586,20 @@ const Endpoint kSettingsEndpoints[] = {
 
 const ToolFlag kSettingsTools[] = {
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/settings/schema", "settings_schema",
-		"What the settings of one section are, one item each: id, type, label, hint_text, default, min and max, unit, "
-		"and values or values_from. Members at their default are left out: needs_restart is true only where a change "
-		"takes a restart, secret only for a credential, whose default reads empty, listed only for an int whose values "
-		"name every number it takes, locked only while the parental lock fixes the setting; available is false only "
-		"where the box lacks what it controls or cannot say. conditions lists what must hold before a setting is worth "
-		"showing; pair names the other half of a setting that is one fact in two parts, pair_writes how both are "
-		"written. Choices several settings share are stated once under value_lists and named in values_from. A string "
-		"setting with a rule states text_kind, such as directory or file, must_exist, extensions, min_length, "
-		"max_length and allowed_chars; a start channel states channel_kind. Always pass section; without it the "
-		"answer is very large."),
+		"The settings of one section or of keys (ids separated by commas), one item each: id, type, label, hint_text, "
+		"default, min and max, unit, and values or values_from. Members at their default are left out: needs_restart "
+		"is true only where a change takes a restart, secret only for a credential, whose default reads empty, listed "
+		"only for an int whose values name every number it takes, locked only while the parental lock fixes the "
+		"setting; available is false only where the box lacks what it controls or cannot say. conditions lists what "
+		"must hold for a setting to be shown; pair names the other half of a two-part setting, pair_writes how both "
+		"are written. Choices several settings share are in value_lists, named in values_from. A string setting with "
+		"a rule states text_kind, must_exist, extensions, min_length, max_length and allowed_chars; a start channel "
+		"states channel_kind. Without section and keys, an index of the sections instead: name, label, count and "
+		"whether this connection may read and change each."),
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/settings/{section}", "read_settings",
 		"What every setting of one section is set to now: each item carries the setting's id, as settings_schema "
-		"names it, and its value as text. A credential always reads as empty."),
+		"names it, and its value as text. A credential always reads as empty. The sections are in the index "
+		"settings_schema answers."),
 	/* Offered only through the owner's allowlists: the tool layer checks each call against
 	   them before the route runs, and the route checks every key it would write once more. */
 	HTTPD_TOOL_AS(Method::Patch, "/api/v1/settings/{section}", "write_settings",

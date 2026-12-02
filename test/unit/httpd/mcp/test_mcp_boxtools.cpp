@@ -580,9 +580,14 @@ TEST_CASE("settings_schema names the members its answer carries and none it lack
 		INFO(kLacked[i]);
 		REQUIRE(answered.count(kLacked[i]) == 0);
 	}
-	// keys is an argument and the index an answer without section and keys, so the text may name both.
+	// keys is an argument and the index what is answered without section and keys, so the text
+	// names both and does not ask for section every time; path and record it names nowhere.
 	REQUIRE(said.find("path") == std::string::npos);
 	REQUIRE(said.find("record") == std::string::npos);
+	REQUIRE(said.find("keys") != std::string::npos);
+	REQUIRE(said.find("index of the sections") != std::string::npos);
+	REQUIRE(said.find("Always pass section") == std::string::npos);
+	REQUIRE(tool["inputSchema"]["properties"].isMember("keys"));
 }
 
 TEST_CASE("the tools that answer guide texts say they are data and no other tool does", "[mcp-boxtools]")

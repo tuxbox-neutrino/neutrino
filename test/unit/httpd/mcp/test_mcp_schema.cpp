@@ -86,6 +86,11 @@ const FieldDesc kRootFields[] = {
 };
 const Schema kRoot = { "root", HTTPD_FIELDS(kRootFields) };
 
+const FieldDesc kPickedFields[] = {
+	HTTPD_MEMBER_FROM_ASKED_SET("pick", "one of the asked", &twoChoices),
+};
+const Schema kPicked = { "picked", HTTPD_FIELDS(kPickedFields) };
+
 const FieldDesc kDoneFields[] = {
 	HTTPD_MEMBER_OF_SET("status", "done,accepted", "what became of the request",
 		"done: the box carried the request out\n"
@@ -264,6 +269,17 @@ TEST_CASE("an answer is described inline with its nested shapes", "[mcp-schema]"
 	REQUIRE(p["by_name"]["type"].asString() == "object");
 	REQUIRE(p["by_name"]["additionalProperties"]["type"].asString() == "array");
 	REQUIRE(p["by_name"]["additionalProperties"]["items"]["properties"]["t"]["format"].asString() == "unix-time");
+}
+
+TEST_CASE("an answer still states a set the box is asked for, as the document does", "[mcp-schema]")
+{
+	std::string text;
+	mcp::appendOutputSchema(text, kPicked);
+	const ::Json::Value p = parsed(text)["properties"];
+	REQUIRE(p["pick"]["type"].asString() == "string");
+	REQUIRE(p["pick"]["enum"].size() == 2);
+	REQUIRE(p["pick"]["enum"][0].asString() == "first");
+	REQUIRE(p["pick"]["enum"][1].asString() == "second");
 }
 
 TEST_CASE("the answer of a route with no document is one of two words", "[mcp-schema]")
