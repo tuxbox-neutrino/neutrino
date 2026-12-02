@@ -498,7 +498,7 @@ int CCAMMenuHandler::handleCamMsg(const neutrino_msg_t msg, neutrino_msg_data_t 
 			static time_t last_ask = 0;
 
 			ENQAnswer = g_settings.ci_pincode[curslot];
-			printf("CCAMMenuHandler::handleCamMsg: using saved answer [%s] (#%d, time diff %d)\n", ENQAnswer.c_str(), acount, (int) (time_monotonic() - last_ask));
+			printf("CCAMMenuHandler::handleCamMsg: using saved answer (#%d, time diff %d)\n", acount, (int) (time_monotonic() - last_ask));
 			if ((time_monotonic() - last_ask) < 10) {
 				acount++;
 				if (acount > 4)
@@ -518,7 +518,10 @@ int CCAMMenuHandler::handleCamMsg(const neutrino_msg_t msg, neutrino_msg_data_t 
 			delete Inquiry;
 		}
 
-		printf("CCAMMenuHandler::handleCamMsg: input=[%s]\n", ENQAnswer.c_str());
+		/* The answer can be a PIN: the log gets its length, and its text
+		   only at the highest debug level. */
+		printf("CCAMMenuHandler::handleCamMsg: input len %d, expected %d\n", (int) ENQAnswer.length(), pMmiEnquiry->answerlen);
+		dprintf(DEBUG_DEBUG, "CCAMMenuHandler::handleCamMsg: input=[%s]\n", ENQAnswer.c_str());
 
 		if((int) ENQAnswer.length() != pMmiEnquiry->answerlen) {
 			printf("CCAMMenuHandler::handleCamMsg: wrong input len\n");
