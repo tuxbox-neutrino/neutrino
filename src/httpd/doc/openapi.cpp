@@ -1202,10 +1202,99 @@ const AnswerDoc kAnswerDocs[] = {
 
 const size_t kAnswerDocCount = sizeof(kAnswerDocs) / sizeof(kAnswerDocs[0]);
 
-void appendAnswerContent(Json &j, const Endpoint &ep, const std::vector<SchemaRef> &refs, int code)
+// One member of a result per key, with its type and, where the prose is carried, what it says.
+void appendResultMember(Json &j, const char *name, const char *type, const char *doc, bool prose)
+{
+	j.key(name);
+	j.beginObject();
+	j.key("type");
+	j.value(type);
+	if (std::strcmp(type, "array") == 0)
+	{
+		j.key("items");
+		j.beginObject();
+		j.key("type");
+		j.value("string");
+		j.endObject();
+	}
+	if (prose)
+	{
+		j.key("description");
+		j.value(doc);
+	}
+	j.endObject();
+}
+
+/* What a 207 carries: a result per value the request sent, named by the request, so no shape
+   a table declares can say it and the route's own shape is the answer of its 200. Each result
+   has the status the value came to and, for one refused, what its refusal on its own says. */
+void appendPerKeyContent(Json &j, bool prose)
+{
+	j.key("content");
+	j.beginObject();
+	j.key("application/json");
+	j.beginObject();
+	j.key("schema");
+	j.beginObject();
+	j.key("type");
+	j.value("object");
+	j.key("properties");
+	j.beginObject();
+	j.key("results");
+	j.beginObject();
+	j.key("type");
+	j.value("object");
+	if (prose)
+	{
+		j.key("description");
+		j.value("one member per value, named by the key it was sent under: each one the request named, and each "
+		        "one the box wrote with them to keep two settings together");
+	}
+	j.key("additionalProperties");
+	j.beginObject();
+	j.key("type");
+	j.value("object");
+	j.key("properties");
+	j.beginObject();
+	appendResultMember(j, "status", "integer",
+	                   "200 for a value the box took, else the status its refusal on its own is answered with",
+	                   prose);
+	appendResultMember(j, "code", "string",
+	                   "for a refused value, the refusal code its refusal on its own carries in `type`", prose);
+	appendResultMember(j, "detail", "string", "for a refused value, what was found wrong", prose);
+	appendResultMember(j, "depends_on", "array",
+	                   "for a value refused because of others, the keys of the settings that took it down with them",
+	                   prose);
+	j.endObject();
+	j.key("required");
+	j.beginArray();
+	j.value("status");
+	j.endArray();
+	j.key("additionalProperties");
+	j.value(false);
+	j.endObject();
+	j.endObject();
+	j.endObject();
+	j.key("required");
+	j.beginArray();
+	j.value("results");
+	j.endArray();
+	j.key("additionalProperties");
+	j.value(false);
+	j.endObject();
+	j.endObject();
+	j.endObject();
+}
+
+void appendAnswerContent(Json &j, const Endpoint &ep, const std::vector<SchemaRef> &refs, int code, bool prose)
 {
 	if (code == StatusAccepted || code == StatusNoContent || code == StatusPartialContent)
 		return;
+	if (code == StatusMultiStatus)
+	{
+		appendPerKeyContent(j, prose);
+		return;
+	}
 
 	if (events::isStreamRoute(ep))
 	{
@@ -1413,7 +1502,7 @@ bool byStatus(const RefusedRef &a, const RefusedRef &b)
 
 void appendResponses(Json &j, const Endpoint &ep, const std::vector<SchemaRef> &refs,
                      const std::vector<ExampleRef> &examples,
-                     const std::vector<RefusedRef> &shared)
+                     const std::vector<RefusedRef> &shared, bool prose)
 {
 	j.key("responses");
 	j.beginObject();
@@ -1428,7 +1517,7 @@ void appendResponses(Json &j, const Endpoint &ep, const std::vector<SchemaRef> &
 		j.beginObject();
 		j.key("description");
 		j.value(kAnswerDocs[i].what);
-		appendAnswerContent(j, ep, refs, kAnswerDocs[i].code);
+		appendAnswerContent(j, ep, refs, kAnswerDocs[i].code, prose);
 		j.endObject();
 	}
 
@@ -1552,7 +1641,7 @@ void appendOperation(Json &j, const Endpoint &ep, const std::vector<SchemaRef> &
 
 	appendParameters(j, ep, prose);
 	appendRequestBody(j, ep, prose);
-	appendResponses(j, ep, refs, examples, shared);
+	appendResponses(j, ep, refs, examples, shared, prose);
 
 	j.endObject();
 }

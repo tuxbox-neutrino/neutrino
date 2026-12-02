@@ -39,6 +39,9 @@ const char *const kBouquets[] = { "list_bouquets", "create_bouquet", "set_bouque
 	"rename_bouquet", "move_bouquet", "hide_bouquet", "lock_bouquet", "reload_channels" };
 const char *const kStatus[] = { "box_info", "storage_space", "signal_quality", "list_tuners", "list_plugins",
 	"settings_schema", "read_settings" };
+// Each only where the owner's allowlists open it, whatever the groups say.
+const char *const kSettings[] = { "write_settings" };
+const char *const kPlugins[] = { "start_plugin" };
 // Never among the defaults: what these tools remove is gone.
 const char *const kRemovals[] = { "remove_timer", "stop_recording", "delete_recording", "timeshift_stop",
 	"delete_bouquet" };
@@ -52,8 +55,8 @@ const ToolGroup kGroups[] = {
 	{ "control",    GroupControl,    AuthLevel::Read,   GROUP_TOOLS(kControl) },
 	{ "bouquets",   GroupBouquets,   AuthLevel::Read,   GROUP_TOOLS(kBouquets) },
 	{ "status",     GroupStatus,     AuthLevel::Read,   GROUP_TOOLS(kStatus) },
-	{ "settings",   GroupSettings,   AuthLevel::System, NULL, 0 },
-	{ "plugins",    GroupPlugins,    AuthLevel::System, NULL, 0 },
+	{ "settings",   GroupSettings,   AuthLevel::System, GROUP_TOOLS(kSettings) },
+	{ "plugins",    GroupPlugins,    AuthLevel::System, GROUP_TOOLS(kPlugins) },
 	{ "removals",   GroupRemovals,   AuthLevel::Write,  GROUP_TOOLS(kRemovals) },
 };
 

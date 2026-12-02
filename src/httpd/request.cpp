@@ -40,7 +40,7 @@ const std::string &nothing()
 
 } // namespace
 
-Request::Request() : granted_(AuthLevel::Public)
+Request::Request() : granted_(AuthLevel::Public), tool_call_(false), settings_limit_(NULL), plugin_limit_(NULL)
 {
 }
 
@@ -156,6 +156,21 @@ const std::string &Request::clientName() const
 	return client_name_;
 }
 
+bool Request::toolCall() const
+{
+	return tool_call_;
+}
+
+const coreapi::settings::WriteLimit *Request::settingsLimit() const
+{
+	return settings_limit_;
+}
+
+const coreapi::plugins::StartLimit *Request::pluginLimit() const
+{
+	return plugin_limit_;
+}
+
 const std::string &Request::addressToken() const
 {
 	return address_token_;
@@ -214,6 +229,13 @@ void Request::setScope(const std::string &s)
 void Request::setClientName(const std::string &n)
 {
 	client_name_ = n;
+}
+
+void Request::setToolCall(const ToolCall &t)
+{
+	tool_call_ = true;
+	settings_limit_ = t.settings_limit;
+	plugin_limit_ = t.plugin_limit;
 }
 
 void Request::setAddressToken(const std::string &t)

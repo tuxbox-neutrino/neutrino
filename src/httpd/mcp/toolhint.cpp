@@ -85,6 +85,34 @@ const Hint kHints[] = {
 	{ coreapi::ErrorCode::NotPermitted,
 	  "This needs a scope the token was not given. Tell the user: the owner makes a token with that scope "
 	  "in the web interface." },
+	{ coreapi::ErrorCode::PluginNotAllowed,
+	  "Tell the user the owner has not opened this plugin to AI clients; the owner opens plugins on the AI "
+	  "access page of the Web-UI. Do not try another way." },
+	{ coreapi::ErrorCode::SettingsSectionNotAllowed,
+	  "Tell the user the owner has not opened this settings section to AI clients; the owner opens sections on "
+	  "the AI access page of the Web-UI. Do not try another way." },
+	{ coreapi::ErrorCode::SettingsSectionDenied,
+	  "No AI client may change this, whatever the owner opens: tell the user it can be changed at the box or "
+	  "in the Web-UI's settings. Do not try another way." },
+	{ coreapi::ErrorCode::SettingLocked,
+	  "The box's parental lock fixes this setting, or the box cannot say whether it does; settings_schema marks "
+	  "such a setting locked. Tell the user it cannot be changed from here. Do not try another way." },
+	{ coreapi::ErrorCode::SettingNotOnThisBox,
+	  "This box does not have what the setting controls, or cannot say whether it has; settings_schema marks such "
+	  "a setting not available. Tell the user it does not apply to this box. Do not try another way." },
+	{ coreapi::ErrorCode::SettingConditionNotMet,
+	  "Read the refusal's detail first: it names the settings that do not allow this one right now. Tell the user "
+	  "and change those first, in the same call where they belong to the same section and are open to AI clients, "
+	  "else the user changes them at the box; then write this one again. If the setting is one half of a pair "
+	  "(settings_schema marks it pair), send both halves together, or a start channel by its id alone. If two "
+	  "values contradict each other, correct them: the same call again is refused again." },
+	{ coreapi::ErrorCode::SettingNotWritten,
+	  "Settings the error names as written were handed to the box: do not send them again. Send only the refused "
+	  "ones again, each changed as its own refusal says; read_settings shows what the box holds now. One refused "
+	  "as setting-not-written itself could not be stored by the box; try it once more later." },
+	{ coreapi::ErrorCode::PluginRunning,
+	  "A plugin the box started has not ended yet, and the box starts no second one; list_plugins says when it is "
+	  "free again. Tell the user, and do not start it again at once." },
 };
 
 bool takes(const Endpoint &ep, const char *name)

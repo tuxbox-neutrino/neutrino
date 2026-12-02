@@ -34,6 +34,10 @@
 #include "coreapi/settings/couple.h"
 #include "coreapi/settings/settings.h"
 
+/* Whether this build carries the access of AI clients (ENABLE_MCP), whose tool calls the
+   route that writes settings refuses one more way. */
+#include <config.h>
+
 #include <cstddef>
 #include <cstdio>
 #include <map>
@@ -966,6 +970,14 @@ Response settingsWrite(const Request &r)
 {
 	const std::string &section = r.asString("section");
 
+	/* A tool of an AI client writes only what the limit it carries admits, and one that
+	   carries none writes nothing: that is the tool layer failing to hand on what it
+	   checked, and no refusal a caller could act on. A request over HTTP is no tool call and
+	   meets none of this. */
+	if (r.toolCall() && r.settingsLimit() == NULL)
+		return problemResponse(StatusInternalServerError, coreapi::ErrorCode::BadTable,
+		                       "this tool call carries nothing to hold its write to, so nothing is written");
+
 	/* The members are named by whatever settings the caller means to write, so the table
 	   cannot declare them and the router does not bind them. What the table does declare is
 	   that the body is an object of them and what one value is. */
@@ -1070,6 +1082,16 @@ Response settingsWrite(const Request &r)
 	   either order. What falls is in refused under its own key; a member the box holds
 	   already is left out, as done. */
 	coreapi::settings::settleBatch(batch, refused);
+
+	/* The limit of a tool call is asked about every key the settling left, those a coupling
+	   brought among them, before the first is written: one it turns away leaves the whole
+	   write unwritten, rather than landing the rest beside a half the limit refused. */
+	if (r.toolCall())
+	{
+		const coreapi::Result<void> within = coreapi::settings::withinLimit(*r.settingsLimit(), section, batch);
+		if (!within.ok())
+			return problemFor(within.error());
+	}
 
 	std::vector<Written> results;
 	results.reserve(members.size() + batch.values.size());
@@ -1297,7 +1319,7 @@ const RouteRefusal kSettingsWriteRefusals[] = {
 	HTTPD_REFUSES(NotFound, UnknownSetting,
 		"this section declares no setting under that key"),
 	HTTPD_REFUSES(Conflict, SettingConditionNotMet,
-		"the setting is one fact with another and is written together with it: startchanneltv_id"),
+		"the setting is one fact with another and is written together with it"),
 	HTTPD_REFUSES(NotFound, NoSuchChannel,
 		"no channel with that id"),
 	HTTPD_REFUSES(InvalidArgument, NotAListedValue,
@@ -1310,6 +1332,14 @@ const RouteRefusal kSettingsWriteRefusals[] = {
 		"the box's parental lock fixes this setting"),
 	HTTPD_REFUSES(Conflict, SettingNotOnThisBox,
 		"this box does not have what the setting controls"),
+#ifdef ENABLE_MCP
+	// Given to a call of a tool alone, which only a build with the access of AI clients runs.
+	HTTPD_REFUSES(InvalidArgument, SettingsSectionDenied,
+		"a setting the write would change, also one a coupling would bring, is not open to AI clients, so "
+		"nothing is written"),
+	HTTPD_REFUSES(Internal, BadTable,
+		"the call carries nothing to hold the write to, so nothing is written"),
+#endif
 };
 
 const Endpoint kSettingsEndpoints[] = {
@@ -1499,7 +1529,7 @@ const Endpoint kSettingsEndpoints[] = {
 	  "\n"
 	  "**Related:** `GET /api/v1/settings/schema`, `GET /api/v1/settings/{section}`, "
 	  "`POST /api/v1/settings/secret/clear`.",
-	  HTTPD_PARAMS(kWriteParams), NULL, &settingsWrite, false,
+	  HTTPD_PARAMS(kWriteParams), &kValueListSchema, &settingsWrite, false,
 	  Answers200 | Answers207, HTTPD_REFUSALS_AND_BODY(kSettingsWriteRefusals,
 		"{\"auto_subs\":\"1\"}") },
 };
@@ -1519,6 +1549,19 @@ const ToolFlag kSettingsTools[] = {
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/settings/{section}", "read_settings",
 		"What every setting of one section is set to now: each item carries the setting's id, as settings_schema "
 		"names it, and its value as text. A credential always reads as empty."),
+	/* Offered only through the owner's allowlists: the tool layer checks each call against
+	   them before the route runs, and the route checks every key it would write once more. */
+	HTTPD_TOOL_AS(Method::Patch, "/api/v1/settings/{section}", "write_settings",
+		"Changes settings of one section, but only a section the owner has opened to AI clients and only the settings "
+		"in it that are open to them: settings is a JSON object of key and new value as text, keys as settings_schema "
+		"names them. A section the owner has not opened is refused with settings-section-not-allowed; a setting no AI "
+		"client may change, also one the box would change along with those sent, refuses the whole call with "
+		"settings-section-denied, and nothing is written. Tell the user what will change before calling this. A "
+		"successful answer lists the section as it reads then and means the values were handed to the box, which saves "
+		"and applies them on its own loop afterwards: the answer cannot confirm that, and a failure to apply one shows "
+		"only in the box's log. A setting settings_schema marks as needing a restart takes effect only after the next "
+		"restart. Where some values were taken and others refused, the call fails with setting-not-written naming "
+		"both; read_settings shows what the box holds."),
 };
 
 } // namespace

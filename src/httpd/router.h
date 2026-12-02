@@ -148,10 +148,14 @@ Response dispatchIn(const RouteTable *const *tables, size_t table_count, Method 
                     const std::string &scope = std::string(),
                     const std::string &local_address = std::string(),
                     const std::string *admitting = NULL,
-                    const std::string &client_name = std::string());
+                    const std::string &client_name = std::string(),
+                    const ToolCall *tool_call = NULL);
 
 // client_name is what Request::clientName() answers: the connection of the AI client a
 // tool call runs for, which only the tool layer passes.
+//
+// tool_call marks the request as a call of a tool (Request::toolCall()), with what it is
+// held to; only the tool layer passes one, and NULL is every request off the wire.
 //
 // One table, which is what most of what drives this needs.
 Response dispatchIn(const RouteTable &t, Method m, const std::string &path,
@@ -163,7 +167,16 @@ Response dispatchIn(const RouteTable &t, Method m, const std::string &path,
                     const std::string &scope = std::string(),
                     const std::string &local_address = std::string(),
                     const std::string *admitting = NULL,
-                    const std::string &client_name = std::string());
+                    const std::string &client_name = std::string(),
+                    const ToolCall *tool_call = NULL);
+
+/* The values a request to path binds for the path parameters of ep, each read the way the
+   dispatch reads it: the path split at its separators first and every segment decoded
+   after. False, and nothing bound, where the dispatch would not route that path to ep. For
+   a caller that builds a request for one route and has to judge a value as the route will
+   be handed it. */
+bool boundPathValues(const Endpoint &ep, const std::string &path,
+                     std::vector<std::pair<std::string, std::string> > &out);
 
 // The same against every table the server ships.
 Response dispatch(Method m, const std::string &path,

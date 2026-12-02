@@ -1141,6 +1141,22 @@ void settleBatch(BatchOverlay &batch, Refusals &refused, bool keepUnchanged)
 	}
 }
 
+Result<void> withinLimit(const WriteLimit &limit, const std::string &section, const BatchOverlay &batch)
+{
+	for (size_t i = 0; i < batch.values.size(); ++i)
+	{
+		const std::string &key = batch.values[i].first;
+		std::string why;
+		if (limit.admits(section, key, why))
+			continue;
+		// A limit that says nothing still has the key named.
+		if (why.empty())
+			why = key + " may not be written by this writer";
+		return fail(Status::InvalidArgument, ErrorCode::SettingsSectionDenied, why);
+	}
+	return ok();
+}
+
 void writeBatch(const std::vector<std::pair<std::string, std::string> > &members, Refusals &failed)
 {
 	/* The three passes of one write, so every caller that writes more than one setting gets

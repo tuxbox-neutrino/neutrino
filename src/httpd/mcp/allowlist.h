@@ -126,10 +126,29 @@ struct RowRule
 
 const RowRule *rowRules(size_t &count);
 
-/* Whether an AI client holding s may write key as part of a write into section: the
-   section is admitted (sectionAdmission), the key is not one no client may ever write
-   whatever it is called, a row of that key is declared in that very section, and its
-   class is writable. why, when given, is set to the reason for a key that may not. */
+enum class KeyAdmission
+{
+	Admitted,
+	// sectionAdmission() does not admit the section.
+	SectionNotAdmitted,
+	// A key no client may ever write whatever it is called.
+	DeniedByName,
+	// The section declares no row of that key, whether another section does or none.
+	NotInSection,
+	// A row of the section whose class is not writable.
+	RowDenied
+};
+
+/* Whether an AI client holding s may write key as part of a write into section, in the
+   order the members are declared in: the section is admitted (sectionAdmission), the key
+   is not one no client may ever write whatever it is called, a row of that key is declared
+   in that very section, and its class is writable. why, when given, is set to a sentence
+   for anything but Admitted, which names the key only where it is a row the settings
+   declare: a key nothing declares is text the caller chose, and is described instead. */
+KeyAdmission keyAdmission(const AllowlistSnapshot &s, const std::string &section, const std::string &key,
+                          std::string *why = NULL);
+
+// Whether keyAdmission() admits the key.
 bool keyAdmitted(const AllowlistSnapshot &s, const std::string &section, const std::string &key,
                  std::string *why = NULL);
 

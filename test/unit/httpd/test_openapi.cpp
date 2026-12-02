@@ -1181,6 +1181,39 @@ TEST_CASE("the shape a route declares is filed under a key the route points at",
 	recordCount("shapes the document files against a route", filed);
 }
 
+/* A 207 carries a result per value sent, named by the request, and not the shape the route
+   answers with when every value landed: the settings write answers the section with a 200,
+   and the 207 names each key with its status, its code and the settings it depended on. */
+TEST_CASE("a 207 states a result per key and not the shape of the 200", "[openapi]")
+{
+	ShippedRoutes shipped;
+
+	const ::Json::Value doc = parsed(openapi::document());
+	const ::Json::Value responses = doc["paths"]["/api/v1/settings/{section}"]["patch"]["responses"];
+	REQUIRE(responses["200"]["content"]["application/json"]["schema"]["$ref"].asString() ==
+	        "#/components/schemas/setting-value-list");
+
+	const ::Json::Value shape = responses["207"]["content"]["application/json"]["schema"];
+	REQUIRE(shape.isObject());
+	REQUIRE_FALSE(shape.isMember("$ref"));
+	REQUIRE(shape["type"].asString() == "object");
+	REQUIRE(listedIn(shape["required"], "results"));
+	REQUIRE(shape["additionalProperties"].asBool() == false);
+
+	const ::Json::Value results = shape["properties"]["results"];
+	REQUIRE(results["type"].asString() == "object");
+	const ::Json::Value one = results["additionalProperties"];
+	REQUIRE(one["type"].asString() == "object");
+	REQUIRE(listedIn(one["required"], "status"));
+	REQUIRE(one["additionalProperties"].asBool() == false);
+	REQUIRE(one["properties"]["status"]["type"].asString() == "integer");
+	REQUIRE(one["properties"]["code"]["type"].asString() == "string");
+	REQUIRE(one["properties"]["detail"]["type"].asString() == "string");
+	REQUIRE(one["properties"]["depends_on"]["type"].asString() == "array");
+	REQUIRE(one["properties"]["depends_on"]["items"]["type"].asString() == "string");
+	REQUIRE(one["properties"]["status"].isMember("description") == openapi::descriptionsCompiledIn());
+}
+
 TEST_CASE("a shape named by a member is carried too, and a list of plain values says what they are", "[openapi]")
 {
 	ShippedRoutes shipped;

@@ -13,10 +13,13 @@
 #include "httpd/endpoints.h"
 #include "httpd/router.h"
 #include "httpd/schema.h"
+#include "httpd/mcp/routetools.h"
 #include "httpd/mcp/toolguard.h"
 
 #include <cstring>
 #include <string>
+#include <utility>
+#include <vector>
 
 using namespace httpd;
 
@@ -534,16 +537,55 @@ TEST_CASE("every write under the timers and everything under the ai area is neve
 	REQUIRE(writes >= 3);
 }
 
-TEST_CASE("nothing is gated yet, so a settings write at the system level is refused", "[mcp-guard][gated]")
+TEST_CASE("a gated route passes the system rule and no other system write does", "[mcp-guard][gated]")
 {
-	size_t n = 1;
-	REQUIRE(mcp::gatedRoutes(&n) == NULL);
-	REQUIRE(n == 0);
-	REQUIRE_FALSE(mcp::gated(Patch, "/api/v1/settings/{section}"));
-	REQUIRE_FALSE(mcp::gated(Post, "/api/v1/plugins/{name}/start"));
-	REFUSED_WITH(kGatedTable, "system level");
+	std::string gated_why;
+	const bool gated_passed = sane(kGatedTable, gated_why);
+	INFO(gated_why);
+	REQUIRE(gated_passed);
+	REFUSED_WITH(kWipe, "system level");
+}
+
+TEST_CASE("plugin start and settings write are gated and nothing else is", "[mcp-guard][gated]")
+{
+	size_t n = 0;
+	const mcp::NeverExposed *g = mcp::gatedRoutes(&n);
+	REQUIRE(n == 2);
+	REQUIRE(g[0].method == Patch);
+	REQUIRE(std::string(g[0].path) == "/api/v1/settings/{section}");
+	REQUIRE(g[1].method == Post);
+	REQUIRE(std::string(g[1].path) == "/api/v1/plugins/{name}/start");
+	REQUIRE(mcp::gated(Patch, "/api/v1/settings/{section}"));
+	REQUIRE(mcp::gated(Post, "/api/v1/plugins/{name}/start"));
+	REQUIRE_FALSE(mcp::gated(Get, "/api/v1/settings/{section}"));
+	REQUIRE_FALSE(mcp::gated(Post, "/api/v1/settings/secret/clear"));
+	REQUIRE_FALSE(mcp::gated(Post, "/api/v1/osd/remote/key"));
 	REQUIRE_FALSE(mcp::neverExposed(Patch, "/api/v1/settings/{section}"));
+	REQUIRE_FALSE(mcp::neverExposed(Post, "/api/v1/plugins/{name}/start"));
 	REQUIRE(mcp::neverExposed(Post, "/api/v1/osd/remote/key"));
+}
+
+/* A gated route is offered at the system level only because a rule of the allowlists stands
+   before it, and a rule for a route nobody gates checks a tool nothing offers that way. */
+TEST_CASE("every gated route has a rule of the allowlists, and every rule a gated route", "[mcp-guard][gated]")
+{
+	size_t n = 0;
+	const mcp::NeverExposed *g = mcp::gatedRoutes(&n);
+	const std::vector<std::pair<Method, std::string> > rules = mcp::gateRuleRoutes();
+	REQUIRE(rules.size() == n);
+	for (size_t i = 0; i < n; ++i)
+	{
+		INFO(methodName(g[i].method) << " " << g[i].path);
+		size_t ruled = 0;
+		for (size_t k = 0; k < rules.size(); ++k)
+			ruled += (rules[k].first == g[i].method && rules[k].second == g[i].path) ? 1 : 0;
+		REQUIRE(ruled == 1);
+	}
+	for (size_t k = 0; k < rules.size(); ++k)
+	{
+		INFO(methodName(rules[k].first) << " " << rules[k].second);
+		REQUIRE(mcp::gated(rules[k].first, rules[k].second.c_str()));
+	}
 }
 
 TEST_CASE("the arguments no tool takes are pinned and are arguments of routes the server ships", "[mcp-guard]")

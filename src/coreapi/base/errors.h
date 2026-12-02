@@ -517,6 +517,12 @@ enum class ErrorCode
 	UnknownGroup,
 	// The tool exists and its group is off for this connection.
 	GroupNotEnabled,
+	/* What an AI client may start or change is what the owner opened to it: a plugin the
+	   owner has not opened, a settings section the owner has not opened, and a section or a
+	   setting no AI client is ever let into, whatever the owner opens. */
+	PluginNotAllowed,
+	SettingsSectionNotAllowed,
+	SettingsSectionDenied,
 	/* A public address, or proxies in front of the box, for the access of AI
 	   clients: neither is taken, those clients reaching the box from the home
 	   network only. A code for each, so a page can say it beside the field it
@@ -744,6 +750,9 @@ inline const char *codeString(ErrorCode c)
 		case ErrorCode::ExtensionRefused: return "extension-refused";
 		case ErrorCode::UnknownGroup: return "unknown-group";
 		case ErrorCode::GroupNotEnabled: return "group-not-enabled";
+		case ErrorCode::PluginNotAllowed: return "plugin-not-allowed";
+		case ErrorCode::SettingsSectionNotAllowed: return "settings-section-not-allowed";
+		case ErrorCode::SettingsSectionDenied: return "settings-section-denied";
 		case ErrorCode::AiPublicUrlRefused: return "ai-public-url-refused";
 		case ErrorCode::AiTrustedProxiesRefused: return "ai-trusted-proxies-refused";
 		case ErrorCode::CommandNotStarted: return "command-not-started";

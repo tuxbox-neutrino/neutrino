@@ -948,34 +948,41 @@ const RowRule *rowRules(size_t &count)
 	return kRules;
 }
 
-bool keyAdmitted(const AllowlistSnapshot &s, const std::string &section, const std::string &key, std::string *why)
+KeyAdmission keyAdmission(const AllowlistSnapshot &s, const std::string &section, const std::string &key,
+                          std::string *why)
 {
 	if (sectionAdmission(s, section, why) != SectionAdmission::Admitted)
-		return false;
+		return KeyAdmission::SectionNotAdmitted;
+	/* Named in the spelling the settings give it, and only where they declare it: anything
+	   else is the caller's text, which may carry a line break into whatever quotes the
+	   reason. */
+	const coreapi::Result<coreapi::Descriptor> d = coreapi::settings::describe(key);
+	const std::string named = (d.ok() && d.value().key != NULL) ? std::string(d.value().key)
+	                                                           : std::string("that setting");
 	const char *by_name = deniedByName(key);
 	if (by_name != NULL)
 	{
-		say(why, std::string("that setting ") + by_name + ", and no AI client ever writes it");
-		return false;
+		say(why, named + " " + by_name + ", and no AI client ever writes it");
+		return KeyAdmission::DeniedByName;
 	}
-	const coreapi::Result<coreapi::Descriptor> d = coreapi::settings::describe(key);
-	if (!d.ok())
+	// One answer for a key nothing declares and one declared elsewhere, as the route gives.
+	if (!d.ok() || d.value().section == NULL || section != d.value().section)
 	{
-		say(why, "the settings declare no setting of that key");
-		return false;
-	}
-	if (d.value().section == NULL || section != d.value().section)
-	{
-		say(why, key + " is not a setting of " + section);
-		return false;
+		say(why, "this section declares no setting under that key");
+		return KeyAdmission::NotInSection;
 	}
 	const RowClass c = classifyRow(d.value());
 	if (!c.writable)
 	{
-		say(why, key + ", which " + c.why + ", is not open to AI clients");
-		return false;
+		say(why, named + ", which " + c.why + ", is not open to AI clients");
+		return KeyAdmission::RowDenied;
 	}
-	return true;
+	return KeyAdmission::Admitted;
+}
+
+bool keyAdmitted(const AllowlistSnapshot &s, const std::string &section, const std::string &key, std::string *why)
+{
+	return keyAdmission(s, section, key, why) == KeyAdmission::Admitted;
 }
 
 const char *pluginIdFault(const std::string &id)

@@ -185,6 +185,23 @@ bool holdsStored(const std::string &key, const std::string &value);
    program's settings itself and needs its key applied. */
 void settleBatch(BatchOverlay &batch, Refusals &refused, bool keepUnchanged = false);
 
+/* What a writer that may change only part of the settings may write: whether key may be
+   written as part of a write into section, and where it may not, a sentence that names the
+   key and says why. The rules here know nothing of such a writer; whoever knows its part
+   implements this and hands it to the write. */
+class WriteLimit
+{
+public:
+	virtual ~WriteLimit() {}
+	virtual bool admits(const std::string &section, const std::string &key, std::string &why) const = 0;
+};
+
+/* Every key a settled write would change, held to limit: called after settleBatch() and
+   before the first set(), so what the couplings brought is among them. The first key the
+   limit turns away refuses the whole write with settings-section-denied and the limit's
+   sentence, and then nothing of batch may be written. */
+Result<void> withinLimit(const WriteLimit &limit, const std::string &section, const BatchOverlay &batch);
+
 /* All three passes of a write of several settings: check() on each, settleBatch(), then set()
    on what is left. The one entry for a caller that writes more than one setting, so none can
    skip a coupling. Each key may be named once. Every setting that did not land, whichever pass

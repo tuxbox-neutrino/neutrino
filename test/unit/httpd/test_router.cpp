@@ -22,6 +22,9 @@
 #include "support/catch.hpp"
 #include "httpd/router.h"
 #include "httpd/endpoint.h"
+#include "httpd/endpoints.h"
+
+#include "coreapi/settings/settings.h"
 
 #include <cstddef>
 
@@ -1841,4 +1844,101 @@ TEST_CASE("a route that reads a query token keeps the one value and refuses a se
 	REQUIRE(two.body.find("duplicate-parameter") != std::string::npos);
 	REQUIRE(two.body.find("evil") == std::string::npos);
 	REQUIRE(handler_calls == before + 1);
+}
+
+namespace
+{
+
+struct MarkSeen
+{
+	bool tool_call;
+	const coreapi::settings::WriteLimit *limit;
+	int calls;
+};
+
+MarkSeen mark_seen = { false, NULL, 0 };
+
+Response marked(const Request &r)
+{
+	mark_seen.tool_call = r.toolCall();
+	mark_seen.limit = r.settingsLimit();
+	mark_seen.calls++;
+	return noContent();
+}
+
+const Endpoint marked_endpoints[] = {
+	{ Method::Post, "/api/v1/marked", AuthLevel::Write, "marked", NULL, NULL, 0, NULL, &marked, false,
+	  Answers204, HTTPD_NO_REFUSALS },
+};
+
+const RouteTable marked_table = { HTTPD_TABLE_N("marked", marked_endpoints, 1) };
+
+} // namespace
+
+/* What a call of a tool carries into its route comes from whoever hands the router the
+   request, never from the request: a request that arrives with every header and member a
+   caller can think of is still no tool call, and one the tool layer marks is one whatever it
+   says. */
+TEST_CASE("a request is a tool call only where the caller of the router says so", "[router]")
+{
+	mark_seen.calls = 0;
+	Response plain = dispatchIn(marked_table, Method::Post, "/api/v1/marked", "",
+	                            "{\"tool_call\":true,\"toolCall\":true,\"settings_limit\":\"none\"}", "127.0.0.1",
+	                            AuthLevel::Write, std::string(), std::string(), std::string(), std::string(),
+	                            std::string(), NULL, "a connection");
+	REQUIRE(mark_seen.calls == 1);
+	REQUIRE(plain.code == 204);
+	REQUIRE_FALSE(mark_seen.tool_call);
+	REQUIRE(mark_seen.limit == NULL);
+
+	// marked, with no limit and with one
+	const ToolCall bare;
+	dispatchIn(marked_table, Method::Post, "/api/v1/marked", "", "{}", "", AuthLevel::Write, std::string(),
+	           std::string(), std::string(), std::string(), std::string(), NULL, std::string(), &bare);
+	REQUIRE(mark_seen.calls == 2);
+	REQUIRE(mark_seen.tool_call);
+	REQUIRE(mark_seen.limit == NULL);
+
+	struct Nothing : public coreapi::settings::WriteLimit
+	{
+		bool admits(const std::string &, const std::string &, std::string &) const { return false; }
+	};
+	const Nothing nothing;
+	ToolCall limited;
+	limited.settings_limit = &nothing;
+	dispatchIn(marked_table, Method::Post, "/api/v1/marked", "", "{}", "", AuthLevel::Write, std::string(),
+	           std::string(), std::string(), std::string(), std::string(), NULL, std::string(), &limited);
+	REQUIRE(mark_seen.calls == 3);
+	REQUIRE(mark_seen.tool_call);
+	REQUIRE(mark_seen.limit == &nothing);
+
+	// the request the router builds for the next caller starts unmarked again
+	dispatchIn(marked_table, Method::Post, "/api/v1/marked", "", "{}", "", AuthLevel::Write);
+	REQUIRE(mark_seen.calls == 4);
+	REQUIRE_FALSE(mark_seen.tool_call);
+	REQUIRE(mark_seen.limit == NULL);
+}
+
+TEST_CASE("the values a path binds are read the way the dispatch reads them", "[router]")
+{
+	std::vector<std::pair<std::string, std::string> > bound;
+	REQUIRE(boundPathValues(probe_endpoints[0], "/api/v1/probe/2b66", bound));
+	REQUIRE(bound.size() == 1);
+	REQUIRE(bound[0].first == "id");
+	REQUIRE(bound[0].second == "2b66");
+
+	// decoded after the split, once: an encoded separator is part of the value
+	REQUIRE(boundPathValues(probe_endpoints[0], "/api/v1/probe/a%2F..%2Fb", bound));
+	REQUIRE(bound.size() == 1);
+	REQUIRE(bound[0].second == "a/../b");
+	REQUIRE(boundPathValues(probe_endpoints[0], "/api/v1/probe/o%2573d", bound));
+	REQUIRE(bound[0].second == "o%73d");
+
+	// what the dispatch would not route there binds nothing
+	REQUIRE_FALSE(boundPathValues(probe_endpoints[0], "/api/v1/probe/a/b", bound));
+	REQUIRE(bound.empty());
+	REQUIRE_FALSE(boundPathValues(probe_endpoints[0], "/api/v1/probe/%zz", bound));
+	REQUIRE_FALSE(boundPathValues(probe_endpoints[0], "/api/v1/probe/", bound));
+	REQUIRE_FALSE(boundPathValues(probe_endpoints[0], "/api/v1/other/2b66", bound));
+	REQUIRE_FALSE(boundPathValues(probe_endpoints[0], "api/v1/probe/2b66", bound));
 }

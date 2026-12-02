@@ -36,6 +36,18 @@
 #include <stdint.h>
 #include <time.h>
 
+namespace coreapi
+{
+namespace settings
+{
+class WriteLimit;
+}
+namespace plugins
+{
+class StartLimit;
+}
+}
+
 namespace httpd
 {
 
@@ -297,6 +309,20 @@ struct Value
 	Value() : type(ParamType::String), number(0), unumber(0), flag(false) {}
 };
 
+/* What the tool layer, which runs a route inside this process for a tool of an AI client,
+   hands the router beside the request it builds: that the request is such a call, and what
+   a write of settings or a start of a plugin it makes is held to. The router marks the
+   request from this alone, and nothing a caller sends makes a request one. */
+struct ToolCall
+{
+	// What every key a write of settings would change is held to; NULL for nothing.
+	const coreapi::settings::WriteLimit *settings_limit;
+	// What the plugin a start names is held to; NULL for nothing.
+	const coreapi::plugins::StartLimit *plugin_limit;
+
+	ToolCall() : settings_limit(NULL), plugin_limit(NULL) {}
+};
+
 /* What a handler is given. Built by the router out of a request already checked against
    the declaration above, so a value that reaches here has been decoded, parsed and
    found inside its declared bounds.
@@ -396,6 +422,17 @@ class Request
 		   sends. */
 		const std::string &clientName() const;
 
+		/* Whether this request is a call of an AI client's tool, which the tool layer runs
+		   inside this process, and what a write of settings or a start of a plugin it makes
+		   is held to, NULL where the call carries nothing (ToolCall). Set by the router from
+		   what the tool layer handed it beside the request, never from the request, so one
+		   that came over HTTP is never a tool call; clientName() says nothing about it. The
+		   routes that write settings and start a plugin do nothing for a tool call that
+		   carries no limit of its kind. */
+		bool toolCall() const;
+		const coreapi::settings::WriteLimit *settingsLimit() const;
+		const coreapi::plugins::StartLimit *pluginLimit() const;
+
 		/* Filled in by the router before the handler is entered and by nothing
 		   else. Public rather than reached through a friend because the work is
 		   spread over several helpers, and a value bound here has already been
@@ -414,6 +451,7 @@ class Request
 		void setHost(const std::string &h);
 		void setLocalAddress(const std::string &a);
 		void setClientName(const std::string &n);
+		void setToolCall(const ToolCall &t);
 
 	private:
 		struct Bound
@@ -439,6 +477,9 @@ class Request
 		std::string        address_token_;
 		std::string        client_name_;
 		AuthLevel          granted_;
+		bool               tool_call_;
+		const coreapi::settings::WriteLimit *settings_limit_;
+		const coreapi::plugins::StartLimit  *plugin_limit_;
 };
 
 /* What a handler answers with, and what the router answers with when no handler is

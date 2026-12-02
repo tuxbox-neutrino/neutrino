@@ -30,7 +30,7 @@ chooser call sites read	200
 chooser call sites read whole	190
 conditions checked	43
 defaults compared against the program	237
-error codes the header declares	191
+error codes the header declares	194
 fields the bound scan read	45
 fields the chooser scan read	196
 fields with a stated label	91
@@ -65,6 +65,6 @@ rows this build links	362
 rows whose set of values the box decides	3
 rows whose value is not in the settings file	5
 rule refusals the document states	20
-shapes the document files against a route	74
+shapes the document files against a route	75
 success codes the document states	155
 text rules compared against a screen	44

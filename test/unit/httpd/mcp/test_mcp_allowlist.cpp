@@ -9,19 +9,35 @@
  * its own and loads it the way the program does on its way up, then changes the lists
  * through the functions the management routes call. What is in effect is read back as
  * a snapshot, and what the file says by loading it again.
+ *
+ * The cases at the end call write_settings and start_plugin as the box offers them,
+ * through its own tools and over /mcp, and drive the route that writes settings with a
+ * tool call's mark and a limit of their own.
  */
 
 #include "support/catch.hpp"
+#include "support/fakes.h"
 
 #include <config.h>
 
+#include "httpd/endpoint.h"
+#include "httpd/endpoints.h"
+#include "httpd/router.h"
+#include "httpd/schema.h"
 #include "httpd/webconfig.h"
 #include "httpd/mcp/allowlist.h"
+#include "httpd/mcp/contract.h"
+#include "httpd/mcp/routetools.h"
+#include "httpd/mcp/toolgroups.h"
 #include "httpd/mcp/tokens.h"
+
+#include "mcpfakes.h"
+#include "toolcaller.h"
 
 #include "coreapi/base/accessfiles.h"
 #include "coreapi/base/schema.h"
 #include "coreapi/base/settingswrites.h"
+#include "coreapi/plugins.h"
 #include "coreapi/settings/settings.h"
 #include "coreapi/settings/settingstable.h"
 
@@ -1364,4 +1380,767 @@ TEST_CASE("a row the table calls writable is denied all the same where a rule sa
 		CHECK_FALSE(httpd::mcp::classifyRow(*shipped).writable);
 	}
 	CHECK(httpd::mcp::sectionNeverAllowable("osd") == NULL);
+}
+
+namespace
+{
+
+const httpd::mcp::ToolDef *namedTool(const std::vector<httpd::mcp::ToolDef> &all, const char *name)
+{
+	for (size_t i = 0; i < all.size(); ++i)
+	{
+		if (all[i].name == name)
+			return &all[i];
+	}
+	return NULL;
+}
+
+// One call of a box tool at the system level, as a connection allowed every group makes it.
+coreapi::Result<std::string> called(const char *tool, const std::string &args)
+{
+	httpd::setRoutesForTest(NULL);
+	return httpd::mcp::boxTools().call(callerAt(httpd::AuthLevel::System), tool, args);
+}
+
+coreapi::ErrorCode refusedWith(const coreapi::Result<std::string> &r)
+{
+	INFO((r.ok() ? r.value() : std::string(coreapi::codeString(r.error().code)) + ": " + r.error().message));
+	REQUIRE_FALSE(r.ok());
+	return r.error().code;
+}
+
+std::string writeArgs(const std::string &section, const std::string &settings)
+{
+	return "{\"section\":\"" + section + "\",\"settings\":" + settings + "}";
+}
+
+/* The route that writes settings, driven as the tool layer drives it: one request with the
+   tool call's mark the case passes, NULL for a request that came over HTTP. */
+httpd::Response settingsPatch(const std::string &section, const std::string &body, const httpd::ToolCall *call)
+{
+	httpd::setRoutesForTest(NULL);
+	size_t count = 0;
+	const httpd::RouteTable *const *tables = httpd::allRoutes(&count);
+	return httpd::dispatchIn(tables, count, httpd::Patch, "/api/v1/settings/" + section, std::string(), body,
+	                         std::string(), httpd::AuthLevel::System, std::string(), std::string(), std::string(),
+	                         std::string(), std::string(), NULL, std::string(), call);
+}
+
+/* A limit that admits every key but one, which stands for a row the owner's lists keep
+   closed, and notes every key it was asked about. */
+struct AllBut : public coreapi::settings::WriteLimit
+{
+	std::string closed;
+	mutable std::vector<std::string> asked;
+
+	explicit AllBut(const std::string &key) : closed(key) {}
+
+	bool admits(const std::string &section, const std::string &key, std::string &why) const
+	{
+		asked.push_back(section + "/" + key);
+		if (key != closed)
+			return true;
+		why = key + " stays closed to this writer";
+		return false;
+	}
+};
+
+/* A limit on starts that admits one plugin, which stands for the owner's lists naming it,
+   and notes every name it was asked about. */
+struct OnlyPlugin : public coreapi::plugins::StartLimit
+{
+	std::string open;
+	mutable std::vector<std::string> asked;
+
+	explicit OnlyPlugin(const std::string &name) : open(name) {}
+
+	bool admits(const std::string &name, std::string &why) const
+	{
+		asked.push_back(name);
+		if (name == open)
+			return true;
+		why = "only " + open + " starts for this starter";
+		return false;
+	}
+};
+
+/* The route that starts a plugin, driven as the tool layer drives it: one request with the
+   tool call's mark the case passes, NULL for a request that came over HTTP. */
+httpd::Response pluginStart(const std::string &name, const httpd::ToolCall *call)
+{
+	httpd::setRoutesForTest(NULL);
+	size_t count = 0;
+	const httpd::RouteTable *const *tables = httpd::allRoutes(&count);
+	return httpd::dispatchIn(tables, count, httpd::Post, "/api/v1/plugins/" + name + "/start", std::string(),
+	                         std::string(), std::string(), httpd::AuthLevel::System, std::string(), std::string(),
+	                         std::string(), std::string(), std::string(), NULL, std::string(), call);
+}
+
+bool askedAbout(const AllBut &limit, const std::string &what)
+{
+	for (size_t i = 0; i < limit.asked.size(); ++i)
+	{
+		if (limit.asked[i] == what)
+			return true;
+	}
+	return false;
+}
+
+/* A store that takes the osd section back out of the lists the first time the window width
+   is read, which is once the call has taken its snapshot of the lists and before anything
+   is written. */
+struct RevokingStore : public FakeSettingsSource
+{
+	mutable bool revoked;
+	mutable ChangeOutcome outcome;
+
+	RevokingStore() : revoked(false), outcome(ChangeOutcome::NotListed) {}
+
+	coreapi::Status readInt(const char *key, long &out) const
+	{
+		if (!revoked && std::strcmp(key, "window_width") == 0)
+		{
+			revoked = true;
+			outcome = httpd::mcp::removeFromAllowlist(AllowlistKind::Sections, "osd").outcome;
+		}
+		return FakeSettingsSource::readInt(key, out);
+	}
+};
+
+const coreapi::ChannelId kStartTv = 0x1e2404020001a001ULL;
+
+} // namespace
+
+TEST_CASE("write_settings and start_plugin are listed with nothing opened, at the system level",
+          "[mcp][allowlist][gate]")
+{
+	AccessBox box;
+	httpd::setRoutesForTest(NULL);
+	REQUIRE(httpd::mcp::boxToolsRefusal().empty());
+	const std::vector<httpd::mcp::ToolDef> all = httpd::mcp::boxTools().list();
+	const httpd::mcp::ToolDef *write = namedTool(all, "write_settings");
+	const httpd::mcp::ToolDef *start = namedTool(all, "start_plugin");
+	REQUIRE(write != NULL);
+	REQUIRE(start != NULL);
+	CHECK(write->level == httpd::AuthLevel::System);
+	CHECK(start->level == httpd::AuthLevel::System);
+	CHECK(write->group == httpd::mcp::GroupSettings);
+	CHECK(start->group == httpd::mcp::GroupPlugins);
+	CHECK(write->destructive);
+	CHECK(start->destructive);
+	CHECK(write->description.find("Tell the user what will change before calling this.") != std::string::npos);
+	CHECK(start->description.find("Ask the user before starting one.") != std::string::npos);
+
+	// over /mcp, to a connection that may use both groups at the system level
+	{
+		mcpfake::BoxWired wired(httpd::AuthLevel::System, httpd::mcp::kAllGroups);
+		const httpd::mcp::JsonValue list = mcpfake::listedTools();
+		CHECK(mcpfake::listedTool(list, "write_settings").isObject());
+		CHECK(mcpfake::listedTool(list, "start_plugin").isObject());
+	}
+	// and not to a connection below that level
+	{
+		mcpfake::BoxWired wired(httpd::AuthLevel::Write, httpd::mcp::kAllGroups);
+		const httpd::mcp::JsonValue list = mcpfake::listedTools();
+		CHECK(mcpfake::listedTool(list, "write_settings").isNull());
+		CHECK(mcpfake::listedTool(list, "start_plugin").isNull());
+	}
+}
+
+TEST_CASE("with nothing opened, both tools are refused over /mcp with the allowlist codes and a hint",
+          "[mcp][allowlist][gate]")
+{
+	AccessBox box;
+	InstalledDependencies deps;
+	deps.plugins.add("Alpha", "Alpha the plugin");
+	FakeSettingsSource store;
+	InstalledSettingsSource in_store(&store);
+	mcpfake::BoxWired wired(httpd::AuthLevel::System, httpd::mcp::kAllGroups);
+
+	const httpd::mcp::JsonValue write =
+		mcpfake::calledTool("write_settings", writeArgs("osd", "{\"menu_pos\":\"1\"}"));
+	REQUIRE(write["result"]["isError"].asBool());
+	const std::string write_said = write["result"]["content"][0]["text"].asString();
+	INFO(write_said);
+	CHECK(write_said.find("Error settings-section-not-allowed: ") == 0);
+	CHECK(write_said.find("osd") != std::string::npos);
+	CHECK(write_said.find("\nHint: ") != std::string::npos);
+
+	const httpd::mcp::JsonValue start = mcpfake::calledTool("start_plugin", "{\"name\":\"Alpha\"}");
+	REQUIRE(start["result"]["isError"].asBool());
+	const std::string start_said = start["result"]["content"][0]["text"].asString();
+	INFO(start_said);
+	CHECK(start_said.find("Error plugin-not-allowed: ") == 0);
+	CHECK(start_said.find("Alpha") != std::string::npos);
+	CHECK(start_said.find("\nHint: ") != std::string::npos);
+
+	CHECK(deps.events.sent.empty());
+	CHECK(store.ints.count("menu_pos") == 0);
+	CHECK(store.persisted == 0);
+}
+
+TEST_CASE("a section no AI client is let into is refused as denied, and one not opened as not allowed",
+          "[mcp][allowlist][gate]")
+{
+	AccessBox box;
+	REQUIRE(replaced(Names(), names("osd")).outcome == ChangeOutcome::Done);
+	InstalledDependencies deps;
+	FakeSettingsSource store;
+	InstalledSettingsSource in_store(&store);
+
+	const char *const never[] = { "network", "parental", "update", "misc", "weather" };
+	for (size_t i = 0; i < sizeof(never) / sizeof(never[0]); ++i)
+	{
+		INFO(never[i]);
+		const coreapi::Result<std::string> r =
+			called("write_settings", writeArgs(never[i], "{\"anything\":\"1\"}"));
+		CHECK(refusedWith(r) == coreapi::ErrorCode::SettingsSectionDenied);
+		CHECK(r.error().message.find(never[i]) != std::string::npos);
+	}
+	const coreapi::Result<std::string> audio = called("write_settings", writeArgs("audio", "{\"start_volume\":\"30\"}"));
+	CHECK(refusedWith(audio) == coreapi::ErrorCode::SettingsSectionNotAllowed);
+	CHECK(audio.error().message.find("audio") != std::string::npos);
+
+	// a section the settings do not declare is answered as the route answers it
+	CHECK(refusedWith(called("write_settings", writeArgs("nonsense", "{\"menu_pos\":\"1\"}"))) ==
+	      coreapi::ErrorCode::NoSuchName);
+
+	/* The section is judged as the route is handed it: an escape stays the text it was sent
+	   as, so it names no section, and a separator in it cannot reach another route. */
+	CHECK(refusedWith(called("write_settings", writeArgs("o%73d", "{\"menu_pos\":\"1\"}"))) ==
+	      coreapi::ErrorCode::NoSuchName);
+	CHECK(refusedWith(called("write_settings", writeArgs("osd/../network", "{\"menu_pos\":\"1\"}"))) ==
+	      coreapi::ErrorCode::NoSuchName);
+
+	CHECK(store.persisted == 0);
+	CHECK(store.ints.empty());
+}
+
+TEST_CASE("a setting no AI client writes is refused by the gate with its reason, and nothing is written",
+          "[mcp][allowlist][gate]")
+{
+	AccessBox box;
+	REQUIRE(replaced(Names(), names("osd")).outcome == ChangeOutcome::Done);
+	InstalledDependencies deps;
+	FakeSettingsSource store;
+	InstalledSettingsSource in_store(&store);
+
+	/* The rule on the name answers before the route would look the key up. A key nothing
+	   declares is the caller's text and is described, not quoted. */
+	const coreapi::Result<std::string> camd =
+		called("write_settings", writeArgs("osd", "{\"menu_pos\":\"1\",\"flag_camd_x\":\"1\"}"));
+	CHECK(refusedWith(camd) == coreapi::ErrorCode::SettingsSectionDenied);
+	CHECK(camd.error().message.find("at boot") != std::string::npos);
+	CHECK(camd.error().message.find("flag_camd_x") == std::string::npos);
+	const coreapi::Result<std::string> pin =
+		called("write_settings", writeArgs("osd", "{\"ci_save_pincode_1\":\"1\"}"));
+	CHECK(refusedWith(pin) == coreapi::ErrorCode::SettingsSectionDenied);
+	CHECK(pin.error().message.find("PIN") != std::string::npos);
+
+	// a row the section declares and keeps closed is refused naming it
+	const char *const closed[] = {
+		"screenshot_dir", // a folder
+		"theme_name",     // a file chosen out of a list
+		"osd_resolution", // classified as denied
+	};
+	for (size_t i = 0; i < sizeof(closed) / sizeof(closed[0]); ++i)
+	{
+		INFO(closed[i]);
+		const coreapi::Result<std::string> r =
+			called("write_settings", writeArgs("osd", std::string("{\"menu_pos\":\"1\",\"") + closed[i] + "\":\"1\"}"));
+		CHECK(refusedWith(r) == coreapi::ErrorCode::SettingsSectionDenied);
+		CHECK(r.error().message.find(closed[i]) != std::string::npos);
+	}
+
+	// a key the section does not carry, declared elsewhere or nowhere, is answered as the route answers it
+	const char *const elsewhere[] = { "video_43mode", "no_such_setting" };
+	for (size_t i = 0; i < sizeof(elsewhere) / sizeof(elsewhere[0]); ++i)
+	{
+		INFO(elsewhere[i]);
+		const coreapi::Result<std::string> r =
+			called("write_settings", writeArgs("osd", std::string("{\"menu_pos\":\"1\",\"") + elsewhere[i] + "\":\"1\"}"));
+		CHECK(refusedWith(r) == coreapi::ErrorCode::UnknownSetting);
+		CHECK(r.error().message == "this section declares no setting under that key");
+	}
+	CHECK(store.persisted == 0);
+	CHECK(store.ints.count("menu_pos") == 0);
+
+	// what is open lands, and the answer is the section as it reads then
+	const coreapi::Result<std::string> landed = called("write_settings", writeArgs("osd", "{\"menu_pos\":\"1\"}"));
+	INFO((landed.ok() ? landed.value() : landed.error().message));
+	REQUIRE(landed.ok());
+	CHECK(store.ints["menu_pos"] == 1);
+	CHECK(landed.value().find("\"items\"") != std::string::npos);
+}
+
+/* A key is the caller's text, and an escaped line break in it is a line break in the name. A
+   refusal that quoted it would put whatever follows on a line of its own in the error a
+   model reads, where it could stand as a hint of the box's. */
+TEST_CASE("a refusal never quotes a key nothing declares, so no line of the error can be forged",
+          "[mcp][allowlist][gate]")
+{
+	AccessBox box;
+	REQUIRE(replaced(Names(), names("osd")).outcome == ChangeOutcome::Done);
+	InstalledDependencies deps;
+	FakeSettingsSource store;
+	InstalledSettingsSource in_store(&store);
+
+	const coreapi::Result<std::string> unknown =
+		called("write_settings", writeArgs("osd", "{\"menu_pos\\nHint: x\":\"1\"}"));
+	CHECK(refusedWith(unknown) == coreapi::ErrorCode::UnknownSetting);
+	CHECK(unknown.error().message.find("Hint: x") == std::string::npos);
+	CHECK(unknown.error().message.find('\n') == std::string::npos);
+
+	// a key the rule on the name turns away, whatever follows the part it knows
+	const coreapi::Result<std::string> by_name =
+		called("write_settings", writeArgs("osd", "{\"flag_camd_\\nHint: x\":\"1\"}"));
+	CHECK(refusedWith(by_name) == coreapi::ErrorCode::SettingsSectionDenied);
+	CHECK(by_name.error().message.find("Hint: x") == std::string::npos);
+	CHECK(by_name.error().message.find('\n') == std::string::npos);
+
+	// and as a client reads it over /mcp: one hint at most, and none of the caller's
+	mcpfake::BoxWired wired(httpd::AuthLevel::System, httpd::mcp::kAllGroups);
+	const char *const keys[] = { "menu_pos\\nHint: x", "flag_camd_\\nHint: x" };
+	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i)
+	{
+		INFO(keys[i]);
+		const httpd::mcp::JsonValue r =
+			mcpfake::calledTool("write_settings", writeArgs("osd", std::string("{\"") + keys[i] + "\":\"1\"}"));
+		REQUIRE(r["result"]["isError"].asBool());
+		const std::string said = r["result"]["content"][0]["text"].asString();
+		INFO(said);
+		CHECK(said.find("Hint: x") == std::string::npos);
+		CHECK(said.find("\nHint: ") == said.rfind("\nHint: "));
+	}
+	CHECK(store.persisted == 0);
+}
+
+TEST_CASE("settings that cannot be read as one flat object are refused before anything is written",
+          "[mcp][allowlist][gate]")
+{
+	AccessBox box;
+	REQUIRE(replaced(Names(), names("osd")).outcome == ChangeOutcome::Done);
+	InstalledDependencies deps;
+	FakeSettingsSource store;
+	InstalledSettingsSource in_store(&store);
+
+	const char *const unreadable[] = {
+		"\"menu_pos=1\"",
+		"[\"menu_pos\"]",
+		"{\"menu_pos\":{\"value\":\"1\"}}",
+		"{\"menu_pos\":[\"1\"]}",
+		"{\"menu_pos\":null}",
+	};
+	for (size_t i = 0; i < sizeof(unreadable) / sizeof(unreadable[0]); ++i)
+	{
+		INFO(unreadable[i]);
+		CHECK(refusedWith(called("write_settings", writeArgs("osd", unreadable[i]))) ==
+		      coreapi::ErrorCode::BadString);
+	}
+	CHECK(refusedWith(called("write_settings", "{\"section\":\"osd\"}")) == coreapi::ErrorCode::MissingParameter);
+	CHECK(store.persisted == 0);
+	CHECK(store.ints.empty());
+}
+
+TEST_CASE("a setting only a coupling would write, closed by the limit, leaves the whole write unwritten",
+          "[mcp][allowlist][gate]")
+{
+	InstalledDependencies deps;
+	FakeSettingsSource store;
+	InstalledSettingsSource in_store(&store);
+	// The start channels are changeable only while the box does not start on the last one.
+	store.ints["uselastchannel"] = 0;
+	coreapi::ChannelInfo tv;
+	tv.id = kStartTv;
+	tv.name = "First Channel Television HD";
+	tv.kind = coreapi::ServiceKind::Tv;
+	deps.channels.channels.push_back(tv);
+
+	// The id written alone brings the name of its channel, which the limit keeps closed.
+	const AllBut name_closed("startchanneltv");
+	httpd::ToolCall call;
+	call.settings_limit = &name_closed;
+	const httpd::Response refused = settingsPatch("channel", "{\"startchanneltv_id\":\"1e2404020001a001\"}", &call);
+	INFO(refused.body);
+	CHECK(refused.code == 400);
+	CHECK(refused.body.find("/errors/settings-section-denied") != std::string::npos);
+	CHECK(refused.body.find("startchanneltv stays closed to this writer") != std::string::npos);
+	CHECK(askedAbout(name_closed, "channel/startchanneltv_id"));
+	CHECK(askedAbout(name_closed, "channel/startchanneltv"));
+	CHECK(store.strings.count("startchanneltv_id") == 0);
+	CHECK(store.strings.count("startchanneltv") == 0);
+	CHECK(store.persisted == 0);
+
+	// Admitted whole, the same write lands both halves.
+	const AllBut all_open("");
+	call.settings_limit = &all_open;
+	const httpd::Response landed = settingsPatch("channel", "{\"startchanneltv_id\":\"1e2404020001a001\"}", &call);
+	INFO(landed.body);
+	CHECK(landed.code == 200);
+	CHECK(store.strings["startchanneltv_id"] == "1e2404020001a001");
+	CHECK(store.strings["startchanneltv"] == "First Channel Television HD");
+}
+
+TEST_CASE("a tool call that carries no limit is refused by the route, and a request over HTTP writes as before",
+          "[mcp][allowlist][gate]")
+{
+	InstalledDependencies deps;
+	FakeSettingsSource store;
+	InstalledSettingsSource in_store(&store);
+
+	// The tool layer failing to hand on what it checked, which no caller can do anything about.
+	const httpd::ToolCall bare;
+	const httpd::Response refused = settingsPatch("osd", "{\"menu_pos\":\"1\"}", &bare);
+	INFO(refused.body);
+	CHECK(refused.code == 500);
+	CHECK(refused.body.find("/errors/bad-table") != std::string::npos);
+	CHECK(store.ints.count("menu_pos") == 0);
+	CHECK(store.persisted == 0);
+
+	// A limit for starts alone is no limit for a write of settings.
+	const OnlyPlugin alpha("Alpha");
+	httpd::ToolCall start_limit;
+	start_limit.plugin_limit = &alpha;
+	CHECK(settingsPatch("osd", "{\"menu_pos\":\"1\"}", &start_limit).code == 500);
+	CHECK(store.ints.count("menu_pos") == 0);
+
+	// No mark is what a request off the wire carries: the route writes what it writes today.
+	const httpd::Response written = settingsPatch("osd", "{\"menu_pos\":\"1\"}", NULL);
+	INFO(written.body);
+	CHECK(written.code == 200);
+	CHECK(store.ints["menu_pos"] == 1);
+	// A row closed to AI clients is no concern of a request over HTTP.
+	const httpd::Response closed_row = settingsPatch("osd", "{\"screenshot_dir\":\"/tmp\"}", NULL);
+	INFO(closed_row.body);
+	CHECK(closed_row.body.find("settings-section-denied") == std::string::npos);
+}
+
+TEST_CASE("the route that starts a plugin starts nothing for a tool call its limit does not admit",
+          "[mcp][allowlist][gate]")
+{
+	InstalledDependencies deps;
+	deps.plugins.add("Alpha", "Alpha the plugin");
+	deps.plugins.add("Beta", "Beta the plugin");
+
+	// The tool layer failing to hand on what it checked, which no caller can do anything about.
+	const httpd::ToolCall bare;
+	const httpd::Response unlimited = pluginStart("Alpha", &bare);
+	INFO(unlimited.body);
+	CHECK(unlimited.code == 500);
+	CHECK(unlimited.body.find("/errors/bad-table") != std::string::npos);
+
+	// A limit for writes alone is no limit for a start.
+	const AllBut writes("");
+	httpd::ToolCall write_limit;
+	write_limit.settings_limit = &writes;
+	CHECK(pluginStart("Alpha", &write_limit).code == 500);
+	CHECK(deps.events.sent.empty());
+
+	// A limit that does not admit the name the route is handed.
+	const OnlyPlugin alpha("Alpha");
+	httpd::ToolCall limited;
+	limited.plugin_limit = &alpha;
+	const httpd::Response beta = pluginStart("Beta", &limited);
+	INFO(beta.body);
+	CHECK(beta.code == 403);
+	CHECK(beta.body.find("/errors/plugin-not-allowed") != std::string::npos);
+	CHECK(beta.body.find("only Alpha starts for this starter") != std::string::npos);
+	CHECK(deps.events.sent.empty());
+
+	// The name it admits starts.
+	CHECK(pluginStart("Alpha", &limited).code == 202);
+	REQUIRE(deps.events.sent.size() == 1);
+	REQUIRE_FALSE(alpha.asked.empty());
+	CHECK(alpha.asked.back() == "Alpha");
+
+	// No mark is what a request off the wire carries: it starts as it does today.
+	CHECK(pluginStart("Beta", NULL).code == 202);
+	CHECK(deps.events.sent.size() == 2);
+}
+
+namespace
+{
+
+/* A plugin source that takes Alpha back out of the lists the first time it is asked for the
+   plugins, which is once the call has taken its snapshot of the lists and before the route
+   starts anything. */
+struct RevokingPlugins : public FakePluginSource
+{
+	mutable bool revoked;
+	mutable ChangeOutcome outcome;
+
+	RevokingPlugins() : revoked(false), outcome(ChangeOutcome::NotListed) {}
+
+	coreapi::Status list(coreapi::PluginList &out) const
+	{
+		if (!revoked)
+		{
+			revoked = true;
+			outcome = httpd::mcp::removeFromAllowlist(AllowlistKind::Plugins, "Alpha").outcome;
+		}
+		return FakePluginSource::list(out);
+	}
+};
+
+} // namespace
+
+TEST_CASE("a plugin taken out of the lists after admission still starts on that call, and not on the next",
+          "[mcp][allowlist][gate]")
+{
+	AccessBox box;
+	REQUIRE(replaced(names("Alpha"), Names()).outcome == ChangeOutcome::Done);
+	InstalledDependencies deps;
+	RevokingPlugins plugins;
+	plugins.add("Alpha", "Alpha the plugin");
+	InstalledPluginSource in_plugins(&plugins);
+
+	const coreapi::Result<std::string> first = called("start_plugin", "{\"name\":\"Alpha\"}");
+	INFO((first.ok() ? first.value() : first.error().message));
+	REQUIRE(plugins.revoked);
+	CHECK(plugins.outcome == ChangeOutcome::Done);
+	CHECK(first.ok());
+	CHECK(deps.events.sent.size() == 1);
+	CHECK_FALSE(httpd::mcp::allowlistSnapshot().listsPlugin("Alpha"));
+
+	CHECK(refusedWith(called("start_plugin", "{\"name\":\"Alpha\"}")) == coreapi::ErrorCode::PluginNotAllowed);
+	CHECK(deps.events.sent.size() == 1);
+}
+
+TEST_CASE("a revocation between admission and write leaves that call to the lists it was admitted by",
+          "[mcp][allowlist][gate]")
+{
+	AccessBox box;
+	REQUIRE(replaced(Names(), names("osd")).outcome == ChangeOutcome::Done);
+	InstalledDependencies deps;
+	RevokingStore store;
+	InstalledSettingsSource in_store(&store);
+	store.ints["window_width"] = 60;
+
+	const coreapi::Result<std::string> first =
+		called("write_settings", writeArgs("osd", "{\"window_width\":\"70\"}"));
+	INFO((first.ok() ? first.value() : first.error().message));
+	REQUIRE(store.revoked);
+	CHECK(store.outcome == ChangeOutcome::Done);
+	CHECK(first.ok());
+	CHECK(store.ints["window_width"] == 70);
+	CHECK_FALSE(httpd::mcp::allowlistSnapshot().listsSection("osd"));
+
+	const coreapi::Result<std::string> next =
+		called("write_settings", writeArgs("osd", "{\"window_width\":\"80\"}"));
+	CHECK(refusedWith(next) == coreapi::ErrorCode::SettingsSectionNotAllowed);
+	CHECK(store.ints["window_width"] == 70);
+}
+
+TEST_CASE("a write that lands in part fails naming what was written and what was refused",
+          "[mcp][allowlist][gate]")
+{
+	AccessBox box;
+	REQUIRE(replaced(Names(), names("osd")).outcome == ChangeOutcome::Done);
+	InstalledDependencies deps;
+	FakeSettingsSource store;
+	InstalledSettingsSource in_store(&store);
+	store.ints["screensaver_delay"] = 0;
+
+	const coreapi::Result<std::string> r =
+		called("write_settings", writeArgs("osd", "{\"window_width\":\"70\",\"screensaver_timeout\":\"5\"}"));
+	CHECK(refusedWith(r) == coreapi::ErrorCode::SettingNotWritten);
+	const std::string &said = r.error().message;
+	INFO(said);
+	CHECK(said.find("written: window_width") != std::string::npos);
+	CHECK(said.find("screensaver_timeout (setting-condition-not-met") != std::string::npos);
+	CHECK(said.find("depends on screensaver_delay") != std::string::npos);
+	CHECK(said.find("read_settings") != std::string::npos);
+	// the raw answer is not handed on
+	CHECK(said.find("\"results\"") == std::string::npos);
+	CHECK(store.ints["window_width"] == 70);
+	CHECK(store.ints.count("screensaver_timeout") == 0);
+
+	const std::string hint = httpd::mcp::boxTools().hint("write_settings", coreapi::ErrorCode::SettingNotWritten);
+	CHECK(hint.find("read_settings") != std::string::npos);
+}
+
+TEST_CASE("start_plugin starts only an installed plugin the owner opened, and says when one still runs",
+          "[mcp][allowlist][gate]")
+{
+	AccessBox box;
+	InstalledDependencies deps;
+	deps.plugins.add("Alpha", "Alpha the plugin");
+	deps.plugins.add("Beta", "Beta the plugin");
+	REQUIRE(replaced(names("Alpha", "Gone"), Names()).outcome == ChangeOutcome::Done);
+
+	const coreapi::Result<std::string> started = called("start_plugin", "{\"name\":\"Alpha\"}");
+	INFO((started.ok() ? started.value() : started.error().message));
+	REQUIRE(started.ok());
+	CHECK(started.value() == "{\"status\":\"accepted\"}");
+	REQUIRE(deps.events.sent.size() == 1);
+	CHECK(deps.events.sent[0].body == std::string("Alpha", 6));
+
+	CHECK(refusedWith(called("start_plugin", "{\"name\":\"Beta\"}")) == coreapi::ErrorCode::PluginNotAllowed);
+	CHECK(refusedWith(called("start_plugin", "{\"name\":\"Gone\"}")) == coreapi::ErrorCode::NoSuchName);
+	CHECK(refusedWith(called("start_plugin", "{\"name\":\"Alpha.cfg\"}")) == coreapi::ErrorCode::BadName);
+	CHECK(refusedWith(called("start_plugin", "{\"name\":\"../Alpha\"}")) == coreapi::ErrorCode::BadName);
+
+	// a plugin that has not returned keeps the next one out, with a hint for the model
+	deps.plugins.running = true;
+	CHECK(refusedWith(called("start_plugin", "{\"name\":\"Alpha\"}")) == coreapi::ErrorCode::PluginRunning);
+	const std::string hint = httpd::mcp::boxTools().hint("start_plugin", coreapi::ErrorCode::PluginRunning);
+	CHECK(hint.find("list_plugins") != std::string::npos);
+	deps.plugins.running = false;
+
+	// taken back out of the list, the next call is refused
+	REQUIRE(httpd::mcp::removeFromAllowlist(AllowlistKind::Plugins, "Alpha").outcome == ChangeOutcome::Done);
+	CHECK(refusedWith(called("start_plugin", "{\"name\":\"Alpha\"}")) == coreapi::ErrorCode::PluginNotAllowed);
+	CHECK(deps.events.sent.size() == 1);
+}
+
+TEST_CASE("the refusals of the allowlists come with hints that say what the user can do",
+          "[mcp][allowlist][gate]")
+{
+	httpd::setRoutesForTest(NULL);
+	struct Said
+	{
+		coreapi::ErrorCode code;
+		const char        *tool;
+		const char        *says;
+	};
+	// Each points at what the user or the model can do, or at where to read what holds.
+	const Said said[] = {
+		{ coreapi::ErrorCode::PluginNotAllowed, "start_plugin", "the AI access page of the Web-UI" },
+		{ coreapi::ErrorCode::SettingsSectionNotAllowed, "write_settings", "the AI access page of the Web-UI" },
+		{ coreapi::ErrorCode::SettingsSectionDenied, "write_settings", "whatever the owner opens" },
+		{ coreapi::ErrorCode::SettingLocked, "write_settings", "settings_schema" },
+		{ coreapi::ErrorCode::SettingNotOnThisBox, "write_settings", "settings_schema" },
+		{ coreapi::ErrorCode::SettingConditionNotMet, "write_settings", "settings_schema" },
+		{ coreapi::ErrorCode::SettingNotWritten, "write_settings", "read_settings" },
+		{ coreapi::ErrorCode::PluginRunning, "start_plugin", "list_plugins" },
+	};
+	for (size_t i = 0; i < sizeof(said) / sizeof(said[0]); ++i)
+	{
+		INFO(coreapi::codeString(said[i].code));
+		const std::string hint = httpd::mcp::boxTools().hint(said[i].tool, said[i].code);
+		CHECK(hint.find(said[i].says) != std::string::npos);
+	}
+}
+
+namespace
+{
+
+/* What the route of a tool was handed, read by the route itself: the mark, and what the
+   limit it carries says while the lists change under it. */
+struct LimitSeen
+{
+	int         calls;
+	bool        tool_call;
+	bool        limited;
+	bool        plugin_limited;
+	bool        open_before;
+	bool        open_after_revoke;
+	std::string closed_why;
+};
+
+LimitSeen limit_seen;
+
+void forgetLimitSeen()
+{
+	limit_seen.calls = 0;
+	limit_seen.tool_call = false;
+	limit_seen.limited = false;
+	limit_seen.plugin_limited = false;
+	limit_seen.open_before = false;
+	limit_seen.open_after_revoke = false;
+	limit_seen.closed_why.clear();
+}
+
+httpd::Response limitProbe(const httpd::Request &r)
+{
+	limit_seen.calls++;
+	limit_seen.tool_call = r.toolCall();
+	const coreapi::settings::WriteLimit *limit = r.settingsLimit();
+	limit_seen.limited = limit != NULL;
+	limit_seen.plugin_limited = r.pluginLimit() != NULL;
+	if (limit != NULL)
+	{
+		std::string why;
+		limit_seen.open_before = limit->admits("osd", "menu_pos", why);
+		httpd::mcp::removeFromAllowlist(AllowlistKind::Sections, "osd");
+		limit_seen.open_after_revoke = limit->admits("osd", "menu_pos", why);
+		limit->admits("osd", "screenshot_dir", limit_seen.closed_why);
+	}
+	return httpd::noContent();
+}
+
+httpd::Response readProbe(const httpd::Request &r)
+{
+	limit_seen.calls++;
+	limit_seen.tool_call = r.toolCall();
+	limit_seen.limited = r.settingsLimit() != NULL;
+	limit_seen.plugin_limited = r.pluginLimit() != NULL;
+	httpd::Response out = httpd::okJson();
+	out.body = "{\"items\":[]}";
+	return out;
+}
+
+const httpd::Param kLimitProbeParams[] = {
+	HTTPD_SEGMENT_TEXT("section", "the section", 32),
+	HTTPD_BODY_IS_MAP_OF("settings", httpd::ParamType::String, "the settings to write", 1, 64),
+};
+
+const httpd::FieldDesc kProbeItems[] = {
+	HTTPD_LIST_OF_VALUES("items", httpd::ElementType::String, "nothing"),
+};
+const httpd::Schema kProbeAnswer = { "probe-answer", HTTPD_FIELDS(kProbeItems) };
+
+const httpd::Endpoint kLimitProbeRoutes[] = {
+	{ httpd::Method::Patch, "/api/v1/settings/{section}", httpd::AuthLevel::System, "writes", NULL,
+	  HTTPD_PARAMS(kLimitProbeParams), NULL, &limitProbe, false, httpd::Answers204, HTTPD_NO_REFUSALS },
+	{ httpd::Method::Get, "/api/v1/probe/read", httpd::AuthLevel::Read, "reads", NULL, NULL, 0, &kProbeAnswer,
+	  &readProbe, false, httpd::Answers200, HTTPD_NO_REFUSALS },
+};
+const httpd::ToolFlag kLimitProbeTools[] = {
+	HTTPD_TOOL_AS(httpd::Method::Patch, "/api/v1/settings/{section}", "write_probe", "Writes."),
+	HTTPD_TOOL_AS(httpd::Method::Get, "/api/v1/probe/read", "read_probe", "Reads."),
+};
+const httpd::RouteTable kLimitProbeTable = { HTTPD_TABLE_WITH_TOOLS("probe", kLimitProbeRoutes, kLimitProbeTools) };
+const httpd::RouteTable *const kLimitProbeTables[] = { &kLimitProbeTable };
+const httpd::RouteTable kNoComposed = { HTTPD_TABLE_N("composed", (const httpd::Endpoint *) NULL, 0) };
+
+} // namespace
+
+TEST_CASE("the route of a gated tool is handed the mark and the lists its call was admitted by",
+          "[mcp][allowlist][gate]")
+{
+	AccessBox box;
+	REQUIRE(replaced(Names(), names("osd")).outcome == ChangeOutcome::Done);
+	httpd::mcp::RouteTools tools(kLimitProbeTables, 1, kNoComposed);
+	INFO(tools.refusal());
+	REQUIRE(tools.refusal().empty());
+
+	forgetLimitSeen();
+	const coreapi::Result<std::string> r =
+		tools.call(callerAt(httpd::AuthLevel::System), "write_probe", writeArgs("osd", "{\"menu_pos\":\"1\"}"));
+	INFO((r.ok() ? r.value() : r.error().message));
+	REQUIRE(r.ok());
+	CHECK(limit_seen.calls == 1);
+	CHECK(limit_seen.tool_call);
+	CHECK(limit_seen.limited);
+	CHECK(limit_seen.plugin_limited);
+	CHECK(limit_seen.open_before);
+	// taken out of the lists while the route runs, and still open to the call admitted before
+	CHECK(limit_seen.open_after_revoke);
+	CHECK_FALSE(httpd::mcp::allowlistSnapshot().listsSection("osd"));
+	CHECK(limit_seen.closed_why.find("screenshot_dir") != std::string::npos);
+
+	// the next call is judged on the lists as they are now, and never reaches the route
+	CHECK(refusedWith(tools.call(callerAt(httpd::AuthLevel::System), "write_probe",
+	                             writeArgs("osd", "{\"menu_pos\":\"1\"}"))) ==
+	      coreapi::ErrorCode::SettingsSectionNotAllowed);
+	CHECK(limit_seen.calls == 1);
+
+	// a tool no list opens is a tool call too, and carries no limit
+	forgetLimitSeen();
+	REQUIRE(tools.call(callerAt(httpd::AuthLevel::Read), "read_probe", "{}").ok());
+	CHECK(limit_seen.calls == 1);
+	CHECK(limit_seen.tool_call);
+	CHECK_FALSE(limit_seen.limited);
+	CHECK_FALSE(limit_seen.plugin_limited);
 }

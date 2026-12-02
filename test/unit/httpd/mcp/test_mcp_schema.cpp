@@ -378,6 +378,15 @@ TEST_CASE("every shipped answer is described as the document describes it", "[mc
 					continue;
 				INFO(ep.path << " " << codes[c]);
 				const ::Json::Value theirs = inlined(content["application/json"]["schema"], schemas, 0);
+				/* A result per key has a shape of its own, which a tool answers as an error. The
+				   settings write is the route that answers one; another would be looked at here. */
+				if (codes[c] == "207")
+				{
+					REQUIRE(ep.method == Patch);
+					REQUIRE(std::string(ep.path) == "/api/v1/settings/{section}");
+					REQUIRE(theirs["properties"]["results"]["additionalProperties"]["properties"].isMember("status"));
+					continue;
+				}
 				std::string mine;
 				mcp::appendOutputSchema(mine, *ep.schema);
 				REQUIRE(parsed(mine) == theirs);

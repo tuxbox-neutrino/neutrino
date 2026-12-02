@@ -86,6 +86,14 @@ const NeverArgument kNeverArguments[] = {
 	{ Put, "/api/v1/bouquets/{bouquet}/channels", "remove_from_box" },
 };
 
+/* Offered at the system level only because the owner's allowlists stand between a call and
+   the route: RouteTools::call() checks each call against them before the route runs, and the
+   route that writes settings checks every key it would write once more. */
+const NeverExposed kGated[] = {
+	{ Patch, "/api/v1/settings/{section}" },
+	{ Post,  "/api/v1/plugins/{name}/start" },
+};
+
 bool under(const char *path, const char *area)
 {
 	const size_t n = std::strlen(area);
@@ -357,16 +365,22 @@ bool neverExposedArgument(Method m, const char *path, const char *name)
 	return false;
 }
 
-// No route is offered through allowlists yet, so the set is empty.
 const NeverExposed *gatedRoutes(size_t *count)
 {
 	if (count != NULL)
-		*count = 0;
-	return NULL;
+		*count = sizeof(kGated) / sizeof(kGated[0]);
+	return kGated;
 }
 
-bool gated(Method, const char *)
+bool gated(Method m, const char *path)
 {
+	if (path == NULL)
+		return false;
+	for (size_t i = 0; i < sizeof(kGated) / sizeof(kGated[0]); ++i)
+	{
+		if (kGated[i].method == m && std::strcmp(kGated[i].path, path) == 0)
+			return true;
+	}
 	return false;
 }
 

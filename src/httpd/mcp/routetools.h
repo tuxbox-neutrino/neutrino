@@ -26,6 +26,7 @@
 
 #include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace httpd
@@ -62,6 +63,10 @@ class RouteTools : public ToolSource
 		std::vector<Entry> entries_;
 		std::string        refusal_;
 };
+
+/* The routes a rule of the owner's allowlists stands before in RouteTools::call(), one per
+   rule, as method and path; held to gatedRoutes() both ways by a case. */
+std::vector<std::pair<Method, std::string> > gateRuleRoutes();
 
 /* Whether a file a route answers with is held back from a tool's answer: what the server
    asks of every file it answers with (nhttpd_bridge::heldBack), installed by the bridge

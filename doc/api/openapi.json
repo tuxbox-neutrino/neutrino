@@ -5792,7 +5792,7 @@
 					"type": "/errors/setting-condition-not-met",
 					"title": "Conflict",
 					"status": 409,
-					"detail": "the setting is one fact with another and is written together with it: startchanneltv_id"
+					"detail": "the setting is one fact with another and is written together with it"
 				}
 			},
 			"not-a-listed-value": {
@@ -13997,10 +13997,62 @@
 				},
 				"responses": {
 					"200": {
-						"description": "the answer"
+						"description": "the answer",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/setting-value-list"
+								}
+							}
+						}
 					},
 					"207": {
-						"description": "one outcome per value sent"
+						"description": "one outcome per value sent",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"results": {
+											"type": "object",
+											"description": "one member per value, named by the key it was sent under: each one the request named, and each one the box wrote with them to keep two settings together",
+											"additionalProperties": {
+												"type": "object",
+												"properties": {
+													"status": {
+														"type": "integer",
+														"description": "200 for a value the box took, else the status its refusal on its own is answered with"
+													},
+													"code": {
+														"type": "string",
+														"description": "for a refused value, the refusal code its refusal on its own carries in `type`"
+													},
+													"detail": {
+														"type": "string",
+														"description": "for a refused value, what was found wrong"
+													},
+													"depends_on": {
+														"type": "array",
+														"items": {
+															"type": "string"
+														},
+														"description": "for a value refused because of others, the keys of the settings that took it down with them"
+													}
+												},
+												"required": [
+													"status"
+												],
+												"additionalProperties": false
+											}
+										}
+									},
+									"required": [
+										"results"
+									],
+									"additionalProperties": false
+								}
+							}
+						}
 					},
 					"400": {
 						"$ref": "#/components/responses/refused-400-26"

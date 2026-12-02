@@ -238,9 +238,12 @@ TEST_CASE("the box offers the proposed set at the proposed levels", "[mcp-boxtoo
 	REQUIRE(write.size() == sizeof(kWrite) / sizeof(kWrite[0]));
 	for (size_t i = 0; i < sizeof(kWrite) / sizeof(kWrite[0]); ++i)
 		REQUIRE(write.count(kWrite[i]) == 1);
-	// Standby alone: the guard refuses every other change at the system level.
-	REQUIRE(system.size() == 1);
+	/* Standby, and the two changes the owner's allowlists open: the guard refuses every other
+	   change at the system level. */
+	REQUIRE(system.size() == 3);
 	REQUIRE(system.count("set_standby") == 1);
+	REQUIRE(system.count("write_settings") == 1);
+	REQUIRE(system.count("start_plugin") == 1);
 	REQUIRE(names(all, AuthLevel::Public).empty());
 }
 

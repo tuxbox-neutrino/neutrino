@@ -26,6 +26,7 @@
 #include "httpd/http.h"
 #include "httpd/json.h"
 #include "httpd/router.h"
+#include "httpd/mcp/allowlist.h"
 #include "httpd/mcp/jsonrpc.h"
 #include "httpd/mcp/limits.h"
 #include "httpd/mcp/picture.h"
@@ -37,10 +38,13 @@
 
 #include "coreapi/base/errors.h"
 #include "coreapi/channels.h"
+#include "coreapi/plugins.h"
+#include "coreapi/settings/settings.h"
 
 #include <atomic>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <unistd.h>
@@ -506,6 +510,154 @@ const BouquetRule *bouquetRuleFor(const Endpoint &ep)
 	return NULL;
 }
 
+typedef std::vector<std::pair<std::string, std::string> > Bound;
+
+// The value the route binds for name, empty where it binds none.
+std::string boundValue(const Bound &bound, const char *name)
+{
+	for (size_t i = 0; i < bound.size(); ++i)
+	{
+		if (bound[i].first == name)
+			return bound[i].second;
+	}
+	return std::string();
+}
+
+/* Whether s lists name, which first has to be an id a plugin can have; refused says why not.
+   The name is quoted only once it holds nothing but the characters an id may. */
+bool pluginListed(const AllowlistSnapshot &s, const std::string &name, coreapi::Error &refused)
+{
+	const char *fault = pluginIdFault(name);
+	if (fault != NULL)
+	{
+		refused = coreapi::Error(coreapi::Status::InvalidArgument, coreapi::ErrorCode::BadName,
+		                         std::string("that is no plugin id: it ") + fault);
+		return false;
+	}
+	if (!s.listsPlugin(name))
+	{
+		refused = coreapi::Error(coreapi::Status::Denied, coreapi::ErrorCode::PluginNotAllowed,
+		                         "the owner has not opened the plugin " + name + " to AI clients");
+		return false;
+	}
+	return true;
+}
+
+/* The owner's allowlists as one call was admitted by, in the forms the routes ask them in:
+   every key a write of settings would change, once the route knows them all, and the plugin
+   a start names, as the route is handed it. */
+class AllowlistLimit : public coreapi::settings::WriteLimit, public coreapi::plugins::StartLimit
+{
+public:
+	explicit AllowlistLimit(const AllowlistSnapshot &s) : snapshot_(s) {}
+
+	bool admits(const std::string &section, const std::string &key, std::string &why) const
+	{
+		return keyAdmission(snapshot_, section, key, &why) == KeyAdmission::Admitted;
+	}
+
+	bool admits(const std::string &name, std::string &why) const
+	{
+		coreapi::Error refused;
+		if (pluginListed(snapshot_, name, refused))
+			return true;
+		why = refused.message;
+		return false;
+	}
+
+private:
+	const AllowlistSnapshot &snapshot_;
+};
+
+/* A section only where the settings declare it and the owner opened it to AI clients, and
+   then every key the body sends only where its row is open to them. The section is the one
+   the route binds out of the path it is sent and the keys are those of the body it is sent;
+   a body that cannot be read is refused. A key the section does not carry is answered as the
+   route answers it, and neither that answer nor any other quotes a key nothing declares. */
+coreapi::Result<void> settingsOpen(const AllowlistSnapshot &s, const Bound &path, const std::string &body)
+{
+	const std::string section = boundValue(path, "section");
+	std::string why;
+	switch (sectionAdmission(s, section, &why))
+	{
+		case SectionAdmission::Admitted:
+			break;
+		// As the route answers a section nobody declared.
+		case SectionAdmission::NotDeclared:
+			return coreapi::fail(coreapi::Status::NotFound, coreapi::ErrorCode::NoSuchName, why);
+		case SectionAdmission::NeverAllowable:
+			return coreapi::fail(coreapi::Status::InvalidArgument, coreapi::ErrorCode::SettingsSectionDenied, why);
+		case SectionAdmission::NotListed:
+			return coreapi::fail(coreapi::Status::Denied, coreapi::ErrorCode::SettingsSectionNotAllowed, why);
+	}
+	std::vector<JsonMember> members;
+	if (!readFlatObject(body, members))
+		return coreapi::fail(coreapi::Status::InvalidArgument, coreapi::ErrorCode::BadString,
+		                     "settings could not be read as one flat object, so nothing is written");
+	for (size_t i = 0; i < members.size(); ++i)
+	{
+		switch (keyAdmission(s, section, members[i].name, &why))
+		{
+			case KeyAdmission::Admitted:
+				break;
+			case KeyAdmission::NotInSection:
+				return coreapi::fail(coreapi::Status::NotFound, coreapi::ErrorCode::UnknownSetting, why);
+			case KeyAdmission::SectionNotAdmitted:
+			case KeyAdmission::DeniedByName:
+			case KeyAdmission::RowDenied:
+				return coreapi::fail(coreapi::Status::InvalidArgument, coreapi::ErrorCode::SettingsSectionDenied,
+				                     why);
+		}
+	}
+	return coreapi::ok();
+}
+
+/* A plugin only where its id is one a plugin can have, the owner opened it to AI clients and
+   the box has it installed under exactly that name, judged on the name the route binds. A list
+   of plugins that cannot be read refuses. */
+coreapi::Result<void> pluginOpen(const AllowlistSnapshot &s, const Bound &path, const std::string &)
+{
+	const std::string name = boundValue(path, "name");
+	coreapi::Error refused;
+	if (!pluginListed(s, name, refused))
+		return coreapi::fail(refused);
+	const coreapi::Result<coreapi::PluginList> installed = coreapi::plugins::list();
+	if (!installed.ok())
+		return coreapi::fail(installed.error());
+	// As the routes that change a plugin answer a name the box has none of.
+	if (pluginAdmission(s, name, installed.value()) != PluginAdmission::Admitted)
+		return coreapi::fail(coreapi::Status::NotFound, coreapi::ErrorCode::NoSuchName,
+		                     "this box has no plugin called " + name);
+	return coreapi::ok();
+}
+
+/* What a tool may start or change only where the owner opened it to AI clients (toolguard.h,
+   gated). Asked once the request is built, on what it carries: the values the route binds out
+   of the path it is sent, and the body it is sent. Every call is judged on one snapshot of the
+   lists, which it carries into the route as well, so a change of the lists meanwhile counts
+   from the next call on. */
+struct GateRule
+{
+	Method      method;
+	const char *path;
+	coreapi::Result<void> (*open)(const AllowlistSnapshot &s, const Bound &path, const std::string &body);
+};
+
+const GateRule kGateRules[] = {
+	{ Patch, "/api/v1/settings/{section}",   &settingsOpen },
+	{ Post,  "/api/v1/plugins/{name}/start", &pluginOpen },
+};
+
+const GateRule *gateRuleFor(const Endpoint &ep)
+{
+	for (size_t i = 0; i < sizeof(kGateRules) / sizeof(kGateRules[0]); ++i)
+	{
+		if (kGateRules[i].method == ep.method && std::strcmp(kGateRules[i].path, ep.path) == 0)
+			return &kGateRules[i];
+	}
+	return NULL;
+}
+
 /* A refusal never tells a tool to send an argument no tool takes: the clause naming one
    is cut from its words, and what it says before stands. */
 coreapi::Error withoutWithheldAdvice(const Endpoint &ep, const coreapi::Error &e)
@@ -524,6 +676,45 @@ coreapi::Error withoutWithheldAdvice(const Endpoint &ep, const coreapi::Error &e
 		out.message.erase(clause == std::string::npos ? 0 : clause);
 	}
 	return out;
+}
+
+/* A result per key (StatusMultiStatus) as text a model can act on: which settings were
+   written, so that it does not send them again, and each refused one with its code, its
+   detail and the settings it depended on. A refused one is named refused also where the box
+   wrote another value in its place to keep two settings together, so what the box holds is
+   what read_settings reads. An answer of another shape is handed on as it came. */
+std::string partlyWritten(const std::string &body)
+{
+	const std::string raw = "not every value was written: " + body;
+	JsonValue v;
+	if (!parseJson(body, limits().max_json_depth, v) || !v.isObject() || !v["results"].isObject())
+		return raw;
+	const JsonValue &results = v["results"];
+	std::string written;
+	std::string refused;
+	const std::vector<std::string> keys = results.getMemberNames();
+	for (size_t i = 0; i < keys.size(); ++i)
+	{
+		const JsonValue &one = results[keys[i]];
+		if (!one.isObject())
+			return raw;
+		if (!one.isMember("code"))
+		{
+			written += (written.empty() ? "" : ", ") + keys[i];
+			continue;
+		}
+		refused += (refused.empty() ? "" : ", ") + keys[i] + " (" + one["code"].asString();
+		if (one["detail"].isString() && !one["detail"].asString().empty())
+			refused += ": " + one["detail"].asString();
+		const JsonValue &deps = one["depends_on"];
+		for (JsonValue::ArrayIndex d = 0; deps.isArray() && d < deps.size(); ++d)
+			refused += (d == 0 ? "; depends on " : ", ") + deps[d].asString();
+		refused += ")";
+	}
+	return "not every value was written.\nwritten: " + (written.empty() ? std::string("none") : written) +
+	       "\nrefused: " + (refused.empty() ? std::string("none") : refused) +
+	       "\nA refused value was not written, also where the box wrote another one in its place to keep two "
+	       "settings together; read_settings shows what the box holds now.";
 }
 
 coreapi::Result<JsonText> resultFrom(Response &r, const Endpoint &ep, bool image)
@@ -545,7 +736,7 @@ coreapi::Result<JsonText> resultFrom(Response &r, const Endpoint &ep, bool image
 	// A results object cannot be a tool's declared structured answer.
 	if (r.code == StatusMultiStatus)
 		return coreapi::fail(coreapi::Status::Internal, coreapi::ErrorCode::SettingNotWritten,
-		                     "not every value was written: " + r.body);
+		                     partlyWritten(r.body));
 	if (r.body.empty())
 		return coreapi::ok(std::string(r.code == StatusAccepted ? "{\"status\":\"accepted\"}"
 		                                                        : "{\"status\":\"done\"}"));
@@ -673,6 +864,34 @@ coreapi::Result<JsonText> RouteTools::call(const Caller &c, const std::string &n
 		}
 	}
 
+	/* A route offered only through the owner's allowlists is never run without its rule, so a
+	   gated route nothing here checks is refused rather than opened. The rule judges the
+	   request as it is sent, on one snapshot of the lists; the same snapshot goes into the
+	   route, which holds every key it would write to it once more. */
+	const GateRule *gate = gateRuleFor(*e->route);
+	if (gate == NULL && gated(e->route->method, e->route->path))
+		return coreapi::fail(coreapi::Status::Internal, coreapi::ErrorCode::BadTable,
+		                     "this tool is offered only through the owner's allowlists, and nothing checks them");
+	const AllowlistSnapshot admitted = (gate != NULL) ? allowlistSnapshot() : AllowlistSnapshot();
+	if (gate != NULL)
+	{
+		Bound bound;
+		if (!boundPathValues(*e->route, path, bound))
+			return coreapi::fail(coreapi::Status::Internal, coreapi::ErrorCode::BadTable,
+			                     "the path built for this tool is not one its route takes");
+		const coreapi::Result<void> open = gate->open(admitted, bound, body);
+		if (!open.ok())
+			return coreapi::fail(open.error());
+	}
+	const AllowlistLimit limit(admitted);
+	// Every request this runs is a tool call; one a gate admitted carries what it was admitted by.
+	ToolCall marked;
+	if (gate != NULL)
+	{
+		marked.settings_limit = &limit;
+		marked.plugin_limit = &limit;
+	}
+
 	const BouquetRule *rule = bouquetRuleFor(*e->route);
 	coreapi::channels::BouquetsHeld held(rule != NULL);
 	// Before the rule, so a refusal of the rule's own does not win over this one.
@@ -691,11 +910,19 @@ coreapi::Result<JsonText> RouteTools::call(const Caller &c, const std::string &n
 	const RouteTable one = { HTTPD_TABLE_N(e->table->tag, e->route, 1) };
 	Response r = dispatchIn(one, e->route->method, path, query, body, std::string(), c.level,
 	                        std::string(), std::string(), std::string(), std::string(),
-	                        std::string(), NULL, c.user);
+	                        std::string(), NULL, c.user, &marked);
 	const coreapi::Result<JsonText> got = resultFrom(r, *e->route, e->flag != NULL && e->flag->image);
 	if (got.ok())
 		return (rule != NULL && rule->after != NULL) ? rule->after(members, got.value(), call) : got;
 	return coreapi::fail(withoutWithheldAdvice(*e->route, got.error()));
+}
+
+std::vector<std::pair<Method, std::string> > gateRuleRoutes()
+{
+	std::vector<std::pair<Method, std::string> > out;
+	for (size_t i = 0; i < sizeof(kGateRules) / sizeof(kGateRules[0]); ++i)
+		out.push_back(std::make_pair(kGateRules[i].method, std::string(kGateRules[i].path)));
+	return out;
 }
 
 void setFileHeldBack(FileHeldBack f)

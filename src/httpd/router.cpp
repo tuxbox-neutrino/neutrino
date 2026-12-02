@@ -706,7 +706,7 @@ Response runEndpoint(const Endpoint &ep,
                      const std::string &reported, const std::string &session,
                      const std::string &host, const std::string &scope,
                      const std::string &local_address, const std::string *admitting,
-                     const std::string &client_name)
+                     const std::string &client_name, const ToolCall *tool_call)
 {
 	/* The sentence is the gate's and not written out again here, because two
 	   copies of one refusal are two answers a client can tell apart the moment
@@ -853,6 +853,9 @@ Response runEndpoint(const Endpoint &ep,
 	req.setHost(host);
 	req.setScope(scope);
 	req.setClientName(client_name);
+	// From the tool layer's hand alone, so nothing the request carries makes it a tool call.
+	if (tool_call != NULL)
+		req.setToolCall(*tool_call);
 	req.setAddressToken(address_token);
 	req.setLocalAddress(local_address);
 
@@ -1040,7 +1043,7 @@ Response dispatchTables(const RouteTable *const *tables, size_t table_count, Met
                         const std::string &session, const std::string &host,
                         const std::string &scope,
                         const std::string &local_address, const std::string *admitting,
-                        const std::string &client_name)
+                        const std::string &client_name, const ToolCall *tool_call)
 {
 	/* A method this server does not have is not a path it does not have. The
 	   answer says the verb is one nothing here implements, rather than sending a
@@ -1094,7 +1097,7 @@ Response dispatchTables(const RouteTable *const *tables, size_t table_count, Met
 		              coreapi::ErrorCode::BadTable, "two routes answer this request");
 
 	const Response r = runEndpoint(*best, found.binds, query, body, peer, granted, reported,
-	                               session, host, scope, local_address, admitting, client_name);
+	                               session, host, scope, local_address, admitting, client_name, tool_call);
 	if (answer_watch != NULL)
 		answer_watch(*best, r);
 	return r;
@@ -1462,10 +1465,10 @@ Response dispatchIn(const RouteTable *const *tables, size_t table_count, Method 
                     const std::string &reported, const std::string &session,
                     const std::string &host, const std::string &scope,
                     const std::string &local_address, const std::string *admitting,
-                    const std::string &client_name)
+                    const std::string &client_name, const ToolCall *tool_call)
 {
 	return dispatchTables(tables, table_count, m, path, query, body, peer, granted, reported,
-	                      session, host, scope, local_address, admitting, client_name);
+	                      session, host, scope, local_address, admitting, client_name, tool_call);
 }
 
 Response dispatchIn(const RouteTable &t, Method m, const std::string &path,
@@ -1474,11 +1477,11 @@ Response dispatchIn(const RouteTable &t, Method m, const std::string &path,
                     const std::string &reported, const std::string &session,
                     const std::string &host, const std::string &scope,
                     const std::string &local_address, const std::string *admitting,
-                    const std::string &client_name)
+                    const std::string &client_name, const ToolCall *tool_call)
 {
 	const RouteTable *const one[] = { &t };
 	return dispatchTables(one, 1, m, path, query, body, peer, granted, reported, session, host,
-	                      scope, local_address, admitting, client_name);
+	                      scope, local_address, admitting, client_name, tool_call);
 }
 
 Response dispatch(Method m, const std::string &path,
@@ -1491,7 +1494,7 @@ Response dispatch(Method m, const std::string &path,
 	size_t count = 0;
 	const RouteTable *const *tables = allRoutes(&count);
 	Response r = dispatchTables(tables, count, m, path, query, body, peer, granted, reported,
-	                            session, host, scope, local_address, admitting, std::string());
+	                            session, host, scope, local_address, admitting, std::string(), NULL);
 
 	/* Here rather than at each handler and each refusal, because what these three say
 	   is true of every answer this API gives and a header written at each site is a
@@ -1606,6 +1609,27 @@ const char *passwordChangeRequiredDetail()
 void setAnswerWatchForTest(AnswerWatch w)
 {
 	answer_watch = w;
+}
+
+bool boundPathValues(const Endpoint &ep, const std::string &path,
+                     std::vector<std::pair<std::string, std::string> > &out)
+{
+	out.clear();
+	std::vector<std::string> raw;
+	if (!splitPath(path, raw))
+		return false;
+	std::vector<std::string> seg(raw.size());
+	for (size_t i = 0; i < raw.size(); ++i)
+	{
+		// After the split, as matchIn() decodes them.
+		if (!percentDecode(raw[i], false, seg[i]))
+			return false;
+	}
+	size_t literals = 0;
+	if (matchPattern(ep.path, seg, literals, &out))
+		return true;
+	out.clear();
+	return false;
 }
 
 void noteAnswer(Method m, const std::string &path, const Response &r)

@@ -47,6 +47,16 @@ Result<PluginList> list();
    message is still dropped there, unanswered. */
 Result<void> start(const std::string &name);
 
+/* What a starter that may start only some plugins may start: whether the plugin of that
+   name may be started, and where it may not, a sentence saying why. start() knows nothing
+   of such a starter; whoever knows its part implements this and hands it to the start. */
+class StartLimit
+{
+public:
+	virtual ~StartLimit() {}
+	virtual bool admits(const std::string &name, std::string &why) const = 0;
+};
+
 /* Whether a plugin the box started has not returned yet; false where nothing
    is there to say so. */
 bool running();

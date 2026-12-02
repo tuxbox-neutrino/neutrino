@@ -31,6 +31,10 @@
 #include "coreapi/base/result.h"
 #include "coreapi/base/types.h"
 
+/* Whether this build carries the access of AI clients (ENABLE_MCP), whose tool calls the
+   route that starts a plugin refuses two more ways. */
+#include <config.h>
+
 #include <cstddef>
 #include <string>
 #include <utility>
@@ -145,6 +149,20 @@ Response listPlugins(const Request &)
 
 Response startPlugin(const Request &r)
 {
+	/* A tool of an AI client starts only a plugin the limit it carries admits, and one that
+	   carries none starts nothing: that is the tool layer failing to hand on what it
+	   checked, and no refusal a caller could act on. A request over HTTP is no tool call and
+	   meets none of this. */
+	if (r.toolCall())
+	{
+		if (r.pluginLimit() == NULL)
+			return problemResponse(StatusInternalServerError, coreapi::ErrorCode::BadTable,
+			                       "this tool call carries nothing to hold the start to, so nothing is started");
+		std::string why;
+		if (!r.pluginLimit()->admits(r.asString("name"), why))
+			return problemResponse(StatusForbidden, coreapi::ErrorCode::PluginNotAllowed, why);
+	}
+
 	coreapi::Result<void> done = coreapi::plugins::start(r.asString("name"));
 	if (!done.ok())
 		return problemFor(done.error());
@@ -238,6 +256,13 @@ const Param kScriptParams[] = {
 const RouteRefusal kStartPluginRefusals[] = {
 	HTTPD_REFUSES(Conflict, PluginRunning,
 		"a plugin the box started has not returned yet, and the box starts no second one"),
+#ifdef ENABLE_MCP
+	// Given to a call of a tool alone, which only a build with the access of AI clients runs.
+	HTTPD_REFUSES(Denied, PluginNotAllowed,
+		"the owner has not opened the plugin to AI clients"),
+	HTTPD_REFUSES(Internal, BadTable,
+		"the call carries nothing to hold the start to, so nothing is started"),
+#endif
 };
 
 const RouteRefusal kRunScriptRefusals[] = {
@@ -329,6 +354,12 @@ const Endpoint kPluginEndpoints[] = {
 const ToolFlag kPluginTools[] = {
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/plugins", "list_plugins",
 		"The plugins installed on the box, by name."),
+	// Offered only through the owner's allowlists, which the tool layer checks on each call.
+	HTTPD_TOOL_AS(Method::Post, "/api/v1/plugins/{name}/start", "start_plugin",
+		"Starts one plugin by its name from list_plugins, but only a plugin the owner has opened to AI clients; any "
+		"other is refused with plugin-not-allowed. A plugin may take over the screen and the remote control until it "
+		"ends. Ask the user before starting one. accepted means the box queued the start: it does not say that the "
+		"plugin started, and the box starts no second plugin while one it started has not returned."),
 };
 
 } // namespace
