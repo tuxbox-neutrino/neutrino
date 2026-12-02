@@ -231,6 +231,32 @@ TEST_CASE("a recording on a medium the box may not write is told to the user and
 	REQUIRE(std::string(hint).find("Do not retry.") != std::string::npos);
 }
 
+TEST_CASE("a refused cursor of list_channels says to start again with the same filters", "[mcp-refusals]")
+{
+	setRoutesForTest(NULL);
+	/* The channel list refuses no-such-channel only for its cursor, whose channel the list
+	   no longer holds or whose page came with other filters; looking a channel up does not
+	   help there. */
+	const std::string hint = mcp::boxTools().hint("list_channels", coreapi::ErrorCode::NoSuchChannel);
+	INFO(hint);
+	REQUIRE(hint.find("Start again without cursor") != std::string::npos);
+	REQUIRE(hint.find("pin_on_switch") != std::string::npos);
+	REQUIRE(hint.find("Look the channel up") == std::string::npos);
+
+	// A route refusing a channel it was asked for keeps the hint that looks one up.
+	REQUIRE(mcp::boxTools().hint("switch_channel", coreapi::ErrorCode::NoSuchChannel).find("Look the channel up")
+		!= std::string::npos);
+
+	// The description of list_channels carries the hint beside its refusal.
+	const std::vector<mcp::ToolDef> all = mcp::boxTools().list();
+	std::string described;
+	for (size_t i = 0; i < all.size(); ++i)
+		if (all[i].name == "list_channels")
+			described = all[i].description;
+	INFO(described);
+	REQUIRE(described.find("other filters. " + hint) != std::string::npos);
+}
+
 TEST_CASE("every tool a hint sends the model to is one the box offers", "[mcp-refusals]")
 {
 	setRoutesForTest(NULL);

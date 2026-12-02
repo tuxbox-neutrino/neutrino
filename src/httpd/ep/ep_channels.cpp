@@ -65,6 +65,11 @@ const long          kMaxPage     = 500;
 const unsigned long kDefaultPage = 100;
 const long          kMaxBouquetId = 2147483647L;
 
+/* The longest cursor read back. The longest handed out is an id of sixteen digits and
+   ".unlocked.rating", thirty two bytes, and a caller may add the 0x an id is written
+   with; the rest is room, not a promise of a longer form. */
+const long          kMaxCursorBytes = 64;
+
 const char *kindName(coreapi::ServiceKind k)
 {
 	switch (k)
@@ -371,8 +376,8 @@ const FieldDesc kChannelPageFields[] = {
 	   member here a reader has to test for. An empty value is an absent one
 	   everywhere a parameter is read, so a client handing an empty cursor back
 	   would be answered with the first page again. */
-	HTTPD_MEMBER_OPTIONAL("next_cursor", FieldType::ChannelId,
-		"the id of the last channel on this page, hexadecimal; send it as `cursor` to get the next page. Absent on the last page"),
+	HTTPD_MEMBER_OPTIONAL("next_cursor", FieldType::String,
+		"the id of the last channel on this page, hexadecimal, followed where `locked` or `pin_on_switch` narrowed the list by a dot and those filters, such as `.locked.asks`; send it unchanged as `cursor` to get the next page. Absent on the last page"),
 };
 
 const Schema kChannelPageSchema = { "channel-page", HTTPD_FIELDS(kChannelPageFields) };
@@ -449,6 +454,15 @@ const FieldDesc kCryptListFields[] = {
 
 const Schema kCryptListSchema = { "crypt", HTTPD_FIELDS(kCryptListFields) };
 
+/* Whether a channel answer carries pin_on_switch, and pin_reason with it. Both or neither:
+   the document promises pin_reason exactly where pin_on_switch is, and the rule sets the two
+   together. The narrowing by pin_on_switch asks the same, so it never keeps a channel whose
+   answer lacks the member it narrowed by. */
+bool pinRuleAnswered(const coreapi::ChannelInfo &c)
+{
+	return c.pin_on_switch != coreapi::PinOnSwitch::Unknown && c.pin_reason != coreapi::PinReason::Unknown;
+}
+
 /* One channel, every member every time.
 
    The shape does not follow the kind. A member there for a webtv channel and
@@ -487,9 +501,7 @@ void appendChannelMembers(Json &j, const coreapi::ChannelInfo &c)
 	j.value(c.locked);
 	j.key("locked_own");
 	j.value(c.locked_own);
-	// Both or neither: the document promises pin_reason exactly where pin_on_switch is,
-	// and the rule sets the two together.
-	if (c.pin_on_switch != coreapi::PinOnSwitch::Unknown && c.pin_reason != coreapi::PinReason::Unknown)
+	if (pinRuleAnswered(c))
 	{
 		j.key("pin_on_switch");
 		j.value(pinOnSwitchName(c.pin_on_switch));
@@ -678,6 +690,137 @@ bool pageBounds(const coreapi::ChannelList &all, bool have_cursor, coreapi::Chan
 	return true;
 }
 
+const char kPinRuleUnreadable[] =
+	"the box cannot read its pre-lock rule for a channel of this list, so it cannot tell which of them "
+	"pin_on_switch keeps";
+
+/* The channels whose locked and whose pin_on_switch have the values asked for, in list
+   order, and the whole list where neither was asked.
+
+   Narrowed before the list is paged, so a page and the cursor it hands back belong to the
+   narrowed list: the cursor names a place in it and carries the filters, so it is read
+   under no others (readCursor).
+
+   A channel the rule cannot be read for answers no pin_on_switch, so a narrowing by it can
+   neither keep that channel nor leave it out: left out, the list would read as complete
+   and not be, and a caller asking which channels ask for the PIN would be told fewer than
+   there are. The request is refused then, whichever page it asked for. A channel the lock
+   filter leaves out does not count, and locked itself is the flag, known for every
+   channel. */
+bool narrowByLock(const Request &r, coreapi::ChannelList &all, Response &refusal)
+{
+	const bool by_lock = r.has("locked");
+	const bool by_pin = r.has("pin_on_switch");
+	if (!by_lock && !by_pin)
+		return true;
+	const bool locked = by_lock && r.asBool("locked");
+	const std::string pin = by_pin ? r.asString("pin_on_switch") : std::string();
+
+	coreapi::ChannelList kept;
+	kept.reserve(all.size());
+	for (size_t i = 0; i < all.size(); ++i)
+	{
+		if (by_lock && all[i].locked != locked)
+			continue;
+		if (by_pin)
+		{
+			const char *name = pinRuleAnswered(all[i]) ? pinOnSwitchName(all[i].pin_on_switch) : NULL;
+			if (name == NULL)
+			{
+				refusal = problemResponse(StatusInternalServerError, coreapi::ErrorCode::SettingUnreadable,
+				                          kPinRuleUnreadable);
+				return false;
+			}
+			if (pin != name)
+				continue;
+		}
+		kept.push_back(all[i]);
+	}
+	all.swap(kept);
+	return true;
+}
+
+const char kCursorNotAnId[] = "parameter cursor is not a hexadecimal identifier";
+const char kCursorOtherFilters[] =
+	"the cursor comes from a page asked for with other locked or pin_on_switch filters; start again "
+	"without cursor and send the same filters with every page";
+
+/* What a cursor carries after the id: the filters that narrowed the list it walks, as
+   locked or unlocked for locked, then the value of pin_on_switch, joined by dots. Empty
+   where neither narrows, so the cursor of such a list is the bare id. */
+std::string cursorTag(const Request &r)
+{
+	std::string tag;
+	if (r.has("locked"))
+		tag = r.asBool("locked") ? "locked" : "unlocked";
+	if (r.has("pin_on_switch"))
+	{
+		if (!tag.empty())
+			tag += '.';
+		tag += r.asString("pin_on_switch");
+	}
+	return tag;
+}
+
+/* The id a cursor names, read the way the router reads a channel id parameter:
+   hexadecimal, with or without the 0x an id is written with, and no wider than sixteen
+   digits after leading noughts, so a bare id is taken and turned down alike in both. */
+bool readCursorId(const std::string &v, coreapi::ChannelId &out)
+{
+	size_t i = 0;
+	if (v.size() > 2 && v[0] == '0' && (v[1] == 'x' || v[1] == 'X'))
+		i = 2;
+	if (i >= v.size())
+		return false;
+
+	coreapi::ChannelId n = 0;
+	for (; i < v.size(); ++i)
+	{
+		const char c = v[i];
+		int d = -1;
+		if (c >= '0' && c <= '9')
+			d = c - '0';
+		else if (c >= 'a' && c <= 'f')
+			d = c - 'a' + 10;
+		else if (c >= 'A' && c <= 'F')
+			d = c - 'A' + 10;
+		// Sixteen digits fill an id, so the seventeenth is where this stops rather than wraps.
+		if (d < 0 || (n >> 60) != 0)
+			return false;
+		n = (n << 4) | (coreapi::ChannelId) d;
+	}
+	out = n;
+	return true;
+}
+
+/* The place a request's cursor names, refused where the cursor is no id or was not handed
+   out under this request's filters.
+
+   Bound to the filters because an id alone is read in any list that holds the channel: a
+   cursor of the locked channels names one the whole list holds as well, and read there the
+   walk goes on from another place, skipping and repeating channels without a sign. So a
+   cursor carrying other filters, none included, and a bare id sent with filters are both
+   refused, and the walk starts again. Mode and bouquet are not carried, so the cursor of a
+   list neither filter narrows stays the bare id. */
+bool readCursor(const std::string &text, const std::string &tag, coreapi::ChannelId &out,
+                Response &refusal)
+{
+	const size_t dot = text.find('.');
+	if (!readCursorId(text.substr(0, dot), out))
+	{
+		refusal = problemResponse(StatusBadRequest, coreapi::ErrorCode::BadInt, kCursorNotAnId);
+		return false;
+	}
+	const bool tagged = dot != std::string::npos;
+	if (tagged == tag.empty() || (tagged && text.compare(dot + 1, std::string::npos, tag) != 0))
+	{
+		refusal = problemResponse(StatusBadRequest, coreapi::ErrorCode::NoSuchChannel,
+		                          kCursorOtherFilters);
+		return false;
+	}
+	return true;
+}
+
 Response listChannels(const Request &r)
 {
 	// Absent reads as television, which is the list a caller that says nothing
@@ -685,6 +828,15 @@ Response listChannels(const Request &r)
 	const bool radio = r.has("mode") && r.asString("mode") == "radio";
 	const size_t limit = r.has("limit") ? (size_t) r.asUInt("limit") : (size_t) kDefaultPage;
 	const bool by_bouquet = r.has("bouquet");
+
+	// Before the list is read, as a parameter is checked: a cursor that is no id, or none
+	// for these filters, is refused whatever the box holds.
+	const std::string tag = cursorTag(r);
+	const bool have_cursor = r.has("cursor");
+	coreapi::ChannelId cursor = 0;
+	Response refusal;
+	if (have_cursor && !readCursor(r.asString("cursor"), tag, cursor, refusal))
+		return refusal;
 
 	coreapi::Result<coreapi::ChannelList> got =
 		by_bouquet ? coreapi::channels::bouquetChannels((uint32_t) r.asUInt("bouquet"))
@@ -709,14 +861,16 @@ Response listChannels(const Request &r)
 		all.swap(kept);
 	}
 
+	if (!narrowByLock(r, all, refusal))
+		return refusal;
+
 	// Before anything is paged, because everything the paging promises rests on
 	// one id naming one item.
 	dropRepeatedIds(all);
 
 	size_t begin = 0;
 	size_t end = 0;
-	Response refusal;
-	if (!pageBounds(all, r.has("cursor"), r.asChannelId("cursor"), limit, begin, end, refusal))
+	if (!pageBounds(all, have_cursor, cursor, limit, begin, end, refusal))
 		return refusal;
 
 	Response out = okJson();
@@ -730,12 +884,16 @@ Response listChannels(const Request &r)
 
 	/* Left out on the last page rather than answered empty. An empty value is an
 	   absent one to every parameter this server reads, so an empty cursor handed
-	   back is no cursor at all and would be answered with the first page again. */
+	   back is no cursor at all and would be answered with the first page again.
+	   A narrowed list's cursor carries its filters after the id (readCursor). */
 	if (end < all.size())
 	{
-		char cursor[24];
+		char id[24];
+		std::string next = hexId(all[end - 1].id, id);
+		if (!tag.empty())
+			next += "." + tag;
 		j.key("next_cursor");
-		j.value(hexId(all[end - 1].id, cursor));
+		j.value(next);
 	}
 	j.endObject();
 	return out;
@@ -1364,8 +1522,16 @@ const Param kListParams[] = {
 	HTTPD_QUERY_IN("bouquet", ParamType::UInt,
 		"answer only this bouquet's channels, by the `id` `GET /api/v1/bouquets` answers (counted from 1), instead of the whole list", 1,
 		kMaxBouquetId),
-	HTTPD_QUERY("cursor", ParamType::ChannelId,
-		"the `next_cursor` of the page before, hexadecimal; left out for the first page"),
+	HTTPD_QUERY("locked", ParamType::Bool,
+		"answer only the channels whose `locked` is this: `true` those a parental lock flag concerns, their own or that of a flagged bouquet holding them, `false` the others"),
+	HTTPD_QUERY_FROM_SET("pin_on_switch",
+		"answer only the channels whose `pin_on_switch` is this, such as `asks` for those the box asks the PIN for when switched to; refused with `setting-unreadable` where the box cannot read that rule for a channel the other parameters keep, rather than answered without it",
+		kPinOnSwitchValues, kPinOnSwitchDocs),
+	/* Text and not an id, because a narrowed list's cursor carries its filters after the
+	   id; the handler reads the id as the router reads one (readCursorId). */
+	HTTPD_QUERY_TEXT("cursor",
+		"the `next_cursor` of the page before, sent back unchanged, and left out for the first page: the id of the channel the page follows, hexadecimal, and where `locked` or `pin_on_switch` narrowed the list, a dot and those filters after it, such as `2b66000000010003.locked.asks`. It names a place in the list the other parameters select, so send it with the same `mode`, `bouquet`, `locked` and `pin_on_switch` as that page; a cursor carrying other filters than the request, or none where the request has some, is refused",
+		kMaxCursorBytes),
 	HTTPD_QUERY_IN("limit", ParamType::UInt, "how many channels at most this page holds, 100 when left out", 1,
 		kMaxPage),
 };
@@ -1543,9 +1709,10 @@ const Param kFillParams[] = {
 
 const RouteRefusal kListChannelsRefusals[] = {
 	HTTPD_REFUSES(InvalidArgument, NoSuchChannel,
-		"the cursor names a channel this list does not hold"),
+		"the cursor names a channel this list does not hold, or comes from a page asked for with other filters"),
 	HTTPD_REFUSES(NotFound, NoSuchBouquet,
 		"no bouquet with that id"),
+	HTTPD_REFUSES(Internal, SettingUnreadable, kPinRuleUnreadable),
 };
 
 const RouteRefusal kCurrentChannelRefusals[] = {
@@ -1717,10 +1884,12 @@ const Endpoint kChannelEndpoints[] = {
 	{ Method::Get, "/api/v1/channels", AuthLevel::Read,
 	  "the channels the box holds, a page at a time",
 	  "Lists the channels of the television or the radio list, or of 1 bouquet, a page at a time, a whole list by the number the box shows beside each channel and a bouquet in its own order. Each entry carries the channel `id` that every other route takes.\n\n"
-	  "To read the whole list, send the first request without `cursor`, then repeat with `cursor` set to the `next_cursor` of the answer until an answer has no `next_cursor`. The cursor is a channel id, not an offset, so the pages keep their place while the list keeps its order; a reload that reorders the list between 2 pages can repeat or leave out channels, so start again without `cursor` once the list changed. A channel listed twice in a bouquet is answered once.\n\n"
+	  "With `locked` or `pin_on_switch`, only the channels whose member of that name has the value given are answered, for example `pin_on_switch=asks` for those the box asks the PIN for when switched to; both together answer what both keep.\n\n"
+	  "To read the whole list, send the first request without `cursor`, then repeat with `cursor` set to the `next_cursor` of the answer until an answer has no `next_cursor`. The cursor is a channel id, not an offset, so the pages keep their place while the list keeps its order; a reload that reorders the list between 2 pages can repeat or leave out channels, so start again without `cursor` once the list changed. A cursor belongs to the list the parameters select, so send it with the same `mode`, `bouquet`, `locked` and `pin_on_switch`. Where `locked` or `pin_on_switch` narrowed the list, the cursor carries them after the id, such as `2b66000000010003.locked.asks`, and is refused with any other filters; the cursor of a list neither narrows is the id alone. A lock or a parental setting changed between 2 pages changes a narrowed list as a reload does. A channel listed twice in a bouquet is answered once.\n\n"
 	  "**Refusals:**\n"
-	  "- `400 no-such-channel`: `cursor` names a channel this list does not hold, for example after the list changed; start again without `cursor`.\n"
-	  "- `404 no-such-bouquet`: no bouquet has that `bouquet` number; read the numbers from `GET /api/v1/bouquets`.\n\n"
+	  "- `400 no-such-channel`: `cursor` names a channel this list does not hold, for example after the list changed, or it comes from a page asked for with other `locked` or `pin_on_switch` filters, none included; start again without `cursor` and send the same filters with every page.\n"
+	  "- `404 no-such-bouquet`: no bouquet has that `bouquet` number; read the numbers from `GET /api/v1/bouquets`.\n"
+	  "- `500 setting-unreadable`: `pin_on_switch` was given and the box cannot read its pre-lock rule for a channel the other parameters keep, so it cannot tell whether that channel belongs; the list is refused rather than answered without it. `locked` narrows without that rule.\n\n"
 	  "**Related:** `GET /api/v1/channels/{id}` for 1 channel with its streams, `GET /api/v1/bouquets`, `POST /api/v1/zap`.",
 	  HTTPD_PARAMS(kListParams), &kChannelPageSchema, &listChannels, false,
 	  Answers200, HTTPD_REFUSALS(kListChannelsRefusals) },
@@ -1964,7 +2133,7 @@ const ToolFlag kChannelTools[] = {
 		"The channel the box is playing live, with its audio and video streams. Refused with no-running-channel in standby "
 		"and while a recording or a file plays; now_playing says what the television shows."),
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/channels", "list_channels",
-		"The box's channels a page at a time, television unless mode is radio, optionally only one bouquet's. Pass next_cursor back as cursor for the next page; the last page has none. To act on a channel by its name, whats_on, find_programme and switch_channel take the name directly; they read it without regard to case, and where no channel matches otherwise, without regard to spaces, hyphens, underscores and dots."),
+		"The box's channels a page at a time, television unless mode is radio, optionally only one bouquet's, and with pin_on_switch asks only the channels that ask for the PIN when switched to. Pass next_cursor back unchanged as cursor, with the same other arguments, for the next page; the last page has none. To act on a channel by its name, whats_on, find_programme and switch_channel take the name directly; they read it without regard to case, and where no channel matches otherwise, without regard to spaces, hyphens, underscores and dots."),
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/bouquets", "list_bouquets",
 		"The box's bouquets, its channel lists, with their ids, names and how many channels each holds."),
 	HTTPD_TOOL_IMAGE(Method::Get, "/api/v1/channels/{id}/logo", "channel_logo",

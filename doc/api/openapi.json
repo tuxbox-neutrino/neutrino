@@ -160,6 +160,9 @@
 							"out-of-range": {
 								"$ref": "#/components/examples/out-of-range"
 							},
+							"bad-bool": {
+								"$ref": "#/components/examples/bad-bool"
+							},
 							"bad-enum": {
 								"$ref": "#/components/examples/bad-enum"
 							}
@@ -177,6 +180,21 @@
 						"examples": {
 							"no-such-bouquet": {
 								"$ref": "#/components/examples/no-such-bouquet"
+							}
+						}
+					}
+				}
+			},
+			"refused-500": {
+				"description": "Internal error",
+				"content": {
+					"application/problem+json": {
+						"schema": {
+							"$ref": "#/components/schemas/problem"
+						},
+						"examples": {
+							"setting-unreadable": {
+								"$ref": "#/components/examples/setting-unreadable"
 							}
 						}
 					}
@@ -257,7 +275,7 @@
 								"$ref": "#/components/examples/duplicate-parameter"
 							},
 							"bad-bool": {
-								"$ref": "#/components/examples/bad-bool"
+								"$ref": "#/components/examples/bad-bool-2"
 							},
 							"bad-enum": {
 								"$ref": "#/components/examples/bad-enum"
@@ -464,7 +482,7 @@
 								"$ref": "#/components/examples/bad-int-4"
 							},
 							"bad-bool": {
-								"$ref": "#/components/examples/bad-bool-2"
+								"$ref": "#/components/examples/bad-bool-3"
 							}
 						}
 					}
@@ -533,7 +551,7 @@
 								"$ref": "#/components/examples/missing-parameter-2"
 							},
 							"bad-bool": {
-								"$ref": "#/components/examples/bad-bool-2"
+								"$ref": "#/components/examples/bad-bool-3"
 							},
 							"bad-enum": {
 								"$ref": "#/components/examples/bad-enum"
@@ -560,7 +578,7 @@
 					}
 				}
 			},
-			"refused-500": {
+			"refused-500-2": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -785,7 +803,7 @@
 								"$ref": "#/components/examples/missing-parameter-5"
 							},
 							"bad-bool": {
-								"$ref": "#/components/examples/bad-bool-3"
+								"$ref": "#/components/examples/bad-bool-4"
 							}
 						}
 					}
@@ -830,7 +848,7 @@
 								"$ref": "#/components/examples/duplicate-parameter-7"
 							},
 							"bad-bool": {
-								"$ref": "#/components/examples/bad-bool-4"
+								"$ref": "#/components/examples/bad-bool-5"
 							}
 						}
 					}
@@ -890,7 +908,7 @@
 					}
 				}
 			},
-			"refused-500-2": {
+			"refused-500-3": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -932,7 +950,7 @@
 								"$ref": "#/components/examples/duplicate-parameter-9"
 							},
 							"bad-bool": {
-								"$ref": "#/components/examples/bad-bool-5"
+								"$ref": "#/components/examples/bad-bool-6"
 							},
 							"bad-enum": {
 								"$ref": "#/components/examples/bad-enum-4"
@@ -1001,7 +1019,7 @@
 								"$ref": "#/components/examples/missing-parameter-2"
 							},
 							"bad-bool": {
-								"$ref": "#/components/examples/bad-bool-6"
+								"$ref": "#/components/examples/bad-bool-7"
 							},
 							"bad-enum": {
 								"$ref": "#/components/examples/bad-enum"
@@ -1154,7 +1172,7 @@
 					}
 				}
 			},
-			"refused-500-3": {
+			"refused-500-4": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -1523,7 +1541,7 @@
 					}
 				}
 			},
-			"refused-500-4": {
+			"refused-500-5": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -1538,7 +1556,7 @@
 					}
 				}
 			},
-			"refused-500-5": {
+			"refused-500-6": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -1610,13 +1628,13 @@
 								"$ref": "#/components/examples/missing-parameter-5"
 							},
 							"bad-bool": {
-								"$ref": "#/components/examples/bad-bool-3"
+								"$ref": "#/components/examples/bad-bool-4"
 							}
 						}
 					}
 				}
 			},
-			"refused-500-6": {
+			"refused-500-7": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -1697,7 +1715,7 @@
 					}
 				}
 			},
-			"refused-500-7": {
+			"refused-500-8": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -1751,7 +1769,7 @@
 								"$ref": "#/components/examples/out-of-range-5"
 							},
 							"bad-bool": {
-								"$ref": "#/components/examples/bad-bool-7"
+								"$ref": "#/components/examples/bad-bool-8"
 							}
 						}
 					}
@@ -1841,7 +1859,7 @@
 					}
 				}
 			},
-			"refused-500-8": {
+			"refused-500-9": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -1889,7 +1907,7 @@
 								"$ref": "#/components/examples/missing-parameter-6"
 							},
 							"bad-bool": {
-								"$ref": "#/components/examples/bad-bool-8"
+								"$ref": "#/components/examples/bad-bool-9"
 							}
 						}
 					}
@@ -1910,7 +1928,7 @@
 					}
 				}
 			},
-			"refused-500-9": {
+			"refused-500-10": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -2033,7 +2051,7 @@
 					}
 				}
 			},
-			"refused-500-10": {
+			"refused-500-11": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -2111,7 +2129,7 @@
 					}
 				}
 			},
-			"refused-500-11": {
+			"refused-500-12": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -2162,7 +2180,7 @@
 					}
 				}
 			},
-			"refused-500-12": {
+			"refused-500-13": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -2207,7 +2225,7 @@
 					}
 				}
 			},
-			"refused-500-13": {
+			"refused-500-14": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -2315,7 +2333,7 @@
 								"$ref": "#/components/examples/missing-parameter-9"
 							},
 							"bad-bool": {
-								"$ref": "#/components/examples/bad-bool-9"
+								"$ref": "#/components/examples/bad-bool-10"
 							}
 						}
 					}
@@ -2495,7 +2513,7 @@
 								"$ref": "#/components/examples/missing-parameter-18"
 							},
 							"bad-bool": {
-								"$ref": "#/components/examples/bad-bool-9"
+								"$ref": "#/components/examples/bad-bool-10"
 							}
 						}
 					}
@@ -2657,7 +2675,7 @@
 								"$ref": "#/components/examples/out-of-range-6"
 							},
 							"bad-bool": {
-								"$ref": "#/components/examples/bad-bool-10"
+								"$ref": "#/components/examples/bad-bool-11"
 							},
 							"bad-enum": {
 								"$ref": "#/components/examples/bad-enum-6"
@@ -2747,7 +2765,7 @@
 								"$ref": "#/components/examples/out-of-range-6"
 							},
 							"bad-bool": {
-								"$ref": "#/components/examples/bad-bool-11"
+								"$ref": "#/components/examples/bad-bool-12"
 							},
 							"bad-enum": {
 								"$ref": "#/components/examples/bad-enum-7"
@@ -2771,7 +2789,7 @@
 					}
 				}
 			},
-			"refused-500-14": {
+			"refused-500-15": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -2822,7 +2840,7 @@
 					}
 				}
 			},
-			"refused-500-15": {
+			"refused-500-16": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -2903,7 +2921,7 @@
 					}
 				}
 			},
-			"refused-500-16": {
+			"refused-500-17": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -3065,7 +3083,7 @@
 					}
 				}
 			},
-			"refused-500-17": {
+			"refused-500-18": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -3176,7 +3194,7 @@
 								"$ref": "#/components/examples/out-of-range-7"
 							},
 							"bad-bool": {
-								"$ref": "#/components/examples/bad-bool-12"
+								"$ref": "#/components/examples/bad-bool-13"
 							},
 							"bad-enum": {
 								"$ref": "#/components/examples/bad-enum-8"
@@ -3287,7 +3305,7 @@
 					}
 				}
 			},
-			"refused-500-18": {
+			"refused-500-19": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -3332,7 +3350,7 @@
 					}
 				}
 			},
-			"refused-500-19": {
+			"refused-500-20": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -3458,7 +3476,7 @@
 								"$ref": "#/components/examples/missing-parameter-26"
 							},
 							"bad-bool": {
-								"$ref": "#/components/examples/bad-bool-13"
+								"$ref": "#/components/examples/bad-bool"
 							}
 						}
 					}
@@ -3563,7 +3581,7 @@
 					}
 				}
 			},
-			"refused-500-20": {
+			"refused-500-21": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -3632,7 +3650,7 @@
 					}
 				}
 			},
-			"refused-500-21": {
+			"refused-500-22": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -3818,7 +3836,7 @@
 					}
 				}
 			},
-			"refused-500-22": {
+			"refused-500-23": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -3833,7 +3851,7 @@
 					}
 				}
 			},
-			"refused-500-23": {
+			"refused-500-24": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -4118,7 +4136,7 @@
 					}
 				}
 			},
-			"refused-500-24": {
+			"refused-500-25": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -4328,7 +4346,7 @@
 								"$ref": "#/components/examples/duplicate-parameter-39"
 							},
 							"bad-bool": {
-								"$ref": "#/components/examples/bad-bool-2"
+								"$ref": "#/components/examples/bad-bool-3"
 							}
 						}
 					}
@@ -4532,7 +4550,7 @@
 								"$ref": "#/components/examples/duplicate-parameter-39"
 							},
 							"bad-bool": {
-								"$ref": "#/components/examples/bad-bool-2"
+								"$ref": "#/components/examples/bad-bool-3"
 							}
 						}
 					}
@@ -4655,7 +4673,7 @@
 					}
 				}
 			},
-			"refused-500-25": {
+			"refused-500-26": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -4685,7 +4703,7 @@
 					}
 				}
 			},
-			"refused-500-26": {
+			"refused-500-27": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -4734,7 +4752,7 @@
 					"type": "/errors/no-such-channel",
 					"title": "Bad request",
 					"status": 400,
-					"detail": "the cursor names a channel this list does not hold"
+					"detail": "the cursor names a channel this list does not hold, or comes from a page asked for with other filters"
 				}
 			},
 			"no-such-bouquet": {
@@ -4743,6 +4761,14 @@
 					"title": "Not found",
 					"status": 404,
 					"detail": "no bouquet with that id"
+				}
+			},
+			"setting-unreadable": {
+				"value": {
+					"type": "/errors/setting-unreadable",
+					"title": "Internal error",
+					"status": 500,
+					"detail": "the box cannot read its pre-lock rule for a channel of this list, so it cannot tell which of them pin_on_switch keeps"
 				}
 			},
 			"not-permitted": {
@@ -4817,6 +4843,14 @@
 					"detail": "parameter bouquet is outside 1 to 2147483647"
 				}
 			},
+			"bad-bool": {
+				"value": {
+					"type": "/errors/bad-bool",
+					"title": "Bad request",
+					"status": 400,
+					"detail": "parameter locked is not a yes or a no"
+				}
+			},
 			"bad-enum": {
 				"value": {
 					"type": "/errors/bad-enum",
@@ -4833,7 +4867,7 @@
 					"detail": "no channel is playing"
 				}
 			},
-			"bad-bool": {
+			"bad-bool-2": {
 				"value": {
 					"type": "/errors/bad-bool",
 					"title": "Bad request",
@@ -5025,7 +5059,7 @@
 					"detail": "parameter channel_id is not a hexadecimal identifier"
 				}
 			},
-			"bad-bool-2": {
+			"bad-bool-3": {
 				"value": {
 					"type": "/errors/bad-bool",
 					"title": "Bad request",
@@ -5209,7 +5243,7 @@
 					"detail": "parameter on is required"
 				}
 			},
-			"bad-bool-3": {
+			"bad-bool-4": {
 				"value": {
 					"type": "/errors/bad-bool",
 					"title": "Bad request",
@@ -5241,7 +5275,7 @@
 					"detail": "parameter hard was given twice"
 				}
 			},
-			"bad-bool-4": {
+			"bad-bool-5": {
 				"value": {
 					"type": "/errors/bad-bool",
 					"title": "Bad request",
@@ -5353,7 +5387,7 @@
 					"detail": "parameter reload was given twice"
 				}
 			},
-			"bad-bool-5": {
+			"bad-bool-6": {
 				"value": {
 					"type": "/errors/bad-bool",
 					"title": "Bad request",
@@ -5401,7 +5435,7 @@
 					"detail": "no other bouquet holds a channel the list leaves out, so the box would forget it"
 				}
 			},
-			"bad-bool-6": {
+			"bad-bool-7": {
 				"value": {
 					"type": "/errors/bad-bool",
 					"title": "Bad request",
@@ -5993,7 +6027,7 @@
 					"detail": "parameter port is outside 1 to 65535"
 				}
 			},
-			"bad-bool-7": {
+			"bad-bool-8": {
 				"value": {
 					"type": "/errors/bad-bool",
 					"title": "Bad request",
@@ -6097,7 +6131,7 @@
 					"detail": "this image carries no Ed25519 key to check an index with"
 				}
 			},
-			"bad-bool-8": {
+			"bad-bool-9": {
 				"value": {
 					"type": "/errors/bad-bool",
 					"title": "Bad request",
@@ -6505,7 +6539,7 @@
 					"detail": "parameter from was given twice"
 				}
 			},
-			"bad-bool-9": {
+			"bad-bool-10": {
 				"value": {
 					"type": "/errors/bad-bool",
 					"title": "Bad request",
@@ -6657,7 +6691,7 @@
 					"detail": "parameter slot is outside 0 to 7"
 				}
 			},
-			"bad-bool-10": {
+			"bad-bool-11": {
 				"value": {
 					"type": "/errors/bad-bool",
 					"title": "Bad request",
@@ -6729,7 +6763,7 @@
 					"detail": "parameter automount is required"
 				}
 			},
-			"bad-bool-11": {
+			"bad-bool-12": {
 				"value": {
 					"type": "/errors/bad-bool",
 					"title": "Bad request",
@@ -7001,7 +7035,7 @@
 					"detail": "parameter start is outside 0 to 2147483647"
 				}
 			},
-			"bad-bool-12": {
+			"bad-bool-13": {
 				"value": {
 					"type": "/errors/bad-bool",
 					"title": "Bad request",
@@ -7207,14 +7241,6 @@
 					"title": "Bad request",
 					"status": 400,
 					"detail": "parameter locked is required"
-				}
-			},
-			"bad-bool-13": {
-				"value": {
-					"type": "/errors/bad-bool",
-					"title": "Bad request",
-					"status": 400,
-					"detail": "parameter locked is not a yes or a no"
 				}
 			},
 			"no-such-key": {
@@ -7970,8 +7996,7 @@
 					},
 					"next_cursor": {
 						"type": "string",
-						"pattern": "^(0[xX])?[0-9a-fA-F]{1,16}$",
-						"description": "the id of the last channel on this page, hexadecimal; send it as `cursor` to get the next page. Absent on the last page"
+						"description": "the id of the last channel on this page, hexadecimal, followed where `locked` or `pin_on_switch` narrowed the list by a dot and those filters, such as `.locked.asks`; send it unchanged as `cursor` to get the next page. Absent on the last page"
 					}
 				},
 				"required": [
@@ -11657,7 +11682,7 @@
 					"channels"
 				],
 				"summary": "the channels the box holds, a page at a time",
-				"description": "Lists the channels of the television or the radio list, or of 1 bouquet, a page at a time, a whole list by the number the box shows beside each channel and a bouquet in its own order. Each entry carries the channel `id` that every other route takes.\n\nTo read the whole list, send the first request without `cursor`, then repeat with `cursor` set to the `next_cursor` of the answer until an answer has no `next_cursor`. The cursor is a channel id, not an offset, so the pages keep their place while the list keeps its order; a reload that reorders the list between 2 pages can repeat or leave out channels, so start again without `cursor` once the list changed. A channel listed twice in a bouquet is answered once.\n\n**Refusals:**\n- `400 no-such-channel`: `cursor` names a channel this list does not hold, for example after the list changed; start again without `cursor`.\n- `404 no-such-bouquet`: no bouquet has that `bouquet` number; read the numbers from `GET /api/v1/bouquets`.\n\n**Related:** `GET /api/v1/channels/{id}` for 1 channel with its streams, `GET /api/v1/bouquets`, `POST /api/v1/zap`.",
+				"description": "Lists the channels of the television or the radio list, or of 1 bouquet, a page at a time, a whole list by the number the box shows beside each channel and a bouquet in its own order. Each entry carries the channel `id` that every other route takes.\n\nWith `locked` or `pin_on_switch`, only the channels whose member of that name has the value given are answered, for example `pin_on_switch=asks` for those the box asks the PIN for when switched to; both together answer what both keep.\n\nTo read the whole list, send the first request without `cursor`, then repeat with `cursor` set to the `next_cursor` of the answer until an answer has no `next_cursor`. The cursor is a channel id, not an offset, so the pages keep their place while the list keeps its order; a reload that reorders the list between 2 pages can repeat or leave out channels, so start again without `cursor` once the list changed. A cursor belongs to the list the parameters select, so send it with the same `mode`, `bouquet`, `locked` and `pin_on_switch`. Where `locked` or `pin_on_switch` narrowed the list, the cursor carries them after the id, such as `2b66000000010003.locked.asks`, and is refused with any other filters; the cursor of a list neither narrows is the id alone. A lock or a parental setting changed between 2 pages changes a narrowed list as a reload does. A channel listed twice in a bouquet is answered once.\n\n**Refusals:**\n- `400 no-such-channel`: `cursor` names a channel this list does not hold, for example after the list changed, or it comes from a page asked for with other `locked` or `pin_on_switch` filters, none included; start again without `cursor` and send the same filters with every page.\n- `404 no-such-bouquet`: no bouquet has that `bouquet` number; read the numbers from `GET /api/v1/bouquets`.\n- `500 setting-unreadable`: `pin_on_switch` was given and the box cannot read its pre-lock rule for a channel the other parameters keep, so it cannot tell whether that channel belongs; the list is refused rather than answered without it. `locked` narrows without that rule.\n\n**Related:** `GET /api/v1/channels/{id}` for 1 channel with its streams, `GET /api/v1/bouquets`, `POST /api/v1/zap`.",
 				"x-auth-level": "read",
 				"security": [
 					{
@@ -11697,13 +11722,42 @@
 						}
 					},
 					{
+						"name": "locked",
+						"in": "query",
+						"required": false,
+						"description": "answer only the channels whose `locked` is this: `true` those a parental lock flag concerns, their own or that of a flagged bouquet holding them, `false` the others",
+						"schema": {
+							"type": "boolean"
+						}
+					},
+					{
+						"name": "pin_on_switch",
+						"in": "query",
+						"required": false,
+						"description": "answer only the channels whose `pin_on_switch` is this, such as `asks` for those the box asks the PIN for when switched to; refused with `setting-unreadable` where the box cannot read that rule for a channel the other parameters keep, rather than answered without it\n\n- `asks`: the box asks for the PIN when the channel is switched to: it is pre-locked, its lock differing from what every bouquet starts as, or it is a web channel whose name carries an age (such as 18+) at or above the box's lock age; a PIN given holds for the zap time set on the box\n- `free`: the box asks for no PIN on a switch, as the prompt is off, or the channel is not pre-locked and, for a web channel, its name carries no such age\n- `rating`: the prompt follows the broadcast age rating, which decides for a rated programme, while the pre-lock asks for one without a rating or without guide data",
+						"schema": {
+							"type": "string",
+							"enum": [
+								"asks",
+								"free",
+								"rating"
+							],
+							"x-enum-descriptions": {
+								"asks": "the box asks for the PIN when the channel is switched to: it is pre-locked, its lock differing from what every bouquet starts as, or it is a web channel whose name carries an age (such as 18+) at or above the box's lock age; a PIN given holds for the zap time set on the box",
+								"free": "the box asks for no PIN on a switch, as the prompt is off, or the channel is not pre-locked and, for a web channel, its name carries no such age",
+								"rating": "the prompt follows the broadcast age rating, which decides for a rated programme, while the pre-lock asks for one without a rating or without guide data"
+							}
+						}
+					},
+					{
 						"name": "cursor",
 						"in": "query",
 						"required": false,
-						"description": "the `next_cursor` of the page before, hexadecimal; left out for the first page",
+						"description": "the `next_cursor` of the page before, sent back unchanged, and left out for the first page: the id of the channel the page follows, hexadecimal, and where `locked` or `pin_on_switch` narrowed the list, a dot and those filters after it, such as `2b66000000010003.locked.asks`. It names a place in the list the other parameters select, so send it with the same `mode`, `bouquet`, `locked` and `pin_on_switch` as that page; a cursor carrying other filters than the request, or none where the request has some, is refused",
 						"schema": {
 							"type": "string",
-							"pattern": "^(0[xX])?[0-9a-fA-F]{1,16}$"
+							"maxLength": 64,
+							"x-max-bytes": 64
 						}
 					},
 					{
@@ -11737,6 +11791,9 @@
 					},
 					"404": {
 						"$ref": "#/components/responses/refused-404"
+					},
+					"500": {
+						"$ref": "#/components/responses/refused-500"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -12130,7 +12187,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500"
+						"$ref": "#/components/responses/refused-500-2"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -12370,7 +12427,7 @@
 						"$ref": "#/components/responses/refused-409-4"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500"
+						"$ref": "#/components/responses/refused-500-2"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -12463,7 +12520,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500"
+						"$ref": "#/components/responses/refused-500-2"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -12562,7 +12619,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500"
+						"$ref": "#/components/responses/refused-500-2"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -12653,7 +12710,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500"
+						"$ref": "#/components/responses/refused-500-2"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -12744,7 +12801,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500"
+						"$ref": "#/components/responses/refused-500-2"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -12919,7 +12976,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-2"
+						"$ref": "#/components/responses/refused-500-3"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -13178,7 +13235,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500"
+						"$ref": "#/components/responses/refused-500-2"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -13459,7 +13516,7 @@
 						"$ref": "#/components/responses/refused-416"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-3"
+						"$ref": "#/components/responses/refused-500-4"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -13961,7 +14018,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-4"
+						"$ref": "#/components/responses/refused-500-5"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -14087,7 +14144,7 @@
 						"$ref": "#/components/responses/refused-403"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-5"
+						"$ref": "#/components/responses/refused-500-6"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -14534,7 +14591,7 @@
 						"$ref": "#/components/responses/refused-403"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-6"
+						"$ref": "#/components/responses/refused-500-7"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -14616,7 +14673,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-7"
+						"$ref": "#/components/responses/refused-500-8"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -14964,7 +15021,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-8"
+						"$ref": "#/components/responses/refused-500-9"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -15114,7 +15171,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-9"
+						"$ref": "#/components/responses/refused-500-10"
 					},
 					"501": {
 						"$ref": "#/components/responses/refused-501-3"
@@ -15276,7 +15333,7 @@
 						"$ref": "#/components/responses/refused-409-11"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-10"
+						"$ref": "#/components/responses/refused-500-11"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -15380,7 +15437,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-11"
+						"$ref": "#/components/responses/refused-500-12"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -15501,7 +15558,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-12"
+						"$ref": "#/components/responses/refused-500-13"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -15617,7 +15674,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-13"
+						"$ref": "#/components/responses/refused-500-14"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -16869,7 +16926,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-14"
+						"$ref": "#/components/responses/refused-500-15"
 					},
 					"501": {
 						"$ref": "#/components/responses/refused-501-4"
@@ -16945,7 +17002,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-15"
+						"$ref": "#/components/responses/refused-500-16"
 					},
 					"501": {
 						"$ref": "#/components/responses/refused-501-5"
@@ -17021,7 +17078,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-16"
+						"$ref": "#/components/responses/refused-500-17"
 					},
 					"501": {
 						"$ref": "#/components/responses/refused-501-6"
@@ -17372,7 +17429,7 @@
 						"$ref": "#/components/responses/refused-429"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-17"
+						"$ref": "#/components/responses/refused-500-18"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -17909,7 +17966,7 @@
 						"$ref": "#/components/responses/refused-404-24"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-18"
+						"$ref": "#/components/responses/refused-500-19"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -17952,7 +18009,7 @@
 						"$ref": "#/components/responses/refused-403"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-19"
+						"$ref": "#/components/responses/refused-500-20"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -18621,7 +18678,7 @@
 						"$ref": "#/components/responses/refused-416"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-20"
+						"$ref": "#/components/responses/refused-500-21"
 					},
 					"501": {
 						"$ref": "#/components/responses/refused-501-7"
@@ -18684,7 +18741,7 @@
 						"$ref": "#/components/responses/refused-416"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-21"
+						"$ref": "#/components/responses/refused-500-22"
 					},
 					"501": {
 						"$ref": "#/components/responses/refused-501-8"
@@ -18798,7 +18855,7 @@
 						"$ref": "#/components/responses/refused-416"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-21"
+						"$ref": "#/components/responses/refused-500-22"
 					},
 					"501": {
 						"$ref": "#/components/responses/refused-501-9"
@@ -19112,7 +19169,7 @@
 						"$ref": "#/components/responses/refused-403"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-22"
+						"$ref": "#/components/responses/refused-500-23"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -19163,7 +19220,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-23"
+						"$ref": "#/components/responses/refused-500-24"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -19955,7 +20012,7 @@
 						"$ref": "#/components/responses/refused-409-27"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-24"
+						"$ref": "#/components/responses/refused-500-25"
 					},
 					"501": {
 						"$ref": "#/components/responses/refused-501-11"
@@ -20983,7 +21040,7 @@
 						"$ref": "#/components/responses/refused-403"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-25"
+						"$ref": "#/components/responses/refused-500-26"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -21102,7 +21159,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-26"
+						"$ref": "#/components/responses/refused-500-27"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"

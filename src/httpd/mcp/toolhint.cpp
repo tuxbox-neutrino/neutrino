@@ -115,6 +115,11 @@ bool isTimeshiftRoute(const Endpoint &ep)
 	return ep.path != NULL && std::strcmp(ep.path, "/api/v1/recordings/timeshift") == 0;
 }
 
+bool isChannelListRoute(const Endpoint &ep)
+{
+	return ep.method == Get && ep.path != NULL && std::strcmp(ep.path, "/api/v1/channels") == 0;
+}
+
 } // namespace
 
 const char *retryHint(coreapi::ErrorCode code, const Endpoint &ep)
@@ -131,6 +136,11 @@ const char *retryHint(coreapi::ErrorCode code, const Endpoint &ep)
 			  "request already says so."
 			: "If the user wants the playback ended, switch_channel with stop_playback true ends it and tunes "
 			  "the channel it names; ask first unless the request already says so.";
+	/* The channel list refuses no-such-channel only for its cursor: the list no longer holds
+	   the channel it names, or its page came with other filters. A walk starts over then. */
+	if (code == coreapi::ErrorCode::NoSuchChannel && isChannelListRoute(ep))
+		return "Start again without cursor, and send the same mode, bouquet, locked and pin_on_switch with "
+		       "every page.";
 	// A shift needs a channel on the screen, which neither standby nor a playback is.
 	if (code == coreapi::ErrorCode::NoRunningChannel && isTimeshiftRoute(ep))
 		return "If the user wants a channel shown instead, switch_channel tunes one; ask first unless the "

@@ -979,6 +979,307 @@ TEST_CASE("pin_reason is answered exactly where pin_on_switch is", "[endpoints]"
 	}
 }
 
+TEST_CASE("the channel list answers only the locked channels or only the others", "[endpoints]")
+{
+	ShippedRoutes shipped;
+	FakeChannelSource src;
+	fillChannels(src);
+	/* Locked by its own lock, by a bouquet's only, and two further down the list, so a
+	   narrowing that stopped early or kept places rather than channels reads differently.
+	   The locked radio channel is one the television list leaves out either way. */
+	src.channels[0].locked = true;
+	src.channels[0].locked_own = true;
+	src.channels[1].locked = true;
+	src.channels[6].locked = true;
+	src.channels[11].locked = true;
+	src.channels[kTvCount].locked = true;
+	InstalledChannelSource installed(&src);
+
+	std::vector<std::string> locked_ids;
+	locked_ids.push_back(hex(kFirstTv));
+	locked_ids.push_back(hex(kFirstTv + 1));
+	locked_ids.push_back(hex(kFirstTv + 6));
+	locked_ids.push_back(hex(kFirstTv + 11));
+
+	const Reply locked = get("/api/v1/channels?mode=tv&limit=500&locked=true");
+	REQUIRE(locked.code == 200);
+	CHECK(ids(locked.body) == locked_ids);
+	CHECK_FALSE(hasField(locked.body, "next_cursor"));
+
+	const Reply open = get("/api/v1/channels?mode=tv&limit=500&locked=false");
+	REQUIRE(open.code == 200);
+	const ::Json::Value items = parsed(open.body)["items"];
+	REQUIRE(items.size() == kTvCount - locked_ids.size());
+	for (::Json::ArrayIndex i = 0; i < items.size(); ++i)
+	{
+		INFO(items[i]["id"].asString());
+		CHECK_FALSE(items[i]["locked"].asBool());
+	}
+	CHECK(intersection(ids(locked.body), ids(open.body)).empty());
+
+	/* No settings are installed, so the box's pre-lock rule is read for no channel and no
+	   item carries pin_on_switch: locked is the flag itself and narrows all the same. */
+	const ::Json::Value kept = parsed(locked.body)["items"];
+	REQUIRE(kept.size() > 0);
+	CHECK_FALSE(kept[0].isMember("pin_on_switch"));
+}
+
+TEST_CASE("the channel list answers only the channels a switch asks the PIN for", "[endpoints]")
+{
+	ShippedRoutes shipped;
+	FakeChannelSource src;
+	fillChannels(src);
+	src.channels[0].locked = true;
+	src.channels[0].locked_own = true;
+	src.channels[1].locked = true;
+	src.channels[5].locked = true;
+	InstalledChannelSource installed(&src);
+	// Bouquets start unlocked and the prompt is the pre-lock, so the locked channels ask.
+	ParentalSettings parental;
+
+	std::vector<std::string> asking;
+	asking.push_back(hex(kFirstTv));
+	asking.push_back(hex(kFirstTv + 1));
+	asking.push_back(hex(kFirstTv + 5));
+
+	const Reply asks = get("/api/v1/channels?mode=tv&limit=500&pin_on_switch=asks");
+	REQUIRE(asks.code == 200);
+	CHECK(ids(asks.body) == asking);
+	const ::Json::Value asked = parsed(asks.body)["items"];
+	for (::Json::ArrayIndex i = 0; i < asked.size(); ++i)
+		CHECK(asked[i]["pin_on_switch"].asString() == "asks");
+
+	const Reply without = get("/api/v1/channels?mode=tv&limit=500&pin_on_switch=free");
+	REQUIRE(without.code == 200);
+	const ::Json::Value open = parsed(without.body)["items"];
+	REQUIRE(open.size() == kTvCount - asking.size());
+	for (::Json::ArrayIndex i = 0; i < open.size(); ++i)
+	{
+		INFO(open[i]["id"].asString());
+		CHECK(open[i]["pin_on_switch"].asString() == "free");
+	}
+
+	// Nothing goes by the age rating while the prompt is the pre-lock: an empty list, not a refusal.
+	const Reply rated = get("/api/v1/channels?mode=tv&limit=500&pin_on_switch=rating");
+	REQUIRE(rated.code == 200);
+	CHECK(countItems(rated.body) == 0);
+	CHECK_FALSE(hasField(rated.body, "next_cursor"));
+
+	// With the prompt following the rating, every channel goes by it and none asks.
+	parental.settings.ints["parentallock_prompt"] = 3;
+	CHECK(countItems(get("/api/v1/channels?mode=tv&limit=500&pin_on_switch=rating").body) == kTvCount);
+	CHECK(countItems(get("/api/v1/channels?mode=tv&limit=500&pin_on_switch=asks").body) == 0);
+}
+
+TEST_CASE("the filters narrow a bouquet and the radio list as they narrow the television list", "[endpoints]")
+{
+	ShippedRoutes shipped;
+	FakeChannelSource src;
+	fillChannels(src);
+	// Bouquet 3 holds the first two television channels and the first radio one; the
+	// second of each kind is locked, in the bouquet's own copy as in the whole list.
+	src.channels[1].locked = true;
+	src.channels[kTvCount].locked = true;
+	REQUIRE(src.bouquet_members[3].size() == 3);
+	src.bouquet_members[3][1].locked = true;
+	src.bouquet_members[3][2].locked = true;
+	InstalledChannelSource installed(&src);
+	ParentalSettings parental;
+
+	const Reply tv = get("/api/v1/channels?mode=tv&bouquet=3&locked=true");
+	REQUIRE(tv.code == 200);
+	CHECK(ids(tv.body) == std::vector<std::string>(1, hex(kFirstTv + 1)));
+
+	const Reply radio = get("/api/v1/channels?mode=radio&bouquet=3&locked=true");
+	REQUIRE(radio.code == 200);
+	CHECK(ids(radio.body) == std::vector<std::string>(1, hex(kFirstRadio)));
+
+	const Reply open = get("/api/v1/channels?mode=tv&bouquet=3&pin_on_switch=free");
+	REQUIRE(open.code == 200);
+	CHECK(ids(open.body) == std::vector<std::string>(1, hex(kFirstTv)));
+
+	// Both together keep what both keep.
+	const Reply both = get("/api/v1/channels?mode=tv&bouquet=3&locked=true&pin_on_switch=asks");
+	REQUIRE(both.code == 200);
+	CHECK(ids(both.body) == std::vector<std::string>(1, hex(kFirstTv + 1)));
+	const Reply neither = get("/api/v1/channels?mode=tv&bouquet=3&locked=true&pin_on_switch=free");
+	REQUIRE(neither.code == 200);
+	CHECK(countItems(neither.body) == 0);
+
+	const Reply all_radio = get("/api/v1/channels?mode=radio&locked=true");
+	REQUIRE(all_radio.code == 200);
+	CHECK(ids(all_radio.body) == std::vector<std::string>(1, hex(kFirstRadio)));
+}
+
+TEST_CASE("a page of a narrowed list hands back a cursor into that list and no other", "[endpoints]")
+{
+	ShippedRoutes shipped;
+	FakeChannelSource src;
+	fillChannels(src);
+	const size_t locked_at[] = { 1, 3, 4, 8, 10 };
+	std::vector<std::string> locked_ids;
+	for (size_t i = 0; i < sizeof(locked_at) / sizeof(locked_at[0]); ++i)
+	{
+		src.channels[locked_at[i]].locked = true;
+		locked_ids.push_back(hex(kFirstTv + locked_at[i]));
+	}
+	InstalledChannelSource installed(&src);
+	ParentalSettings parental;
+
+	// Pages of two walk the five locked channels in three pages, each once and in list order.
+	std::vector<std::string> walked;
+	std::string cursor;
+	std::string first_cursor;
+	size_t pages = 0;
+	bool ended = false;
+	while (!ended && pages < kTvCount + 2)
+	{
+		++pages;
+		const Reply r = get("/api/v1/channels?mode=tv&limit=2&locked=true" +
+		                    (cursor.empty() ? std::string() : "&cursor=" + cursor));
+		REQUIRE(r.code == 200);
+		walked = concat(walked, ids(r.body));
+		ended = !hasField(r.body, "next_cursor");
+		if (ended)
+			break;
+		cursor = stringField(r.body, "next_cursor");
+		if (first_cursor.empty())
+			first_cursor = cursor;
+	}
+	REQUIRE(ended);
+	CHECK(pages == 3);
+	CHECK(walked == locked_ids);
+
+	// The first page ends on the second locked channel, and its cursor carries the filter.
+	REQUIRE(first_cursor == hex(kFirstTv + 3) + ".locked");
+
+	/* Without the filter, with its other value or with one more, the cursor is refused rather
+	   than read as a place in another list: the whole list holds the channel too, and a walk
+	   going on from it there would skip and repeat channels without a sign. */
+	const Reply without = get("/api/v1/channels?mode=tv&limit=2&cursor=" + first_cursor);
+	CHECK(without.code == 400);
+	CHECK(without.body.find("no-such-channel") != std::string::npos);
+	CHECK(without.body.find("start again") != std::string::npos);
+	const Reply other = get("/api/v1/channels?mode=tv&limit=2&locked=false&cursor=" + first_cursor);
+	CHECK(other.code == 400);
+	CHECK(other.body.find("start again") != std::string::npos);
+	const Reply more = get("/api/v1/channels?mode=tv&limit=2&locked=true&pin_on_switch=asks&cursor=" + first_cursor);
+	CHECK(more.code == 400);
+	CHECK(more.body.find("start again") != std::string::npos);
+
+	// The cursor of the whole list is the id alone, as it always was, and no cursor for a narrowed list.
+	const Reply whole = get("/api/v1/channels?mode=tv&limit=2");
+	REQUIRE(whole.code == 200);
+	const std::string plain = stringField(whole.body, "next_cursor");
+	CHECK(plain == hex(kFirstTv + 1));
+	const Reply narrowed = get("/api/v1/channels?mode=tv&limit=2&locked=true&cursor=" + plain);
+	CHECK(narrowed.code == 400);
+	CHECK(narrowed.body.find("start again") != std::string::npos);
+	// Still read with the prefix an id may be written with, and not read where it is no id.
+	const Reply prefixed = get("/api/v1/channels?mode=tv&limit=2&cursor=0x" + plain);
+	REQUIRE(prefixed.code == 200);
+	std::vector<std::string> after;
+	after.push_back(hex(kFirstTv + 2));
+	after.push_back(hex(kFirstTv + 3));
+	CHECK(ids(prefixed.body) == after);
+	const Reply garbled = get("/api/v1/channels?mode=tv&limit=2&locked=true&cursor=zz.locked");
+	CHECK(garbled.code == 400);
+	CHECK(garbled.body.find("bad-int") != std::string::npos);
+
+	// pin_on_switch pages its own list the same way; the locked channels are the ones that ask.
+	const Reply asks = get("/api/v1/channels?mode=tv&limit=2&pin_on_switch=asks");
+	REQUIRE(asks.code == 200);
+	const std::string asks_cursor = stringField(asks.body, "next_cursor");
+	CHECK(asks_cursor == hex(kFirstTv + 3) + ".asks");
+	const Reply next = get("/api/v1/channels?mode=tv&limit=2&pin_on_switch=asks&cursor=" + asks_cursor);
+	REQUIRE(next.code == 200);
+	CHECK(ids(next.body) == std::vector<std::string>(locked_ids.begin() + 2, locked_ids.begin() + 4));
+
+	// Both filters together are carried together, and one of them alone does not take the cursor.
+	const Reply both = get("/api/v1/channels?mode=tv&limit=2&locked=true&pin_on_switch=asks");
+	REQUIRE(both.code == 200);
+	const std::string both_cursor = stringField(both.body, "next_cursor");
+	CHECK(both_cursor == hex(kFirstTv + 3) + ".locked.asks");
+	const Reply on = get("/api/v1/channels?mode=tv&limit=2&locked=true&pin_on_switch=asks&cursor=" + both_cursor);
+	REQUIRE(on.code == 200);
+	CHECK(ids(on.body) == std::vector<std::string>(locked_ids.begin() + 2, locked_ids.begin() + 4));
+	CHECK(get("/api/v1/channels?mode=tv&limit=2&pin_on_switch=asks&cursor=" + both_cursor).code == 400);
+}
+
+TEST_CASE("pin_on_switch is refused before any page while the box cannot read its rule", "[endpoints]")
+{
+	ShippedRoutes shipped;
+	FakeChannelSource src;
+	fillChannels(src);
+	src.channels[0].locked = true;
+	src.channels[0].locked_own = true;
+	InstalledChannelSource installed(&src);
+
+	// No settings at all: the rule is read for no channel, and the list is refused rather
+	// than answered without them.
+	const Reply none = get("/api/v1/channels?mode=tv&pin_on_switch=asks");
+	CHECK(none.code == 500);
+	CHECK(none.content_type == "application/problem+json");
+	CHECK(none.body.find("setting-unreadable") != std::string::npos);
+	CHECK(none.body.find(hex(kFirstTv)) == std::string::npos);
+
+	// locked alone narrows as it does with the rule read.
+	const Reply locked = get("/api/v1/channels?mode=tv&locked=true");
+	REQUIRE(locked.code == 200);
+	CHECK(ids(locked.body) == std::vector<std::string>(1, hex(kFirstTv)));
+
+	/* The rule read for every channel but one: a web channel at the end of the list whose
+	   name carries an age while the lock age cannot be read. A first page of one, which
+	   does not reach it, is refused all the same, as the list is decided before it is
+	   paged. */
+	ParentalSettings parental;
+	coreapi::ChannelInfo &web = src.channels[kTvCount - 1];
+	web.kind = coreapi::ServiceKind::WebTv;
+	web.name = "Film 18+";
+	web.url = "http://example.invalid/stream";
+	const Reply first = get("/api/v1/channels?mode=tv&limit=1&pin_on_switch=asks");
+	CHECK(first.code == 500);
+	CHECK(first.body.find("setting-unreadable") != std::string::npos);
+	CHECK(get("/api/v1/channels?mode=tv&limit=1&pin_on_switch=free").code == 500);
+
+	// A channel locked leaves out does not count, whatever its rule.
+	const Reply kept = get("/api/v1/channels?mode=tv&locked=true&pin_on_switch=asks");
+	REQUIRE(kept.code == 200);
+	CHECK(ids(kept.body) == std::vector<std::string>(1, hex(kFirstTv)));
+
+	// Once the lock age reads, the list is answered, the web channel among those that ask.
+	parental.settings.ints["parentallock_lockage"] = 16;
+	const Reply read = get("/api/v1/channels?mode=tv&pin_on_switch=asks");
+	REQUIRE(read.code == 200);
+	std::vector<std::string> asking;
+	asking.push_back(hex(kFirstTv));
+	asking.push_back(hex(web.id));
+	CHECK(ids(read.body) == asking);
+}
+
+TEST_CASE("the channel list declares the refusal of pin_on_switch and what a cursor belongs to", "[endpoints]")
+{
+	ShippedRoutes shipped;
+	const Endpoint *ep = routeFor("/api/v1/channels");
+	REQUIRE(ep != NULL);
+
+	bool unreadable = false;
+	for (size_t i = 0; i < ep->refusal_count && ep->refusals != NULL; ++i)
+		unreadable = unreadable || (ep->refusals[i].code == coreapi::ErrorCode::SettingUnreadable &&
+		                            ep->refusals[i].status == coreapi::Status::Internal);
+	CHECK(unreadable);
+
+	std::string cursor;
+	for (size_t i = 0; i < ep->param_count && ep->params != NULL; ++i)
+		if (std::string(ep->params[i].name) == "cursor")
+			cursor = ep->params[i].doc;
+	INFO(cursor);
+	CHECK(cursor.find("`locked`") != std::string::npos);
+	CHECK(cursor.find("`pin_on_switch`") != std::string::npos);
+	// And the form a narrowed list's cursor carries its filters in.
+	CHECK(cursor.find(".locked") != std::string::npos);
+}
+
 TEST_CASE("a bouquet answer says where the bouquet comes from", "[endpoints]")
 {
 	ShippedRoutes shipped;
