@@ -354,12 +354,13 @@
 	   memory, the disk, and the temperature where the box knows it, else
 	   how long it has run. Four to a row, two where the page is narrower
 	   (a container query, so the side bar's width counts), the ring above
-	   its words where a gauge gets narrow. They open the system
-	   information where it is there. */
+	   its words where a gauge is too narrow for both side by side (a query
+	   on the gauge itself, so the length of its words counts). They open
+	   the system information where it is there. */
 	.webui-dashboard > .webui-dash-gauges {
 		grid-column: 1 / -1;
 		margin-inline: 0.5rem;
-		container-type: inline-size;
+		container: webui-gauges / inline-size;
 	}
 
 	.webui-gauges {
@@ -370,10 +371,13 @@
 
 	.webui-gauge {
 		display: flex;
+		/* words that do not fit beside the ring go below it, not past the edge */
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 1rem;
+		gap: 0.5rem 1rem;
 		min-width: 0;
 		padding: 1rem 1.1rem;
+		container: webui-gauge / inline-size;
 		border-radius: var(--webui-radius-lg);
 		background: var(--pico-card-background-color);
 		box-shadow: var(--webui-shadow);
@@ -513,19 +517,22 @@
 		text-align: start;
 	}
 
-	@container (max-width: 54rem) {
+	/* the row's steps name their container: inside a gauge the nearest
+	   container is the gauge itself */
+	@container webui-gauges (max-width: 54rem) {
 		.webui-gauges {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
 	}
 
-	@container (max-width: 30rem) {
+	@container webui-gauges (max-width: 30rem) {
 		.webui-gauges {
 			gap: 0.75rem;
 		}
 
 		.webui-gauge {
 			flex-direction: column;
+			flex-wrap: nowrap;
 			gap: 0.5rem;
 			padding: 0.85rem 0.6rem;
 			text-align: center;
@@ -542,6 +549,29 @@
 
 		.webui-gauge-ring b {
 			font-size: 0.95rem;
+		}
+	}
+
+	/* A gauge narrower than its ring and words side by side: the ring above
+	   them, both centred, as in the row's narrowest step. The ring, the gap
+	   and a legend of the longer amounts take some 14rem inside the gauge;
+	   still longer words wrap below the ring as above. A gauge without a
+	   ring keeps its words at the start. */
+	@container webui-gauge (max-width: 15rem) {
+		.webui-gauge-words {
+			width: 100%;
+		}
+
+		.webui-gauge:not(.webui-gauge-plain) .webui-gauge-words {
+			text-align: center;
+		}
+
+		.webui-gauge-ring {
+			margin-inline: auto;
+		}
+
+		.webui-gauge .webui-gauge-legend {
+			justify-content: center;
 		}
 	}
 
@@ -564,6 +594,7 @@
 
 			.webui-gauge {
 				flex-direction: column;
+				flex-wrap: nowrap;
 				gap: 0.5rem;
 				padding: 0.85rem 0.6rem;
 				text-align: center;
@@ -992,11 +1023,11 @@
 				<div class="webui-gauges" id="gauges">
 				<div class="webui-gauge" id="gauge-cpu" data-ext-open="sysinfo" title="Show system details" data-l-title="dash.sys_details">
 					<div class="webui-gauge-ring" role="img"><svg viewBox="0 0 84 84" aria-hidden="true"><circle class="track" cx="42" cy="42" r="36"/><circle class="fill" cx="42" cy="42" r="36"/></svg><b>--</b></div>
-					<div><h3 data-l="dash.cpu">CPU</h3><p>--</p></div>
+					<div class="webui-gauge-words"><h3 data-l="dash.cpu">CPU</h3><p>--</p></div>
 				</div>
 				<div class="webui-gauge" id="gauge-ram" data-ext-open="sysinfo" title="Show system details" data-l-title="dash.sys_details">
 					<div class="webui-gauge-ring" role="img"><svg viewBox="0 0 84 84" aria-hidden="true"><circle class="track" cx="42" cy="42" r="36"/><circle class="fill" cx="42" cy="42" r="36"/></svg><b>--</b></div>
-					<div><h3 data-l="dash.ram">RAM</h3>
+					<div class="webui-gauge-words"><h3 data-l="dash.ram">RAM</h3>
 						<dl class="webui-kv webui-gauge-legend">
 							<dt><span class="webui-gauge-mark used" aria-hidden="true"></span><span data-l="dash.part_used">Used</span></dt><dd>--</dd>
 							<dt><span class="webui-gauge-mark free" aria-hidden="true"></span><span data-l="dash.part_free">Free</span></dt><dd>--</dd>
@@ -1005,7 +1036,7 @@
 				</div>
 				<div class="webui-gauge" id="gauge-disk" data-ext-open="sysinfo" title="Show system details" data-l-title="dash.sys_details">
 					<div class="webui-gauge-ring" role="img"><svg viewBox="0 0 84 84" aria-hidden="true"><circle class="track" cx="42" cy="42" r="36"/><circle class="fill" cx="42" cy="42" r="36"/></svg><b>--</b></div>
-					<div><h3 data-l="dash.disk">Internal storage</h3>
+					<div class="webui-gauge-words"><h3 data-l="dash.disk">Internal storage</h3>
 						<dl class="webui-kv webui-gauge-legend">
 							<dt><span class="webui-gauge-mark used" aria-hidden="true"></span><span data-l="dash.part_used">Used</span></dt><dd>--</dd>
 							<dt><span class="webui-gauge-mark free" aria-hidden="true"></span><span data-l="dash.part_free">Free</span></dt><dd>--</dd>
@@ -1014,7 +1045,7 @@
 				</div>
 				<div class="webui-gauge" id="gauge-temp" data-ext-open="sysinfo" title="Show system details" data-l-title="dash.sys_details">
 					<div class="webui-gauge-ring" role="img"><svg viewBox="0 0 84 84" aria-hidden="true"><circle class="track" cx="42" cy="42" r="36"/><circle class="fill" cx="42" cy="42" r="36"/></svg><b>--</b></div>
-					<div><h3 data-l="dash.temp">Temperature</h3><p>--</p>
+					<div class="webui-gauge-words"><h3 data-l="dash.temp">Temperature</h3><p>--</p>
 						<dl class="webui-kv webui-gauge-facts" hidden>
 							<dt data-l="dash.hostname">Host name</dt><dd id="gauge-host">--</dd>
 							<dt data-l="dash.running">Uptime</dt><dd id="gauge-uptime">--</dd>
