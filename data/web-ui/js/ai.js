@@ -104,6 +104,15 @@ var AI_NEVER = {
 };
 var AI_NEVER_CREDENTIAL = ['holds a credential', 'ai.lists_never_credential', 'Never open to AI clients: the section holds a credential.'];
 
+/* What stands in place of the box of an entry that can never be ticked: a
+   lock, beside a mark at its name. The box stays, disabled and out of sight,
+   for assistive technology; dimming alone is too faint to tell it apart. */
+var AI_LOCK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+
+function aiListsLock() {
+	return webuiEl('span', {className: 'webui-ai-allow-lock', attrs: {'aria-hidden': 'true'}}, webuiMarkup(AI_LOCK_SVG));
+}
+
 var AI_REVOKE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>';
 
 var aiSettings = null;	// the settings in effect, as last read or written
@@ -714,7 +723,7 @@ function aiListsTickable(d) {
 			out[aiListKey('plugins', p.id)] = !!p.allowed;
 	});
 	(d.sections || []).forEach(function(x) {
-		if (!x.never)
+		if (!x.never && (x.writable || []).length)
 			out[aiListKey('sections', x.name)] = !!x.allowed;
 	});
 	return out;
@@ -891,10 +900,10 @@ function aiListsRemoveButton(kind, name, title, described) {
 }
 
 /* One plugin: its box to tick, its title and id, marked where the box keeps
-   it out of its own menus. One whose id the list cannot take is greyed with
-   the reason; one the list still names but the box no longer has has nothing
-   to tick, and its Remove is described by why. Remove where the list names
-   it. */
+   it out of its own menus. One whose id the list cannot take shows a lock
+   and a mark with the reason; one the list still names but the box no
+   longer has has nothing to tick, and its Remove is described by why.
+   Remove where the list names it. */
 function aiPluginRow(p, i) {
 	var id = 'ai-lp-' + i;
 	var key = aiListKey('plugins', p.id);
@@ -915,13 +924,16 @@ function aiPluginRow(p, i) {
 			'Kept out of the box\'s menus. Ticked, AI clients can start it all the same.')));
 	var described = said.map(function(s) { return s.id; }).join(' ');
 	var mark = gone ? webuiEl('span', {className: 'webui-pill warn'}, webuiL('ai.lists_gone', 'Not on this box'))
+		: never ? webuiEl('span', {className: 'webui-pill'}, webuiL('ai.lists_never_mark', 'Never open'))
 		: p.hidden ? webuiEl('span', {className: 'webui-pill'}, webuiL('ai.lists_hidden', 'Hidden')) : null;
 	var tick = gone ? webuiEl('span', {})
 		: webuiEl('input', {type: 'checkbox', id: id, value: p.id, disabled: never, checked: !never && aiListsTicked(key, p.allowed),
+			className: never ? 'webui-visually-hidden' : '',
 			attrs: described ? {'data-act': 'tick', 'aria-describedby': described} : {'data-act': 'tick'},
 			on: {change: function(ev) { aiListsTick(key, ev.currentTarget); }}});
 	return webuiEl('li', {className: gone ? 'is-gone' : never ? 'is-never' : '', data: {key: key}},
 		tick,
+		never ? aiListsLock() : null,
 		webuiEl('div', {className: 'webui-ai-allow-main'},
 			webuiEl('div', {className: 'webui-ai-allow-name'}, gone ? webuiEl('span', {}, title) : webuiEl('label', {htmlFor: id}, title), mark),
 			said),
@@ -931,13 +943,16 @@ function aiPluginRow(p, i) {
 /* One section: its box to tick, its name and, folded, the settings an AI
    client may write in it once it is ticked, by label, else by key; a label
    the section gives twice names the key as well, so that the two stay apart.
-   One never open is greyed with the reason. Remove where the list names it. */
+   One never open, or with nothing in it an AI client could write, shows a
+   lock and a mark with the reason. Remove where the list names it. */
 function aiSectionRow(x, i) {
 	var id = 'ai-ls-' + i;
 	var key = aiListKey('sections', x.name);
 	var never = !!x.never;
 	var title = aiSectionTitle(x);
 	var rows = never ? [] : x.writable || [];
+	// nothing in it AI clients could write: shut as one never open
+	var shut = never || !rows.length;
 	var said = [webuiEl('small', {id: id + '-id', className: 'webui-ai-allow-id'}, x.name)];
 	if (never)
 		said.push(webuiEl('small', {id: id + '-why'}, aiWordsLine(aiNeverWords(x))));
@@ -958,12 +973,16 @@ function aiSectionRow(x, i) {
 			return webuiEl('li', {}, !r.label ? r.key : labels[r.label] > 1 ? r.label + ' (' + r.key + ')' : r.label);
 		})));
 	// the folded settings below the rest, so that Remove stays beside the name when they are open
-	return webuiEl('li', {className: never ? 'is-never' : '', data: {key: key}},
-		webuiEl('input', {type: 'checkbox', id: id, value: x.name, disabled: never, checked: !never && aiListsTicked(key, x.allowed),
+	var mark = !shut ? null : webuiEl('span', {className: 'webui-pill'},
+		never ? webuiL('ai.lists_never_mark', 'Never open') : webuiL('ai.lists_empty_mark', 'Nothing to open'));
+	return webuiEl('li', {className: never ? 'is-never' : shut ? 'is-empty' : '', data: {key: key}},
+		webuiEl('input', {type: 'checkbox', id: id, value: x.name, disabled: shut, checked: !shut && aiListsTicked(key, x.allowed),
+			className: shut ? 'webui-visually-hidden' : '',
 			attrs: {'data-act': 'tick', 'aria-describedby': said.map(function(s) { return s.id; }).join(' ')},
 			on: {change: function(ev) { aiListsTick(key, ev.currentTarget); }}}),
+		shut ? aiListsLock() : null,
 		webuiEl('div', {className: 'webui-ai-allow-main'},
-			webuiEl('div', {className: 'webui-ai-allow-name'}, webuiEl('label', {htmlFor: id}, title)),
+			webuiEl('div', {className: 'webui-ai-allow-name'}, webuiEl('label', {htmlFor: id}, title), mark),
 			said),
 		x.allowed ? aiListsRemoveButton('sections', x.name, title, '') : null,
 		fold);
@@ -1148,7 +1167,10 @@ async function aiSaveLists() {
 		var plugins = ticked('aiListsPlugins').concat(listed.filter(function(p) { return p.installed === false; })
 			.map(function(p) { return p.id; }));
 		var addsPlugin = plugins.some(function(id) { return !listed.some(function(p) { return p.id === id; }); });
-		var sections = ticked('aiListsSections');
+		// a section with nothing to write that the list names stays until it is removed
+		var sections = ticked('aiListsSections').concat((aiLists.sections || []).filter(function(x) {
+			return x.allowed && !x.never && !(x.writable || []).length;
+		}).map(function(x) { return x.name; }));
 		var was = aiListsAllowed(aiLists);
 		var will = plugins.map(function(p) { return aiListKey('plugins', p); })
 			.concat(sections.map(function(s) { return aiListKey('sections', s); }));

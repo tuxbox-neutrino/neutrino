@@ -1324,6 +1324,8 @@
 	"ai.lists_never_update": "Nie für KI-Clients offen: Der Abschnitt bestimmt, woher die Box ihre Software holt.",
 	"ai.lists_never_misc": "Nie für KI-Clients offen: Der Abschnitt enthält die Schlüssel von Online-Diensten, wählt das Programm, das eine Taste startet, und wie Plugins angeboten werden, und nennt die Ordner, aus denen die Box Plugins und den Programmführer liest.",
 	"ai.lists_never_weather": "Nie für KI-Clients offen: Der Abschnitt enthält den Schlüssel des Wetterdienstes.",
+	"ai.lists_never_mark": "Nie freigebbar",
+	"ai.lists_empty_mark": "Keine Einstellung freigebbar",
 	"ai.lists_never_credential": "Nie für KI-Clients offen: Der Abschnitt enthält Zugangsdaten.",
 	"ai.lists_remove": "Entfernen",
 	"ai.lists_remove_of": "%s entfernen",

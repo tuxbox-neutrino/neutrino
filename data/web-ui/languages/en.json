@@ -1324,6 +1324,8 @@
 	"ai.lists_never_update": "Never open to AI clients: the section decides where the box fetches its software from.",
 	"ai.lists_never_misc": "Never open to AI clients: the section holds the keys of online services, chooses the program a key starts and how plugins are offered, and names the folders the box reads plugins and the guide from.",
 	"ai.lists_never_weather": "Never open to AI clients: the section holds the key of the weather service.",
+	"ai.lists_never_mark": "Never open",
+	"ai.lists_empty_mark": "Nothing to open",
 	"ai.lists_never_credential": "Never open to AI clients: the section holds a credential.",
 	"ai.lists_remove": "Remove",
 	"ai.lists_remove_of": "Remove %s",
