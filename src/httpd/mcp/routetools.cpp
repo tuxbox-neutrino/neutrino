@@ -34,6 +34,7 @@
 #include "httpd/mcp/settingsindex.h"
 #include "httpd/mcp/toolgen.h"
 #include "httpd/mcp/toolgroups.h"
+#include "httpd/mcp/toolerror.h"
 #include "httpd/mcp/toolguard.h"
 #include "httpd/mcp/toolhint.h"
 
@@ -65,6 +66,29 @@ std::atomic<FileHeldBack> file_held_back(NULL);
 coreapi::Error badArg(coreapi::ErrorCode code, const std::string &name, const char *says)
 {
 	return coreapi::Error(coreapi::Status::InvalidArgument, code, name + " " + says);
+}
+
+/* Whether the route declares an argument of that name, offered to a tool or not. A name it
+   does not declare is text the caller made up, shown only where it can be shown as it is
+   (shownName) and otherwise not at all. */
+bool routeDeclares(const Endpoint &ep, const std::string &name)
+{
+	for (size_t i = 0; i < ep.param_count; ++i)
+	{
+		if (ep.params[i].name != NULL && name == ep.params[i].name)
+			return true;
+	}
+	return false;
+}
+
+// A refusal of an argument no route declares, its name shown where it can be.
+coreapi::Error notAnArgument(const std::string &name)
+{
+	if (showableName(name))
+		return badArg(coreapi::ErrorCode::NoSuchParameter, shownName(name), "is not an argument of this tool");
+	return coreapi::Error(coreapi::Status::InvalidArgument, coreapi::ErrorCode::NoSuchParameter,
+	                      "an argument whose name cannot be shown, " + lengthInBytes(name.size()) +
+	                      ", is not one this tool takes");
 }
 
 // One no tool takes is answered as one the route does not have.
@@ -136,8 +160,10 @@ bool buildRequest(const Endpoint &ep, const std::vector<JsonMember> &args, std::
 		const Param *p = paramNamed(ep, args[i].name);
 		if (p == NULL)
 		{
-			refused = badArg(coreapi::ErrorCode::NoSuchParameter, args[i].name,
-			                 "is not an argument of this tool");
+			refused = routeDeclares(ep, args[i].name)
+			                  ? badArg(coreapi::ErrorCode::NoSuchParameter, args[i].name,
+			                           "is not an argument of this tool")
+			                  : notAnArgument(args[i].name);
 			return false;
 		}
 		for (size_t k = 0; k < i; ++k)
@@ -712,9 +738,9 @@ std::string partlyWritten(const std::string &body)
 			refused += (d == 0 ? "; depends on " : ", ") + deps[d].asString();
 		refused += ")";
 	}
-	return "not every value was written.\nwritten: " + (written.empty() ? std::string("none") : written) +
-	       "\nrefused: " + (refused.empty() ? std::string("none") : refused) +
-	       "\nA refused value was not written, also where the box wrote another one in its place to keep two "
+	return "not every value was written. written: " + (written.empty() ? std::string("none") : written) +
+	       ". refused: " + (refused.empty() ? std::string("none") : refused) +
+	       ". A refused value was not written, also where the box wrote another one in its place to keep two "
 	       "settings together; read_settings shows what the box holds now.";
 }
 

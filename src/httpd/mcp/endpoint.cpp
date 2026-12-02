@@ -603,7 +603,13 @@ Response callTool(const Head &h, const Message &m, Era era, const Admission &a, 
 			def = &defs[i];
 	}
 	if (def == NULL)
-		return rpcError(StatusOk, m.id, kInvalidParams, "Unknown tool: " + name.asString());
+	{
+		// The caller's text, shown only where it can be shown as it is.
+		const std::string called = name.asString();
+		const std::string shown = showableName(called) ? shownName(called)
+		                                               : "a name that cannot be shown, " + lengthInBytes(called.size());
+		return rpcError(StatusOk, m.id, kInvalidParams, "Unknown tool: " + shown);
+	}
 	if (!offered(a.caller, *def))
 	{
 		const coreapi::Error e(coreapi::Status::Denied, coreapi::ErrorCode::GroupNotEnabled,
