@@ -283,6 +283,228 @@
 		margin: 0 0 0.5rem;
 		font-size: var(--webui-font-sm);
 	}
+
+	/* the allowlists: over the whole width below the two cards, the plugins
+	   beside the sections where there is room; not clipped, as clipping would
+	   hold its row of actions (sticky) to the card instead of the view */
+	.webui-ai > .webui-ai-lists-card {
+		grid-column: 1 / -1;
+		overflow: visible;
+	}
+
+	.webui-ai-lists-intro {
+		margin: 0 0 0.75rem;
+		color: var(--pico-muted-color);
+		font-size: var(--webui-font-sm);
+	}
+
+	.webui-ai-lists {
+		display: grid;
+		grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+		gap: 0 2rem;
+		align-items: start;
+	}
+
+	@media (max-width: 1100px) {
+		.webui-ai-lists {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+
+	.webui-ai-lists fieldset {
+		min-width: 0;
+		margin: 0 0 1rem;
+		padding: 0;
+		border: 0;
+	}
+
+	.webui-ai-lists legend {
+		margin: 0 0 0.2rem;
+		padding: 0;
+		font-weight: 600;
+	}
+
+	.webui-ai-lists fieldset > p {
+		margin: 0 0 0.35rem;
+		color: var(--pico-muted-color);
+		font-size: var(--webui-font-sm);
+	}
+
+	.webui-ai-lists > .webui-ai-said,
+	.webui-ai-lists-acts {
+		grid-column: 1 / -1;
+	}
+
+	/* Save and what waits beside it stay at the bottom of the view while the
+	   lists are in it, the entries passing under them */
+	.webui-ai-lists-acts {
+		position: sticky;
+		bottom: 0;
+		z-index: 1;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem 1rem;
+		padding: 0.6rem 0;
+		border-top: 1px solid var(--pico-muted-border-color);
+		background: var(--pico-card-background-color);
+	}
+
+	.webui-ai-lists-acts .webui-btn {
+		margin: 0;
+	}
+
+	/* what takes the focus scrolls into view above that row, not under it */
+	main {
+		scroll-padding-bottom: 4.5rem;
+	}
+
+	.webui-ai-pending {
+		color: var(--webui-warning);
+		font-size: var(--webui-font-sm);
+		font-weight: 600;
+	}
+
+	/* an entry: its box to tick, its name and what it means, Remove at the end */
+	.webui-ai-allow {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+
+	.webui-ai-allow > li {
+		list-style: none;
+		display: grid;
+		grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+		column-gap: 0.6rem;
+		align-items: start;
+		margin: 0;
+		padding: 0.55rem 0;
+		border-top: 1px solid var(--pico-muted-border-color);
+	}
+
+	.webui-ai-allow > li:first-child {
+		border-top: 0;
+	}
+
+	.webui-ai-allow > li.webui-ai-allow-empty {
+		display: block;
+		color: var(--pico-muted-color);
+		font-size: var(--webui-font-sm);
+	}
+
+	.webui-ai-allow > li > input[type="checkbox"] {
+		margin: 0.2rem 0 0;
+	}
+
+	.webui-ai-allow-main {
+		display: grid;
+		gap: 0.15rem;
+		min-width: 0;
+	}
+
+	.webui-ai-allow-name {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.25rem 0.5rem;
+	}
+
+	.webui-ai-allow-name > label,
+	.webui-ai-allow-name > span:first-child {
+		margin: 0;
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
+
+	.webui-ai-allow-main small {
+		color: var(--pico-muted-color);
+		font-size: var(--webui-font-sm);
+		overflow-wrap: anywhere;
+	}
+
+	.webui-ai-allow-main small.webui-ai-allow-id {
+		font-family: monospace;
+	}
+
+	/* an entry that can never be ticked: its name dimmed, its reason as legible as the rest */
+	.webui-ai-allow > li.is-never .webui-ai-allow-name > label {
+		color: var(--pico-muted-color);
+		font-weight: 500;
+	}
+
+	.webui-ai-allow-act .webui-btn {
+		margin: 0;
+	}
+
+	/* a button whose write is under way: it takes no press until it is done */
+	.webui-ai-lists .webui-btn[aria-disabled="true"] {
+		opacity: 0.6;
+		cursor: not-allowed;
+	}
+
+	@media (max-width: 480px) {
+		.webui-ai-allow > li {
+			grid-template-columns: 1.25rem minmax(0, 1fr);
+		}
+
+		.webui-ai-allow-act {
+			grid-column: 2;
+			margin-top: 0.4rem;
+		}
+	}
+
+	/* the settings of a section an AI client may write, folded below its
+	   name and Remove, the arrow before the words */
+	.webui-ai-writable {
+		--pico-accordion-close-summary-color: var(--webui-accent);
+		--pico-accordion-open-summary-color: var(--webui-accent);
+		--pico-accordion-active-summary-color: var(--webui-accent);
+		grid-column: 2 / -1;
+		margin: 0.2rem 0 0;
+	}
+
+	.webui-ai-writable > summary {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+		font-size: var(--webui-font-sm);
+		line-height: 1.4;
+	}
+
+	.webui-ai-writable > summary::after {
+		order: -1;
+		float: none;
+		width: 0.9rem;
+		height: 0.9rem;
+		margin-inline-start: 0;
+		background-size: 0.9rem auto;
+	}
+
+	.webui-ai-writable[open] > summary {
+		margin-bottom: 0.3rem;
+	}
+
+	@media (hover: hover) {
+		.webui-ai-writable > summary:hover {
+			text-decoration: underline;
+		}
+	}
+
+	.webui-ai-writable ul {
+		columns: 14rem;
+		column-gap: 1.5rem;
+		margin: 0;
+		padding-inline-start: 1.1rem;
+		font-size: var(--webui-font-sm);
+	}
+
+	.webui-ai-writable li {
+		list-style: disc;
+		break-inside: avoid;
+		margin: 0 0 0.15rem;
+		overflow-wrap: anywhere;
+	}
 	</style>
 </head>
 <body>
@@ -347,6 +569,40 @@
 					<p class="webui-ai-said" id="aiClientsSaid" role="alert" hidden></p>
 					<div id="aiClientsState"></div>
 					<ul class="webui-ai-clients" id="aiClients" hidden></ul>
+				</div>
+			</section>
+
+			<section class="webui-card webui-ai-lists-card" id="aiListsCard" aria-labelledby="ai-lists-title" hidden>
+				<header class="webui-card-header">
+					<h2 class="webui-card-title" id="ai-lists-title">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.4-2.9 8.3-7 10-4.1-1.7-7-5.6-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>
+						<span data-l="ai.lists">Allowlists</span>
+					</h2>
+				</header>
+				<div class="webui-card-body">
+					<p class="webui-ai-lists-intro" data-l="ai.lists_text">AI clients may start only the plugins ticked here and write only in the settings sections ticked here; nothing is open until you tick it. The tools for this need a connection at the level System with the tool group Plugins or Settings.</p>
+					<div class="webui-ai-said" id="aiListsUnsaved" hidden>
+						<span data-l="ai.lists_unsaved">The access file does not hold the lists in effect. After a restart of the box or of its web server what the file says counts again, so what was taken away can come back. “Write it again” writes the lists as they stand; where the box refuses, the card says why.</span>
+						<button type="button" class="webui-btn" id="aiListsWrite" data-l="ai.write_again">Write it again</button>
+					</div>
+					<div id="aiListsState"></div>
+					<div class="webui-ai-lists" id="aiLists" hidden>
+						<fieldset aria-describedby="aiListsPluginsHint">
+							<legend data-l="ai.lists_plugins">Plugins AI clients may start</legend>
+							<p id="aiListsPluginsHint" data-l="ai.lists_plugins_text">A grant holds for the plugin's id: it stays when the plugin is replaced later by one of the same id.</p>
+							<ul class="webui-ai-allow" id="aiListsPlugins"></ul>
+						</fieldset>
+						<fieldset aria-describedby="aiListsSectionsHint">
+							<legend data-l="ai.lists_sections">Settings sections AI clients may write in</legend>
+							<p id="aiListsSectionsHint" data-l="ai.lists_sections_text">In a section ticked, AI clients may write only the settings listed under it; every other setting stays closed.</p>
+							<ul class="webui-ai-allow" id="aiListsSections"></ul>
+						</fieldset>
+						<p class="webui-ai-said" id="aiListsSaid" role="alert" hidden></p>
+						<div class="webui-ai-lists-acts">
+							<button type="button" class="webui-btn primary" id="aiListsSave" data-l="ai.save">Save</button>
+							<span class="webui-ai-pending" id="aiListsPending" role="status"></span>
+						</div>
+					</div>
 				</div>
 			</section>
 		</div>
