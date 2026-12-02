@@ -184,6 +184,12 @@ extern const char kMcpTokensKey[];
 extern const char kMcpEnabledKey[];
 extern const char kMcpAllowLanKey[];
 
+/* The two lists of that access beside them (mcp/allowlist.h): the plugins and the
+   settings sections the owner opens to AI clients. Known to every build for the
+   same reason. */
+extern const char kMcpAllowedPluginsKey[];
+extern const char kMcpAllowedSectionsKey[];
+
 // One line of this file as writeAccessLines writes it: a key load reads and its value.
 struct AccessLine
 {
@@ -333,6 +339,11 @@ bool usernameAcceptable(const std::string &name, std::string *why);
                          as the two below
      mcp_enabled         off, which is also what the key absent means
      mcp_allow_lan       off, where the key absent means on
+     mcp_allowed_plugins, mcp_allowed_sections
+                         both lists empty where either line cannot be read,
+                         either key is named twice or the file is not read
+                         whole; the key absent is the empty list, read only
+                         by a build with that access (mcp/allowlist.h)
 
    port and bind_address are not keys of this file any more. Where the server
    answers is read out of server_path, nhttpd.conf on a box, the way nhttpd
@@ -605,9 +616,9 @@ void setAfterCreateForTest(void (*hook)(const std::string &working));
 void setBeforeReplaceForTest(void (*hook)(const std::string &path));
 
 /* What every write of this layer that rewrites a file from what the file holds, the access
-   file's writers, reads that file through, in place of read(2); NULL, as the program runs,
-   for read(2) itself. A case hands one that fails, stops short or does not stop, which no
-   file on a disc does on cue. */
+   file's writers, reads that file through, in place of read(2), and so does the read of the
+   AI allowlists at a load; NULL, as the program runs, for read(2) itself. A case hands one
+   that fails, stops short or does not stop, which no file on a disc does on cue. */
 typedef ssize_t (*RewriteRead)(int fd, void *buf, size_t count);
 void setRewriteReadForTest(RewriteRead r);
 

@@ -54,6 +54,18 @@ Result<std::vector<Descriptor> > schema();
 // lay out its menu without walking the whole schema.
 Result<std::vector<std::string> > sections();
 
+/* Whether the row's value names a folder or a file on the box, or a list of file names:
+   its text rule says it holds one of those, its default is an absolute name, its key
+   names a folder by ending in "dir", or it is one of the few relative names the
+   declaration cannot show. Only a text row can. */
+bool holdsPath(const Descriptor &d);
+
+// Whether the row is a credential.
+bool holdsCredential(const Descriptor &d);
+
+// Whether a row the settings declare in that section is a credential.
+bool sectionHoldsSecret(const std::string &section);
+
 // NotFound for a key nothing declares: a zeroed descriptor would be a lie a
 // caller cannot tell from a setting that really has no label and no bounds. A
 // secret row comes back with its default withheld.

@@ -454,6 +454,34 @@ TEST_CASE("the file under its former name is taken over whole and a leftover goe
 	REQUIRE(S_ISDIR(st.st_mode));
 }
 
+TEST_CASE("a login taken over under the former name stays a file a load reads, however much it holds",
+          "[webconfig]")
+{
+	Restore back;
+	Temp old("old"), out("out"), former("former");
+
+	/* A former file as large as a load reads, under its old first line: taken over, it keeps
+	   that line where the new one would not fit, and the next start reads it whole. */
+	writeFile(old.path(), kShippedOldFile);
+	const size_t most = 1 << 20;
+	const std::string hash = httpd::hashSecret("kept-password");
+	std::string kept = "# ni-web configuration.\nusername=keeper\npassword_hash=" + hash + "\n";
+	const std::string filler = "#" + std::string(98, '-') + "\n";
+	while (kept.size() + filler.size() + 2 <= most)
+		kept += filler;
+	kept += "#" + std::string(most - kept.size() - 2, '-') + "\n";
+	REQUIRE(kept.size() == most);
+	writeFile(former.path(), kept);
+
+	REQUIRE(httpd::ensureConfigFile(old.path(), out.path(), former.path()));
+	const std::string taken = readFile(out.path());
+	CHECK(taken.size() == most);
+	CHECK(taken == kept);
+	REQUIRE(httpd::load(out.path()));
+	CHECK(httpd::config().username == "keeper");
+	CHECK(httpd::verifySecret("kept-password", httpd::config().password_hash));
+}
+
 TEST_CASE("a login kept under the former name through a link is taken over too", "[webconfig]")
 {
 	/* A box that kept that file through a link has a login there, and building
@@ -638,7 +666,8 @@ TEST_CASE("the written file names every key it does not write and none of them t
 	}
 #ifdef ENABLE_MCP
 	// and the lines of the AI access in a build that has it
-	static const char *const ai[] = { "mcp_tokens", "mcp_enabled", "mcp_allow_lan" };
+	static const char *const ai[] = { "mcp_tokens", "mcp_enabled", "mcp_allow_lan", "mcp_allowed_plugins",
+					  "mcp_allowed_sections" };
 	for (size_t i = 0; i < sizeof(ai) / sizeof(ai[0]); ++i)
 	{
 		INFO("key " << ai[i]);

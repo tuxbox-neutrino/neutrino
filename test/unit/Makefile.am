@@ -36,6 +36,7 @@ AM_CPPFLAGS = \
 	-DHTTPD_OPENAPI_DUMP='"$(abs_builddir)/openapi.json"' \
 	-DCOREAPI_ANSWERS_ACTUAL='"$(abs_builddir)/answers.actual"' \
 	-DSERVER_CONF_TEMPLATE='"$(top_srcdir)/src/httpd/nhttpd.conf.in"' \
+	-DCOREAPI_SETTINGS_DIR='"$(top_srcdir)/src/coreapi/settings"' \
 	@HWLIB_CFLAGS@
 
 AUTOMAKE_OPTIONS = subdir-objects
@@ -47,6 +48,7 @@ endif
 MCP_CORE_TESTS = \
 	httpd/mcp/mcpfakes.h \
 	httpd/mcp/test_mcp_admit.cpp \
+	httpd/mcp/test_mcp_allowlist.cpp \
 	httpd/mcp/test_mcp_callrunner.cpp \
 	httpd/mcp/test_mcp_headers.cpp \
 	httpd/mcp/test_mcp_jsonrpc.cpp \

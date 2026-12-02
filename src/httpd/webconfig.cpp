@@ -55,6 +55,7 @@
 #include "coreapi/base/settingswrites.h"
 
 #ifdef ENABLE_MCP
+#include "httpd/mcp/allowlist.h"
 #include "httpd/mcp/tokens.h"
 #endif
 
@@ -64,6 +65,8 @@ namespace httpd
 const char kMcpTokensKey[] = "mcp_tokens";
 const char kMcpEnabledKey[] = "mcp_enabled";
 const char kMcpAllowLanKey[] = "mcp_allow_lan";
+const char kMcpAllowedPluginsKey[] = "mcp_allowed_plugins";
+const char kMcpAllowedSectionsKey[] = "mcp_allowed_sections";
 
 namespace
 {
@@ -92,7 +95,7 @@ const char *const kKnownKeys[] =
 	kKeyUser, kKeyHash, kKeyFirst, kKeyLanRead,
 	kKeyTrustedProxies, kKeyAllowedHosts, kKeyDocroot, kKeySessionLifetime,
 	kKeySseMaxStreams, kKeyLegacy, kKeyLogos, kKeyAsking, kKeyApiTokens,
-	kMcpTokensKey, kMcpEnabledKey, kMcpAllowLanKey
+	kMcpTokensKey, kMcpEnabledKey, kMcpAllowLanKey, kMcpAllowedPluginsKey, kMcpAllowedSectionsKey
 };
 
 /* Two keys this file held once and holds no longer. Where the server answers
@@ -811,6 +814,31 @@ Reading reading(const Pairs &m, const CutShort &cut, const char *key, std::strin
 	return KeyPresent;
 }
 
+/* Whether a line holding key alone, without the separator, names it. It does for the keys of
+   the AI allowlists, whose reader counts such a line as one cut short before its value, so
+   that no grant is read past it (allowlistLinesOf), and a write of them takes such a line
+   out with every other line naming them (ownedLineFor). For every other key the line is
+   passed over, as the parse passes over it. */
+bool namedWithoutValue(const std::string &key)
+{
+	return key == kMcpAllowedPluginsKey || key == kMcpAllowedSectionsKey;
+}
+
+/* Whether a line names one of the keys of the AI allowlists, as their reader takes a name:
+   the part in front of the separator, or the whole line where it has none, trimmed and
+   without regard to case.
+
+   Such a line that is the last of the file and has no line end is cut short, and the reader
+   reads neither list while it stands. A writer that copies the line keeps it as it is, last
+   and without a line end: given one, it would read as a whole line and could grant what the
+   cut took away. A write of the lists themselves replaces it with whole lines. */
+bool namesListKey(const std::string &line)
+{
+	const size_t sep = line.find('=');
+	const std::string taken_for = knownKeyFor(trimmed(sep == std::string::npos ? line : line.substr(0, sep)));
+	return namedWithoutValue(taken_for);
+}
+
 #ifdef ENABLE_MCP
 // What the file said about a key the access of AI clients reads, in that module's terms.
 mcp::FileLine fileLineOf(const Pairs &m, const CutShort &cut, const char *key)
@@ -823,6 +851,50 @@ mcp::FileLine fileLineOf(const Pairs &m, const CutShort &cut, const char *key)
 	if (r == KeyPresent)
 		line.value = raw;
 	return line;
+}
+
+/* What one read of the file says under the keys of the two AI allowlists. A line names a
+   key the way scanLines and a save take a name, trimmed and without regard to case, and a
+   line holding the key alone names it too (namedWithoutValue). A line naming a key cannot
+   be read where it is spelled otherwise, carries a number sign, carries a value that would
+   not read back as it was written, has no separator, or is the last line of the file
+   without its line end: the last two are what a line cut short leaves, and what it holds
+   may be less than was written. The box ends every line it writes. Each list grants
+   something, so every line naming a key is counted here out of the one text both lists are
+   read from, rather than asked of the parse, which keeps one of several lines naming a key
+   and says nothing about the others. */
+void allowlistLinesOf(const std::string &text, mcp::ListLine &plugins, mcp::ListLine &sections)
+{
+	size_t at = 0;
+	while (at < text.size())
+	{
+		const size_t end = text.find('\n', at);
+		const bool ended = (end != std::string::npos);
+		const std::string line = ended ? text.substr(at, end - at) : text.substr(at);
+		at = ended ? end + 1 : text.size();
+
+		const size_t sep = line.find('=');
+		const std::string key = (sep == std::string::npos) ? line : line.substr(0, sep);
+		const std::string taken_for = knownKeyFor(trimmed(key));
+		mcp::ListLine *list = NULL;
+		if (taken_for == kMcpAllowedPluginsKey)
+			list = &plugins;
+		else if (taken_for == kMcpAllowedSectionsKey)
+			list = &sections;
+		if (list == NULL)
+			continue;
+
+		++list->named;
+		list->raw += line;
+		if (ended)
+			list->raw += '\n';
+		const std::string value = (sep == std::string::npos) ? std::string() : line.substr(sep + 1);
+		if (sep == std::string::npos || !ended || key != taken_for || line.find('#') != std::string::npos ||
+		    !survivesTheFile(value))
+			list->readable = false;
+		else
+			list->value = value;
+	}
 }
 #endif
 
@@ -1246,34 +1318,40 @@ void (*afterCreate)(const std::string &working) = NULL;
 void (*beforeReplace)(const std::string &path) = NULL;
 RewriteRead rewriteRead = NULL;
 
-/* The whole of the file at path, for a writer that puts it back with lines of its own: true
-   and text only where the read reached the end of the file without an error, took as many
-   bytes as the descriptor says the file has, and stayed within the most this reads. A writer
-   handed less would put the file back without what the read did not reach, the account's
-   lines among them, so anything less is refused with the reason in configProblems, and text
-   is left empty. Unlike wholeFile, which a load reads to look at what the parse dropped. */
-bool wholeFileToRewrite(const std::string &path, std::string &text)
+// How a read of a whole file came out.
+enum WholeRead
+{
+	ReadWhole,
+	ReadNotOpened,
+	ReadNotAFile,
+	ReadFailed,
+	ReadTooLarge,
+	ReadShort
+};
+
+/* The whole of the file at path: ReadWhole and text only where the read reached the end of
+   the file without an error, took as many bytes as the descriptor says the file has, and
+   stayed within the most this reads. Anything else leaves text empty, and failed holds the
+   error of an open or a read that failed. Read through rewriteRead where a case set one. */
+WholeRead readWhole(const std::string &path, std::string &text, int &failed)
 {
 	text.clear();
+	failed = 0;
 	const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
 	if (fd < 0)
 	{
-		complain("cannot read the configuration " + path + ": " + std::strerror(errno) +
-			 ", so nothing is written");
-		return false;
+		failed = errno;
+		return ReadNotOpened;
 	}
 	struct stat st;
 	if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode))
 	{
 		::close(fd);
-		complain("the configuration " + path + " is not a file that can be read whole, so nothing is "
-			 "written");
-		return false;
+		return ReadNotAFile;
 	}
 
 	char buf[4096];
 	bool ended = false;
-	int failed = 0;
 	while (text.size() <= static_cast<size_t>(kMaxFileBytes))
 	{
 		const ssize_t n = (rewriteRead != NULL) ? rewriteRead(fd, buf, sizeof(buf))
@@ -1295,17 +1373,50 @@ bool wholeFileToRewrite(const std::string &path, std::string &text)
 	::close(fd);
 	OPENSSL_cleanse(buf, sizeof(buf));
 
+	WholeRead r = ReadWhole;
 	if (failed != 0)
-		complain("cannot read the configuration " + path + " to its end: " + std::strerror(failed) +
-			 ", so nothing is written");
+		r = ReadFailed;
 	else if (!ended)
-		complain("the configuration " + path + " is larger than a configuration is, and nothing is "
-			 "written");
+		r = ReadTooLarge;
 	else if (static_cast<off_t>(text.size()) != st.st_size)
-		complain("the configuration " + path + " did not read to the size it has, so nothing is written");
-	else
-		return true;
-	forget(text);
+		r = ReadShort;
+	if (r != ReadWhole)
+		forget(text);
+	return r;
+}
+
+/* The whole of the file at path, for a writer that puts it back with lines of its own: true
+   and text only where readWhole read it whole. A writer handed less would put the file back
+   without what the read did not reach, the account's lines among them, so anything less is
+   refused with the reason in configProblems, and text is left empty. Unlike wholeFile, which
+   a load reads to look at what the parse dropped. */
+bool wholeFileToRewrite(const std::string &path, std::string &text)
+{
+	int failed = 0;
+	switch (readWhole(path, text, failed))
+	{
+		case ReadWhole:
+			return true;
+		case ReadNotOpened:
+			complain("cannot read the configuration " + path + ": " + std::strerror(failed) +
+				 ", so nothing is written");
+			break;
+		case ReadNotAFile:
+			complain("the configuration " + path + " is not a file that can be read whole, so nothing is "
+				 "written");
+			break;
+		case ReadFailed:
+			complain("cannot read the configuration " + path + " to its end: " + std::strerror(failed) +
+				 ", so nothing is written");
+			break;
+		case ReadTooLarge:
+			complain("the configuration " + path + " is larger than a configuration is, and nothing is "
+				 "written");
+			break;
+		case ReadShort:
+			complain("the configuration " + path + " did not read to the size it has, so nothing is written");
+			break;
+	}
 	return false;
 }
 
@@ -1746,6 +1857,17 @@ void appendKeyDocs(std::string &text)
 		     "line written by hand counts from the next start", off.enabled ? "true" : "false");
 	appendKeyDoc(text, kMcpAllowLanKey, "whether that access is open to the home network, true or false. "
 		     "It answers only while both lines say true", off.allow_lan ? "true" : "false");
+	appendKeyDoc(text, kMcpAllowedPluginsKey, "the plugins AI clients may start, separated by commas, each by "
+		     "the name the plugin list gives it. Only a plugin installed under exactly that name starts, "
+		     "one kept out of the menus as well, and the name keeps counting for a plugin whose files are "
+		     "replaced", "none");
+	appendKeyDoc(text, kMcpAllowedSectionsKey, "the settings sections AI clients may change, separated by "
+		     "commas. network, parental, update, misc and weather never count, and in a section that "
+		     "does only the rows the box judges harmless can be written. The box writes both lines when "
+		     "the lists are changed while it runs and reads them when it starts. Either key named twice, "
+		     "either line cut short and a file that cannot be read whole leave both lists empty. Settings "
+		     "put back from an archive do not bring this file back, so the lists stay as they stand",
+		     "none");
 #endif
 }
 
@@ -1984,15 +2106,13 @@ struct OwnedLine
    reason: a line spelled Username, a line with a space in front of the separator and a
    line carrying a number sign are all lines load counts as that key being named and
    unusable. Left standing beside the line a save writes, any one of them would leave the
-   file naming one account and the server checking against none. */
+   file naming one account and the server checking against none. A line holding a key
+   alone is one of them where its reader counts it as naming the key (namedWithoutValue). */
 size_t ownedLineFor(const std::string &line, const std::vector<OwnedLine> &owned)
 {
 	const size_t sep = line.find('=');
-	if (sep == std::string::npos)
-		return owned.size();
-
-	const std::string taken_for = knownKeyFor(trimmed(line.substr(0, sep)));
-	if (taken_for.empty())
+	const std::string taken_for = knownKeyFor(trimmed(sep == std::string::npos ? line : line.substr(0, sep)));
+	if (taken_for.empty() || (sep == std::string::npos && !namedWithoutValue(taken_for)))
 		return owned.size();
 
 	for (size_t i = 0; i < owned.size(); ++i)
@@ -2256,14 +2376,45 @@ bool readControlWithoutAsking(const std::string &path, bool &out)
 	return true;
 }
 
-bool writeAccessLines(const std::string &path, const std::vector<AccessLine> &lines)
+namespace
+{
+
+/* Whether text, written as this file, is one a load reads at all, and so one it reads whole:
+   no larger than a configuration is. Says so where it is not. */
+bool fitsTheReader(const std::string &path, const std::string &text)
+{
+	if (text.size() <= static_cast<size_t>(kMaxFileBytes))
+		return true;
+	complain("the configuration " + path + " would be larger than a configuration is, so nothing is written");
+	return false;
+}
+
+// How a rewrite of this file came out.
+enum Rewrite
+{
+	Rewritten,
+	// Not written, the reason in configProblems.
+	RewriteFailed,
+	// As RewriteFailed, before the file could be read whole: what it holds is not known.
+	RewriteUnread,
+	// The check of the caller turned the text the file holds down, and nothing was written.
+	RewriteTurnedDown
+};
+
+// A look at the text a rewrite read, before anything is written: false turns the write down.
+typedef bool (*TextHolds)(const std::string &text, const void *ctx);
+
+/* writeAccessLines, with the check holds, where given, made on the very text the write is
+   made from. */
+Rewrite rewriteAccessLines(const std::string &path, const std::vector<AccessLine> &lines, TextHolds holds,
+			   const void *ctx)
 {
 	// settings put back from an archive wait for the restart that reads them
 	coreapi::SettingsWrite may;
 	if (!may.allowed())
 	{
 		complain(path + ": settings are being put back, and nothing is written until the restart");
-		return false;
+		return RewriteFailed;
 	}
 
 	/* Each key once, one of this file's, and not one of the account's: those go with the
@@ -2284,13 +2435,13 @@ bool writeAccessLines(const std::string &path, const std::vector<AccessLine> &li
 										  : std::string("a key this file does not have");
 			complain(path + ": " + which + " is not written this way or is named twice, and nothing "
 				 "is written");
-			return false;
+			return RewriteFailed;
 		}
 		if (!survivesTheFile(lines[i].value))
 		{
 			complain(std::string(key) + ": the value carries a byte that does not read back as it "
 				 "was written, and nothing is written");
-			return false;
+			return RewriteFailed;
 		}
 		OwnedLine one;
 		one.key = key;
@@ -2307,24 +2458,30 @@ bool writeAccessLines(const std::string &path, const std::vector<AccessLine> &li
 	{
 		complain(std::string("cannot look at the configuration ") + path + ": " +
 			 (path.empty() ? std::string("no file is in use") : std::string(std::strerror(errno))));
-		return false;
+		return RewriteUnread;
 	}
 	if (S_ISLNK(st.st_mode))
 	{
 		complain(path + " is a link, and a save would replace the link rather than the file "
 			 "it names, so nothing is written");
-		return false;
+		return RewriteUnread;
 	}
 	if (!isReadableRegularFile(path, "configuration"))
-		return false;
+		return RewriteUnread;
 
 	// Every line as it stands but those naming one of the keys: the first of them takes
 	// the value, as a save writes its own keys, and the others go. Only out of the whole file.
 	std::string text;
 	if (!wholeFileToRewrite(path, text))
-		return false;
+		return RewriteUnread;
+	if (holds != NULL && !holds(text, ctx))
+	{
+		forget(text);
+		return RewriteTurnedDown;
+	}
 	std::string out;
 	out.reserve(text.size() + 32);
+	std::string cut;
 	size_t at = 0;
 	while (at < text.size())
 	{
@@ -2336,6 +2493,12 @@ bool writeAccessLines(const std::string &path, const std::vector<AccessLine> &li
 		const size_t which = ownedLineFor(line, owned);
 		if (which == owned.size())
 		{
+			// a cut line of the allowlists stays what it is, last and unended (namesListKey)
+			if (last && namesListKey(line))
+			{
+				cut = line;
+				continue;
+			}
 			out += line;
 			out += '\n';
 		}
@@ -2350,13 +2513,82 @@ bool writeAccessLines(const std::string &path, const std::vector<AccessLine> &li
 		if (!owned[i].written)
 			appendPair(out, owned[i].key, owned[i].value);
 	}
+	out += cut;
 
 	// the file holds the account's stored form and may hold a first password
 	forget(text);
+	if (!fitsTheReader(path, out))
+	{
+		forget(out);
+		return RewriteFailed;
+	}
 	const bool replaced = replaceFile(path, out);
 	forget(out);
-	return replaced;
+	return replaced ? Rewritten : RewriteFailed;
 }
+
+} // namespace
+
+bool writeAccessLines(const std::string &path, const std::vector<AccessLine> &lines)
+{
+	return rewriteAccessLines(path, lines, NULL, NULL) == Rewritten;
+}
+
+#ifdef ENABLE_MCP
+namespace
+{
+
+// The lines of the allowlists a write expects to find in the file it rewrites.
+struct ListsWere
+{
+	const mcp::ListLine *plugins;
+	const mcp::ListLine *sections;
+};
+
+bool sameListLine(const mcp::ListLine &a, const mcp::ListLine &b)
+{
+	return a.named == b.named && a.readable == b.readable && a.value == b.value && a.raw == b.raw;
+}
+
+bool listsAsTheyWere(const std::string &text, const void *ctx)
+{
+	const ListsWere *were = static_cast<const ListsWere *>(ctx);
+	mcp::ListLine plugins;
+	mcp::ListLine sections;
+	allowlistLinesOf(text, plugins, sections);
+	return sameListLine(plugins, *were->plugins) && sameListLine(sections, *were->sections);
+}
+
+} // namespace
+
+namespace mcp
+{
+
+ListsWrite writeListLines(const std::string &path, const std::string &plugins, const std::string &sections,
+			  const ListLine &plugins_was, const ListLine &sections_was)
+{
+	std::vector<AccessLine> lines(2);
+	lines[0].key = kMcpAllowedPluginsKey;
+	lines[0].value = plugins;
+	lines[1].key = kMcpAllowedSectionsKey;
+	lines[1].value = sections;
+	const ListsWere were = { &plugins_was, &sections_was };
+	switch (rewriteAccessLines(path, lines, &listsAsTheyWere, &were))
+	{
+		case Rewritten:
+			return ListsWrite::Written;
+		case RewriteTurnedDown:
+			return ListsWrite::FileChanged;
+		case RewriteUnread:
+			return ListsWrite::Unread;
+		case RewriteFailed:
+			break;
+	}
+	return ListsWrite::NotWritten;
+}
+
+} // namespace mcp
+#endif
 
 bool writeControlWithoutAsking(const std::string &path, bool on)
 {
@@ -2645,6 +2877,7 @@ bool unreadable()
 		 "nobody reads without a password, and the box itself is asked for the login");
 #ifdef ENABLE_MCP
 	complain(mcp::accessFileUnreadable());
+	complain(mcp::allowlistsUnreadable());
 #endif
 	return false;
 }
@@ -2861,6 +3094,19 @@ bool load(const std::string &path, const std::string &server_path)
 		const std::vector<std::string> switches =
 			mcp::takeSwitchLines(fileLineOf(m, cut, kMcpEnabledKey), fileLineOf(m, cut, kMcpAllowLanKey));
 		said.insert(said.end(), switches.begin(), switches.end());
+
+		/* The allowlists out of a read of their own, whole or not at all: what the
+		   parse and the scan above read cannot say whether a key is named twice. */
+		std::string text;
+		int failed = 0;
+		const bool whole = readWhole(path, text, failed) == ReadWhole;
+		mcp::ListLine plugins;
+		mcp::ListLine sections;
+		if (whole)
+			allowlistLinesOf(text, plugins, sections);
+		forget(text);
+		const std::vector<std::string> lists = mcp::takeAllowlistLines(whole, plugins, sections);
+		said.insert(said.end(), lists.begin(), lists.end());
 		for (size_t i = 0; i < said.size(); ++i)
 			complain(said[i]);
 	}
@@ -3480,6 +3726,7 @@ bool saveWebSettings(const std::string &path, const WebSettings &s, std::string 
 	std::string out;
 	out.reserve(text.size() + 128);
 
+	std::string cut;
 	size_t at = 0;
 	while (at < text.size())
 	{
@@ -3497,6 +3744,12 @@ bool saveWebSettings(const std::string &path, const WebSettings &s, std::string 
 		const size_t which = ownedLineFor(line, owned);
 		if (which == owned.size())
 		{
+			// a cut line of the allowlists stays what it is, last and unended (namesListKey)
+			if (last && namesListKey(line))
+			{
+				cut = line;
+				continue;
+			}
 			out += line;
 			out += '\n';
 			continue;
@@ -3522,6 +3775,12 @@ bool saveWebSettings(const std::string &path, const WebSettings &s, std::string 
 	}
 	for (size_t i = 0; i < owned.size(); ++i)
 		forget(owned[i].value);
+	out += cut;
+	if (!fitsTheReader(path, out))
+	{
+		forget(out);
+		return false;
+	}
 
 	/* Everything that takes time is done: the go-ahead of whoever the change is made
 	   for, right before the first file is written. */
@@ -3804,9 +4063,13 @@ bool takeOverFormer(const std::string &former_path, const std::string &out_path)
 			return false;
 		}
 	}
+	/* The new name only where the text as written still fits what a load reads, as the read
+	   above held the text to: the old first line is a comment like any other. */
 	const std::string old_head = "# ni-web configuration.";
-	if (text.compare(0, old_head.size(), old_head) == 0)
-		text.replace(0, old_head.size(), "# nhttpd access configuration.");
+	const std::string new_head = "# nhttpd access configuration.";
+	if (text.compare(0, old_head.size(), old_head) == 0 &&
+	    text.size() - old_head.size() + new_head.size() <= static_cast<size_t>(kMaxFileBytes))
+		text.replace(0, old_head.size(), new_head);
 	return writeNewFile(out_path, text);
 }
 

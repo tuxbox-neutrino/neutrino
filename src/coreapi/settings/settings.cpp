@@ -36,6 +36,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include <sys/stat.h>
 #include <sys/statfs.h>
@@ -643,6 +644,50 @@ Result<std::vector<std::string> > sections()
 			out.push_back(t[i].section);
 	}
 	return ok(std::move(out));
+}
+
+namespace
+{
+
+/* Names the declaration cannot show as one: a relative name the box writes a file under,
+   joined to a folder of its own. */
+const char *const kRelativePaths[] = { "recordingmenu.filename_template" };
+
+} // anonymous namespace
+
+bool holdsPath(const Descriptor &d)
+{
+	if (d.type != ValueType::String || d.key == NULL)
+		return false;
+	if (d.text != NULL && (d.text->kind == TextKind::Directory || d.text->kind == TextKind::File ||
+			       d.text->kind == TextKind::PathList))
+		return true;
+	if (d.default_string != NULL && d.default_string[0] == '/')
+		return true;
+	for (size_t i = 0; i < sizeof(kRelativePaths) / sizeof(kRelativePaths[0]); ++i)
+	{
+		if (strcmp(d.key, kRelativePaths[i]) == 0)
+			return true;
+	}
+	const size_t n = strlen(d.key);
+	return n >= 3 && strcmp(d.key + n - 3, "dir") == 0;
+}
+
+bool holdsCredential(const Descriptor &d)
+{
+	return d.secret;
+}
+
+bool sectionHoldsSecret(const std::string &section)
+{
+	const Descriptor *t = settingsTable();
+	const size_t n = settingsTableCount();
+	for (size_t i = 0; t != NULL && i < n; ++i)
+	{
+		if (holdsCredential(t[i]) && t[i].section != NULL && section == t[i].section)
+			return true;
+	}
+	return false;
 }
 
 Result<Descriptor> describe(const std::string &key)

@@ -46,6 +46,7 @@ noinst_LIBRARIES = libhttpd.a
 
 # Named in both configurations, so check-sources can tell a file left out from one switched off.
 MCP_CORE_SOURCES = \
+	mcp/allowlist.cpp \
 	mcp/callrunner.cpp \
 	mcp/endpoint.cpp \
 	mcp/headers.cpp \
@@ -91,6 +92,7 @@ MCP_HOMEdir =
 MCPdir =
 
 MCP_CORE_HEADERS = \
+	mcp/allowlist.h \
 	mcp/callrunner.h \
 	mcp/endpoint.h \
 	mcp/headers.h \
