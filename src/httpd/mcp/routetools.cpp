@@ -281,7 +281,8 @@ coreapi::Result<JsonText> pictureFrom(Response &r)
 	// A composed tool already built its own answer; nothing here reads or re-encodes it.
 	if (r.fd < 0 && r.content_type == "application/json")
 		return coreapi::ok(r.body);
-	if (r.content_type != "image/png" && r.content_type != "image/jpeg" && r.content_type != "image/gif")
+	if (r.content_type != "image/png" && r.content_type != "image/jpeg" && r.content_type != "image/gif" &&
+	    r.content_type != "image/webp")
 	{
 		if (r.fd >= 0)
 			::close(r.fd);

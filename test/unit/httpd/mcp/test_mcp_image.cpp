@@ -29,6 +29,7 @@
 #include "httpd/mcp/contract.h"
 #include "httpd/mcp/picture.h"
 #include "httpd/mcp/routetools.h"
+#include "httpd/mcp/toolgroups.h"
 #include "httpd/mcp/toolguard.h"
 #include "httpd/mcp/wiring.h"
 
@@ -40,6 +41,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -167,6 +169,18 @@ TEST_CASE("an image flag is a tool with no output schema that answers a picture"
 	unlink(pictureFile().c_str());
 }
 
+TEST_CASE("a WebP logo is handed on as a picture with the bytes of its file", "[image]")
+{
+	GateInstalled gate;
+	const std::string webp("RIFF\x1a\0\0\0WEBPVP8 data", 20);
+	pictureFile() = writeTemp(webp);
+	pictureType() = "image/webp";
+	coreapi::Result<mcp::JsonText> r = tools().call(callerAt(AuthLevel::Read), "thing_logo", "{\"id\":\"283d\"}");
+	REQUIRE(r.ok());
+	REQUIRE(r.value() == "{\"mime_type\":\"image/webp\",\"data\":\"" + mcp::encodeBase64(webp) + "\"}");
+	unlink(pictureFile().c_str());
+}
+
 TEST_CASE("a vector logo and a picture over the cap are refused", "[image]")
 {
 	GateInstalled gate;
@@ -185,7 +199,7 @@ TEST_CASE("a vector logo and a picture over the cap are refused", "[image]")
 	unlink(pictureFile().c_str());
 }
 
-TEST_CASE("a content type other than png jpeg or gif is refused and so is an empty file", "[image]")
+TEST_CASE("a content type other than png jpeg gif or webp is refused and so is an empty file", "[image]")
 {
 	GateInstalled gate;
 	pictureFile() = writeTemp("not a picture at all");
@@ -337,6 +351,117 @@ TEST_CASE("channel_logo hands out no file that a file answer holds back", "[imag
 	refusedLogo("4");
 }
 
+namespace
+{
+
+// Base64 read back by hand, so that a picture is compared to its file without the encoder
+// the tool itself uses. Strict: whole groups of four, padding only at the end, nothing after it.
+bool decodeBase64Strictly(const std::string &text, std::string &out)
+{
+	const char *const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+	out.clear();
+	if (text.size() % 4 != 0)
+		return false;
+	for (size_t at = 0; at < text.size(); at += 4)
+	{
+		const bool last = at + 4 == text.size();
+		unsigned acc = 0;
+		size_t pad = 0;
+		for (size_t k = 0; k < 4; ++k)
+		{
+			const char c = text[at + k];
+			if (c == '=')
+			{
+				if (!last || k < 2)
+					return false;
+				++pad;
+				acc <<= 6;
+				continue;
+			}
+			const char *hit = c != '\0' ? ::strchr(letters, c) : NULL;
+			if (pad != 0 || hit == NULL)
+				return false;
+			acc = (acc << 6) | (unsigned) (hit - letters);
+		}
+		// The bits the padding leaves unused have to be zero, or two texts would stand for one.
+		if ((pad == 2 && (acc & 0xffff) != 0) || (pad == 1 && (acc & 0xff) != 0))
+			return false;
+		out += (char) ((acc >> 16) & 0xff);
+		if (pad < 2)
+			out += (char) ((acc >> 8) & 0xff);
+		if (pad < 1)
+			out += (char) (acc & 0xff);
+	}
+	return true;
+}
+
+std::string decodedBase64(const std::string &text)
+{
+	std::string out;
+	REQUIRE(decodeBase64Strictly(text, out));
+	return out;
+}
+
+unsigned littleEndian32(const std::string &b, size_t at)
+{
+	return (unsigned) (unsigned char) b[at] | ((unsigned) (unsigned char) b[at + 1] << 8) |
+	       ((unsigned) (unsigned char) b[at + 2] << 16) | ((unsigned) (unsigned char) b[at + 3] << 24);
+}
+
+// A lossless WebP of one pixel: a RIFF of the file's size less 8 holding one VP8L chunk, whose
+// 13 bytes are followed by the pad byte an odd chunk carries.
+std::string webpBytes()
+{
+	static const unsigned char file[] = {
+		'R', 'I', 'F', 'F', 0x1a, 0x00, 0x00, 0x00, 'W', 'E', 'B', 'P',
+		'V', 'P', '8', 'L', 0x0d, 0x00, 0x00, 0x00,
+		0x2f, 0x00, 0x00, 0x00, 0x10, 0x07, 0x10, 0x11, 0x11, 0x88, 0x88, 0xfe, 0x07, 0x00
+	};
+	return std::string((const char *) file, sizeof(file));
+}
+
+} // namespace
+
+TEST_CASE("channel_logo hands out a WebP logo file byte for byte", "[image]")
+{
+	InstalledDependencies box;
+	GateInstalled gate;
+	char made[] = "/tmp/test_mcp_image_XXXXXX";
+	REQUIRE(::mkdtemp(made) != NULL);
+	const std::string dir = made;
+	const std::string file = dir + "/5.webp";
+	const std::string bytes = webpBytes();
+	std::string scratch;
+	REQUIRE(decodeBase64Strictly("AA==", scratch));
+	REQUIRE(scratch == std::string(1, '\0'));
+	REQUIRE_FALSE(decodeBase64Strictly("AB==", scratch));
+	REQUIRE_FALSE(decodeBase64Strictly("AAB=", scratch));
+	REQUIRE_FALSE(decodeBase64Strictly("AA=A", scratch));
+	REQUIRE_FALSE(decodeBase64Strictly("AAA", scratch));
+	REQUIRE(littleEndian32(bytes, 4) == bytes.size() - 8);
+	REQUIRE(bytes.compare(8, 8, "WEBPVP8L") == 0);
+	REQUIRE(littleEndian32(bytes, 16) + 1 + 20 == bytes.size());
+	putBytes(file, bytes);
+	box.logos.put(5, file);
+
+	const coreapi::Result<mcp::JsonText> r = logoOf("5");
+	REQUIRE(r.ok());
+	const mcp::JsonValue v = mcpfake::parsed(r.value());
+	REQUIRE(v["mime_type"].asString() == "image/webp");
+	REQUIRE(decodedBase64(v["data"].asString()) == bytes);
+
+	{
+		mcpfake::BoxWired wired(AuthLevel::Read, mcp::kAllGroups);
+		const mcp::JsonValue c = mcpfake::calledTool("channel_logo", "{\"id\":\"5\"}");
+		REQUIRE(c["result"]["content"][0]["type"].asString() == "image");
+		REQUIRE(c["result"]["content"][0]["mimeType"].asString() == "image/webp");
+		REQUIRE(decodedBase64(c["result"]["content"][0]["data"].asString()) == bytes);
+		REQUIRE_FALSE(c["result"]["isError"].asBool());
+	}
+	::unlink(file.c_str());
+	::rmdir(dir.c_str());
+}
+
 TEST_CASE("a picture tool without the gate hands out no file at all", "[image]")
 {
 	InstalledDependencies box;
@@ -418,6 +543,23 @@ TEST_CASE("the endpoint sends an image tool's answer as image content", "[image]
 	REQUIRE(c["result"]["content"][0]["data"].asString() == "/9j/");
 	REQUIRE(c["result"]["content"][1]["text"].asString() == "1280x720 image/jpeg");
 	REQUIRE_FALSE(c["result"].isMember("structuredContent"));
+	REQUIRE_FALSE(c["result"]["isError"].asBool());
+}
+
+TEST_CASE("the endpoint sends a WebP picture as image content of that type", "[image]")
+{
+	mcpfake::Wired wired;
+	static OddPictureTools pictures;
+	const mcp::Wiring w = { &pictures, &mcpfake::verify };
+	mcp::install(w);
+
+	pictures.answer = "{\"mime_type\":\"image/webp\",\"data\":\"UklGRg==\"}";
+	const Response called = mcpfake::roundTrip(mcpfake::modernHead("tools/call", "look"),
+	                                           mcpfake::modernBody("1", "tools/call", "\"name\":\"look\""));
+	const mcp::JsonValue c = mcpfake::parsed(called.body);
+	REQUIRE(c["result"]["content"][0]["type"].asString() == "image");
+	REQUIRE(c["result"]["content"][0]["mimeType"].asString() == "image/webp");
+	REQUIRE(c["result"]["content"][0]["data"].asString() == "UklGRg==");
 	REQUIRE_FALSE(c["result"]["isError"].asBool());
 }
 
