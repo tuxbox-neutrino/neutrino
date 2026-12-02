@@ -54,7 +54,7 @@ solche Timer an ge&auml;nderte EPG-Zeiten der Sendung an.</p>
 <p>Ein Aufnahme-Timer holt die Box aus dem Deep-Standby. Hat ein Aufnahme-Timer
 die Box geweckt, programmiert sie nach dem Aufnahmeende selbst einen
 Shutdown-Timer (in 3 Minuten), wenn in den n&auml;chsten 10 Minuten keine
-weitere Aufnahme, kein Umschalt- und kein Plugin-Timer ansteht.</p>
+weitere Aufnahme und kein Umschalt-Timer ansteht.</p>
 
 <h3>Shutdown (SHUTDOWN)</h3>
 <p>F&auml;hrt die Box in den Deep-Standby. Eine Minute vorher erscheint eine
@@ -85,7 +85,8 @@ einer Liste gew&auml;hlt. Im Web-Interface wird sein Name angegeben; das ist der
 Dateiname des Plugins ohne Endung.</p>
 <pre>Dateiname des Plugins: myScript.sh  -&gt;  Eingabe: myScript</pre>
 <p>L&auml;uft zu dieser Zeit schon ein anderes Plugin, wird das Plugin nicht
-gestartet. Ein Plugin-Timer holt die Box auch aus dem Deep-Standby.</p>
+gestartet. Aus dem Deep-Standby holt ein Plugin-Timer die Box nicht; ist sie
+zu dieser Zeit aus, entf&auml;llt der Lauf.</p>
 
 <h3>Remote-Aufnahme</h3>
 <p>Die Timerliste zeigt auch Aufnahme-Timer, die auf einer anderen Box angelegt
@@ -120,7 +121,7 @@ periodischer Timer ausgef&uuml;hrt wird; 0 bedeutet unbegrenzt.</p>
 
 <h2>Timer und Deep-Standby</h2>
 <p>Vor dem Herunterfahren stellt die Box ihre Weckzeit auf den n&auml;chsten
-Aufnahme-, Umschalt- oder Plugin-Timer bzw. Standby-Timer der Art &bdquo;In
+Aufnahme- oder Umschalt-Timer bzw. Standby-Timer der Art &bdquo;In
 Standby gehen&ldquo;. Sie wacht 3 Minuten vor dessen Ank&uuml;ndigung auf, also
 bei Aufnahmen aus der Timerliste etwa 6 Minuten und bei den anderen etwa 4
 Minuten vor Beginn.</p>
