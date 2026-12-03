@@ -53,6 +53,18 @@ static ScriptWindow *scriptWindowOf(PyObject *self)
 	return (o->d != NULL) ? o->d->sw : NULL;
 }
 
+/* A widget given this window as its parent goes into the window's body: the
+ * form is handed on in a capsule, where a Lua binding hands on its userdata.
+ * The type has no instance dictionary, so the capsule is made when it is
+ * asked for, of the body the window has then. */
+static PyObject *ccWindowForm(PyObject *self, void * /*closure*/)
+{
+	ScriptWindow *sw = scriptWindowOf(self);
+	if (sw == NULL || sw->body() == NULL)
+		Py_RETURN_NONE;
+	return PyCapsule_New(sw->body(), PY_FORM_CAPSULE, NULL);
+}
+
 /* cwindow.new(name="", x=100, y=100, dx=450, dy=250, icon="info",
  *	has_shadow=False, show_header=True, show_footer=True,
  *	color_frame=COL["FRAME_PLUS_0"], color_body=COL["MENUCONTENT_PLUS_0"],
@@ -151,18 +163,6 @@ PyObject *CPythonInstCCWindow::CCWindowNew(PyTypeObject *type, PyObject *args, P
 
 	self->d = new CPyCCWindow();
 	self->d->sw = new ScriptWindow(pars);
-
-	/* So that another binding can take this window as its parent, where a
-	 * Lua binding hands on its userdata. */
-	PyObject *capsule = PyCapsule_New(self->d->sw->body(), PY_FORM_CAPSULE, NULL);
-	if (capsule != NULL)
-	{
-		if (PyObject_SetAttrString((PyObject *)self, PY_FORM_ATTRIBUTE, capsule) < 0)
-			PyErr_Clear();
-		Py_DECREF(capsule);
-	}
-	else
-		PyErr_Clear();
 
 	return (PyObject *)self;
 }
@@ -365,11 +365,18 @@ bool CPythonInstCCWindow::CCWindowRegister(PyObject *module)
 		{ NULL, NULL, 0, NULL }
 	};
 
+	static PyGetSetDef ccwindow_getset[] =
+	{
+		{ PY_FORM_ATTRIBUTE, ccWindowForm, NULL, "the form a widget given this window as its parent goes into", NULL },
+		{ NULL, NULL, NULL, NULL, NULL }
+	};
+
 	static PyType_Slot ccwindow_slots[] =
 	{
 		{ Py_tp_new, (void *)CPythonInstCCWindow::CCWindowNew },
 		{ Py_tp_dealloc, (void *)CPythonInstCCWindow::CCWindowDelete },
 		{ Py_tp_methods, (void *)ccwindow_methods },
+		{ Py_tp_getset, (void *)ccwindow_getset },
 		{ Py_tp_alloc, (void *)PyType_GenericAlloc },
 		{ Py_tp_free, (void *)PyObject_Free },
 		{ Py_tp_doc, (void *)"components window" },
