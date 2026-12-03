@@ -18,8 +18,7 @@ noinst_HEADERS = version.h
 # here exactly as src/coreapi/check-layering.sh hangs on "all" in its own
 # Makefile.am - the autotools way in, and silent when it passes.
 #
-# A build that does not read these makefiles has to be told to run it, and
-# ni-buildsystem is one of those:
+# A build that does not read these makefiles has to be told to run it:
 #	sh src/scriptapi/check-scriptapi.sh <top of the tree>
 # Hence the top of the tree as an argument: the check reads both bindings and
 # the layer, wherever the tree stands.
@@ -203,12 +202,6 @@ if ENABLE_UPNP
 libneutrino_gui2_a_SOURCES += \
 	upnpbrowser.cpp
 endif
-
-# The script API both bindings build their windows with. A library of its own,
-# and not a part of libneutrino_gui.a, because it has to stand behind the
-# bindings on the link line: an archive answers only what something on the line
-# has asked for already, and the bindings ask after the gui archive has been
-# passed, so a part of it would be drawn in one pass too late.
 
 libtimerlist_a_SOURCES = \
 	timerlist.cpp
