@@ -74,10 +74,13 @@ int ScriptCurl::ProgressFunc(void *p, curl_off_t dltotal, curl_off_t dlnow, curl
 		return 0;
 	_pgd->last_dlnow = dlnow;
 
-	double dlSpeed;
+	double dlSpeed = 0;
 	long responseCode = 0;
 #if CURL_AT_LEAST_VERSION( 7,55,0 )
-	curl_easy_getinfo(_pgd->curl, CURLINFO_SPEED_DOWNLOAD_T, &dlSpeed);
+	/* the _T query writes a whole number of bytes per second */
+	curl_off_t speed = 0;
+	if (curl_easy_getinfo(_pgd->curl, CURLINFO_SPEED_DOWNLOAD_T, &speed) == CURLE_OK)
+		dlSpeed = (double)speed;
 #else
 	curl_easy_getinfo(_pgd->curl, CURLINFO_SPEED_DOWNLOAD, &dlSpeed);
 #endif
@@ -292,10 +295,13 @@ int ScriptCurl::Download(const ScriptCurlParams &params, std::string &answer)
 	}
 	std::string msg;
 	if (!silent) {
-		double dsize, dtime;
+		double dsize = 0, dtime = 0;
 		char *dredirect = NULL, *deffektive = NULL;
 #if CURL_AT_LEAST_VERSION( 7,55,0 )
-		curl_easy_getinfo(curl_handle, CURLINFO_SIZE_DOWNLOAD_T, &dsize);
+		/* the _T query writes a whole number of bytes */
+		curl_off_t size = 0;
+		if (curl_easy_getinfo(curl_handle, CURLINFO_SIZE_DOWNLOAD_T, &size) == CURLE_OK)
+			dsize = (double)size;
 #else
 		curl_easy_getinfo(curl_handle, CURLINFO_SIZE_DOWNLOAD, &dsize);
 #endif
