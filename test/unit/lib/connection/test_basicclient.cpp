@@ -797,6 +797,187 @@ TEST_CASE("a box with no timers is an answer and not a failure", "[ipc]")
 namespace
 {
 
+/* Speaks the timer daemon's side of the recording margin for one request: it
+   reads the request header and then either sends the pair or hangs up without
+   a word, which is what a daemon that cannot keep up looks like from here. */
+class MarginPeer
+{
+	public:
+		MarginPeer(const std::string & p, bool answer, int pre_margin, int post_margin)
+			: path(p), answers(answer), pre(pre_margin), post(post_margin), listen_fd(-1)
+		{
+			unlink(path.c_str());
+
+			listen_fd = socket(AF_UNIX, SOCK_STREAM, 0);
+			sockaddr_un addr;
+			memset(&addr, 0, sizeof(addr));
+			addr.sun_family = AF_UNIX;
+			strncpy(addr.sun_path, path.c_str(), sizeof(addr.sun_path) - 1);
+			bind(listen_fd, (sockaddr *) &addr, sizeof(addr));
+			listen(listen_fd, 4);
+
+			pthread_create(&thread, 0, serve, this);
+		}
+
+		~MarginPeer()
+		{
+			pthread_join(thread, 0);
+			if (listen_fd != -1)
+				close(listen_fd);
+			unlink(path.c_str());
+		}
+
+	private:
+		static void * serve(void * arg)
+		{
+			static_cast<MarginPeer *>(arg)->loop();
+			return 0;
+		}
+
+		// One connection and then done: every case here makes one request.
+		void loop()
+		{
+			int fd = accept(listen_fd, 0, 0);
+			if (fd < 0)
+				return;
+
+			CBasicMessage::Header head;
+			if (recv(fd, &head, sizeof(head), MSG_WAITALL) == (ssize_t) sizeof(head) && answers)
+			{
+				CTimerdMsg::commandRecordingSafety data;
+				memset(&data, 0, sizeof(data));
+				data.pre = pre;
+				data.post = post;
+				send(fd, &data, sizeof(data), MSG_NOSIGNAL);
+			}
+			close(fd);
+		}
+
+		std::string path;
+		bool        answers;
+		int         pre;
+		int         post;
+		int         listen_fd;
+		pthread_t   thread;
+};
+
+/* The daemon's side of a margin write: it reads the request whole, keeps what it
+   was sent and hangs up. */
+class MarginSink
+{
+	public:
+		explicit MarginSink(const std::string & p)
+			: got(false), command(0), pre(0), post(0), path(p), listen_fd(-1), joined(false)
+		{
+			unlink(path.c_str());
+
+			listen_fd = socket(AF_UNIX, SOCK_STREAM, 0);
+			sockaddr_un addr;
+			memset(&addr, 0, sizeof(addr));
+			addr.sun_family = AF_UNIX;
+			strncpy(addr.sun_path, path.c_str(), sizeof(addr.sun_path) - 1);
+			bind(listen_fd, (sockaddr *) &addr, sizeof(addr));
+			listen(listen_fd, 4);
+
+			pthread_create(&thread, 0, serve, this);
+		}
+
+		~MarginSink()
+		{
+			wait();
+			if (listen_fd != -1)
+				close(listen_fd);
+			unlink(path.c_str());
+		}
+
+		// Until the one request has been read; what it held is read after this.
+		void wait()
+		{
+			if (!joined)
+				pthread_join(thread, 0);
+			joined = true;
+		}
+
+		bool got;
+		int  command;
+		int  pre;
+		int  post;
+
+	private:
+		static void * serve(void * arg)
+		{
+			static_cast<MarginSink *>(arg)->loop();
+			return 0;
+		}
+
+		void loop()
+		{
+			int fd = accept(listen_fd, 0, 0);
+			if (fd < 0)
+				return;
+
+			CBasicMessage::Header head;
+			CTimerdMsg::commandRecordingSafety data;
+			if (recv(fd, &head, sizeof(head), MSG_WAITALL) == (ssize_t) sizeof(head) &&
+			    recv(fd, &data, sizeof(data), MSG_WAITALL) == (ssize_t) sizeof(data))
+			{
+				got = true;
+				command = head.cmd;
+				pre = data.pre;
+				post = data.post;
+			}
+			close(fd);
+		}
+
+		std::string path;
+		int         listen_fd;
+		bool        joined;
+		pthread_t   thread;
+};
+
+} // namespace
+
+/* Two noughts are a real margin, so a read that got no answer has to say so:
+   a caller that passes the noughts on and then writes one margin wipes the
+   other one it never meant to touch. */
+TEST_CASE("a recording margin that never arrives is a failure", "[ipc]")
+{
+	std::string path = socketPath("timerd-nomargin");
+	MarginPeer peer(path, false, 0, 0);
+	ProbeTimerd client(path);
+
+	int pre = -1, post = -1;
+	REQUIRE_FALSE(client.getRecordingSafety(pre, post));
+	/* the noughts are still handed over, for the callers that take the pair
+	   without asking whether it came */
+	CHECK(pre == 0);
+	CHECK(post == 0);
+}
+
+TEST_CASE("a recording margin that arrives whole is an answer", "[ipc]")
+{
+	std::string path = socketPath("timerd-margin");
+	MarginPeer peer(path, true, 300, 600);
+	ProbeTimerd client(path);
+
+	int pre = -1, post = -1;
+	REQUIRE(client.getRecordingSafety(pre, post));
+	CHECK(pre == 300);
+	CHECK(post == 600);
+}
+
+TEST_CASE("a recording margin that cannot be sent is a failure", "[ipc]")
+{
+	std::string path = socketPath("timerd-nobody");
+	unlink(path.c_str());
+	ProbeTimerd client(path);
+
+	CHECK_FALSE(client.setRecordingSafety(300, 600));
+}
+
+namespace
+{
+
 /* The timer daemon with one stored recording, for the check that a timer is
    not added twice: it answers the list and the safety margin and serves as
    many requests as the case makes, one connection each. */
@@ -998,4 +1179,18 @@ TEST_CASE("a margin of none leaves the stored times as they are", "[ipc]")
 	CTimerd::RecordingInfo r = recordingOf(true);
 
 	REQUIRE(isDouble(client, r, kRecAnnounce, kRecAlarm, kRecStop));
+}
+
+TEST_CASE("a recording margin that goes out reaches the daemon whole", "[ipc]")
+{
+	std::string path = socketPath("timerd-setmargin");
+	MarginSink sink(path);
+	ProbeTimerd client(path);
+
+	CHECK(client.setRecordingSafety(300, 600));
+	sink.wait();
+	CHECK(sink.got);
+	CHECK(sink.command == CTimerdMsg::CMD_SETRECSAFETY);
+	CHECK(sink.pre == 300);
+	CHECK(sink.post == 600);
 }

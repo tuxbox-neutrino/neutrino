@@ -44,7 +44,7 @@ class CTimerdClient:private CBasicClient
 	/* The Unlocked variants leave the request guard to the caller, so that a
 	   guarded method can compose several exchanges. The guard is not recursive. */
 	bool getTimerListUnlocked(CTimerd::TimerList &timerlist);
-	void getRecordingSafetyUnlocked(int &pre, int &post);
+	bool getRecordingSafetyUnlocked(int &pre, int &post);
 	bool checkDoubleUnlocked(CTimerd::CTimerEventTypes evType, void* data, time_t announcetime, time_t alarmtime, time_t stoptime,
 				 CTimerd::CTimerEventRepeat evrepeat, uint32_t repeatcount);
 	CTimerd::TimerList getOverlappingTimersUnlocked(time_t& announcetime, time_t& stoptime);
@@ -188,9 +188,12 @@ class CTimerdClient:private CBasicClient
 		// Exit timerd and programm wakeup
 		bool shutdown();
 
-		// set and get recording safety time (in sec)
-		void setRecordingSafety(int pre, int post);
-		void getRecordingSafety(int &pre, int &post);
+		/* set and get recording safety time (in sec). The set answers whether
+		   the request went out, the daemon acknowledging nothing; the get
+		   answers whether the pair arrived whole, and hands over 0 and 0 when
+		   it did not. */
+		bool setRecordingSafety(int pre, int post);
+		bool getRecordingSafety(int &pre, int &post);
 
 		// Convert String of O and X to repeat type and vice versa
 		//void getWeekdaysFromStr(int *rep, const char* str);

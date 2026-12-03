@@ -487,8 +487,10 @@ bool timerd_parse_command(CBasicMessage::Header &rmsg, int connfd)
 		case CTimerdMsg::CMD_SETRECSAFETY:				  // set recording correction
 			{
 				CTimerdMsg::commandRecordingSafety data;
-				CBasicServer::receive_data(connfd,&data, sizeof(data));
-				CTimerManager::getInstance()->setRecordingSafety(data.pre , data.post);
+				/* a request cut short leaves the rest of data unset, and taken
+				   as it is that would replace both margins */
+				if (CBasicServer::receive_data(connfd,&data, sizeof(data)))
+					CTimerManager::getInstance()->setRecordingSafety(data.pre , data.post);
 			}
 			break;
 		case CTimerdMsg::CMD_GETRECSAFETY:				  // read recording correction
