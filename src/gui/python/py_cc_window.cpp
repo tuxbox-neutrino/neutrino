@@ -53,16 +53,33 @@ static ScriptWindow *scriptWindowOf(PyObject *self)
 	return (o->d != NULL) ? o->d->sw : NULL;
 }
 
+static void ccWindowFormFree(PyObject *capsule)
+{
+	Py_XDECREF((PyObject *)PyCapsule_GetContext(capsule));
+}
+
 /* A widget given this window as its parent goes into the window's body: the
  * form is handed on in a capsule, where a Lua binding hands on its userdata.
  * The type has no instance dictionary, so the capsule is made when it is
- * asked for, of the body the window has then. */
+ * asked for, of the body the window has then. The capsule holds the window,
+ * which deletes the body only when it goes itself: a capsule a script kept
+ * or passed on to another object still names a body that is there. */
 static PyObject *ccWindowForm(PyObject *self, void * /*closure*/)
 {
 	ScriptWindow *sw = scriptWindowOf(self);
 	if (sw == NULL || sw->body() == NULL)
 		Py_RETURN_NONE;
-	return PyCapsule_New(sw->body(), PY_FORM_CAPSULE, NULL);
+
+	PyObject *capsule = PyCapsule_New(sw->body(), PY_FORM_CAPSULE, ccWindowFormFree);
+	if (capsule == NULL)
+		return NULL;
+	if (PyCapsule_SetContext(capsule, self) != 0)
+	{
+		Py_DECREF(capsule);
+		return NULL;
+	}
+	Py_INCREF(self);
+	return capsule;
 }
 
 /* cwindow.new(name="", x=100, y=100, dx=450, dy=250, icon="info",

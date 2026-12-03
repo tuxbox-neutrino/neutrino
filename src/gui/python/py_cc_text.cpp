@@ -71,7 +71,8 @@ PyObject *CPythonInstCCText::CCTextNew(PyTypeObject *type, PyObject *args, PyObj
 		return NULL;
 	}
 
-	CComponentsForm *pw = pyLookupParentForm(kwds, "parent");
+	PyObject *parent_window = NULL;
+	CComponentsForm *pw = pyLookupParentForm(kwds, "parent", &parent_window);
 
 	long x = OFFSET_INNER_MID, y = OFFSET_INNER_SMALL, dx = -1, dy = -1;
 	std::string text = "";
@@ -124,11 +125,12 @@ PyObject *CPythonInstCCText::CCTextNew(PyTypeObject *type, PyObject *args, PyObj
 	if (self == NULL)
 	{
 		PyErr_Clear();
+		Py_XDECREF(parent_window);
 		return NULL;
 	}
 
 	self->d = new CPyCCText(pars);
-	self->parent = pw ? pyHoldParent(kwds, "parent") : NULL;
+	self->parent = parent_window;
 	return (PyObject *)self;
 }
 

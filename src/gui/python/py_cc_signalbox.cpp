@@ -65,7 +65,8 @@ PyObject *CPythonInstCCSignalbox::CCSignalBoxNew(PyTypeObject *type, PyObject *a
 		return NULL;
 	}
 
-	CComponentsForm *pw = pyLookupParentForm(kwds, "parent");
+	PyObject *parent_window = NULL;
+	CComponentsForm *pw = pyLookupParentForm(kwds, "parent", &parent_window);
 
 	long x = 110, y = 150, dx = 430, dy = 150;
 	bool vertical = true;
@@ -89,11 +90,12 @@ PyObject *CPythonInstCCSignalbox::CCSignalBoxNew(PyTypeObject *type, PyObject *a
 	if (self == NULL)
 	{
 		PyErr_Clear();
+		Py_XDECREF(parent_window);
 		return NULL;
 	}
 
 	self->d = new CPyCCSignalBox(pars);
-	self->parent = pw ? pyHoldParent(kwds, "parent") : NULL;
+	self->parent = parent_window;
 	return (PyObject *)self;
 }
 

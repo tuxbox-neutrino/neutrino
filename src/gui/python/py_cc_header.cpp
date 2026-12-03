@@ -65,7 +65,8 @@ PyObject *CPythonInstCCHeader::CCHeaderNew(PyTypeObject *type, PyObject *args, P
 		return NULL;
 	}
 
-	CComponentsForm *pw = pyLookupParentForm(kwds, "parent");
+	PyObject *parent_window = NULL;
+	CComponentsForm *pw = pyLookupParentForm(kwds, "parent", &parent_window);
 
 	long x = 10, y = 10, dx = 100, dy = 100, buttons = 0;
 	long shadow_mode = CC_SHADOW_OFF;
@@ -106,11 +107,12 @@ PyObject *CPythonInstCCHeader::CCHeaderNew(PyTypeObject *type, PyObject *args, P
 	if (self == NULL)
 	{
 		PyErr_Clear();
+		Py_XDECREF(parent_window);
 		return NULL;
 	}
 
 	self->d = new CPyCCHeader(pars);
-	self->parent = pw ? pyHoldParent(kwds, "parent") : NULL;
+	self->parent = parent_window;
 	return (PyObject *)self;
 }
 

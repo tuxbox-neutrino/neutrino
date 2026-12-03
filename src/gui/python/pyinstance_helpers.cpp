@@ -253,11 +253,14 @@ std::string pyScriptWhere(void)
 }
 
 
-/* A colour a script named as one of the box's own is resolved where the window
- * of a script resolves it, so that a window and a widget of a script cannot
- * come to resolve one differently. */
-CComponentsForm *pyLookupParentForm(PyObject *kw, const char *what)
+/* The form and its owner come out of one capsule, read once: the object kw
+ * names may have been handed the capsule by the owner, and a second read
+ * of its attribute could give the capsule of another one. A capsule that
+ * holds no owner gives no form. */
+CComponentsForm *pyLookupParentForm(PyObject *kw, const char *what, PyObject **owner)
 {
+	*owner = NULL;
+
 	PyObject *item = NULL;
 	if (!pyLookupObject(kw, what, &item))
 		return NULL;
@@ -270,21 +273,24 @@ CComponentsForm *pyLookupParentForm(PyObject *kw, const char *what)
 	}
 
 	CComponentsForm *form = NULL;
+	PyObject *holder = NULL;
 	if (PyCapsule_CheckExact(capsule))
+	{
 		form = (CComponentsForm *)PyCapsule_GetPointer(capsule, PY_FORM_CAPSULE);
-	if (form == NULL)
+		if (form != NULL)
+			holder = (PyObject *)PyCapsule_GetContext(capsule);
+	}
+	if (form == NULL || holder == NULL)
+	{
 		PyErr_Clear();
-	Py_DECREF(capsule);
-	return form;
-}
-
-PyObject *pyHoldParent(PyObject *kw, const char *what)
-{
-	PyObject *item = NULL;
-	if (!pyLookupObject(kw, what, &item))
+		Py_DECREF(capsule);
 		return NULL;
-	Py_INCREF(item);
-	return item;
+	}
+
+	Py_INCREF(holder);
+	Py_DECREF(capsule);
+	*owner = holder;
+	return form;
 }
 
 

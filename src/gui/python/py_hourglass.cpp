@@ -73,7 +73,8 @@ PyObject *CPythonInstHourGlass::HourGlassNew(PyTypeObject *type, PyObject *args,
 	long interval = HG_AUTO_PAINT_INTERVAL;
 	pyLookupInt(kwds, "interval", interval);
 
-	CComponentsForm *parent_container = pyLookupParentForm(kwds, "parent");
+	PyObject *parent_window = NULL;
+	CComponentsForm *parent_container = pyLookupParentForm(kwds, "parent", &parent_window);
 
 	long shadow_mode = CC_SHADOW_OFF;
 	pyLookupInt(kwds, "shadow_mode", shadow_mode);
@@ -104,11 +105,12 @@ PyObject *CPythonInstHourGlass::HourGlassNew(PyTypeObject *type, PyObject *args,
 	if (self == NULL)
 	{
 		PyErr_Clear();
+		Py_XDECREF(parent_window);
 		return NULL;
 	}
 
 	self->d = new CPyHourGlass(pars);
-	self->parent = parent_container ? pyHoldParent(kwds, "parent") : NULL;
+	self->parent = parent_window;
 	return (PyObject *)self;
 }
 

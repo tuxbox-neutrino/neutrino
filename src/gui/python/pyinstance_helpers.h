@@ -67,7 +67,9 @@
  * with "not there". */
 /* A binding object that stands for an OSD container hands its form on
  * through this attribute, so that another binding can take the object as
- * its parent, the way a Lua binding hands on its userdata. */
+ * its parent, the way a Lua binding hands on its userdata. The capsule
+ * holds that object as its context for as long as the capsule lives, so
+ * the form cannot go while someone keeps the capsule. */
 #define PY_FORM_ATTRIBUTE "_cc_form"
 #define PY_FORM_CAPSULE   "neutrino.cc_form"
 
@@ -102,14 +104,12 @@ class CComponentsForm;
 
 /* The OSD form a binding object stands for, handed on so that another
  * binding can take the object as its parent, where a Lua binding hands on
- * its userdata. NULL where the object stands for none. */
-CComponentsForm *pyLookupParentForm(PyObject *kw, const char *what);
-
-/* The object kw names under what, as a new reference, for a widget that
- * pyLookupParentForm() gave a form: the parent deletes the widgets in its
- * form when it goes, so the widget holds the parent until it is deleted
- * itself and drops the reference after that. */
-PyObject *pyHoldParent(PyObject *kw, const char *what);
+ * its userdata. NULL where the object stands for none. With a form, owner
+ * is set to a new reference to the object the form belongs to, the one
+ * its capsule holds, and to NULL without one: the owner deletes the
+ * widgets in its form when it goes, so a widget holds the owner until it
+ * is deleted itself and drops the reference after that. */
+CComponentsForm *pyLookupParentForm(PyObject *kw, const char *what, PyObject **owner);
 
 /* Where the running script stands, "file:line", as the Lua bindings name
  * it for a notice. Answers "" when there is nothing to name. */
