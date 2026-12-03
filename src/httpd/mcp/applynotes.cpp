@@ -45,16 +45,18 @@ const size_t kMaxLinesEach = 8;
 
 typedef std::pair<std::string, std::deque<std::string> > Pending;
 
+/* Never freed, as the watcher is not: the bus may still deliver while the process ends,
+   after the statics of this file are gone. */
 OpenThreads::Mutex &lock()
 {
-	static OpenThreads::Mutex m;
-	return m;
+	static OpenThreads::Mutex *m = new OpenThreads::Mutex;
+	return *m;
 }
 
 std::deque<Pending> &pending()
 {
-	static std::deque<Pending> p;
-	return p;
+	static std::deque<Pending> *p = new std::deque<Pending>;
+	return *p;
 }
 
 void keep(const std::string &connection, const std::string &line)
