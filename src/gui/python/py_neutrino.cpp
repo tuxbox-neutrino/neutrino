@@ -277,15 +277,16 @@ PyObject *CPythonInstNeutrino::RenderString(PyObject *self, PyObject *args, PyOb
 	Py_ssize_t step = 0;
 	bool isDynFont = false;
 
-	if (numargs < 4)
-	{
-		PyErr_SetString(PyExc_TypeError, "RenderString() takes a font, a text, an x and a y");
-		return NULL;
-	}
-	if (PyBool_Check(PyTuple_GET_ITEM(args, 0)))
+	if (numargs > 0 && PyBool_Check(PyTuple_GET_ITEM(args, 0)))
 	{
 		isDynFont = (PyTuple_GET_ITEM(args, 0) == Py_True);
 		step = 1;
+	}
+	/* True or False in front of the font is one argument more */
+	if (numargs < 4 + step)
+	{
+		PyErr_SetString(PyExc_TypeError, "RenderString() takes a font, a text, an x and a y");
+		return NULL;
 	}
 
 	bool found = true;
@@ -347,15 +348,16 @@ PyObject *CPythonInstNeutrino::GetRenderWidth(PyObject *self, PyObject *args, Py
 	Py_ssize_t step = 0;
 	bool isDynFont = false;
 
-	if (numargs < 2)
-	{
-		PyErr_SetString(PyExc_TypeError, "getRenderWidth() takes a font and a text");
-		return NULL;
-	}
-	if (PyBool_Check(PyTuple_GET_ITEM(args, 0)))
+	if (numargs > 0 && PyBool_Check(PyTuple_GET_ITEM(args, 0)))
 	{
 		isDynFont = (PyTuple_GET_ITEM(args, 0) == Py_True);
 		step = 1;
+	}
+	/* True or False in front of the font is one argument more */
+	if (numargs < 2 + step)
+	{
+		PyErr_SetString(PyExc_TypeError, "getRenderWidth() takes a font and a text");
+		return NULL;
 	}
 
 	bool found = true;
