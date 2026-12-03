@@ -393,6 +393,11 @@ void CPythonInstance::runScript(const char *fileName, std::vector<std::string> *
 	 * import ..." has something to import. */
 	if (neutrino_module == NULL)
 		neutrino_module = buildModule();
+	else
+		/* The colours of the theme and the screen settings may have
+		 * changed since the module was made: its tables are filled again
+		 * for every script, as the Lua binding fills its own. */
+		setPythonVariables(neutrino_module);
 
 	/* The namespace this instance runs scripts in, where a Lua state is
 	 * the namespace a Lua script runs in. */
