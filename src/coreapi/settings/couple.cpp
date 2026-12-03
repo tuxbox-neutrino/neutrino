@@ -243,7 +243,7 @@ namespace
    together and the LCD4Linux panel with its brightness. Of the source's others, the
    screen's rules have no setting here (the SCART fix is a flag file, the ECM line and the
    infobar icons no screen of this tree). The coupling that keeps a plugin in one of the
-   five plugin lists is left for a step of its own, and the CI pins wait for their rows,
+   six plugin lists is left for a step of its own, and the CI pins wait for their rows,
    which this tree's tables do not have yet. */
 const Coupling kCouplings[] =
 {
