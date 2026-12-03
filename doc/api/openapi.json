@@ -11199,15 +11199,17 @@
 							"tool",
 							"script",
 							"lua",
+							"python",
 							"unknown"
 						],
-						"description": "what sort of thing it is, and unknown for a sort this server has no word for\n\n- `disabled`: the box classifies it as disabled\n- `game`: a game plugin\n- `tool`: a plugin offered as a tool rather than a game\n- `script`: a shell script the box runs as the plugin\n- `lua`: a Lua script the box runs through its own Lua engine\n- `unknown`: the box reports a sort this server has no word for",
+						"description": "what sort of thing it is, and unknown for a sort this server has no word for\n\n- `disabled`: the box classifies it as disabled\n- `game`: a game plugin\n- `tool`: a plugin offered as a tool rather than a game\n- `script`: a shell script the box runs as the plugin\n- `lua`: a Lua script the box runs through its own Lua engine\n- `python`: a Python script the box runs through its own Python engine\n- `unknown`: the box reports a sort this server has no word for",
 						"x-enum-descriptions": {
 							"disabled": "the box classifies it as disabled",
 							"game": "a game plugin",
 							"tool": "a plugin offered as a tool rather than a game",
 							"script": "a shell script the box runs as the plugin",
 							"lua": "a Lua script the box runs through its own Lua engine",
+							"python": "a Python script the box runs through its own Python engine",
 							"unknown": "the box reports a sort this server has no word for"
 						}
 					},
