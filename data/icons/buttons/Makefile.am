@@ -11,22 +11,45 @@ install_DATA = \
 	7.png \
 	8.png \
 	9.png \
+	btn_audio.png \
+	btn_back.png \
 	btn_backward.png \
 	btn_blue.png \
+	btn_bookmarks.png \
 	btn_checked.png \
+	btn_favorites.png \
 	btn_forward.png \
+	btn_games.png \
 	btn_green.png \
+	btn_mode.png \
+	btn_next.png \
 	btn_option_off_active.png \
 	btn_option_off_inactive.png \
 	btn_option_on_active.png \
 	btn_option_on_inactive.png \
+	btn_page_down.png \
+	btn_page_up.png \
 	btn_pause.png \
 	btn_play.png \
+	btn_playpause.png \
+	btn_prev.png \
+	btn_pvr.png \
+	btn_radio.png \
+	btn_recall.png \
 	btn_record_active.png \
 	btn_record_inactive.png \
 	btn_red.png \
+	btn_sat.png \
+	btn_sleep.png \
 	btn_stop.png \
+	btn_subtitle.png \
+	btn_text.png \
 	btn_timer.png \
+	btn_tv.png \
+	btn_video.png \
+	btn_volume_down.png \
+	btn_volume_up.png \
+	btn_www.png \
 	btn_yellow.png \
 	down.png \
 	dummy.png \

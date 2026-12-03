@@ -42,7 +42,9 @@ icon, and 22 px still fit the default bar height of 26.
 
 A PNG without a counterpart in the base revision is marked `new`. So far
 these are the frames of the scan radar, which replace the 8-bit raw
-frames and palettes listed under `retired`.
+frames and palettes listed under `retired`, and the buttons of remote
+control keys that had no icon of their own (`btn_page_up`, `btn_tv`,
+`btn_volume_up`, ...), which the key setup shows next to bound keys.
 
 Transparent pixels are written as `(0, 0, 0, 0)`. The graphic LCD driver
 draws every pixel that is not exactly zero and takes the bounding box of
