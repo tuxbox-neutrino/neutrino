@@ -23,7 +23,7 @@
 #include <cstring>
 #include <unistd.h>
 #include <errno.h>
-#include <sys/time.h>
+#include <time.h>
 
 #include <global.h>
 #include <system/debug.h>
@@ -41,6 +41,10 @@ typedef struct
 
 static PyTypeObject *thread_type = NULL;
 
+/* The state of the thread that runs on this one, from its start until its
+ * thread state is gone, since finalizers can run Python on it to the end. */
+static thread_local CPyThread *running_here = NULL;
+
 CPythonInstThreads *CPythonInstThreads::getInstance()
 {
 	static CPythonInstThreads *PythonInstThreads = NULL;
@@ -57,21 +61,91 @@ CPyThread::CPyThread()
 	args = NULL;
 	logger = NULL;
 	result = NULL;
+	starting = false;
 	started = false;
 	detached = false;
-	joined = false;
 	joinable = false;
 	alive = false;
+	finished = false;
+	orphaned = false;
+	cancel_pending = false;
 	thread_ident = 0;
+	ended = false;
+	holders = 1;	/* the object that makes it */
+	pthread_mutex_init(&mutex, NULL);
+	/* the end is waited for on a clock that a change of the box's time does
+	   not move */
+	pthread_condattr_t attr;
+	pthread_condattr_init(&attr);
+	pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+	pthread_cond_init(&cond, &attr);
+	pthread_condattr_destroy(&attr);
 }
 
+/* The Python objects are gone by now: whoever used them last let go of them
+ * with the interpreter held, which the last holder of the state need not. */
 CPyThread::~CPyThread()
 {
-	Py_XDECREF(code);
-	Py_XDECREF(source);
-	Py_XDECREF(args);
-	Py_XDECREF(logger);
-	Py_XDECREF(result);
+	pthread_cond_destroy(&cond);
+	pthread_mutex_destroy(&mutex);
+}
+
+void CPyThread::clearObjects()
+{
+	Py_CLEAR(code);
+	Py_CLEAR(source);
+	Py_CLEAR(args);
+	Py_CLEAR(logger);
+	Py_CLEAR(result);
+}
+
+void CPyThread::hold()
+{
+	pthread_mutex_lock(&mutex);
+	holders++;
+	pthread_mutex_unlock(&mutex);
+}
+
+void CPyThread::letGo(CPyThread *T)
+{
+	pthread_mutex_lock(&T->mutex);
+	bool last = (--T->holders == 0);
+	pthread_mutex_unlock(&T->mutex);
+	if (last)
+		delete T;
+}
+
+void CPyThread::markEnded()
+{
+	pthread_mutex_lock(&mutex);
+	ended = true;
+	pthread_cond_broadcast(&cond);
+	pthread_mutex_unlock(&mutex);
+}
+
+void CPyThread::waitEnded(int timeout)
+{
+	struct timespec until;
+	if (timeout >= 0)
+	{
+		clock_gettime(CLOCK_MONOTONIC, &until);
+		until.tv_sec += timeout / 1000;
+		until.tv_nsec += (long)(timeout % 1000) * 1000000L;
+		if (until.tv_nsec >= 1000000000L)
+		{
+			until.tv_sec++;
+			until.tv_nsec -= 1000000000L;
+		}
+	}
+	pthread_mutex_lock(&mutex);
+	while (!ended)
+	{
+		if (timeout < 0)
+			pthread_cond_wait(&cond, &mutex);
+		else if (pthread_cond_timedwait(&cond, &mutex, &until) != 0)
+			break;	/* the time is up */
+	}
+	pthread_mutex_unlock(&mutex);
 }
 
 /* What the thread says, told to the script's logger where it left one, and
@@ -158,18 +232,40 @@ PyObject *CPythonInstThreads::ThreadNewModule(PyObject * /*self*/, PyObject *arg
 void CPythonInstThreads::ThreadDelete(PyObject *self)
 {
 	PyThreadObject *o = (PyThreadObject *)self;
-	if (o->d != NULL && o->d->started && !o->d->detached)
-	{
-		/* a thread nobody joined is waited for, so that nothing it holds is
-		   let go of while it still runs, and the wait lets the interpreter
-		   go, since the thread needs it in order to finish */
-		Py_BEGIN_ALLOW_THREADS
-		pthread_join(o->d->thread, NULL);
-		Py_END_ALLOW_THREADS
-	}
-	delete o->d;
+	CPyThread *T = o->d;
 	o->d = NULL;
+	if (T != NULL)
+	{
+		/* a thread that is not detached is waited for until it is done
+		   with the interpreter, and the wait lets the interpreter go, since
+		   the thread needs it in order to finish; a thread that drops its
+		   own object, also while its thread state is taken down, cannot
+		   wait for itself and runs on */
+		bool own = (T == running_here);
+		if (T->started && !T->detached && !own)
+		{
+			Py_BEGIN_ALLOW_THREADS
+			T->waitEnded(-1);
+			Py_END_ALLOW_THREADS
+		}
+		/* a thread whose code still runs reads its arguments and writes its
+		   result to the end, so it lets go of them itself */
+		if (T->started && !T->finished)
+			T->orphaned = true;
+		else
+			T->clearObjects();
+		CPyThread::letGo(T);
+	}
 	Py_TYPE(self)->tp_free(self);
+}
+
+/* The code has run; called with the interpreter held. */
+static void threadEnds(CPyThread *T)
+{
+	T->alive = false;
+	T->finished = true;
+	if (T->orphaned)
+		T->clearObjects();
 }
 
 /* What runs on the thread: the code in a namespace of its own, with the
@@ -179,23 +275,24 @@ void *CPythonInstThreads::runThread(void *arg)
 	CPyThread *T = (CPyThread *)arg;
 
 	set_threadname("python thread");
+	running_here = T;
 
 	PyGILState_STATE gstate = PyGILState_Ensure();
 
 	T->thread_ident = PyThread_get_thread_ident();
 	T->alive = true;
 
-	const char *text = (T->source != NULL) ? PyUnicode_AsUTF8(T->source) : NULL;
-	if (text == NULL)
+	/* a cancel() that came before the thread ran leaves its code unrun */
+	const char *text = NULL;
+	if (!T->cancel_pending && T->source != NULL)
 	{
-		PyErr_Clear();
-		T->alive = false;
-		PyGILState_Release(gstate);
-		return NULL;
+		text = PyUnicode_AsUTF8(T->source);
+		if (text == NULL)
+			PyErr_Clear();
 	}
 
 	/* a namespace of its own, as a child Lua state is one of its own */
-	PyObject *globals = PyDict_New();
+	PyObject *globals = (text != NULL) ? PyDict_New() : NULL;
 	if (globals != NULL)
 	{
 		PyObject *name = PyUnicode_FromString("__thread__");
@@ -260,8 +357,13 @@ void *CPythonInstThreads::runThread(void *arg)
 	else
 		PyErr_Clear();
 
-	T->alive = false;
+	threadEnds(T);
 	PyGILState_Release(gstate);
+	/* what a join waits for: the thread is done with the interpreter, and
+	   its thread state is gone */
+	running_here = NULL;
+	T->markEnded();
+	CPyThread::letGo(T);
 	return NULL;
 }
 
@@ -274,11 +376,14 @@ PyObject *CPythonInstThreads::ThreadStart(PyObject *self, PyObject * /*args*/, P
 		PyErr_SetString(PyExc_RuntimeError, "thread is gone");
 		return NULL;
 	}
-	if (T->started)
+	if (T->started || T->starting)
 	{
 		PyErr_SetString(PyExc_RuntimeError, "thread is already started");
 		return NULL;
 	}
+	/* a warning about the code below may run Python and let another thread
+	   of the script in, so the start is claimed first */
+	T->starting = true;
 
 	bool start_detached = false, joinable = true;
 	pyLookupBoolCompat(kwds, "detached", start_detached);
@@ -291,9 +396,11 @@ PyObject *CPythonInstThreads::ThreadStart(PyObject *self, PyObject * /*args*/, P
 		const char *text = PyUnicode_AsUTF8(T->source);
 		if (text != NULL)
 		{
+			Py_CLEAR(T->code);
 			T->code = Py_CompileString(text, "<thread>", Py_file_input);
 			if (T->code == NULL)
 			{
+				T->starting = false;
 				PyErr_Clear();
 				PyErr_SetString(PyExc_SyntaxError, "the code of the thread does not compile");
 				return NULL;
@@ -305,23 +412,28 @@ PyObject *CPythonInstThreads::ThreadStart(PyObject *self, PyObject * /*args*/, P
 
 	T->detached = start_detached;
 	T->joinable = joinable;
-	T->joined = false;
-	T->started = true;
 
-	/* the thread is let go of here so that it can take the interpreter and
-	 * run, which it is waiting to do as soon as it is made */
-	int created = 0;
-	Py_BEGIN_ALLOW_THREADS
-	created = pthread_create(&T->thread, NULL, CPythonInstThreads::runThread, (void *)T);
-	Py_END_ALLOW_THREADS
+	/* The thread holds the state as the object does. It is made detached:
+	 * it marks its end in the state, and whoever waits for it waits there,
+	 * so its handle is never joined, however many wait. The interpreter
+	 * stays held while the thread is made, so that no other thread of the
+	 * script sees it half started; the thread takes the interpreter once
+	 * this one lets it go. */
+	T->hold();
+	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+	pthread_t thread;
+	int created = pthread_create(&thread, &attr, CPythonInstThreads::runThread, (void *)T);
+	pthread_attr_destroy(&attr);
+	T->starting = false;
 	if (created != 0)
 	{
-		T->started = false;
+		CPyThread::letGo(T);
 		PyErr_SetString(PyExc_RuntimeError, "the thread could not be started");
 		return NULL;
 	}
-	if (start_detached)
-		pthread_detach(T->thread);
+	T->started = true;
 
 	return PyBool_FromLong(1);
 }
@@ -332,7 +444,7 @@ PyObject *CPythonInstThreads::ThreadJoin(PyObject *self, PyObject *args, PyObjec
 {
 	static const char *kwlist[] = { "timeout", NULL };
 	CPyThread *T = threadOf(self);
-	long timeout = -1;
+	int timeout = -1;	/* what the "i" below writes */
 
 	if (T == NULL)
 	{
@@ -344,42 +456,23 @@ PyObject *CPythonInstThreads::ThreadJoin(PyObject *self, PyObject *args, PyObjec
 
 	if (!T->started || T->detached)
 		Py_RETURN_NONE;
-
-	if (timeout < 0)
+	if (T == running_here)
 	{
-		/* the thread runs Python and needs the interpreter to do it, so a
-		 * wait that held on to the interpreter would be waiting for what
-		 * cannot run until it is let go of */
-		bool joined = false;
-		Py_BEGIN_ALLOW_THREADS
-		joined = (pthread_join(T->thread, NULL) == 0);
-		Py_END_ALLOW_THREADS
-		T->joined = joined;
+		PyErr_SetString(PyExc_RuntimeError, "a thread cannot join itself");
+		return NULL;
+	}
+	/* join() answers nothing, so one that may not wait has nothing to do,
+	   and it keeps the interpreter rather than wait to get it back */
+	if (timeout == 0)
 		Py_RETURN_NONE;
-	}
 
-	/* the time is looked at in small steps, so that a thread still running
-	   when it runs out is answered rather than waited for */
-	struct timeval now;
-	gettimeofday(&now, NULL);
-	long long end_ms = (long long)now.tv_sec * 1000 + now.tv_usec / 1000 + timeout;
-	while (T->alive)
-	{
-		gettimeofday(&now, NULL);
-		long long now_ms = (long long)now.tv_sec * 1000 + now.tv_usec / 1000;
-		if (now_ms >= end_ms)
-			Py_RETURN_NONE;
-		Py_BEGIN_ALLOW_THREADS
-		usleep(10000);
-		Py_END_ALLOW_THREADS
-	}
-	{
-		bool joined = false;
-		Py_BEGIN_ALLOW_THREADS
-		joined = (pthread_join(T->thread, NULL) == 0);
-		Py_END_ALLOW_THREADS
-		T->joined = joined;
-	}
+	/* The thread runs Python and needs the interpreter to do it, so the
+	 * wait lets the interpreter go. It waits for the end that the thread
+	 * marks once it is done with the interpreter, also where the thread has
+	 * not begun to run yet, and any number of threads can wait at once. */
+	Py_BEGIN_ALLOW_THREADS
+	T->waitEnded(timeout);
+	Py_END_ALLOW_THREADS
 	Py_RETURN_NONE;
 }
 
@@ -393,14 +486,18 @@ PyObject *CPythonInstThreads::ThreadCancel(PyObject *self, PyObject * /*args*/, 
 		PyErr_SetString(PyExc_RuntimeError, "thread is gone");
 		return NULL;
 	}
-	if (!T->started || T->thread_ident == 0)
+	/* the number of a thread that has ended may be another thread's by now */
+	if (!T->started || T->finished)
 		Py_RETURN_NONE;
+	/* a thread that has not begun to run does not run its code */
+	if (!T->alive)
+	{
+		T->cancel_pending = true;
+		Py_RETURN_NONE;
+	}
 
-	PyGILState_STATE gstate = PyGILState_Ensure();
 	if (PyThreadState_SetAsyncExc(T->thread_ident, PyExc_SystemExit) == 0)
 		printf("[CPythonInstThreads::%s] no thread to cancel\n", __func__);
-	PyGILState_Release(gstate);
-
 	Py_RETURN_NONE;
 }
 
@@ -412,11 +509,10 @@ PyObject *CPythonInstThreads::ThreadDetach(PyObject *self, PyObject * /*args*/, 
 		PyErr_SetString(PyExc_RuntimeError, "thread is gone");
 		return NULL;
 	}
-	if (T->started && !T->detached)
-	{
-		pthread_detach(T->thread);
+	/* the thread runs detached from the start; this is what join() and the
+	   end of the object go by */
+	if (T->started)
 		T->detached = true;
-	}
 	Py_RETURN_NONE;
 }
 

@@ -42,7 +42,10 @@
 #define PYTHREADS_NAME "threads"
 
 /* One thread: the code it runs, the arguments it was handed, and the flags
- * llthreads keeps about it. */
+ * llthreads keeps about it. The object of the script and the thread that
+ * runs both hold it, and the last of them to let go of it frees it. The
+ * flags are read and set with the interpreter held, the end and the
+ * holders under the lock of their own. */
 class CPyThread
 {
 	public:
@@ -51,18 +54,37 @@ class CPyThread
 		PyObject *args;		/* the arguments, a tuple */
 		PyObject *logger;	/* a callable told what the thread says */
 		PyObject *result;	/* what the code left in 'result' */
-		pthread_t thread;
+		bool starting;		/* start() is making it */
 		bool started;
 		bool detached;
-		bool joined;
 		bool joinable;
 		bool alive;
+		bool finished;		/* the code has run */
+		bool orphaned;		/* the object is gone, the thread runs on */
+		bool cancel_pending;	/* cancel() came before the code ran */
 		unsigned long thread_ident;
 
 		CPyThread();
 		~CPyThread();
 
 		void log(const char *hdr, const std::string &msg);
+		/* Lets go of the Python objects; with the interpreter held. */
+		void clearObjects();
+		/* One holder more; letGo() is one less, and the last one frees
+		 * the state. */
+		void hold();
+		static void letGo(CPyThread *T);
+		/* Marks that the thread is done with the interpreter for good. */
+		void markEnded();
+		/* Waits for that, at most timeout ms unless it is negative; the
+		 * caller lets go of the interpreter first. */
+		void waitEnded(int timeout);
+
+	private:
+		pthread_mutex_t mutex;
+		pthread_cond_t cond;
+		bool ended;
+		int holders;
 };
 
 class CPythonInstThreads
