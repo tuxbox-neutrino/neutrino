@@ -130,15 +130,23 @@ class CPyMenuFilebrowser : public CPyMenuTarget
 		int exec(CMenuTarget *parent = NULL, const std::string &actionKey = "");
 };
 
-/* What a script's callable is told when a chooser changes. */
+/* What a script's callable is told when a chooser changes. The item is the
+ * one the row shows, kept by the menu for as long as the row. The widgets
+ * call their observer with the locale of the row's name, which a script's
+ * row does not have; a call with a text name is taken the same way. */
 class CPyMenuObserver : public CChangeObserver
 {
+	private:
+		bool notify(void *data);
 	public:
 		PyObject *action;
 		std::string id;
-		CPyMenuObserver(PyObject *a, const std::string &i) { Py_XINCREF(a); action = a; id = i; }
+		ScriptMenuItem *item;
+		CPyMenuObserver(PyObject *a, const std::string &i, ScriptMenuItem *it)
+			{ Py_XINCREF(a); action = a; id = i; item = it; }
 		virtual ~CPyMenuObserver() { Py_XDECREF(action); }
-		virtual bool changeNotify(const std::string &optionName, void *data);
+		virtual bool changeNotify(const neutrino_locale_t, void *data) { return notify(data); }
+		virtual bool changeNotify(const std::string &, void *data) { return notify(data); }
 };
 
 /* What the python binding carries through with an item and no other binding
@@ -147,7 +155,8 @@ struct py_item_params : ScriptMenuItemParams
 {
 	PyObject			*action;	/* NULL: the script gave none */
 	std::vector<std::string>	filters;
-	py_item_params() : action(NULL) {}
+	ScriptMenuItem			*item;		/* the item the row is made for */
+	py_item_params() : action(NULL), item(NULL) {}
 };
 
 /* What a row of this menu hands on when it is picked, and what it is told of a

@@ -136,7 +136,7 @@ void CPyMenu::setMaskedRow(CMenuTarget *target, CMenuForwarder *row)
 CChangeObserver *CPyMenu::observer(const ScriptMenuItemParams &pars)
 {
 	const py_item_params &pp = (const py_item_params &)pars;
-	CPyMenuObserver *observ = new CPyMenuObserver(pp.action, pars.id);
+	CPyMenuObserver *observ = new CPyMenuObserver(pp.action, pars.id, pp.item);
 	observers.push_back(observ);
 	return observ;
 }
@@ -332,17 +332,36 @@ int CPyMenuFilebrowser::exec(CMenuTarget * /*parent*/, const std::string & /*act
 	return res;
 }
 
-/* What a script's callable is told when a chooser changes. */
-bool CPyMenuObserver::changeNotify(const std::string &optionName, void *data)
+/* What a script's callable is told when a chooser changes: the text of the
+ * option now chosen, the number a numeric now shows, and the text a string
+ * now shows, as the Lua binding is told. A chooser and a numeric hand their
+ * int to the observer, so their text is read from the item. */
+bool CPyMenuObserver::notify(void *data)
 {
 	if (action == NULL || action == Py_None)
 		return false;
 
-	const char *optionValue = (const char *)data;
+	std::string value;
+	if (item != NULL && item->type == "chooser")
+	{
+		/* An option without a text has no name for the widget to hand
+		 * on, and the Lua binding is not told of it either; a value that
+		 * is none of the options has no text to tell. */
+		size_t i = 0;
+		while (i < item->options.size() && item->options[i].first != item->int_val)
+			i++;
+		if (i == item->options.size() || item->options[i].second.empty())
+			return false;
+		value = item->options[i].second;
+	}
+	else if (item != NULL && item->type == "numeric")
+		value = to_string(item->int_val);
+	else if (data != NULL)
+		value = (const char *)data;
 
 	PyGILState_STATE gstate = PyGILState_Ensure();
 	PyObject *id_obj = PyUnicode_FromString(id.c_str());
-	PyObject *val_obj = PyUnicode_FromString(optionValue != NULL ? optionValue : "");
+	PyObject *val_obj = PyUnicode_FromString(value.c_str());
 	PyObject *result = NULL;
 	if (id_obj != NULL && val_obj != NULL)
 		result = PyObject_CallFunctionObjArgs(action, id_obj, val_obj, NULL);
@@ -388,7 +407,6 @@ bool CPyMenuObserver::changeNotify(const std::string &optionName, void *data)
 	Py_XDECREF(val_obj);
 	PyGILState_Release(gstate);
 
-	(void)optionName;
 	return repaint;
 }
 
@@ -554,6 +572,7 @@ PyObject *CPythonInstMenu::MenuAddItem(PyObject *self, PyObject *args, PyObject 
 			}
 		}
 
+		pars.item = b;
 		mi = D->makeRow(b, pars, D);
 		row_id = D->addRow(b, mi, pars);
 	}
