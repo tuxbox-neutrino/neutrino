@@ -900,7 +900,7 @@ function v1setPanel(section, extra) {
 	var card = webuiEl('div', {className: 'settings-card', data: {v1panel: section}},
 		webuiEl('div', {className: 'settings-card-header'},
 			webuiEl('div', {},
-				webuiEl('h3', {}, v1setTitle(section)),
+				webuiEl('h2', {}, v1setTitle(section)),
 				webuiEl('p', {className: 'webui-set-count'})),
 			webuiEl('label', {className: 'webui-set-filter', title: webuiL('tip.drift_only', 'Show only the settings of this section that differ from how the box was delivered')},
 				webuiEl('span', {className: 'webui-toggle'}, only, webuiEl('span', {className: 'webui-toggle-slider'})),

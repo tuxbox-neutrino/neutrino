@@ -16,7 +16,7 @@ var EXT_SETTINGS_CATS = {};
 function makeCardHeader(label) {
 	var d = document.createElement('div');
 	d.className = 'settings-card-header';
-	var h = document.createElement('h3');
+	var h = document.createElement('h2');
 	h.textContent = label;
 	d.appendChild(h);
 	return d.outerHTML;
@@ -2413,7 +2413,7 @@ async function settingsGo(h) {
 	var target = h.row ? await settingsRowIn(panel, h.row) : null;
 	var row = target && (target.closest('.webui-form-row') || target);
 	if (!row || activeCategory !== h.cat) {
-		var first = panel.querySelector('h3, .settings-card-header');
+		var first = panel.querySelector('h2, .settings-card-header');
 		if (first && activeCategory === h.cat) {
 			first.tabIndex = -1;
 			first.focus();
