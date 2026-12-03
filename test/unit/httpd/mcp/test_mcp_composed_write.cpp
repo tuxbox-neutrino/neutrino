@@ -2,6 +2,7 @@
  * test_mcp_composed_write.cpp - recording a programme, switching a channel, timers
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (tests)
  *
  * License: GPL-2.0-or-later, see COPYING.
  */
@@ -36,16 +37,19 @@ namespace
 
 const coreapi::ChannelId ERSTE    = 0x00010001aaaa0001ULL;
 const coreapi::ChannelId ERSTE_HD = 0x00010001aaaa0002ULL;
+const coreapi::ChannelId ZDF      = 0x00010001bbbb0001ULL;
+const coreapi::ChannelId DLF      = 0x00010001dddd0001ULL;
 const time_t T0 = 1790000000;
 
-coreapi::ChannelInfo channel(coreapi::ChannelId id, const char *name, int32_t number)
+coreapi::ChannelInfo channel(coreapi::ChannelId id, const char *name, int32_t number,
+                             coreapi::ServiceKind kind = coreapi::ServiceKind::Tv)
 {
 	coreapi::ChannelInfo c;
 	c.id = id;
 	c.epg_id = id;
 	c.number = number;
 	c.name = name;
-	c.kind = coreapi::ServiceKind::Tv;
+	c.kind = kind;
 	return c;
 }
 
@@ -885,4 +889,63 @@ TEST_CASE("move_bouquet is refused while the box edits its bouquets, moving noth
 	REQUIRE(f.bouquet_writes == 0u);
 	REQUIRE(f.saves == 0u);
 	REQUIRE(ownOrder(f) == "U1 U2 U3");
+}
+
+TEST_CASE("switch_channel and set_timer take a channel by its number", "[mcp-composed-write]")
+{
+	Box box(T0 - 3600);
+	InstalledDependencies &deps = box.deps;
+	deps.channels.channels.push_back(channel(ZDF, "ZDF", 2));
+	deps.channels.channels.push_back(channel(DLF, "Deutschlandfunk", 1, coreapi::ServiceKind::Radio));
+
+	deps.channels.mode = NeutrinoModes::mode_radio;
+	const ::Json::Value v = ok("switch_channel", "{\"channel\":\"1\"}", "/mcp/tools/switch_channel");
+	CHECK(v["channel"].asString() == "Deutschlandfunk");
+	CHECK(v["number"].asInt() == 1);
+	REQUIRE(deps.commands.posted.size() == 1);
+	CHECK(takePayload(deps.commands.posted[0].second).channel_id == DLF);
+
+	// Woken from standby the box goes back to radio, so the number counts there.
+	deps.channels.mode = NeutrinoModes::mode_standby;
+	deps.channels.return_mode = NeutrinoModes::mode_radio;
+	(void) ok("switch_channel", "{\"channel\":\"1\",\"wake\":true}", "/mcp/tools/switch_channel");
+	REQUIRE(deps.commands.posted.size() == 2);
+	CHECK(takePayload(deps.commands.posted[1].second).channel_id == DLF);
+
+	deps.channels.mode = NeutrinoModes::mode_tv;
+	const ::Json::Value t = ok("set_timer", "{\"kind\":\"zap\",\"channel\":\"2\",\"start\":1790000000}",
+		"/mcp/tools/set_timer");
+	CHECK(t["channel"].asString() == "ZDF");
+	REQUIRE(deps.timers.timers.size() == 1);
+	CHECK(deps.timers.timers[0].channel_id == ZDF);
+}
+
+TEST_CASE("change_timer moves a timer to a channel named by its number", "[mcp-composed-write][change]")
+{
+	Box box(T0 - 7200);
+	InstalledDependencies &deps = box.deps;
+	deps.channels.channels.push_back(channel(ZDF, "ZDF", 2));
+	deps.channels.mode = NeutrinoModes::mode_tv;
+	deps.timers.timers.push_back(timer(4, coreapi::TimerType::Record, "Tatort"));
+	const ::Json::Value v = ok("change_timer", "{\"id\":4,\"channel\":\"2\"}", "/mcp/tools/change_timer/{id}");
+	CHECK(v["replaced"].asBool());
+	REQUIRE(deps.timers.timers.size() == 1);
+	CHECK(deps.timers.timers[0].channel_id == ZDF);
+}
+
+TEST_CASE("switch_channel refuses a number the list does not hold and posts nothing", "[mcp-composed-write]")
+{
+	Box box(T0);
+	InstalledDependencies &deps = box.deps;
+	deps.channels.mode = NeutrinoModes::mode_tv;
+	// Das Erste HD carries nought: the box holds no place for it.
+	const char *args[] = { "{\"channel\":\"0\"}", "{\"channel\":\"99\"}" };
+	for (size_t i = 0; i < sizeof(args) / sizeof(args[0]); ++i)
+	{
+		INFO(args[i]);
+		const coreapi::Error e = refused("switch_channel", args[i]);
+		CHECK(e.status == coreapi::Status::NotFound);
+		CHECK(e.code == coreapi::ErrorCode::NoSuchChannel);
+	}
+	CHECK(deps.commands.posted.empty());
 }

@@ -2,6 +2,7 @@
  * channelname.cpp - channels and bouquets by the names people say
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (additions)
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -62,6 +63,29 @@ bool readHexId(const std::string &s, coreapi::ChannelId &out)
 		v = (v << 4) | (uint64_t) d;
 	}
 	out = (coreapi::ChannelId) v;
+	return true;
+}
+
+bool allDigits(const std::string &s)
+{
+	for (size_t i = 0; i < s.size(); ++i)
+		if (s[i] < '0' || s[i] > '9')
+			return false;
+	return !s.empty();
+}
+
+/* A number alone, the way the remote takes one: one to five decimal digits and nothing
+   else. Read ahead of the hexadecimal id, which they would spell as well; no channel's
+   id is that short. Nought is read too, so that the lookup refuses it rather than
+   handing the digit on to the names. */
+bool readChannelNumber(const std::string &s, int32_t &out)
+{
+	if (s.size() > 5 || !allDigits(s))
+		return false;
+	int32_t v = 0;
+	for (size_t i = 0; i < s.size(); ++i)
+		v = v * 10 + (s[i] - '0');
+	out = v;
 	return true;
 }
 
@@ -164,12 +188,14 @@ std::vector<size_t> distinct(const coreapi::ChannelList &all, const std::vector<
    answers keeps its answer: the name written with other spaces, hyphens, underscores or dots,
    whole first and then as part of a name. More than one channel at a step is asked about and
    not chosen between, because the numbers of the television and the radio list rank nothing
-   across the two. */
+   across the two. Digits left alone, as from "1." or "-1", are taken whole only: as part of
+   a name they would find any channel holding the digit, where a number was meant. */
 coreapi::Result<coreapi::ChannelInfo> compactMatch(const std::string &text, const std::string &want,
                                                    const coreapi::ChannelList &all)
 {
 	const std::string key = compact(want);
-	for (int whole = 1; whole >= 0 && !key.empty(); --whole)
+	const int last = allDigits(key) ? 1 : 0;
+	for (int whole = 1; whole >= last && !key.empty(); --whole)
 	{
 		std::vector<size_t> hits;
 		for (size_t i = 0; i < all.size(); ++i)
@@ -197,6 +223,10 @@ coreapi::Result<coreapi::ChannelInfo> resolveChannel(const std::string &text)
 	if (want.empty())
 		return coreapi::fail(coreapi::Status::InvalidArgument, coreapi::ErrorCode::MissingParameter,
 		                     "say which channel");
+
+	int32_t number = 0;
+	if (readChannelNumber(want, number))
+		return coreapi::channels::byNumber(number);
 
 	coreapi::ChannelId id = 0;
 	if (readHexId(want, id))

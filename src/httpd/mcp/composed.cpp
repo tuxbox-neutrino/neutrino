@@ -889,7 +889,11 @@ Response changeTimer(const Request &r)
 }
 
 // How a channel named in an argument is read, said once for every tool that takes one.
-#define CHANNEL_NAME_READING " Case does not count, and where no channel matches otherwise, neither do spaces, hyphens, underscores and dots."
+#define CHANNEL_NAME_READING " Case does not count, and where no channel matches otherwise, neither do spaces, hyphens, underscores and dots." \
+	" A number alone, up to five digits, is the channel's number in the list the box is on, as the remote's number" \
+	" keys read it: the radio list while it plays radio, the television list while it plays television, and in" \
+	" standby or a player the list it goes back to; a player opened from another one, as audio from the network" \
+	" browser, goes by the list underneath it."
 
 const Param kWhatsOnParams[] = {
 	HTTPD_QUERY_TEXT("channel",
@@ -912,12 +916,14 @@ const Param kFindParams[] = {
 };
 
 const char kAmbiguousSample[] =
-	"erste names several channels: Das Erste (1), Das Erste HD (2); say which by its whole name or its id";
+	"erste names several channels: Das Erste (10001aaaa0001), Das Erste HD (10001aaaa0002); say which by its whole "
+	"name or its id";
 
 const RouteRefusal kWhatsOnRefusals[] = {
 	HTTPD_REFUSES(InvalidArgument, ConflictingParameters, "name a channel or a bouquet, not both"),
 	HTTPD_REFUSES(InvalidArgument, AmbiguousChannel, kAmbiguousSample),
 	HTTPD_REFUSES(NotFound, NoSuchChannel, "no channel is called arte"),
+	HTTPD_REFUSES(Internal, ChannelListUnavailable, "the channel list could not be read"),
 	HTTPD_REFUSES(NotFound, NoSuchBouquet, "no bouquet is called Sport"),
 	HTTPD_REFUSES(NotFound, NoRunningChannel, "nothing is playing, the box is in standby"),
 };
@@ -927,6 +933,7 @@ const RouteRefusal kFindRefusals[] = {
 	HTTPD_REFUSES(InvalidArgument, QueryTooShort, "the search needs at least two characters"),
 	HTTPD_REFUSES(InvalidArgument, AmbiguousChannel, kAmbiguousSample),
 	HTTPD_REFUSES(NotFound, NoSuchChannel, "no channel is called arte"),
+	HTTPD_REFUSES(Internal, ChannelListUnavailable, "the channel list could not be read"),
 	HTTPD_REFUSES(InvalidArgument, EmptyWindow, "the window ends before it begins"),
 };
 
@@ -958,6 +965,7 @@ const RouteRefusal kRecordRefusals[] = {
 const RouteRefusal kSwitchRefusals[] = {
 	HTTPD_REFUSES(InvalidArgument, AmbiguousChannel, kAmbiguousSample),
 	HTTPD_REFUSES(NotFound, NoSuchChannel, "no channel is called arte"),
+	HTTPD_REFUSES(Internal, ChannelListUnavailable, "the channel list could not be read"),
 	HTTPD_REFUSES(Conflict, PluginRunning, "a plugin the box started has not returned yet"),
 	HTTPD_REFUSES(Conflict, BoxInStandby, "the box is in standby"),
 	HTTPD_REFUSES(Conflict, RecordingHoldsTuner, "a recording holds the tuner this channel needs"),
@@ -1019,6 +1027,7 @@ const RouteRefusal kSetTimerRefusals[] = {
 	HTTPD_REFUSES(InvalidArgument, NoSuchParameter, "only a recording has an end"),
 	HTTPD_REFUSES(InvalidArgument, AmbiguousChannel, kAmbiguousSample),
 	HTTPD_REFUSES(NotFound, NoSuchChannel, "no channel is called arte"),
+	HTTPD_REFUSES(Internal, ChannelListUnavailable, "the channel list could not be read"),
 	HTTPD_REFUSES(InvalidArgument, TimerInThePast, "a timer that runs once cannot begin before now"),
 	HTTPD_REFUSES(InvalidArgument, RecordingWithoutDuration, "a recording has to end after it begins"),
 	HTTPD_REFUSES(Conflict, TimerExists, "the box already has a timer like this one"),
@@ -1061,6 +1070,7 @@ const RouteRefusal kChangeTimerRefusals[] = {
 	HTTPD_REFUSES(Conflict, RecordingRunning, "a recording that is running keeps its channel"),
 	HTTPD_REFUSES(InvalidArgument, AmbiguousChannel, kAmbiguousSample),
 	HTTPD_REFUSES(NotFound, NoSuchChannel, "no channel is called arte"),
+	HTTPD_REFUSES(Internal, ChannelListUnavailable, "the channel list could not be read"),
 	HTTPD_REFUSES(InvalidArgument, TimerInThePast, "a timer that runs once cannot begin before now"),
 	HTTPD_REFUSES(InvalidArgument, RecordingWithoutDuration, "a recording has to end after it begins"),
 	HTTPD_REFUSES(Internal, TimerListUnavailable,
@@ -1128,7 +1138,8 @@ const Endpoint kComposedEndpoints[] = {
 	{ Method::Get, "/mcp/tools/whats_on", AuthLevel::Read,
 	  "what is on now and next on a channel, a bouquet or the channel playing",
 	  "What is on now and next. Name a channel (its name as the box lists it, for example \"Das "
-	  "Erste HD\", or its hexadecimal id) or a bouquet; with neither, the channel the box is "
+	  "Erste HD\", its number in the list the box is on, or its hexadecimal id) or a bouquet; with "
+	  "neither, the channel the box is "
 	  "playing, which is refused with no-running-channel in standby and while a recording or a file plays. at asks about another moment, in seconds since the epoch. Each programme carries "
 	  "the id and start that record_programme and programme_details take. " HTTPD_TOOL_GUIDE_TEXTS,
 	  HTTPD_PARAMS(kWhatsOnParams), &kWhatsOnSchema, &whatsOn, false,
@@ -1148,9 +1159,9 @@ const Endpoint kComposedEndpoints[] = {
 	  HTTPD_PARAMS(kRecordParams), &kRecordSchema, &recordProgramme, false,
 	  Answers200, HTTPD_REFUSALS(kRecordRefusals) },
 	{ Method::Put, "/mcp/tools/switch_channel", AuthLevel::Write,
-	  "switches the box to a channel named by its name or its id",
-	  "Switches the box to a channel, named by its name as the box lists it or by its hexadecimal "
-	  "id. A file the movie player is playing refuses with playback-running unless stop_playback is "
+	  "switches the box to a channel named by its name, its number or its id",
+	  "Switches the box to a channel, named by its name as the box lists it, by its number in the "
+	  "list the box is on or by its hexadecimal id. A file the movie player is playing refuses with playback-running unless stop_playback is "
 	  "true; a box in standby refuses with box-in-standby unless wake is true. A plugin on the box's "
 	  "screen refuses with plugin-running whatever the flags say. The answer says whether the box was "
 	  "on the channel already and, as list_channels does, whether switching to it asks for the PIN.",
@@ -1168,9 +1179,9 @@ const Endpoint kComposedEndpoints[] = {
 	  HTTPD_PARAMS(kMoveBouquetParams), &kMoveBouquetSchema, &moveOwnBouquetTool, false,
 	  Answers200, HTTPD_REFUSALS(kMoveBouquetRefusals) },
 	{ Method::Post, "/mcp/tools/set_timer", AuthLevel::Write,
-	  "makes one recording, zap or reminder timer on a channel named by its name or its id",
-	  "Makes one timer on a channel named by its name as the box lists it or by its hexadecimal "
-	  "id. kind record records from start to end, widened by the box's margins unless margins is "
+	  "makes one recording, zap or reminder timer on a channel named by its name, its number or its id",
+	  "Makes one timer on a channel named by its name as the box lists it, by its number in the list "
+	  "the box is on or by its hexadecimal id. kind record records from start to end, widened by the box's margins unless margins is "
 	  "false; zap switches to the channel at start; reminder shows message on the television at "
 	  "start. Times are seconds since the epoch. To record a programme from the guide, use "
 	  "record_programme with its id and start instead. It changes no timer; change_timer changes one "

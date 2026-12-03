@@ -2100,7 +2100,7 @@ const ToolFlag kChannelTools[] = {
 		"The channel the box is playing live, with its audio and video streams. Refused with no-running-channel in standby "
 		"and while a recording or a file plays; now_playing says what the television shows."),
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/channels", "list_channels",
-		"The box's channels a page at a time, television unless mode is radio, optionally only one bouquet's, and with pin_on_switch asks only the channels that ask for the PIN when switched to. Pass next_cursor back unchanged as cursor, with the same other arguments, for the next page; the last page has none. To act on a channel by its name, whats_on, find_programme and switch_channel take the name directly; they read it without regard to case, and where no channel matches otherwise, without regard to spaces, hyphens, underscores and dots."),
+		"The box's channels a page at a time, television unless mode is radio, optionally only one bouquet's, and with pin_on_switch asks only the channels that ask for the PIN when switched to. Pass next_cursor back unchanged as cursor, with the same other arguments, for the next page; the last page has none. To act on a channel by its name or its number, whats_on, find_programme, switch_channel, set_timer and change_timer take it directly; they read a name without regard to case, and where no channel matches otherwise, without regard to spaces, hyphens, underscores and dots, and a number alone, up to five digits, as the channel's number in the list the box is on."),
 	HTTPD_TOOL_AS(Method::Get, "/api/v1/bouquets", "list_bouquets",
 		"The box's bouquets, its channel lists, with their ids, names and how many channels each holds."),
 	HTTPD_TOOL_IMAGE(Method::Get, "/api/v1/channels/{id}/logo", "channel_logo",

@@ -2,6 +2,7 @@
  * test_mcp_composed_read.cpp - what is on, and where a programme is
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (tests)
  *
  * License: GPL-2.0-or-later, see COPYING.
  */
@@ -353,4 +354,100 @@ TEST_CASE("a plus stays part of the name the tolerant comparison reads", "[mcp-c
 	deps.channels.channels.push_back(channel(0x7201, "Sky Sport+", 2));
 	REQUIRE(resolvedId("sky-sport+") == 0x7201);
 	REQUIRE(resolvedId("sky-sport") == 0x7200);
+}
+
+namespace
+{
+
+const coreapi::ChannelId SPORT1     = 0x00010001eeee0001ULL;
+const coreapi::ChannelId SIX_DIGITS = 0x0000000000123456ULL;
+
+// The usual channels, a name holding a digit, and the box in the mode given.
+void fillNumbers(InstalledDependencies &deps, int mode)
+{
+	fill(deps);
+	deps.channels.channels.push_back(channel(SPORT1, "Sport1", 40));
+	deps.channels.mode = mode;
+}
+
+std::string refusalText(const char *text)
+{
+	INFO(text);
+	const coreapi::Result<coreapi::ChannelInfo> got = mcp::resolveChannel(text);
+	REQUIRE_FALSE(got.ok());
+	return got.error().message;
+}
+
+} // namespace
+
+TEST_CASE("a number alone is the channel's number in the list the box is on", "[mcp-composed-read]")
+{
+	InstalledDependencies deps;
+	fillNumbers(deps, NeutrinoModes::mode_tv);
+	CHECK(resolvedId("1") == ERSTE);
+	CHECK(resolvedId(" 12 ") == ZDF);
+	CHECK(resolvedId("002") == ZDF_HD);
+	CHECK(resolvedId("00012") == ZDF);
+
+	deps.channels.mode = NeutrinoModes::mode_radio;
+	CHECK(resolvedId("1") == DLF);
+}
+
+TEST_CASE("a number alone never falls back to a name holding that digit", "[mcp-composed-read]")
+{
+	InstalledDependencies deps;
+	fillNumbers(deps, NeutrinoModes::mode_tv);
+	CHECK(resolvedId("1") == ERSTE);
+	CHECK(resolveRefusal("1.") == coreapi::ErrorCode::NoSuchChannel);
+	CHECK(resolveRefusal("-1") == coreapi::ErrorCode::NoSuchChannel);
+	CHECK(resolveRefusal("5") == coreapi::ErrorCode::NoSuchChannel);
+	CHECK(refusalText("5").find("number 5 in the television list") != std::string::npos);
+	// Channels the box holds no place for carry nought, and Das Erste HD is one.
+	CHECK(resolveRefusal("0") == coreapi::ErrorCode::NoSuchChannel);
+	CHECK(resolveRefusal("000") == coreapi::ErrorCode::NoSuchChannel);
+}
+
+TEST_CASE("six digits are an id or a name and never a channel number", "[mcp-composed-read]")
+{
+	InstalledDependencies deps;
+	fillNumbers(deps, NeutrinoModes::mode_tv);
+	CHECK(refusalText("123456").find("no channel is called 123456") != std::string::npos);
+	CHECK(refusalText("0x1").find("no channel is called 0x1") != std::string::npos);
+	deps.channels.channels.push_back(channel(SIX_DIGITS, "Sechs Stellen", 50));
+	CHECK(resolvedId("123456") == SIX_DIGITS);
+}
+
+TEST_CASE("whats_on takes a channel by its number", "[mcp-composed-read]")
+{
+	InstalledDependencies deps;
+	fillNumbers(deps, NeutrinoModes::mode_tv);
+	const ::Json::Value v = composedAnswer(AuthLevel::Read, "whats_on",
+		"{\"channel\":\"2\",\"at\":1790000000}", "/mcp/tools/whats_on");
+	REQUIRE(v["items"].size() == 1);
+	CHECK(v["items"][0]["channel"].asString() == "ZDF HD");
+}
+
+TEST_CASE("find_programme narrows to a channel by its number", "[mcp-composed-read]")
+{
+	InstalledDependencies deps;
+	fillNumbers(deps, NeutrinoModes::mode_tv);
+	const ToolClock clock(T0 - 10000);
+	const ::Json::Value v = composedAnswer(AuthLevel::Read, "find_programme",
+		"{\"query\":\"Tatort\",\"channel\":\"30\"}", "/mcp/tools/find_programme");
+	REQUIRE(v["items"].size() == 2);
+	CHECK(v["items"][0]["channel_id"].asString() == "10001cccc0001");
+}
+
+TEST_CASE("a number the list does not hold is refused as no such channel", "[mcp-composed-read]")
+{
+	InstalledDependencies deps;
+	fillNumbers(deps, NeutrinoModes::mode_tv);
+	const char *args[] = { "{\"channel\":\"0\"}", "{\"channel\":\"99\"}" };
+	for (size_t i = 0; i < sizeof(args) / sizeof(args[0]); ++i)
+	{
+		INFO(args[i]);
+		const coreapi::Error e = composedRefusal(AuthLevel::Read, "whats_on", args[i]);
+		CHECK(e.status == coreapi::Status::NotFound);
+		CHECK(e.code == coreapi::ErrorCode::NoSuchChannel);
+	}
 }

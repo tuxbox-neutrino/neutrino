@@ -15,6 +15,7 @@
 #include "httpd/endpoints.h"
 #include "httpd/router.h"
 #include "httpd/schema.h"
+#include "httpd/status.h"
 #include "httpd/mcp/composed.h"
 #include "httpd/mcp/contract.h"
 #include "httpd/mcp/problem.h"
@@ -115,6 +116,18 @@ std::string statusEnum(unsigned answers)
 	return out;
 }
 
+/* A refusal as its code and its HTTP status together, the pair a caller sees, so that one code
+   under another status is told apart. Busy answers 409 as Conflict does. */
+std::string refusalKey(coreapi::ErrorCode code, int http)
+{
+	return std::string(coreapi::codeString(code)) + " (" + std::to_string(http) + ")";
+}
+
+int declaredHttp(const RouteRefusal &r)
+{
+	return r.http != 0 ? r.http : httpd::httpStatus(r.status);
+}
+
 size_t occurrences(const std::string &text, const std::string &word)
 {
 	size_t n = 0;
@@ -132,7 +145,8 @@ TEST_CASE("a tool lists the route's own refusals with what to do about them", "[
 	REQUIRE(d.compare(0, 8, "switches") == 0);
 	REQUIRE(d.find("\n\nRefusals:\n- box-in-standby: the box is in standby. If the user wants the box woken, "
 		"retry with wake true; ask first unless the request already says so.\n") != std::string::npos);
-	REQUIRE(d.find("- no-such-channel: no channel with that id. Look the channel up with list_channels") != std::string::npos);
+	REQUIRE(d.find("- no-such-channel: no channel with that id. list_channels gives each channel's hexadecimal id.")
+	        != std::string::npos);
 	// No second full stop, and no hint where none helps.
 	const std::string last = "\n- change-refused: the box did not take it.";
 	REQUIRE(d.size() > last.size());
@@ -451,6 +465,12 @@ void standby(InstalledDependencies &d)
 	d.channels.mode = NeutrinoModes::mode_standby;
 }
 
+void listUnreadable(InstalledDependencies &d)
+{
+	base(d);
+	d.channels.channels_status = coreapi::Status::Internal;
+}
+
 void ended(InstalledDependencies &d)
 {
 	base(d);
@@ -509,6 +529,12 @@ void timersHeld(InstalledDependencies &d)
 	d.timers.timers.push_back(rec);
 }
 
+void timersHeldListUnreadable(InstalledDependencies &d)
+{
+	timersHeld(d);
+	d.channels.channels_status = coreapi::Status::Internal;
+}
+
 void deaf(InstalledDependencies &d)
 {
 	timersHeld(d);
@@ -552,6 +578,13 @@ void screenNotCaptured(InstalledDependencies &d)
 {
 	base(d);
 	d.screen.screen_status = coreapi::Status::Internal;
+}
+
+// The capture is busy elsewhere: the same code, answered 409.
+void screenBusy(InstalledDependencies &d)
+{
+	base(d);
+	d.screen.screen_status = coreapi::Status::Busy;
 }
 
 void screenTooLarge(InstalledDependencies &d)
@@ -630,10 +663,12 @@ const Case kCases[] = {
 	{ "whats_on", "{\"channel\":\"arte\"}", &base },
 	{ "whats_on", "{\"bouquet\":\"Sport\"}", &base },
 	{ "whats_on", "{}", &standby },
+	{ "whats_on", "{\"channel\":\"1\"}", &listUnreadable },
 	{ "find_programme", "{\"query\":\"T\"}", &base },
 	{ "find_programme", "{\"query\":\"Tatort\",\"channel\":\"erste\"}", &base },
 	{ "find_programme", "{\"query\":\"Tatort\",\"channel\":\"arte\"}", &base },
 	{ "find_programme", "{\"query\":\"Tatort\",\"from\":100,\"to\":50}", &base },
+	{ "find_programme", "{\"query\":\"Tatort\",\"channel\":\"1\"}", &listUnreadable },
 	{ "record_programme", "{\"id\":\"999\",\"start\":1790000000}", &base },
 	{ "record_programme", "{\"id\":\"102\",\"start\":1790000000}", &ended },
 	{ "record_programme", "{\"id\":\"102\",\"start\":1790000000}", &taken },
@@ -645,6 +680,7 @@ const Case kCases[] = {
 	{ "switch_channel", "{\"channel\":\"das erste\"}", &filePlaying },
 	{ "switch_channel", "{\"channel\":\"das erste\"}", &pluginOnScreen },
 	{ "switch_channel", "{\"channel\":\"das erste\"}", &stillStarting },
+	{ "switch_channel", "{\"channel\":\"1\"}", &listUnreadable },
 	{ "set_timer", "{\"kind\":\"record\",\"channel\":\"das erste\",\"start\":1790000000}", &base },
 	{ "set_timer", "{\"kind\":\"reminder\",\"channel\":\"das erste\",\"start\":1790000000}", &base },
 	{ "set_timer", "{\"kind\":\"zap\",\"channel\":\"das erste\",\"start\":1790000000,\"end\":1790003600}", &base },
@@ -653,6 +689,7 @@ const Case kCases[] = {
 	{ "set_timer", "{\"kind\":\"zap\",\"channel\":\"das erste\",\"start\":1789990000}", &base },
 	{ "set_timer", "{\"kind\":\"record\",\"channel\":\"das erste\",\"start\":1790000000,\"end\":1790000000}", &base },
 	{ "set_timer", "{\"kind\":\"zap\",\"channel\":\"das erste\",\"start\":1790000000}", &taken },
+	{ "set_timer", "{\"kind\":\"zap\",\"channel\":\"1\",\"start\":1790000000}", &listUnreadable },
 	{ "remove_timer", "{\"id\":99}", &timersHeld },
 	{ "remove_timer", "{\"id\":3}", &timersHeld },
 	{ "remove_timer", "{\"id\":4}", &deaf },
@@ -666,6 +703,7 @@ const Case kCases[] = {
 	{ "change_timer", "{\"id\":6,\"start\":1}", &zapHeld },
 	{ "change_timer", "{\"id\":4,\"start\":500,\"end\":400}", &timersHeld },
 	{ "change_timer", "{\"id\":4,\"channel\":\"Das Erste HD\"}", &moveUnconfirmed },
+	{ "change_timer", "{\"id\":4,\"channel\":\"1\"}", &timersHeldListUnreadable },
 	{ "move_bouquet", "{\"bouquet\":\"X\",\"to\":1}", &ownAndSent },
 	{ "move_bouquet", "{\"bouquet\":\"U1\",\"to\":2}", &ownShared },
 	{ "move_bouquet", "{\"bouquet\":\"P1\",\"to\":1}", &ownAndSent },
@@ -679,6 +717,7 @@ const Case kCases[] = {
 	{ "move_bouquet", "{\"bouquet\":\"U1\",\"to\":2}", &ownNotSaved },
 	{ "move_bouquet", "{\"bouquet\":\"U1\",\"to\":2}", &ownEditedAtBox },
 	{ "screenshot", "{}", &screenNotCaptured },
+	{ "screenshot", "{}", &screenBusy },
 	{ "screenshot", "{}", &screenTooLarge },
 };
 
@@ -710,7 +749,7 @@ TEST_CASE("every refusal a composed tool declares is one it gives and the other 
 		coreapi::archive::notePlaying(std::string());
 		INFO(tool << " " << (extra ? long_query : kCases[i].args));
 		REQUIRE_FALSE(got.ok());
-		seen[tool].insert(coreapi::codeString(got.error().code));
+		seen[tool].insert(refusalKey(got.error().code, httpd::httpStatus(got.error().status)));
 	}
 
 	const RouteTable &c = mcp::composedTable();
@@ -719,8 +758,26 @@ TEST_CASE("every refusal a composed tool declares is one it gives and the other 
 		const std::string name = mcp::toolName(c.endpoints[e], c.tools[e]);
 		std::set<std::string> declared;
 		for (size_t r = 0; r < c.endpoints[e].refusal_count; ++r)
-			declared.insert(coreapi::codeString(c.endpoints[e].refusals[r].code));
+			declared.insert(refusalKey(c.endpoints[e].refusals[r].code, declaredHttp(c.endpoints[e].refusals[r])));
 		INFO(name);
 		REQUIRE(declared == seen[name]);
 	}
+}
+
+TEST_CASE("no-such-channel tells each tool how it names a channel", "[mcp-refusals]")
+{
+	// The composed tools read a channel by its name or its number.
+	CHECK(mcp::boxTools().hint("switch_channel", coreapi::ErrorCode::NoSuchChannel).find("its number alone")
+	      != std::string::npos);
+	CHECK(mcp::boxTools().hint("whats_on", coreapi::ErrorCode::NoSuchChannel).find("its number alone")
+	      != std::string::npos);
+	// A route that takes hexadecimal ids is pointed at those.
+	const std::string by_id = mcp::boxTools().hint("set_bouquet_channels", coreapi::ErrorCode::NoSuchChannel);
+	CHECK(by_id.find("hexadecimal id") != std::string::npos);
+	CHECK(by_id.find("number alone") == std::string::npos);
+	// The channel list's cursor keeps its own words, and the guide grid's cursor gets its own.
+	CHECK(mcp::boxTools().hint("list_channels", coreapi::ErrorCode::NoSuchChannel).find("Start again without cursor")
+	      != std::string::npos);
+	CHECK(mcp::boxTools().hint("epg_grid", coreapi::ErrorCode::NoSuchChannel).find("Start again without cursor")
+	      != std::string::npos);
 }

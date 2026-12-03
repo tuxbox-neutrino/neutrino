@@ -43,8 +43,6 @@ const Hint kHints[] = {
 	{ coreapi::ErrorCode::TimerInThePast, "Pick a programme or a time that has not passed." },
 	{ coreapi::ErrorCode::TimerExists, "list_timers shows the timer that is already there." },
 	{ coreapi::ErrorCode::AmbiguousChannel, "Retry with one of the names or ids the refusal lists." },
-	{ coreapi::ErrorCode::NoSuchChannel,
-	  "Look the channel up with list_channels, or use its name as the box lists it." },
 	{ coreapi::ErrorCode::NoSuchBouquet, "list_bouquets names the bouquets there are." },
 	{ coreapi::ErrorCode::NoSuchEvent,
 	  "Look the programme up again with find_programme or channel_schedule; the guide changes." },
@@ -152,6 +150,20 @@ bool isChannelListRoute(const Endpoint &ep)
 	return ep.method == Get && ep.path != NULL && std::strcmp(ep.path, "/api/v1/channels") == 0;
 }
 
+bool isGuideGridRoute(const Endpoint &ep)
+{
+	return ep.method == Get && ep.path != NULL && std::strcmp(ep.path, "/api/v1/epg/grid") == 0;
+}
+
+const char kToolPrefix[] = "/mcp/tools/";
+
+// The composed tools read a channel by its name or its number; every other route takes ids.
+bool readsChannelNames(const Endpoint &ep)
+{
+	return ep.path != NULL && std::strncmp(ep.path, kToolPrefix, sizeof(kToolPrefix) - 1) == 0 &&
+	       takes(ep, "channel");
+}
+
 // The routes that switch the box to a channel or a mode, which a plugin on the screen holds up.
 bool isSwitchingRoute(const Endpoint &ep)
 {
@@ -188,6 +200,13 @@ const char *retryHint(coreapi::ErrorCode code, const Endpoint &ep)
 	if (code == coreapi::ErrorCode::NoSuchChannel && isChannelListRoute(ep))
 		return "Start again without cursor, and send the same mode, bouquet, locked and pin_on_switch with "
 		       "every page.";
+	// The guide grid refuses it only for a cursor naming a channel the request did not ask about.
+	if (code == coreapi::ErrorCode::NoSuchChannel && isGuideGridRoute(ep))
+		return "Start again without cursor, and send the same bouquet or channels, from and to with every page.";
+	if (code == coreapi::ErrorCode::NoSuchChannel)
+		return readsChannelNames(ep)
+			? "Look the channel up with list_channels, or use its name as the box lists it or its number alone."
+			: "list_channels gives each channel's hexadecimal id.";
 	// A shift needs a channel on the screen, which neither standby nor a playback is.
 	if (code == coreapi::ErrorCode::NoRunningChannel && isTimeshiftRoute(ep))
 		return "If the user wants a channel shown instead, switch_channel tunes one; ask first unless the "
