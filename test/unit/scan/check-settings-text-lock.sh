@@ -26,10 +26,10 @@
 #    in a member is one this scan cannot follow;
 #  - the readers that are not on the box's own loop go through the accessor.
 #    A file whose every read can run off the loop is named whole - the web
-#    server's layers, the threads that drive the front display, the stream
-#    server's Lua calls and the icon lookup - and in a file whose other reads
-#    run only on the loop the reads off it are pinned one by one; a read on
-#    the loop itself races with nobody and stays as it is;
+#    server's layers, the threads that drive the front display, the script
+#    servers' Lua and Python calls and the icon lookup - and in a file whose
+#    other reads run only on the loop the reads off it are pinned one by one;
+#    a read on the loop itself races with nobody and stays as it is;
 #  - and two fields whose every mention goes through the accessor, on the loop
 #    too: the city and the coordinates of the weather, held to it as a
 #    precaution, as settings.h asks; only the loop writes them, and the fetch
@@ -258,12 +258,12 @@ fi
 # are reached from those threads: the two download helpers, one behind the
 # redirect a timer follows and one behind everything else that fetches a URL; the
 # logo lookup the logo adapter calls; and the plugin scan, which a request for a
-# reload runs outright. The stream server's thread runs the Lua calls that fetch
-# a URL, and the icon lookup is asked from threads that paint. Each of the rest is
-# reached from a thread of its own that paints a front display or the icons over
-# it. Every mention of a text field in these has to stand inside one of the four
-# accessors.
-READERS='src/nhttpd/tuxboxapi/controlapi.cpp src/system/httptool.cpp src/system/helpers.cpp src/gui/plugins.cpp src/gui/lua/lua_curl.cpp src/gui/lua/luainstance.cpp src/driver/fb_generic.cpp src/driver/pictureviewer/pictureviewer.cpp src/driver/lcdd.cpp src/driver/vfd.cpp src/driver/simple_display.cpp src/driver/glcd/glcd.cpp src/driver/glcd/simpleclock.cpp src/driver/glcd/weather.cpp src/driver/lcd4l.cpp src/gui/screensaver.cpp'
+# reload runs outright. The threads of the two script servers run the Lua and
+# Python calls that fetch a URL, and the icon lookup is asked from threads that
+# paint. Each of the rest is reached from a thread of its own that paints a front
+# display or the icons over it. Every mention of a text field in these has to
+# stand inside one of the four accessors.
+READERS='src/nhttpd/tuxboxapi/controlapi.cpp src/system/httptool.cpp src/system/helpers.cpp src/gui/plugins.cpp src/scriptapi/script_curl.cpp src/gui/lua/luainstance.cpp src/gui/python/py_neutrino.cpp src/driver/fb_generic.cpp src/driver/pictureviewer/pictureviewer.cpp src/driver/lcdd.cpp src/driver/vfd.cpp src/driver/simple_display.cpp src/driver/glcd/glcd.cpp src/driver/glcd/simpleclock.cpp src/driver/glcd/weather.cpp src/driver/lcd4l.cpp src/gui/screensaver.cpp'
 for f in $READERS; do
 	[ -r "$SRC/$f" ] || {
 		echo "check-settings-text-lock.sh: cannot read $SRC/$f" >&2
