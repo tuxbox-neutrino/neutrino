@@ -108,8 +108,13 @@
 		font-size: var(--webui-font-sm);
 	}
 
+	/* The head keeps the height its content needs, and the list, which
+	   scrolls, gives way. Its min-height lifts a flex item's own minimum,
+	   so without this the column squeezes the head and a wrapped count
+	   lands on the list. */
 	.webui-channel-side .webui-card-header {
 		flex-wrap: wrap;
+		flex-shrink: 0;
 	}
 
 	.webui-card-value {
