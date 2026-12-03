@@ -151,14 +151,24 @@ int CLuaInstMisc::strSub(lua_State *L)
 		return 1;
 	}
 	const char *s1;
-	int pos=0, len=-1;
+	int pos=-1, len=-1;
 	std::string ret="";
 	s1 = luaL_checkstring(L, 2);
-	pos = luaL_checkint(L, 3);
-	if (numargs > 3)
-		len = luaL_checkint(L, 4);
+	/* Read as numbers and held to the text before they become ints: a value
+	   beyond the range of an int would come out of a conversion to one as
+	   another position or length. A position before the start or past the
+	   end stays -1, which gives an empty string; a negative length, or one
+	   past the end, stays -1, which takes the rest of the text. */
+	lua_Number p = luaL_checknumber(L, 3);
+	lua_Number n = (numargs > 3) ? luaL_checknumber(L, 4) : -1;
+	std::string str(s1);
+	if (p >= 0 && p <= (lua_Number) str.length()) {
+		pos = (int) p;
+		if (n >= 0 && n < (lua_Number) (str.length() - pos))
+			len = (int) n;
+	}
 
-	ret = ScriptMisc::strSub(s1, pos, len);
+	ret = ScriptMisc::strSub(str, pos, len);
 
 	LUA_DEBUG("####[%s:%d] str_len: %d, pos: %d, len: %d, ret_len: %d\n", __func__, __LINE__, str.length(), pos, len, ret.length());
 	lua_pushstring(L, ret.c_str());
