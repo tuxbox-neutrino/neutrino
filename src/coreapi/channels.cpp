@@ -663,6 +663,20 @@ Result<void> zap(ChannelId id, bool wake, bool stop_playback)
 	return postPayload(NeutrinoMessages::ZAPTO, &event, sizeof(event));
 }
 
+bool shows(ChannelId id)
+{
+	int mode = 0;
+	if (channelSource().currentMode(mode) != Status::Ok)
+		return false;
+	if (mode != NeutrinoModes::mode_tv && mode != NeutrinoModes::mode_radio &&
+	    mode != NeutrinoModes::mode_webtv && mode != NeutrinoModes::mode_webradio)
+		return false;
+	ChannelInfo on;
+	if (channelSource().currentChannel(on) != Status::Ok)
+		return false;
+	return on.id == id;
+}
+
 Result<void> setMode(Mode m, bool wake)
 {
 	Result<void> screen = screenFree();

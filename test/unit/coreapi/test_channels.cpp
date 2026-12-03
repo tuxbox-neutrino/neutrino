@@ -574,6 +574,41 @@ TEST_CASE("a zap to an id nobody has says so while a plugin holds the screen", "
 	REQUIRE(sink.posted.empty());
 }
 
+TEST_CASE("shows names the channel an awake box is on", "[channels]")
+{
+	FakeChannelSource fake;
+	fake.channels.push_back(mk(ERSTE, ERSTE_NAME, ServiceKind::Tv));
+	fake.channels.push_back(mk(ZDF, "ZDF", ServiceKind::Tv));
+	fake.current = fake.channels[0];
+	fake.current_status = Status::Ok;
+	InstalledChannelSource installed_source(&fake);
+
+	const int awake[] = { NeutrinoModes::mode_tv, NeutrinoModes::mode_radio, NeutrinoModes::mode_webtv,
+			      NeutrinoModes::mode_webradio };
+	for (int m : awake)
+	{
+		CAPTURE(m);
+		fake.mode = m;
+		CHECK(channels::shows(ERSTE));
+		CHECK_FALSE(channels::shows(ZDF));
+	}
+	// Standby and a file playing keep the last channel without showing it.
+	const int away[] = { NeutrinoModes::mode_standby, NeutrinoModes::mode_ts };
+	for (int m : away)
+	{
+		CAPTURE(m);
+		fake.mode = m;
+		CHECK_FALSE(channels::shows(ERSTE));
+	}
+	// What cannot be read shows nothing.
+	fake.mode = NeutrinoModes::mode_tv;
+	fake.mode_status = Status::NotFound;
+	CHECK_FALSE(channels::shows(ERSTE));
+	fake.mode_status = Status::Ok;
+	fake.current_status = Status::NotFound;
+	CHECK_FALSE(channels::shows(ERSTE));
+}
+
 TEST_CASE("an unreadable channel list stops a zap before it is posted", "[channels]")
 {
 	FakeChannelSource fake;

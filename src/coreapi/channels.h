@@ -94,6 +94,12 @@ Result<void> zap(ChannelId id, bool wake, bool stop_playback);
 // in that order.
 Result<void> setMode(Mode m, bool wake);
 
+// Whether the box shows this channel now: awake on a channel or a web channel (not in
+// standby, not playing a file) and the channel it is on has this id. Anything that cannot
+// be read counts as not shown. A zap to the channel shown is still worth posting: the
+// loop tunes it anew where a stream has taken its tuner meanwhile.
+bool shows(ChannelId id);
+
 // The standby rule of the two above, for any other command the loop wakes the box for.
 Result<void> standbyAllows(bool wake);
 

@@ -188,6 +188,7 @@ noinst_HEADERS = \
 	authority.h \
 	byterange.h \
 	carry.h \
+	channelwords.h \
 	compat/mount.h \
 	control_ask.h \
 	credentials.h \

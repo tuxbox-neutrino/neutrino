@@ -2,6 +2,7 @@
  * composed.cpp - tools composed on the coreAPI rather than one route each
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (additions, fixes)
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,6 +21,7 @@
 
 #include "httpd/mcp/composed.h"
 
+#include "httpd/channelwords.h"
 #include "httpd/endpoints.h"
 #include "httpd/http.h"
 #include "httpd/json.h"
@@ -340,10 +342,48 @@ const FieldDesc kRecordFields[] = {
 };
 const Schema kRecordSchema = { "record-programme", HTTPD_FIELDS(kRecordFields) };
 
+// The words of the pre-lock rule, as list_channels answers them.
+const char kSwitchPinValues[] = "asks,free,rating";
+
+const char kSwitchPinDocs[] =
+	"asks: the box asks for the PIN when the channel is switched to: it is pre-locked, its lock differing from what every "
+	"bouquet starts as, or it is a web channel whose name carries an age (such as 18+) at or above the box's lock age; a "
+	"PIN given holds for the zap time set on the box\n"
+	"free: the box asks for no PIN on a switch, as the prompt is off, or the channel is not pre-locked and, for a web "
+	"channel, its name carries no such age\n"
+	"rating: the prompt follows the broadcast age rating, which decides for a rated programme, while the pre-lock asks "
+	"for one without a rating or without guide data";
+
+const char kSwitchPinReasonValues[] = "own_lock,bouquet_lock,start_locked,name_age,prompt_off,not_locked,lock_lifted,rating";
+
+const char kSwitchPinReasonDocs[] =
+	"own_lock: `asks`, because the channel carries a parental lock of its own while bouquets start unlocked\n"
+	"bouquet_lock: `asks`, because a flagged bouquet holding the channel locks it while bouquets start unlocked\n"
+	"start_locked: `asks`, because the box locks every bouquet by default and no lock of the channel or of a bouquet "
+	"holding it lifts that\n"
+	"name_age: `asks`, because the channel is a web channel whose name carries an age (such as 18+) at or above the "
+	"box's lock age\n"
+	"prompt_off: `free`, because the box's PIN prompt is off\n"
+	"not_locked: `free`, because bouquets start unlocked and neither the channel nor a bouquet holding it is locked\n"
+	"lock_lifted: `free`, because the box locks every bouquet by default and a lock of the channel, its own or that of "
+	"a bouquet holding it, lifts that\n"
+	"rating: `rating`, because the prompt follows the broadcast age rating";
+
 const FieldDesc kSwitchFields[] = {
 	HTTPD_MEMBER("channel_id", FieldType::ChannelId, "the channel the box was asked to play, hexadecimal"),
 	HTTPD_MEMBER("channel", FieldType::String, "its name as the box lists it"),
 	HTTPD_MEMBER("number", FieldType::Int, "its number in the box's list, nought for none"),
+	HTTPD_MEMBER("already", FieldType::Bool,
+		"true when the box was on this channel already: it goes on showing it and asks for no PIN again, unless a "
+		"stream had taken its tuner meanwhile and it tunes the channel anew"),
+	HTTPD_MEMBER_OF_SET_OPTIONAL("pin_on_switch", kSwitchPinValues,
+		"what switching to the channel asks for by the box's pre-lock rule, as list_channels says it. Left out where "
+		"the box's parental settings cannot be read",
+		kSwitchPinDocs),
+	HTTPD_MEMBER_OF_SET_OPTIONAL("pin_reason", kSwitchPinReasonValues,
+		"which part of the pre-lock rule decided pin_on_switch, as list_channels says it. Left out exactly where "
+		"pin_on_switch is",
+		kSwitchPinReasonDocs),
 };
 const Schema kSwitchSchema = { "switch-channel", HTTPD_FIELDS(kSwitchFields) };
 
@@ -427,13 +467,15 @@ Response switchChannel(const Request &r)
 		return problemFor(one.error());
 	const coreapi::ChannelInfo ch = one.value();
 
+	// What the box showed when asked, read before the zap is posted.
+	const bool already = coreapi::channels::shows(ch.id);
 	coreapi::Result<void> done = coreapi::channels::zap(ch.id, r.asBool("wake"), r.asBool("stop_playback"));
 	if (!done.ok())
 		return problemFor(done.error());
 
 	char id[24];
 	Response out = okJson();
-	Json j(out.body, 128);
+	Json j(out.body, 192);
 	j.beginObject();
 	j.key("channel_id");
 	j.value(hexId(ch.id, id));
@@ -441,6 +483,15 @@ Response switchChannel(const Request &r)
 	j.value(ch.name);
 	j.key("number");
 	j.value((long) ch.number);
+	j.key("already");
+	j.value(already);
+	if (pinRuleAnswered(ch))
+	{
+		j.key("pin_on_switch");
+		j.value(pinOnSwitchName(ch.pin_on_switch));
+		j.key("pin_reason");
+		j.value(pinReasonName(ch.pin_reason));
+	}
 	j.endObject();
 	return out;
 }
@@ -1101,7 +1152,8 @@ const Endpoint kComposedEndpoints[] = {
 	  "Switches the box to a channel, named by its name as the box lists it or by its hexadecimal "
 	  "id. A file the movie player is playing refuses with playback-running unless stop_playback is "
 	  "true; a box in standby refuses with box-in-standby unless wake is true. A plugin on the box's "
-	  "screen refuses with plugin-running whatever the flags say.",
+	  "screen refuses with plugin-running whatever the flags say. The answer says whether the box was "
+	  "on the channel already and, as list_channels does, whether switching to it asks for the PIN.",
 	  HTTPD_PARAMS(kSwitchParams), &kSwitchSchema, &switchChannel, false,
 	  Answers200, HTTPD_REFUSALS(kSwitchRefusals) },
 	{ Method::Put, "/mcp/tools/move_bouquet", AuthLevel::Write,

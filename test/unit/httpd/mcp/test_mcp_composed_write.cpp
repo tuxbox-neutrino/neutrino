@@ -332,6 +332,61 @@ TEST_CASE("switch_channel refuses while a plugin holds the screen", "[mcp-compos
 	REQUIRE(deps.commands.posted.empty());
 }
 
+TEST_CASE("switch_channel says whether the box was on the channel already and switches all the same",
+          "[mcp-composed-write]")
+{
+	Box box(T0);
+	InstalledDependencies &deps = box.deps;
+	deps.channels.mode = NeutrinoModes::mode_tv;
+	deps.channels.current = deps.channels.channels[0];
+	deps.channels.current_status = coreapi::Status::Ok;
+
+	const ::Json::Value same = ok("switch_channel", "{\"channel\":\"das erste\"}", "/mcp/tools/switch_channel");
+	REQUIRE(same["already"].asBool());
+	// Posted all the same: the loop tunes the channel shown anew where a stream took its tuner.
+	REQUIRE(deps.commands.posted.size() == 1);
+	REQUIRE(takePayload(deps.commands.posted[0].second).channel_id == ERSTE);
+
+	const ::Json::Value other = ok("switch_channel", "{\"channel\":\"das erste hd\"}", "/mcp/tools/switch_channel");
+	REQUIRE(other.isMember("already"));
+	REQUIRE_FALSE(other["already"].asBool());
+	REQUIRE(deps.commands.posted.size() == 2);
+	REQUIRE(takePayload(deps.commands.posted[1].second).channel_id == ERSTE_HD);
+}
+
+TEST_CASE("switch_channel tells whether the channel asks for the PIN", "[mcp-composed-write]")
+{
+	Box box(T0);
+	InstalledDependencies &deps = box.deps;
+	deps.channels.mode = NeutrinoModes::mode_tv;
+	deps.channels.channels[0].locked = true;
+	deps.channels.channels[0].locked_own = true;
+
+	// Without the box's parental settings the rule is not known, and neither member is written.
+	const ::Json::Value unknown = ok("switch_channel", "{\"channel\":\"das erste\"}", "/mcp/tools/switch_channel");
+	REQUIRE_FALSE(unknown.isMember("pin_on_switch"));
+	REQUIRE_FALSE(unknown.isMember("pin_reason"));
+
+	FakeSettingsSource settings;
+	settings.ints["parentallock_prompt"] = 2;
+	settings.ints["parentallock_defaultlocked"] = 0;
+	InstalledSettingsSource installed_settings(&settings);
+	const ::Json::Value asks = ok("switch_channel", "{\"channel\":\"das erste\"}", "/mcp/tools/switch_channel");
+	REQUIRE(asks["pin_on_switch"].asString() == "asks");
+	REQUIRE(asks["pin_reason"].asString() == "own_lock");
+	const ::Json::Value open = ok("switch_channel", "{\"channel\":\"das erste hd\"}", "/mcp/tools/switch_channel");
+	REQUIRE(open["pin_on_switch"].asString() == "free");
+	REQUIRE(open["pin_reason"].asString() == "not_locked");
+	// Named by its id the channel is read another way, and answers the same.
+	const ::Json::Value by_id = ok("switch_channel", "{\"channel\":\"00010001aaaa0001\"}", "/mcp/tools/switch_channel");
+	REQUIRE(by_id["pin_on_switch"].asString() == "asks");
+	REQUIRE(by_id["pin_reason"].asString() == "own_lock");
+
+	REQUIRE(deps.commands.posted.size() == 4);
+	for (size_t i = 0; i < deps.commands.posted.size(); ++i)
+		(void) takePayload(deps.commands.posted[i].second);
+}
+
 TEST_CASE("set_timer makes a recording a zap and a reminder of the right kind", "[mcp-composed-write]")
 {
 	Box box(T0 - 3600);

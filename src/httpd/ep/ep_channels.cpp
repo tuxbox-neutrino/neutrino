@@ -19,6 +19,7 @@
  * Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
+#include "httpd/channelwords.h"
 #include "httpd/endpoints.h"
 
 #include "httpd/endpoint.h"
@@ -207,37 +208,6 @@ const char *bouquetOriginName(coreapi::BouquetOrigin o)
 		case coreapi::BouquetOrigin::Other:    return "other";
 	}
 	return "provider";
-}
-
-// NULL where the rule is not known; the member is left out there and never written with it.
-const char *pinOnSwitchName(coreapi::PinOnSwitch p)
-{
-	switch (p)
-	{
-		case coreapi::PinOnSwitch::Asks:     return "asks";
-		case coreapi::PinOnSwitch::Free:     return "free";
-		case coreapi::PinOnSwitch::ByRating: return "rating";
-		case coreapi::PinOnSwitch::Unknown:  break;
-	}
-	return NULL;
-}
-
-// NULL where the rule is not known, as for pinOnSwitchName.
-const char *pinReasonName(coreapi::PinReason r)
-{
-	switch (r)
-	{
-		case coreapi::PinReason::OwnLock:     return "own_lock";
-		case coreapi::PinReason::BouquetLock: return "bouquet_lock";
-		case coreapi::PinReason::StartLocked: return "start_locked";
-		case coreapi::PinReason::NameAge:     return "name_age";
-		case coreapi::PinReason::PromptOff:   return "prompt_off";
-		case coreapi::PinReason::NotLocked:   return "not_locked";
-		case coreapi::PinReason::LockLifted:  return "lock_lifted";
-		case coreapi::PinReason::Rating:      return "rating";
-		case coreapi::PinReason::Unknown:     break;
-	}
-	return NULL;
 }
 
 const char *audioCodecName(coreapi::AudioCodec c)
@@ -453,15 +423,6 @@ const FieldDesc kCryptListFields[] = {
 };
 
 const Schema kCryptListSchema = { "crypt", HTTPD_FIELDS(kCryptListFields) };
-
-/* Whether a channel answer carries pin_on_switch, and pin_reason with it. Both or neither:
-   the document promises pin_reason exactly where pin_on_switch is, and the rule sets the two
-   together. The narrowing by pin_on_switch asks the same, so it never keeps a channel whose
-   answer lacks the member it narrowed by. */
-bool pinRuleAnswered(const coreapi::ChannelInfo &c)
-{
-	return c.pin_on_switch != coreapi::PinOnSwitch::Unknown && c.pin_reason != coreapi::PinReason::Unknown;
-}
 
 /* One channel, every member every time.
 
@@ -2191,6 +2152,48 @@ const ToolFlag kChannelTools[] = {
 };
 
 } // namespace
+
+/* The words of the pre-lock rule, shared with the switch of a channel (channelwords.h). */
+
+// NULL where the rule is not known; the member is left out there and never written with it.
+const char *pinOnSwitchName(coreapi::PinOnSwitch p)
+{
+	switch (p)
+	{
+		case coreapi::PinOnSwitch::Asks:     return "asks";
+		case coreapi::PinOnSwitch::Free:     return "free";
+		case coreapi::PinOnSwitch::ByRating: return "rating";
+		case coreapi::PinOnSwitch::Unknown:  break;
+	}
+	return NULL;
+}
+
+// NULL where the rule is not known, as for pinOnSwitchName.
+const char *pinReasonName(coreapi::PinReason r)
+{
+	switch (r)
+	{
+		case coreapi::PinReason::OwnLock:     return "own_lock";
+		case coreapi::PinReason::BouquetLock: return "bouquet_lock";
+		case coreapi::PinReason::StartLocked: return "start_locked";
+		case coreapi::PinReason::NameAge:     return "name_age";
+		case coreapi::PinReason::PromptOff:   return "prompt_off";
+		case coreapi::PinReason::NotLocked:   return "not_locked";
+		case coreapi::PinReason::LockLifted:  return "lock_lifted";
+		case coreapi::PinReason::Rating:      return "rating";
+		case coreapi::PinReason::Unknown:     break;
+	}
+	return NULL;
+}
+
+/* Whether a channel answer carries pin_on_switch, and pin_reason with it. Both or neither:
+   the document promises pin_reason exactly where pin_on_switch is, and the rule sets the two
+   together. The narrowing by pin_on_switch asks the same, so it never keeps a channel whose
+   answer lacks the member it narrowed by. */
+bool pinRuleAnswered(const coreapi::ChannelInfo &c)
+{
+	return c.pin_on_switch != coreapi::PinOnSwitch::Unknown && c.pin_reason != coreapi::PinReason::Unknown;
+}
 
 ChannelBodyRead readBouquetChannels(const std::string &body, coreapi::ChannelIdList &ids)
 {
