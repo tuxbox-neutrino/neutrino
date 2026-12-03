@@ -158,8 +158,9 @@ void CPythonInstNeutrino::WindowDelete(PyObject *self)
 	Py_TYPE(self)->tp_free(self);
 }
 
-/* w.GetInput(timeout=0): the key and its data, as the Lua binding answers
- * them, with RC["timeout"] -1 and RC["nokey"] -2. */
+/* w.GetInput(timeout=0): the key and its data. Both are the unsigned
+ * numbers Neutrino hands on, so a key equals its RC constant, and a wait
+ * that ran out equals RC["timeout"]. */
 PyObject *CPythonInstNeutrino::GetInput(PyObject *self, PyObject *args, PyObject *kwds)
 {
 	CPyWindowData *W = windowOf(self);
@@ -181,7 +182,7 @@ PyObject *CPythonInstNeutrino::GetInput(PyObject *self, PyObject *args, PyObject
 
 	ScriptNeutrino::GetInput(W->rcinput, (int)timeout, msg, data);
 
-	return Py_BuildValue("(iI)", (int)msg, (unsigned int)data);
+	return Py_BuildValue("(kk)", (unsigned long)msg, (unsigned long)data);
 }
 
 /* w.Blit(): the Lua binding answers nothing here, and neither does this. */
