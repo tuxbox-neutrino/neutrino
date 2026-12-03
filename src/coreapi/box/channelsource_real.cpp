@@ -358,6 +358,25 @@ class RealChannelSource : public ChannelSource
 			return Status::Ok;
 		}
 
+		// Set together with the mode at startup, so unknown in the same window.
+		Status returnMode(int &out) const
+		{
+			int m = applicationReturnMode();
+			if (m == NeutrinoModes::mode_unknown)
+				return Status::NotFound;
+			out = m;
+			return Status::Ok;
+		}
+
+		Status activeList(bool &radio) const
+		{
+			int l = applicationActiveList();
+			if (l < 0)
+				return Status::NotFound;
+			radio = (l == 1);
+			return Status::Ok;
+		}
+
 		/* Without the channel lock: the rule asks the recorder, and a
 		   recording that starts holds the recorder's lock while zapit tunes
 		   for it and reads the new PMT under the channel lock. The rule reads

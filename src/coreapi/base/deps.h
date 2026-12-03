@@ -79,6 +79,13 @@ struct ChannelSource
 	// The mode the box is in, in the numbering the mode messages carry, which
 	// is wider than television and radio: standby and the players are modes.
 	virtual Status currentMode(int &out) const = 0;
+	// The mode standby and the players hand back to when they end, in the same
+	// numbering; NotFound while the box has not settled on one.
+	virtual Status returnMode(int &out) const = 0;
+	// Whether the list the remote's number keys use is the radio list: the one
+	// the box last switched to, which a player leaves standing underneath it.
+	// NotFound before the box has made one.
+	virtual Status activeList(bool &radio) const = 0;
 	// Whether a zap to that channel would go through while a recording holds
 	// a tuner.
 	virtual Status canZap(ChannelId id, bool &out) const = 0;
@@ -207,6 +214,13 @@ void installRealChannelSource();
 // Defined by the application, because the mode is held by a class whose header
 // reaches the GUI and this layer must not.
 int applicationMode();
+
+// The same, for the mode standby and the players hand back to.
+int applicationReturnMode();
+
+// The same, for the list the remote's number keys use: 1 for the radio list,
+// 0 for television, -1 before the box has made one.
+int applicationActiveList();
 
 // The same, for canZap.
 bool applicationCanZap(ChannelId id);

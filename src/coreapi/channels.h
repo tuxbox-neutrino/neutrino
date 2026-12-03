@@ -42,6 +42,18 @@ Result<ChannelList> list(bool tv);
 
 Result<ChannelInfo> get(ChannelId id);
 
+/* The channel a number names, the way the remote reads one: in the radio list while
+   the box plays radio or web radio, in the television list while it plays television
+   or a web channel, on the av input in television, which leaving it ends in, and in
+   standby, a player or with no mode to read in the list of the mode it hands back to;
+   a player handing back to another player, or one whose mode to hand back to cannot be
+   read, goes by the list underneath it, the one the remote's number keys use.
+   Television where none of that can be read. Two channels
+   of one number go to the first in the list's order. NotFound with no-such-channel
+   below 1, where channels the box holds no place for carry nought, and for a number
+   the list does not hold. */
+Result<ChannelInfo> byNumber(int32_t number);
+
 // An idle box is an answer, not a fault, so this is NotFound and never a null
 // channel handed to the caller.
 Result<ChannelInfo> current();

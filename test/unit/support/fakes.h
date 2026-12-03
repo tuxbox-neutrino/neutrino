@@ -99,6 +99,15 @@ struct FakeChannelSource : public coreapi::ChannelSource
 	// the box ever reports, so a test that means one has to say which.
 	int mode;
 
+	// The mode standby and the players hand back to, the same way.
+	coreapi::Status return_mode_status;
+	int return_mode;
+
+	// Whether the list the remote's number keys use is the radio list. None by
+	// default, so only a test that means one has a list underneath a player.
+	coreapi::Status active_list_status;
+	bool active_list_radio;
+
 	// Every zap possible by default; zap_asked keeps each channel asked about.
 	coreapi::Status zap_status;
 	bool zap_possible;
@@ -131,6 +140,10 @@ struct FakeChannelSource : public coreapi::ChannelSource
 		  current_status(coreapi::Status::NotFound),
 		  mode_status(coreapi::Status::Ok),
 		  mode(0),
+		  return_mode_status(coreapi::Status::Ok),
+		  return_mode(0),
+		  active_list_status(coreapi::Status::NotFound),
+		  active_list_radio(false),
 		  zap_status(coreapi::Status::Ok),
 		  zap_possible(true),
 		  stream_tuner(coreapi::StreamTuner::Free),
@@ -285,6 +298,22 @@ struct FakeChannelSource : public coreapi::ChannelSource
 		if (mode_status != coreapi::Status::Ok)
 			return mode_status;
 		out = mode;
+		return coreapi::Status::Ok;
+	}
+
+	coreapi::Status returnMode(int &out) const
+	{
+		if (return_mode_status != coreapi::Status::Ok)
+			return return_mode_status;
+		out = return_mode;
+		return coreapi::Status::Ok;
+	}
+
+	coreapi::Status activeList(bool &radio) const
+	{
+		if (active_list_status != coreapi::Status::Ok)
+			return active_list_status;
+		radio = active_list_radio;
 		return coreapi::Status::Ok;
 	}
 

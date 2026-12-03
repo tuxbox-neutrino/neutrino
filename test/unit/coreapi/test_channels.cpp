@@ -1599,3 +1599,250 @@ TEST_CASE("a change holds the box out until the daemon has confirmed it", "[chan
 	fake.on_settle = NULL;
 	box_probe = NULL;
 }
+
+namespace
+{
+const ChannelId SWR3         = 0xb9b0040200017811ULL;
+const ChannelId STREAM_TV    = 0x5eb7a7c100000001ULL;
+const ChannelId STREAM_RADIO = 0x5eb7a7c100000002ULL;
+const ChannelId NO_PLACE     = 0xbdf8040300017a99ULL;
+
+/* Both lists have a 1, a 2 and a 3, so a channel found in the wrong list is
+   told apart by its name. A channel the box holds no place for carries
+   nought. */
+void fillNumbered(FakeChannelSource &fake)
+{
+	const struct
+	{
+		ChannelId id;
+		const char *name;
+		ServiceKind kind;
+		int32_t number;
+	} rows[] = {
+		{ ERSTE, "Das Erste", ServiceKind::Tv, 1 },
+		{ ZDF, "ZDF", ServiceKind::Tv, 2 },
+		{ STREAM_TV, "Stream TV", ServiceKind::WebTv, 3 },
+		{ NO_PLACE, "Ohne Platz", ServiceKind::Tv, 0 },
+		{ DLF, "Deutschlandfunk", ServiceKind::Radio, 1 },
+		{ SWR3, "SWR3", ServiceKind::Radio, 2 },
+		{ STREAM_RADIO, "Stream Radio", ServiceKind::WebRadio, 3 },
+	};
+	for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++)
+	{
+		ChannelInfo c = mk(rows[i].id, rows[i].name, rows[i].kind);
+		c.number = rows[i].number;
+		fake.channels.push_back(c);
+	}
+}
+
+// The name of the channel a number names, or the words it is refused with.
+std::string numbered(int32_t number)
+{
+	Result<ChannelInfo> got = channels::byNumber(number);
+	return got.ok() ? got.value().name : "refused: " + got.error().message;
+}
+}
+
+TEST_CASE("a channel number counts in the list of the mode the box is in", "[channels]")
+{
+	FakeChannelSource fake;
+	fillNumbered(fake);
+	InstalledChannelSource installed_source(&fake);
+
+	const int tv_modes[] = { NeutrinoModes::mode_tv, NeutrinoModes::mode_webtv };
+	for (size_t i = 0; i < sizeof(tv_modes) / sizeof(tv_modes[0]); i++)
+	{
+		fake.mode = tv_modes[i];
+		CHECK(numbered(1) == "Das Erste");
+		CHECK(numbered(3) == "Stream TV");
+	}
+	const int radio_modes[] = { NeutrinoModes::mode_radio, NeutrinoModes::mode_webradio };
+	for (size_t i = 0; i < sizeof(radio_modes) / sizeof(radio_modes[0]); i++)
+	{
+		fake.mode = radio_modes[i];
+		CHECK(numbered(1) == "Deutschlandfunk");
+		CHECK(numbered(3) == "Stream Radio");
+	}
+}
+
+TEST_CASE("in standby a channel number counts in the list the box wakes into", "[channels]")
+{
+	FakeChannelSource fake;
+	fillNumbered(fake);
+	InstalledChannelSource installed_source(&fake);
+
+	fake.mode = NeutrinoModes::mode_standby;
+	fake.return_mode = NeutrinoModes::mode_radio;
+	CHECK(numbered(1) == "Deutschlandfunk");
+	fake.return_mode = NeutrinoModes::mode_webradio;
+	CHECK(numbered(1) == "Deutschlandfunk");
+	fake.return_mode = NeutrinoModes::mode_tv;
+	CHECK(numbered(1) == "Das Erste");
+
+	// Standby entered from a player wakes into television, whatever list
+	// stood underneath the player.
+	fake.return_mode = NeutrinoModes::mode_ts;
+	fake.active_list_status = Status::Ok;
+	fake.active_list_radio = true;
+	CHECK(numbered(1) == "Das Erste");
+
+	fake.return_mode = NeutrinoModes::mode_radio;
+	fake.return_mode_status = Status::NotFound;
+	CHECK(numbered(1) == "Das Erste");
+}
+
+TEST_CASE("in a player a channel number counts in the list the remote's number keys use", "[channels]")
+{
+	FakeChannelSource fake;
+	fillNumbered(fake);
+	InstalledChannelSource installed_source(&fake);
+	fake.active_list_status = Status::Ok;
+
+	fake.mode = NeutrinoModes::mode_ts;
+	fake.active_list_radio = true;
+	CHECK(numbered(1) == "Deutschlandfunk");
+	fake.active_list_radio = false;
+	CHECK(numbered(1) == "Das Erste");
+
+	// Audio played from the network browser hands back to the browser, which
+	// goes back to the radio it was opened from: the list underneath decides.
+	fake.mode = NeutrinoModes::mode_audio;
+	fake.return_mode = NeutrinoModes::mode_upnp;
+	fake.active_list_radio = true;
+	CHECK(numbered(1) == "Deutschlandfunk");
+	fake.mode = NeutrinoModes::mode_upnp;
+	fake.return_mode = NeutrinoModes::mode_radio;
+	CHECK(numbered(1) == "Deutschlandfunk");
+
+	// A player with no list underneath goes to the mode it hands back to.
+	fake.mode = NeutrinoModes::mode_pic;
+	fake.active_list_status = Status::NotFound;
+	fake.return_mode = NeutrinoModes::mode_radio;
+	CHECK(numbered(1) == "Deutschlandfunk");
+	fake.return_mode = NeutrinoModes::mode_tv;
+	CHECK(numbered(1) == "Das Erste");
+}
+
+TEST_CASE("a player goes by the mode it hands back to before the list underneath it", "[channels]")
+{
+	FakeChannelSource fake;
+	fillNumbered(fake);
+	InstalledChannelSource installed_source(&fake);
+	fake.active_list_status = Status::Ok;
+
+	// A bouquet change while music plays rebuilds the lists and leaves the one for
+	// television underneath, yet the player still hands back to radio.
+	fake.mode = NeutrinoModes::mode_audio;
+	fake.return_mode = NeutrinoModes::mode_radio;
+	fake.active_list_radio = false;
+	CHECK(numbered(1) == "Deutschlandfunk");
+
+	fake.mode = NeutrinoModes::mode_ts;
+	fake.return_mode = NeutrinoModes::mode_tv;
+	fake.active_list_radio = true;
+	CHECK(numbered(1) == "Das Erste");
+}
+
+TEST_CASE("the av input counts a channel number in the television list", "[channels]")
+{
+	// Leaving it ends in television whatever came before.
+	FakeChannelSource fake;
+	fillNumbered(fake);
+	InstalledChannelSource installed_source(&fake);
+	fake.mode = NeutrinoModes::mode_avinput;
+	fake.return_mode = NeutrinoModes::mode_radio;
+	fake.active_list_status = Status::Ok;
+	fake.active_list_radio = true;
+	CHECK(numbered(1) == "Das Erste");
+}
+
+TEST_CASE("a mode that cannot be read leaves the list to the mode the box goes back to", "[channels]")
+{
+	// Waking from standby, the box clears its mode before it turns to the list
+	// it wakes into, and the mode it goes back to is set by then.
+	const Status reported[] = { Status::NotFound, Status::Busy, Status::Internal };
+	for (size_t i = 0; i < sizeof(reported) / sizeof(reported[0]); i++)
+	{
+		FakeChannelSource fake;
+		fillNumbered(fake);
+		// Not to be read: the status says the mode could not be.
+		fake.mode = NeutrinoModes::mode_radio;
+		fake.mode_status = reported[i];
+		fake.return_mode = NeutrinoModes::mode_radio;
+		InstalledChannelSource installed_source(&fake);
+
+		CHECK(numbered(1) == "Deutschlandfunk");
+		fake.return_mode_status = Status::NotFound;
+		CHECK(numbered(1) == "Das Erste");
+	}
+}
+
+TEST_CASE("a number no channel has says which list it looked in", "[channels]")
+{
+	FakeChannelSource fake;
+	fillNumbered(fake);
+	InstalledChannelSource installed_source(&fake);
+
+	fake.mode = NeutrinoModes::mode_tv;
+	Result<ChannelInfo> tv = channels::byNumber(7);
+	REQUIRE_FALSE(tv.ok());
+	CHECK(tv.error().status == Status::NotFound);
+	CHECK(tv.error().code == ErrorCode::NoSuchChannel);
+	CHECK(tv.error().message == std::string("no channel has number 7 in the television list"));
+
+	fake.mode = NeutrinoModes::mode_radio;
+	Result<ChannelInfo> radio = channels::byNumber(7);
+	REQUIRE_FALSE(radio.ok());
+	CHECK(radio.error().status == Status::NotFound);
+	CHECK(radio.error().code == ErrorCode::NoSuchChannel);
+	CHECK(radio.error().message == std::string("no channel has number 7 in the radio list"));
+}
+
+TEST_CASE("a channel number below one is refused although channels without a place carry nought", "[channels]")
+{
+	FakeChannelSource fake;
+	fillNumbered(fake);
+	fake.mode = NeutrinoModes::mode_tv;
+	InstalledChannelSource installed_source(&fake);
+
+	const int32_t below[] = { 0, -1 };
+	for (size_t i = 0; i < sizeof(below) / sizeof(below[0]); i++)
+	{
+		Result<ChannelInfo> got = channels::byNumber(below[i]);
+		REQUIRE_FALSE(got.ok());
+		CHECK(got.error().status == Status::NotFound);
+		CHECK(got.error().code == ErrorCode::NoSuchChannel);
+		CHECK(got.error().message == std::string("channel numbers start at 1"));
+	}
+}
+
+TEST_CASE("two channels of one number go to the first in the list's order", "[channels]")
+{
+	FakeChannelSource fake;
+	ChannelInfo b = mk(ERSTE, "B kept twice", ServiceKind::Tv);
+	b.number = 5;
+	ChannelInfo a = mk(ZDF, "A kept twice", ServiceKind::Tv);
+	a.number = 5;
+	fake.channels.push_back(b);
+	fake.channels.push_back(a);
+	fake.mode = NeutrinoModes::mode_tv;
+	InstalledChannelSource installed_source(&fake);
+
+	CHECK(numbered(5) == "A kept twice");
+}
+
+TEST_CASE("a channel number passes on a list that cannot be read", "[channels]")
+{
+	FakeChannelSource fake;
+	fillNumbered(fake);
+	fake.mode = NeutrinoModes::mode_tv;
+	fake.channels_status = Status::Internal;
+	InstalledChannelSource installed_source(&fake);
+
+	Result<ChannelList> list = channels::list(true);
+	Result<ChannelInfo> got = channels::byNumber(1);
+	REQUIRE_FALSE(list.ok());
+	REQUIRE_FALSE(got.ok());
+	CHECK(got.error().status == list.error().status);
+	CHECK(got.error().code == list.error().code);
+}

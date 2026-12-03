@@ -287,6 +287,68 @@ Result<ChannelInfo> get(ChannelId id)
 	return ok(std::move(out));
 }
 
+namespace
+{
+
+bool radioMode(int mode)
+{
+	return mode == NeutrinoModes::mode_radio || mode == NeutrinoModes::mode_webradio;
+}
+
+bool televisionMode(int mode)
+{
+	return mode == NeutrinoModes::mode_tv || mode == NeutrinoModes::mode_webtv;
+}
+
+/* Whether a channel number counts in the radio list. Television and radio, also on
+   the web, are lists of their own. Leaving the av input ends in television whatever
+   came before. Standby and the players go by the mode they hand back to, standby by
+   the rule it wakes by; so does a mode that cannot be read, because waking from
+   standby the box clears its mode before it picks the list. That mode is the list to
+   go by even where a bouquet change rebuilt the lists underneath a player. Only a
+   player handing back to another player, as audio from the network browser does, or
+   one whose mode to hand back to cannot be read, goes by the list left standing
+   underneath it, the one the remote's number keys use; standby never does, since it
+   wakes into television then. */
+bool numbersCountInRadio()
+{
+	int mode = 0;
+	const bool known = channelSource().currentMode(mode) == Status::Ok;
+	if (known && (radioMode(mode) || televisionMode(mode)))
+		return radioMode(mode);
+	if (known && mode == NeutrinoModes::mode_avinput)
+		return false;
+	int back = 0;
+	if (channelSource().returnMode(back) == Status::Ok && (radioMode(back) || televisionMode(back)))
+		return radioMode(back);
+	bool radio = false;
+	if (known && mode != NeutrinoModes::mode_standby && channelSource().activeList(radio) == Status::Ok)
+		return radio;
+	return false;
+}
+
+} // namespace
+
+Result<ChannelInfo> byNumber(int32_t number)
+{
+	if (number < 1)
+		return fail(Status::NotFound, ErrorCode::NoSuchChannel, "channel numbers start at 1");
+	const bool radio = numbersCountInRadio();
+	Result<ChannelList> all = list(!radio);
+	if (!all.ok())
+		return fail(all.error());
+	const ChannelList &channels = all.value();
+	for (size_t i = 0; i < channels.size(); ++i)
+	{
+		if (channels[i].number == number)
+			return ok(channels[i]);
+	}
+	char words[64];
+	std::snprintf(words, sizeof(words), "no channel has number %d in the %s list", (int) number,
+	              radio ? "radio" : "television");
+	return fail(Status::NotFound, ErrorCode::NoSuchChannel, words);
+}
+
 Result<ChannelInfo> current()
 {
 	ChannelInfo out;

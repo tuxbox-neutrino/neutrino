@@ -4795,6 +4795,21 @@ int coreapi::applicationMode()
 	return CNeutrinoApp::getInstance()->getMode();
 }
 
+// The same, for the mode standby and the players hand back to.
+int coreapi::applicationReturnMode()
+{
+	return CNeutrinoApp::getInstance()->getLastMode();
+}
+
+// The same, for the list the remote's number keys use.
+int coreapi::applicationActiveList()
+{
+	CNeutrinoApp *app = CNeutrinoApp::getInstance();
+	if (app->channelList == NULL)
+		return -1;
+	return app->channelList == app->RADIOchannelList ? 1 : 0;
+}
+
 // The same, for the zap rule.
 bool coreapi::applicationCanZap(coreapi::ChannelId id)
 {
