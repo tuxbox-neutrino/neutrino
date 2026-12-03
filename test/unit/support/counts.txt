@@ -29,7 +29,7 @@ choices named as unreadable	4
 chooser call sites read	200
 chooser call sites read whole	190
 conditions checked	43
-defaults compared against the program	237
+defaults compared against the program	238
 error codes the header declares	195
 fields the bound scan read	45
 fields the chooser scan read	196
@@ -39,18 +39,18 @@ flags compared against a screen	114
 # (slice 3 brings the four missing tables and the case back). Every other
 # figure is measured from this tree's own whole run.
 groups the document declares	22
-key to field pairs read out of the program	420
+key to field pairs read out of the program	421
 keys an applier lists	36
-keys compared against what the program reads	357
-keys read anywhere in the tree	724
-keys whose default the scan can compare	283
+keys compared against what the program reads	358
+keys read anywhere in the tree	725
+keys whose default the scan can compare	284
 labels compared against a chooser	180
 labels compared against a number chooser	29
 labels compared against a stated field	81
 labels compared against the locale names	329
 labels stated beside a field	98
 listed keys compared against the table	26
-locale names the program has	3096
+locale names the program has	3100
 memory backed folders tried	1
 options an applier or its notifier branches on	50
 parameters the document describes	206
@@ -59,12 +59,12 @@ refusals the routes declare of their own	310
 refusals the shipped routes were seen to give	410
 routes the document describes	141
 rows an applier acts on	26
-rows compared against the load and save pass	354
-rows in a section with an applier	223
-rows this build links	362
+rows compared against the load and save pass	355
+rows in a section with an applier	224
+rows this build links	363
 rows whose set of values the box decides	3
 rows whose value is not in the settings file	5
 rule refusals the document states	20
 shapes the document files against a route	75
 success codes the document states	155
-text rules compared against a screen	44
+text rules compared against a screen	45
