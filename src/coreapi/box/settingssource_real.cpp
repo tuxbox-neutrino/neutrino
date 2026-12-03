@@ -20,6 +20,7 @@
  */
 
 #include "coreapi/base/deps.h"
+#include "coreapi/base/eventbus.h"
 #include "coreapi/base/schema.h"
 #include "coreapi/settings/settingstable.h"
 
@@ -150,6 +151,7 @@ class RealSettingsSource : public SettingsSource
 			w.row = d;
 			w.number = value;
 			w.owner = caller();
+			w.writer = currentWriter();
 			OpenThreads::ScopedLock<OpenThreads::Mutex> lock(guard);
 			held.push_back(w);
 			return Status::Ok;
@@ -167,6 +169,7 @@ class RealSettingsSource : public SettingsSource
 			w.row = d;
 			w.text = value;
 			w.owner = caller();
+			w.writer = currentWriter();
 			OpenThreads::ScopedLock<OpenThreads::Mutex> lock(guard);
 			held.push_back(w);
 			return Status::Ok;
@@ -231,6 +234,11 @@ class RealSettingsSource : public SettingsSource
 		void applyAndSave()
 		{
 			std::vector<Write> taken;
+			/* Each row this run writes into the values, with what it held before the run's
+			   first write and after its last. Read in the pass that writes, under the same
+			   lock: the screens write the values without it, and a read after letting go
+			   could meet one of theirs. */
+			std::vector<RowRun> rows;
 			{
 				OpenThreads::ScopedLock<OpenThreads::Mutex> lock(guard);
 				if (!values)
@@ -238,6 +246,9 @@ class RealSettingsSource : public SettingsSource
 				// Everything held. What a refused post would have carried is
 				// not here: that call took its own back before answering.
 				taken.swap(held);
+
+				for (size_t i = 0; i < taken.size(); ++i)
+					noteRow(rows, taken[i].row, *values);
 
 				/* Under the same lock the reads take, or a read of a value runs
 				   beside the write of it. This one holds the list of pending
@@ -257,36 +268,49 @@ class RealSettingsSource : public SettingsSource
 					{
 						const long before = f.read_number(*values);
 						f.write_number(*values, taken[i].number);
-						taken[i].changed = f.read_number(*values) != before;
+						taken[i].after_number = f.read_number(*values);
+						taken[i].changed = taken[i].after_number != before;
 					}
 					else if (f.write_text)
 					{
-						std::string before, after;
+						std::string before;
 						f.read_text(*values, before);
 						f.write_text(*values, taken[i].text);
-						f.read_text(*values, after);
-						taken[i].changed = after != before;
+						f.read_text(*values, taken[i].after_text);
+						taken[i].changed = taken[i].after_text != before;
 					}
 					else
 						taken[i].changed = true;
 				}
+
+				for (size_t r = 0; r < rows.size(); ++r)
+					readRow(rows[r].row, *values, rows[r].end_number, rows[r].end_text);
 			}
 
 			/* The daemons are told with the guard let go, each being a blocking exchange over a
 			   socket. Before the save, so what a caller sees is the order the members take. The save
 			   carries none of these, none of them ever having been in the file. */
+			std::vector<Failed> not_told;
 			for (size_t i = 0; i < taken.size(); ++i)
 			{
 				const FieldRef &f = taken[i].row->field;
 				// Reported here because it reaches no caller: the write was
 				// answered before this runs.
 				if (f.tell && !f.tell(taken[i].number))
+				{
 					std::fprintf(stderr, "coreapi: %s was written and the daemon holding it could not be told\n",
 						     taken[i].row->key);
+					if (!taken[i].row->secret)
+						addFailed(not_told, taken[i].writer, taken[i].row->key);
+				}
 			}
 
-			if (save)
-				save();
+			std::vector<Failed> not_saved;
+			if (save && !save())
+			{
+				std::fprintf(stderr, "coreapi: the settings file could not be written\n");
+				lostWith(taken, rows, not_saved);
+			}
 
 			/* Driven by the writes themselves rather than by a list of keys kept beside them: a
 			   second record of the same thing can come apart from the first, and a value that landed
@@ -315,6 +339,11 @@ class RealSettingsSource : public SettingsSource
 					std::fprintf(stderr, "coreapi: %s was written and no applier acted on it\n",
 						     row->key);
 			}
+
+			/* After the appliers, so whoever hears of it reads what the box runs on: every
+			   daemon that could not be told first, then the file. */
+			publishFailed(not_told, kApplyNotTold);
+			publishFailed(not_saved, kApplyNotSaved);
 		}
 
 	private:
@@ -333,9 +362,113 @@ class RealSettingsSource : public SettingsSource
 			   it writes: a value written over the same value has nobody to
 			   tell. */
 			bool              changed;
+			/* Whom it was written for, the writer of the calling thread when it
+			   was held, so a failure to carry it out reaches that writer. */
+			std::string       writer;
+			// What the row held right after this write, read as it was written.
+			long              after_number;
+			std::string       after_text;
 
-			Write() : row(0), number(0), batch(0), owner(pthread_self()), changed(false) {}
+			Write() : row(0), number(0), batch(0), owner(pthread_self()), changed(false), after_number(0) {}
 		};
+
+		// A row of one run, with what it held before the run's first write and after its last.
+		struct RowRun
+		{
+			const Descriptor *row;
+			long              start_number;
+			long              end_number;
+			std::string       start_text;
+			std::string       end_text;
+
+			RowRun() : row(0), start_number(0), end_number(0) {}
+		};
+
+		// One writer's keys of one kind of failure, each once, in the order they came.
+		struct Failed
+		{
+			std::string writer;
+			std::string keys;
+		};
+
+		static void readRow(const Descriptor *row, const SNeutrinoSettings &v, long &number, std::string &text)
+		{
+			if (row->field.write_number)
+				number = row->field.read_number(v);
+			else
+				row->field.read_text(v, text);
+		}
+
+		/* Each row once, with what it holds before the run writes it. A credential is never
+		   named, and a row with no value in the settings is not in the file: neither is kept. */
+		static void noteRow(std::vector<RowRun> &rows, const Descriptor *row, const SNeutrinoSettings &v)
+		{
+			if (row->secret || (!row->field.write_number && !row->field.write_text))
+				return;
+			for (size_t r = 0; r < rows.size(); ++r)
+			{
+				if (rows[r].row == row)
+					return;
+			}
+			RowRun run;
+			run.row = row;
+			readRow(row, v, run.start_number, run.start_text);
+			rows.push_back(run);
+		}
+
+		static void addFailed(std::vector<Failed> &groups, const std::string &writer, const char *key)
+		{
+			for (size_t g = 0; g < groups.size(); ++g)
+			{
+				if (groups[g].writer != writer)
+					continue;
+				if ((" " + groups[g].keys + " ").find(std::string(" ") + key + " ") == std::string::npos)
+					groups[g].keys += std::string(" ") + key;
+				return;
+			}
+			Failed f;
+			f.writer = writer;
+			f.keys = key;
+			groups.push_back(f);
+		}
+
+		/* The rows a save that failed did not carry into the file, each for the writer whose
+		   write left the value the run ends with. A row that ends where it began lost nothing.
+		   A row whose value was changed again after its last write, through another row of the
+		   same member, is named for nobody: the value lost is not the one that writer left. */
+		static void lostWith(const std::vector<Write> &taken, const std::vector<RowRun> &rows,
+				     std::vector<Failed> &out)
+		{
+			for (size_t r = 0; r < rows.size(); ++r)
+			{
+				const RowRun &run = rows[r];
+				const bool number = run.row->field.write_number != 0;
+				if (number ? run.end_number == run.start_number : run.end_text == run.start_text)
+					continue;
+				for (size_t i = taken.size(); i-- > 0;)
+				{
+					if (taken[i].row != run.row || !taken[i].changed)
+						continue;
+					if (number ? taken[i].after_number == run.end_number : taken[i].after_text == run.end_text)
+						addFailed(out, taken[i].writer, run.row->key);
+					break;
+				}
+			}
+		}
+
+		static void publishFailed(const std::vector<Failed> &groups, int code)
+		{
+			for (size_t g = 0; g < groups.size(); ++g)
+			{
+				Event e;
+				e.type = EventType::SettingApplyFailed;
+				e.channel_id = 0;
+				e.value = code;
+				e.text = groups[g].keys;
+				e.initiator = groups[g].writer;
+				EventBus::instance().publish(e);
+			}
+		}
 
 		/* Linear over the table, read once per call and a few hundred rows: what an index would
 		   save is below what building it costs. The one table this layer declares, rather than one

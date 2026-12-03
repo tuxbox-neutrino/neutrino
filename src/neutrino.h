@@ -196,7 +196,7 @@ private:
 public:
 	CUserMenu usermenu;
 
-	void saveSetup(const char * fname);
+	bool saveSetup(const char * fname);
 	int loadSetup(const char * fname);
 	void setScreenSettings();
 	void upgradeSetup(const char * fname);

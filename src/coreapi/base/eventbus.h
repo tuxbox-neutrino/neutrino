@@ -36,8 +36,16 @@ enum class EventType
 	RecordStart, RecordStop,
 	TimerChanged, EpgUpdated,
 	BouquetsChanged, SettingsChanged,
-	Playback
+	Playback,
+	SettingApplyFailed
 };
+
+/* The value of a SettingApplyFailed, by what could not be done: the daemon that
+   holds the setting could not be told, so the box keeps the value it had, or the
+   settings file could not be written, so the value is not saved and a restart
+   before the next save loses it. */
+const int kApplyNotTold = 503;
+const int kApplyNotSaved = 500;
 
 // A value type by construction: the message payloads this is fed from are
 // freed by the main loop as soon as the publish call returns.
@@ -50,6 +58,10 @@ struct Event
 	uint64_t    channel_id;
 	int         value;
 	std::string text;
+	/* Whom the event concerns where that is a writer of settings, "mcp:" and the
+	   client's id, else empty. For subscribers in this program only: the stream
+	   goes to every reader and never carries it. */
+	std::string initiator;
 
 	Event() : type(EventType::Zap), channel_id(0), value(0) {}
 };

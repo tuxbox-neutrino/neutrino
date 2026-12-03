@@ -38,6 +38,7 @@
 #include "httpd/mcp/toolguard.h"
 #include "httpd/mcp/toolhint.h"
 
+#include "coreapi/base/deps.h"
 #include "coreapi/base/errors.h"
 #include "coreapi/channels.h"
 #include "coreapi/plugins.h"
@@ -968,6 +969,9 @@ coreapi::Result<JsonText> RouteTools::call(const Caller &c, const std::string &n
 
 	// Only this route can match, so no value steers the call to a sibling.
 	const RouteTable one = { HTTPD_TABLE_N(e->table->tag, e->route, 1) };
+	/* What this call writes is written for this client, so a value the box cannot
+	   carry out later reaches this client's next answer. */
+	const coreapi::WriterScope writer("mcp:" + c.client_id);
 	Response r = dispatchIn(one, e->route->method, path, query, body, std::string(), c.level,
 	                        std::string(), std::string(), std::string(), std::string(),
 	                        std::string(), NULL, c.user, &marked);

@@ -20,6 +20,7 @@
 
 #include "support/catch.hpp"
 #include "coreapi/base/deps.h"
+#include "coreapi/base/eventbus.h"
 #include "support/fakes.h"
 
 #include "coreapi/settings/settingsfield.h"
@@ -28,6 +29,7 @@
 #include <cstring>
 
 #include <neutrinoMessages.h>
+#include <timerdclient/timerdtypes.h>
 
 #include <OpenThreads/Block>
 #include <OpenThreads/Thread>
@@ -895,4 +897,324 @@ TEST_CASE("a refused message does not promise that nothing landed", "[settingsso
 	// Answered not written, and in the box all the same.
 	REQUIRE(values.repeat_blocker == 700);
 	REQUIRE(saves == 1);
+}
+
+namespace
+{
+
+/* The daemons of the two margin rows, one that cannot be told and one that
+   can, each counting how often it was asked. */
+unsigned failing_tells = 0;
+unsigned landing_tells = 0;
+
+bool askNought(long &out)
+{
+	out = 0;
+	return true;
+}
+
+bool tellFailing(long)
+{
+	++failing_tells;
+	return false;
+}
+
+bool tellLanding(long)
+{
+	++landing_tells;
+	return true;
+}
+
+/* Members of each kind a failure is judged on: numbers and text in the file, two
+   daemons, a credential, and three rows on one member, the whole audio mask and
+   two of its bits. */
+const Descriptor kApplyRows[] =
+{
+	{
+		"repeat_blocker", ValueType::Int, "keybindings", "label", NULL,
+		0, 2000, NULL, 0, 450, NULL, false, false, COREAPI_ALWAYS,
+		COREAPI_NUMBER_FIELD(repeat_blocker), NULL, NULL, NULL, NULL, NULL, NULL, NULL
+	},
+	{
+		"channellist_descmode", ValueType::Bool, "channels", "label", NULL,
+		0, 1, NULL, 0, 0, NULL, false, false, COREAPI_ALWAYS,
+		COREAPI_NUMBER_FIELD(channellist_descmode), NULL, NULL, NULL, NULL, NULL, NULL, NULL
+	},
+	{
+		"language", ValueType::String, "general", "label", NULL,
+		0, 0, NULL, 0, 0, "", false, false, COREAPI_ALWAYS,
+		COREAPI_TEXT_FIELD(language), NULL, NULL, NULL, NULL, NULL, NULL, NULL
+	},
+	{
+		"record_safety_time_before", ValueType::Int, "recording", "label", NULL,
+		0, 99, NULL, 0, 0, NULL, false, false, COREAPI_ALWAYS,
+		COREAPI_SERVICE_FIELD(record_safety_time_before, askNought, tellFailing),
+		NULL, NULL, NULL, NULL, NULL, NULL, NULL
+	},
+	{
+		"record_safety_time_after", ValueType::Int, "recording", "label", NULL,
+		0, 99, NULL, 0, 0, NULL, false, false, COREAPI_ALWAYS,
+		COREAPI_SERVICE_FIELD(record_safety_time_after, askNought, tellLanding),
+		NULL, NULL, NULL, NULL, NULL, NULL, NULL
+	},
+	{
+		"weather_api_key", ValueType::String, "weather", "label", NULL,
+		0, 0, NULL, 0, 0, "", false, true, COREAPI_ALWAYS,
+		COREAPI_TEXT_FIELD(weather_api_key), NULL, NULL, NULL, NULL, NULL, NULL, NULL
+	},
+	{
+		"recording_audio_pids_default", ValueType::Int, "recording", "label", NULL,
+		0, 7, NULL, 0, 1, NULL, false, false, COREAPI_ALWAYS,
+		COREAPI_NUMBER_FIELD(recording_audio_pids_default), NULL, NULL, NULL, NULL, NULL, NULL, NULL
+	},
+	{
+		"recording_audio_pids_std", ValueType::Bool, "recording", "label", NULL,
+		0, 1, NULL, 0, 1, NULL, false, false, COREAPI_ALWAYS,
+		COREAPI_MASK_BIT_FIELD(recording_audio_pids_std, recording_audio_pids_default, TIMERD_APIDS_STD),
+		NULL, NULL, NULL, NULL, NULL, NULL, NULL
+	},
+	{
+		"recording_audio_pids_alt", ValueType::Bool, "recording", "label", NULL,
+		0, 1, NULL, 0, 0, NULL, false, false, COREAPI_ALWAYS,
+		COREAPI_MASK_BIT_FIELD(recording_audio_pids_alt, recording_audio_pids_default, TIMERD_APIDS_ALT),
+		NULL, NULL, NULL, NULL, NULL, NULL, NULL
+	},
+};
+
+const size_t kApplyRowCount = sizeof(kApplyRows) / sizeof(kApplyRows[0]);
+
+// What the loop reports as not carried out, in the order it reports it.
+struct FailureCollector : public Subscriber
+{
+	std::vector<Event> seen;
+	FailureCollector() { EventBus::instance().subscribe(this); }
+	~FailureCollector() { EventBus::instance().unsubscribe(this); }
+	void onEvent(const Event &e)
+	{
+		if (e.type == EventType::SettingApplyFailed)
+			seen.push_back(e);
+	}
+};
+
+// The answer of the save for one case, back to one that lands at its end.
+struct SaveAnswer
+{
+	explicit SaveAnswer(bool answer) { save_answer = answer; }
+	~SaveAnswer() { save_answer = true; }
+};
+
+// Everything a run of the loop over the table above needs, counters at nought.
+struct ApplyRun
+{
+	FakeCommandSink        sink;
+	InstalledSink          installed;
+	ClearedSettingsSource  cleared;
+	InstalledSettingsTable table;
+
+	explicit ApplyRun(SNeutrinoSettings &values)
+		: installed(&sink), table(kApplyRows, kApplyRowCount)
+	{
+		installRealSettingsSource(&values, countSave);
+		failing_tells = 0;
+		landing_tells = 0;
+	}
+};
+
+} // anonymous namespace
+
+TEST_CASE("a daemon that could not be told and a file that could not be written are reported apart",
+          "[settingssource][applyfailed]")
+{
+	SNeutrinoSettings values = SNeutrinoSettings();
+	values.repeat_blocker = 450;
+	ApplyRun run(values);
+	SaveAnswer not_saved(false);
+	FailureCollector failures;
+
+	{
+		const WriterScope writer("mcp:client-main");
+		REQUIRE(settingsSource().writeInt("record_safety_time_before", 5) == Status::Ok);
+		REQUIRE(settingsSource().writeInt("repeat_blocker", 700) == Status::Ok);
+		REQUIRE(settingsSource().persist() == Status::Ok);
+	}
+	applyPendingSettings();
+
+	CHECK(failing_tells == 1);
+	REQUIRE(failures.seen.size() == 2);
+	CHECK(failures.seen[0].value == kApplyNotTold);
+	CHECK(failures.seen[0].text == "record_safety_time_before");
+	CHECK(failures.seen[0].initiator == "mcp:client-main");
+	CHECK(failures.seen[0].channel_id == 0);
+	// the daemon's row is never in the file, so it is not named a second time
+	CHECK(failures.seen[1].value == kApplyNotSaved);
+	CHECK(failures.seen[1].text == "repeat_blocker");
+	CHECK(failures.seen[1].initiator == "mcp:client-main");
+}
+
+/* A value the second writer put over the first one's is the second one's loss,
+   a value written back to what it was is nobody's, and a write of the value a
+   row already holds takes nothing from the writer that changed it. */
+TEST_CASE("each writer is told only what it changed and what stayed changed", "[settingssource][applyfailed]")
+{
+	SNeutrinoSettings values = SNeutrinoSettings();
+	values.repeat_blocker = 450;
+	values.language = "";
+	values.channellist_descmode = 0;
+	ApplyRun run(values);
+	SaveAnswer not_saved(false);
+	FailureCollector failures;
+
+	{
+		const WriterScope writer("mcp:client-main");
+		REQUIRE(settingsSource().writeInt("repeat_blocker", 700) == Status::Ok);
+		REQUIRE(settingsSource().writeString("language", "english") == Status::Ok);
+		REQUIRE(settingsSource().writeInt("channellist_descmode", 1) == Status::Ok);
+		REQUIRE(settingsSource().persist() == Status::Ok);
+	}
+	REQUIRE(settingsSource().writeString("language", "deutsch") == Status::Ok);
+	REQUIRE(settingsSource().writeInt("channellist_descmode", 0) == Status::Ok);
+	REQUIRE(settingsSource().writeInt("repeat_blocker", 700) == Status::Ok);
+	REQUIRE(settingsSource().persist() == Status::Ok);
+	applyPendingSettings();
+
+	REQUIRE(failures.seen.size() == 2);
+	CHECK(failures.seen[0].value == kApplyNotSaved);
+	CHECK(failures.seen[0].initiator == "mcp:client-main");
+	CHECK(failures.seen[0].text == "repeat_blocker");
+	CHECK(failures.seen[1].value == kApplyNotSaved);
+	CHECK(failures.seen[1].initiator == "");
+	CHECK(failures.seen[1].text == "language");
+}
+
+TEST_CASE("a bit and its whole mask are judged each on its own row", "[settingssource][applyfailed]")
+{
+	SNeutrinoSettings values = SNeutrinoSettings();
+	values.recording_audio_pids_default = 0;
+	ApplyRun run(values);
+	SaveAnswer not_saved(false);
+	FailureCollector failures;
+
+	{
+		const WriterScope writer("mcp:client-main");
+		REQUIRE(settingsSource().writeInt("recording_audio_pids_std", 1) == Status::Ok);
+	}
+	// the bit back off and another one on, through the whole mask
+	REQUIRE(settingsSource().writeInt("recording_audio_pids_default", TIMERD_APIDS_ALT) == Status::Ok);
+	REQUIRE(settingsSource().persist() == Status::Ok);
+	applyPendingSettings();
+
+	REQUIRE(values.recording_audio_pids_default == TIMERD_APIDS_ALT);
+	REQUIRE(failures.seen.size() == 1);
+	CHECK(failures.seen[0].value == kApplyNotSaved);
+	CHECK(failures.seen[0].initiator == "");
+	CHECK(failures.seen[0].text == "recording_audio_pids_default");
+}
+
+/* The other way round: the whole mask first, then its bits. The mask did not
+   stay as its writer left it, so its writer is not told the mask is lost. */
+TEST_CASE("a whole mask its bits changed again afterwards is credited to nobody wrongly",
+          "[settingssource][applyfailed]")
+{
+	SNeutrinoSettings values = SNeutrinoSettings();
+	values.recording_audio_pids_default = 0;
+	ApplyRun run(values);
+	SaveAnswer not_saved(false);
+	FailureCollector failures;
+
+	{
+		const WriterScope writer("mcp:client-main");
+		REQUIRE(settingsSource().writeInt("recording_audio_pids_default", TIMERD_APIDS_STD) == Status::Ok);
+	}
+	REQUIRE(settingsSource().writeInt("recording_audio_pids_std", 0) == Status::Ok);
+	REQUIRE(settingsSource().writeInt("recording_audio_pids_alt", 1) == Status::Ok);
+	REQUIRE(settingsSource().persist() == Status::Ok);
+	applyPendingSettings();
+
+	REQUIRE(values.recording_audio_pids_default == TIMERD_APIDS_ALT);
+	REQUIRE(failures.seen.size() == 1);
+	CHECK(failures.seen[0].value == kApplyNotSaved);
+	CHECK(failures.seen[0].initiator == "");
+	CHECK(failures.seen[0].text == "recording_audio_pids_alt");
+}
+
+TEST_CASE("a credential that could not be saved is not named", "[settingssource][applyfailed]")
+{
+	SNeutrinoSettings values = SNeutrinoSettings();
+	values.weather_api_key = "";
+	ApplyRun run(values);
+	SaveAnswer not_saved(false);
+	FailureCollector failures;
+
+	{
+		const WriterScope writer("mcp:client-main");
+		REQUIRE(settingsSource().writeString("weather_api_key", "x") == Status::Ok);
+		REQUIRE(settingsSource().persist() == Status::Ok);
+	}
+	applyPendingSettings();
+
+	REQUIRE(values.weather_api_key == "x");
+	CHECK(failures.seen.empty());
+}
+
+TEST_CASE("a run that lands reports nothing", "[settingssource][applyfailed]")
+{
+	SNeutrinoSettings values = SNeutrinoSettings();
+	values.repeat_blocker = 450;
+	ApplyRun run(values);
+	FailureCollector failures;
+
+	{
+		const WriterScope writer("mcp:client-main");
+		REQUIRE(settingsSource().writeInt("record_safety_time_after", 5) == Status::Ok);
+		REQUIRE(settingsSource().writeInt("repeat_blocker", 700) == Status::Ok);
+		REQUIRE(settingsSource().persist() == Status::Ok);
+	}
+	applyPendingSettings();
+
+	CHECK(landing_tells == 1);
+	CHECK(values.repeat_blocker == 700);
+	CHECK(failures.seen.empty());
+}
+
+TEST_CASE("one writer's keys are named once each, in the order written", "[settingssource][applyfailed]")
+{
+	SNeutrinoSettings values = SNeutrinoSettings();
+	values.repeat_blocker = 450;
+	values.language = "";
+	ApplyRun run(values);
+	SaveAnswer not_saved(false);
+	FailureCollector failures;
+
+	{
+		const WriterScope writer("mcp:client-main");
+		REQUIRE(settingsSource().writeInt("record_safety_time_before", 5) == Status::Ok);
+		REQUIRE(settingsSource().writeInt("record_safety_time_before", 6) == Status::Ok);
+		REQUIRE(settingsSource().writeString("language", "english") == Status::Ok);
+		REQUIRE(settingsSource().writeInt("repeat_blocker", 700) == Status::Ok);
+		REQUIRE(settingsSource().persist() == Status::Ok);
+	}
+	applyPendingSettings();
+
+	CHECK(failing_tells == 2);
+	REQUIRE(failures.seen.size() == 2);
+	CHECK(failures.seen[0].value == kApplyNotTold);
+	CHECK(failures.seen[0].text == "record_safety_time_before");
+	CHECK(failures.seen[1].value == kApplyNotSaved);
+	CHECK(failures.seen[1].text == "language repeat_blocker");
+	CHECK(failures.seen[1].initiator == "mcp:client-main");
+}
+
+TEST_CASE("a writer scope nests and gives the outer one back", "[settingssource][applyfailed]")
+{
+	CHECK(currentWriter() == "");
+	{
+		const WriterScope a("a");
+		CHECK(currentWriter() == "a");
+		{
+			const WriterScope b("b");
+			CHECK(currentWriter() == "b");
+		}
+		CHECK(currentWriter() == "a");
+	}
+	CHECK(currentWriter() == "");
 }

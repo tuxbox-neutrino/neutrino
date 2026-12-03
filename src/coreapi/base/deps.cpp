@@ -239,6 +239,28 @@ void setSettingsSource(SettingsSource *s) { g_settings_source = s; }
 
 namespace
 {
+// The innermost scope's writer on this thread, NULL outside every scope.
+thread_local const std::string *current_writer = NULL;
+} // anonymous namespace
+
+const std::string &currentWriter()
+{
+	static const std::string nobody;
+	return current_writer != NULL ? *current_writer : nobody;
+}
+
+WriterScope::WriterScope(const std::string &who) : writer(who), before(current_writer)
+{
+	current_writer = &writer;
+}
+
+WriterScope::~WriterScope()
+{
+	current_writer = before;
+}
+
+namespace
+{
 /* What a read reaches while no catalog is installed: every name answers
    NotFound, which is what a name really absent from the catalog answers too, so
    a caller never mistakes "nothing is wired in" for licence to print the key it

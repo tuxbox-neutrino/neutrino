@@ -648,11 +648,25 @@ const char *typeName(coreapi::EventType t)
 		case coreapi::EventType::BouquetsChanged: return "bouquets-changed";
 		case coreapi::EventType::SettingsChanged: return "settings-changed";
 		case coreapi::EventType::Playback:     return "playback";
+		case coreapi::EventType::SettingApplyFailed: return "setting-apply-failed";
 	}
 
 	// Only a value that is not one of the enumerators reaches here, which is
 	// not something the program can produce and is not something to name.
 	return NULL;
+}
+
+const char *applyFailureDetail(int status)
+{
+	switch (status)
+	{
+		case coreapi::kApplyNotTold:
+			return "the daemon that holds it could not be told, so the box keeps the value it had";
+		case coreapi::kApplyNotSaved:
+			return "the settings file could not be written, so the value is not saved and a restart "
+			       "before the next save loses it";
+	}
+	return "the box could not carry it out";
 }
 
 void appendEventJson(std::string &out, const coreapi::Event &e)
@@ -1208,7 +1222,8 @@ const Endpoint kEventsEndpoints[] = {
 	  "| `epg-updated` | the guide got now and next for a channel | `channel_id`: only its lower 48 bits; at most 1 per 500 milliseconds, others in between are dropped |\n"
 	  "| `bouquets-changed` | the bouquet list changed | nothing; reread `GET /api/v1/bouquets` |\n"
 	  "| `settings-changed` | settings were written | nothing; reread `GET /api/v1/settings/{section}` |\n"
-	  "| `playback` | the movie player started, stopped, paused, resumed, jumped or changed speed | `text`: the state (`playing`, `paused`, `forward`, `rewind` or `stopped`), the source as `GET /api/v1/playback` names it and, for a recording, its archive id, separated by spaces; `value`: the position in seconds; `channel_id`: the channel of a recording or a timeshift, else 0 |\n\n"
+	  "| `playback` | the movie player started, stopped, paused, resumed, jumped or changed speed | `text`: the state (`playing`, `paused`, `forward`, `rewind` or `stopped`), the source as `GET /api/v1/playback` names it and, for a recording, its archive id, separated by spaces; `value`: the position in seconds; `channel_id`: the channel of a recording or a timeshift, else 0 |\n"
+	  "| `setting-apply-failed` | settings written through this API did not all take | `text`: their keys, separated by spaces, never a credential; `value`: 500 the settings file could not be written, so the values are not saved and a restart before the next save loses them; 503 the daemon that holds one could not be told, so the box keeps the value it had |\n\n"
 	  "**Refusals:**\n"
 	  "- `503 too-many-streams`: the server already carries as many event streams as it is set to "
 	  "(16 by default); close another one or try later.\n\n"

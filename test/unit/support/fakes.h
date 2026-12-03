@@ -1487,6 +1487,11 @@ struct FakeSettingsSource : public coreapi::SettingsSource
 	   the value changed in between. */
 	mutable std::map<std::string, std::deque<long> > applied_sequence;
 
+	/* Who each write that landed was written for, in the order they came:
+	   the writer of the calling thread at the time, empty outside every
+	   scope. */
+	std::vector<std::string> writers;
+
 	FakeSettingsSource() : persisted(0), fail_next(false) {}
 
 	bool failing() const
@@ -1544,6 +1549,7 @@ struct FakeSettingsSource : public coreapi::SettingsSource
 		if (failing())
 			return coreapi::Status::Internal;
 		ints[key] = value;
+		writers.push_back(coreapi::currentWriter());
 		return coreapi::Status::Ok;
 	}
 
@@ -1552,6 +1558,7 @@ struct FakeSettingsSource : public coreapi::SettingsSource
 		if (failing())
 			return coreapi::Status::Internal;
 		strings[key] = value;
+		writers.push_back(coreapi::currentWriter());
 		return coreapi::Status::Ok;
 	}
 

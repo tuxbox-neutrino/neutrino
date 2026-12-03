@@ -67,7 +67,7 @@ using namespace httpd;
 TEST_CASE("every event type has a name and no two share one", "[sse]")
 {
 	std::set<std::string> seen;
-	for (int i = 0; i <= (int) coreapi::EventType::Playback; ++i)
+	for (int i = 0; i <= (int) coreapi::EventType::SettingApplyFailed; ++i)
 	{
 		const char *n = events::typeName((coreapi::EventType) i);
 		INFO("type value " << i);
@@ -75,8 +75,38 @@ TEST_CASE("every event type has a name and no two share one", "[sse]")
 		REQUIRE(std::string(n).size() > 0);
 		REQUIRE(seen.insert(n).second);
 	}
-	REQUIRE(seen.size() == 12);
+	REQUIRE(seen.size() == 13);
 	REQUIRE(std::string(events::typeName(coreapi::EventType::Playback)) == "playback");
+	REQUIRE(std::string(events::typeName(coreapi::EventType::SettingApplyFailed)) == "setting-apply-failed");
+}
+
+/* Who wrote a setting the box could not carry out stays in the program: the
+   stream goes to every reader, and a writer's name is nobody else's business. */
+TEST_CASE("a setting the box could not carry out goes on the wire without its writer", "[sse]")
+{
+	coreapi::Event e;
+	e.type = coreapi::EventType::SettingApplyFailed;
+	e.channel_id = 0;
+	e.value = 503;
+	e.text = "a b";
+	e.initiator = "mcp:x";
+
+	std::string out;
+	events::appendEventJson(out, e);
+	CHECK(out == "{\"channel_id\":\"0\",\"value\":503,\"text\":\"a b\"}");
+}
+
+TEST_CASE("each code of a failure to carry out a setting is told in words of its own", "[sse]")
+{
+	const std::string not_told = events::applyFailureDetail(503);
+	const std::string not_saved = events::applyFailureDetail(500);
+	const std::string other = events::applyFailureDetail(409);
+	CHECK_FALSE(not_told.empty());
+	CHECK_FALSE(not_saved.empty());
+	CHECK_FALSE(other.empty());
+	CHECK(not_told != not_saved);
+	CHECK(not_told != other);
+	CHECK(not_saved != other);
 }
 
 TEST_CASE("the shipped beat and the shipped ceiling are what the header says", "[sse]")
@@ -748,10 +778,11 @@ TEST_CASE("every event type reaches a stream under its own name", "[sse]")
 		coreapi::EventType::EpgUpdated,
 		coreapi::EventType::BouquetsChanged,
 		coreapi::EventType::SettingsChanged,
-		coreapi::EventType::Playback
+		coreapi::EventType::Playback,
+		coreapi::EventType::SettingApplyFailed
 	};
 	const size_t count = sizeof(kAll) / sizeof(kAll[0]);
-	REQUIRE(count == 12);
+	REQUIRE(count == 13);
 
 	for (size_t i = 0; i < count; ++i)
 	{

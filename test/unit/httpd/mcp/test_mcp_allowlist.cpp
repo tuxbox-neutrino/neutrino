@@ -1965,6 +1965,38 @@ TEST_CASE("a write that lands in part fails naming what was written and what was
 	CHECK(hint.find("read_settings") != std::string::npos);
 }
 
+/* The settings a tool call writes are written for the client that called, so a
+   failure to carry one out later can be told to that client; a request over HTTP
+   afterwards on the same thread names nobody. */
+TEST_CASE("a setting written through write_settings is written for the client that called",
+          "[mcp][allowlist][gate]")
+{
+	AccessBox box;
+	REQUIRE(replaced(Names(), names("osd")).outcome == ChangeOutcome::Done);
+	InstalledDependencies deps;
+	FakeSettingsSource store;
+	InstalledSettingsSource in_store(&store);
+
+	httpd::setRoutesForTest(NULL);
+	httpd::mcp::Caller c = callerAt(httpd::AuthLevel::System);
+	c.client_id = "box-client";
+	const coreapi::Result<std::string> r =
+		httpd::mcp::boxTools().call(c, "write_settings", writeArgs("osd", "{\"window_width\":\"70\"}"));
+	INFO((r.ok() ? r.value() : r.error().message));
+	REQUIRE(r.ok());
+	CHECK(store.ints["window_width"] == 70);
+	REQUIRE_FALSE(store.writers.empty());
+	for (size_t i = 0; i < store.writers.size(); ++i)
+		CHECK(store.writers[i] == "mcp:box-client");
+
+	const size_t before = store.writers.size();
+	const httpd::Response written = settingsPatch("osd", "{\"menu_pos\":\"1\"}", NULL);
+	INFO(written.body);
+	REQUIRE(written.code == 200);
+	REQUIRE(store.writers.size() > before);
+	CHECK(store.writers.back() == "");
+}
+
 TEST_CASE("start_plugin starts only an installed plugin the owner opened, and says when one still runs",
           "[mcp][allowlist][gate]")
 {

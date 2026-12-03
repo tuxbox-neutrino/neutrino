@@ -154,7 +154,7 @@ case "$c" in
 esac
 
 # Before neutrino.conf is written, with no input open.
-save=`block "$tmp/app" 'void CNeutrinoApp::saveSetup('`
+save=`block "$tmp/app" 'bool CNeutrinoApp::saveSetup('`
 case "$save" in
 	*"if(strcmp(fname,NEUTRINO_SETTINGS_FILE)==0&&!CStringInputOpen::any())carryWaitingSettings();"*"configfile.saveConfig("*) ;;
 	*) fail "saveSetup writes neutrino.conf without taking up what waits for the inputs first" ;;

@@ -75,6 +75,10 @@ size_t pendingBytes();
    enumeration. */
 const char *typeName(coreapi::EventType t);
 
+/* What a failure to carry out a setting means, by the code a SettingApplyFailed
+   carries in its value: words for a reader, never empty. */
+const char *applyFailureDetail(int status);
+
 /* One event as the JSON body of its frame, appended to what the caller already holds.
 
    Every member every time and never a shape that depends on the type: what each of

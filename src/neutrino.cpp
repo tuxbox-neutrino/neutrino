@@ -1636,14 +1636,14 @@ void CNeutrinoApp::upgradeSetup(const char * fname)
 /**************************************************************************************
 *          CNeutrinoApp -  saveSetup, save the application-settings                   *
 **************************************************************************************/
-void CNeutrinoApp::saveSetup(const char *fname)
+bool CNeutrinoApp::saveSetup(const char *fname)
 {
 	// settings put back from an archive wait for the restart that reads them
 	coreapi::SettingsWrite may;
 	if (!may.allowed())
 	{
 		printf("[neutrino] settings are being put back, %s left alone\n", fname);
-		return;
+		return false;
 	}
 	char cfg_key[81];
 
@@ -2375,6 +2375,9 @@ void CNeutrinoApp::saveSetup(const char *fname)
 	   is no news. */
 	if (is_live_file && was_modified && written)
 		coreapi::settings::announceSettingsChanged();
+
+	// Nothing to write is no failure: the file already holds what the program does.
+	return written || (is_live_file && !was_modified);
 }
 
 /**************************************************************************************
@@ -4801,8 +4804,7 @@ bool CNeutrinoApp::backKey(const neutrino_msg_t msg)
 
 static bool saveNeutrinoSettings()
 {
-	CNeutrinoApp::getInstance()->saveSetup(NEUTRINO_SETTINGS_FILE);
-	return true;
+	return CNeutrinoApp::getInstance()->saveSetup(NEUTRINO_SETTINGS_FILE);
 }
 
 /* A reload of the web channel lists, handed from the layer the interfaces

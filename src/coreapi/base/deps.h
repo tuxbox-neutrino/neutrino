@@ -499,6 +499,28 @@ struct SettingsSource
 SettingsSource &settingsSource();
 void setSettingsSource(SettingsSource *s);
 
+/* Who the settings written on this thread are written for, so that a failure to
+   carry one out, which the loop only finds later, can be told to that writer.
+   Empty outside every scope: the box's own pages and a plain request name
+   nobody. Per thread, the calls of two writers running on two threads. */
+const std::string &currentWriter();
+
+/* Names the writer for as long as it stands and gives the one it replaced back
+   when it ends, so scopes nest. */
+class WriterScope
+{
+	public:
+		explicit WriterScope(const std::string &who);
+		~WriterScope();
+
+	private:
+		std::string writer;
+		const std::string *before;
+
+		WriterScope(const WriterScope &);
+		WriterScope &operator=(const WriterScope &);
+};
+
 /* Binds the accessors above to the values the program is running on and to the
    program's own save. The table saying where each value lives is read through
    the one seam this layer already has for it, so a key lookup and the field
