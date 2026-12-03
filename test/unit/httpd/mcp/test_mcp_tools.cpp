@@ -403,7 +403,7 @@ TEST_CASE("the next answer of the connection that wrote a setting tells it the b
 	const std::string note = noteOf(doc);
 	CHECK(note.find("hdd_sleep,hdd_noise") != std::string::npos);
 	CHECK(note.find("500") != std::string::npos);
-	CHECK(note.find("not put") != std::string::npos);
+	CHECK(note.find("could not fully carry out") != std::string::npos);
 
 	// Told once.
 	doc = parsed(callModern("echo", "{}").body);
@@ -434,4 +434,29 @@ TEST_CASE("a setting a web session or the box menu wrote never reaches an MCP cl
 		INFO(tokens[i]);
 		REQUIRE(parsed(callModern("echo", "{}", tokens[i]).body)["result"]["content"].size() == 1);
 	}
+}
+
+/* A client that never calls again must not make the box keep more and more: each
+   client keeps its last lines, and the client noted first leaves first. */
+TEST_CASE("the notes kept for a client that does not call again stay bounded", "[mcp]")
+{
+	httpd::mcp::forgetApplyNotesForTest();
+	httpd::mcp::watchApplyFailures();
+
+	for (int i = 1; i <= 9; ++i)
+		applyFailed("key" + std::to_string(i), "mcp:c1");
+	const std::string note = httpd::mcp::takeApplyNote("c1");
+	size_t lines = 0;
+	for (size_t at = note.find("\n- "); at != std::string::npos; at = note.find("\n- ", at + 1))
+		++lines;
+	CHECK(lines == 8);
+	CHECK(note.find("\n- key1:") == std::string::npos);
+	CHECK(note.find("\n- key2:") != std::string::npos);
+	CHECK(note.find("\n- key9:") != std::string::npos);
+
+	for (int i = 1; i <= 33; ++i)
+		applyFailed("key", "mcp:c" + std::to_string(i));
+	CHECK(httpd::mcp::takeApplyNote("c1").empty());
+	CHECK_FALSE(httpd::mcp::takeApplyNote("c33").empty());
+	httpd::mcp::forgetApplyNotesForTest();
 }

@@ -1613,8 +1613,9 @@ const ToolFlag kSettingsTools[] = {
 		"client may change, also one the box would change along with those sent, refuses the whole call with "
 		"settings-section-denied, and nothing is written. Tell the user what will change before calling this. A "
 		"successful answer lists the section as it reads then; the box saves and applies the values on its own loop "
-		"afterwards, while a plugin it started runs only once that waits for a key or has ended, and a failure to "
-		"apply one shows only in its log. A setting settings_schema marks as needing a restart takes effect only after the next "
+		"afterwards, while a plugin it started runs only once that waits for a key or has ended; a value it cannot "
+		"carry out shows in this or a later answer. A setting settings_schema marks as needing a restart takes effect "
+		"only after the next "
 		"restart. Where some values were taken and others refused, the call fails with setting-not-written naming "
 		"both; read_settings shows what the box holds."),
 };

@@ -291,6 +291,22 @@ TEST_CASE("a flagged route answers through the box's tools", "[mcp-boxtools]")
 	REQUIRE(closed.error().code == coreapi::ErrorCode::NoSuchTool);
 }
 
+/* A value the box takes and then cannot carry out is told to the client that wrote it
+   in an answer, and the tool says so rather than sending it to the box's log. */
+TEST_CASE("write_settings says where a value the box cannot carry out is reported", "[mcp-boxtools]")
+{
+	const std::vector<mcp::ToolDef> all = mcp::boxTools().list();
+	const mcp::ToolDef *def = NULL;
+	for (size_t i = 0; i < all.size(); ++i)
+		def = all[i].name == "write_settings" ? &all[i] : def;
+	REQUIRE(def != NULL);
+	CHECK(def->description.find("a value it cannot carry out shows in this or a later answer")
+	      != std::string::npos);
+	CHECK(def->description.find("its log") == std::string::npos);
+	// the tool's own words stay within what the guard lets a tool say
+	CHECK(mcp::boxToolsRefusal().empty());
+}
+
 TEST_CASE("list_archive takes a sort and an order", "[mcp-boxtools]")
 {
 	const std::vector<mcp::ToolDef> all = mcp::boxTools().list();

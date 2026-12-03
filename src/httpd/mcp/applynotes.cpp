@@ -124,8 +124,7 @@ std::string takeApplyNote(const std::string &connection)
 	{
 		if (all[i].first != connection)
 			continue;
-		std::string note = "Note: settings this connection wrote earlier were stored, but the box could not put "
-		                   "them in force; the stored value is kept and the next write of it tries again.";
+		std::string note = "Note: the box could not fully carry out settings this client wrote earlier:";
 		for (size_t k = 0; k < all[i].second.size(); ++k)
 			note += "\n" + all[i].second[k];
 		all.erase(all.begin() + i);
