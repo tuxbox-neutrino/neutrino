@@ -183,6 +183,14 @@ bool running()
 	return pluginSourceInstalled() && pluginSource().busy();
 }
 
+Result<void> screenFree()
+{
+	if (running())
+		return fail(Status::Conflict, ErrorCode::PluginRunning,
+			    "a plugin the box started has not returned yet");
+	return ok();
+}
+
 Result<void> start(const std::string &name)
 {
 	if (name.empty())

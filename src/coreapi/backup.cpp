@@ -15,6 +15,7 @@
 
 #include "coreapi/base/errors.h"
 #include "coreapi/base/settingswrites.h"
+#include "coreapi/plugins.h"
 #include "coreapi/storage.h"
 #include "coreapi/tarfile.h"
 #include "coreapi/shellcontract.h"
@@ -1125,6 +1126,10 @@ Result<void> restore(const std::string &file)
 		return fail(Status::NotFound, ErrorCode::NoSuchName, "there is no uploaded archive of that name");
 	if ((unsigned long long) st.st_size > kMaxBytes)
 		return fail(Status::InvalidArgument, ErrorCode::RestoreRefused, "the archive is larger than 64 MiB");
+	// The restart that follows would come down on a plugin still writing.
+	Result<void> screen = plugins::screenFree();
+	if (!screen.ok())
+		return screen;
 
 	if (restoring().trylock() != 0)
 		return fail(Status::Conflict, ErrorCode::RestoreRefused, "another restore is under way");

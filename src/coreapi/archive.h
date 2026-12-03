@@ -143,7 +143,8 @@ Result<Details> details(const std::string &id);
 // The picture of the same name beside the stream, in the order the movie browser looks.
 Result<std::string> coverPath(const std::string &id);
 Result<void> remove(const std::string &id);
-// Order: no-such-recording, playback-running unless stop_playback, recording-playing
+// Order: no-such-recording, plugin-running while a plugin runs, playback-running unless
+// stop_playback, recording-playing
 // during a timeshift, mode-unavailable while the box starts, then box-in-standby
 // unless wake.
 Result<void> play(const std::string &id, bool wake, bool stop_playback);

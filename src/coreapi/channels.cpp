@@ -663,20 +663,6 @@ Result<void> standbyAllows(bool wake)
 	return ok();
 }
 
-namespace
-{
-/* A plugin the box started holds the screen, and with it the loop, until it returns; a
-   zap or a mode change posted meanwhile would wait behind it and arrive later unasked,
-   or go through under a plugin that hands the loop's messages on. Neither is what the
-   caller was told, so both are refused while one runs. */
-Result<void> screenFree()
-{
-	if (plugins::running())
-		return fail(Status::Conflict, ErrorCode::PluginRunning,
-			    "a plugin the box started has not returned yet");
-	return ok();
-}
-} // namespace
 
 Result<void> zap(ChannelId id, bool wake, bool stop_playback)
 {
@@ -689,7 +675,7 @@ Result<void> zap(ChannelId id, bool wake, bool stop_playback)
 		return fail(s, ErrorCode::ChannelListUnavailable,
 			    "the channel list could not be read");
 
-	Result<void> screen = screenFree();
+	Result<void> screen = plugins::screenFree();
 	if (!screen.ok())
 		return screen;
 
@@ -741,7 +727,7 @@ bool shows(ChannelId id)
 
 Result<void> setMode(Mode m, bool wake)
 {
-	Result<void> screen = screenFree();
+	Result<void> screen = plugins::screenFree();
 	if (!screen.ok())
 		return screen;
 

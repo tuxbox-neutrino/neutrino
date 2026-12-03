@@ -1610,6 +1610,21 @@
 					}
 				}
 			},
+			"refused-409-9": {
+				"description": "Conflict",
+				"content": {
+					"application/problem+json": {
+						"schema": {
+							"$ref": "#/components/schemas/problem"
+						},
+						"examples": {
+							"plugin-running": {
+								"$ref": "#/components/examples/plugin-running-2"
+							}
+						}
+					}
+				}
+			},
 			"refused-400-27": {
 				"description": "Bad request",
 				"content": {
@@ -1638,6 +1653,21 @@
 							},
 							"bad-bool": {
 								"$ref": "#/components/examples/bad-bool-4"
+							}
+						}
+					}
+				}
+			},
+			"refused-409-10": {
+				"description": "Conflict",
+				"content": {
+					"application/problem+json": {
+						"schema": {
+							"$ref": "#/components/schemas/problem"
+						},
+						"examples": {
+							"plugin-running": {
+								"$ref": "#/components/examples/plugin-running"
 							}
 						}
 					}
@@ -1709,7 +1739,7 @@
 					}
 				}
 			},
-			"refused-409-9": {
+			"refused-409-11": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -1717,6 +1747,9 @@
 							"$ref": "#/components/schemas/problem"
 						},
 						"examples": {
+							"plugin-running": {
+								"$ref": "#/components/examples/plugin-running"
+							},
 							"restore-refused": {
 								"$ref": "#/components/examples/restore-refused-2"
 							}
@@ -1853,7 +1886,7 @@
 					}
 				}
 			},
-			"refused-409-10": {
+			"refused-409-12": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -1922,7 +1955,7 @@
 					}
 				}
 			},
-			"refused-409-11": {
+			"refused-409-13": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -2123,7 +2156,7 @@
 					}
 				}
 			},
-			"refused-409-12": {
+			"refused-409-14": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -2282,7 +2315,7 @@
 					}
 				}
 			},
-			"refused-409-13": {
+			"refused-409-15": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -2366,7 +2399,7 @@
 					}
 				}
 			},
-			"refused-409-14": {
+			"refused-409-16": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -2435,7 +2468,7 @@
 					}
 				}
 			},
-			"refused-409-15": {
+			"refused-409-17": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -2528,7 +2561,7 @@
 					}
 				}
 			},
-			"refused-409-16": {
+			"refused-409-18": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -2606,7 +2639,7 @@
 					}
 				}
 			},
-			"refused-409-17": {
+			"refused-409-19": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -2783,7 +2816,7 @@
 					}
 				}
 			},
-			"refused-409-18": {
+			"refused-409-20": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -2831,7 +2864,7 @@
 					}
 				}
 			},
-			"refused-409-19": {
+			"refused-409-21": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -2915,7 +2948,7 @@
 					}
 				}
 			},
-			"refused-409-20": {
+			"refused-409-22": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -3212,7 +3245,7 @@
 					}
 				}
 			},
-			"refused-409-21": {
+			"refused-409-23": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -3284,7 +3317,7 @@
 					}
 				}
 			},
-			"refused-409-22": {
+			"refused-409-24": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -3410,7 +3443,7 @@
 					}
 				}
 			},
-			"refused-409-23": {
+			"refused-409-25": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -3572,7 +3605,7 @@
 					}
 				}
 			},
-			"refused-409-24": {
+			"refused-409-26": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -3674,7 +3707,7 @@
 					}
 				}
 			},
-			"refused-409-25": {
+			"refused-409-27": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -3875,7 +3908,7 @@
 					}
 				}
 			},
-			"refused-409-26": {
+			"refused-409-28": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -3884,7 +3917,7 @@
 						},
 						"examples": {
 							"plugin-running": {
-								"$ref": "#/components/examples/plugin-running-2"
+								"$ref": "#/components/examples/plugin-running-3"
 							}
 						}
 					}
@@ -4109,7 +4142,7 @@
 					}
 				}
 			},
-			"refused-409-27": {
+			"refused-409-29": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -4313,7 +4346,7 @@
 					}
 				}
 			},
-			"refused-409-28": {
+			"refused-409-30": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -4321,6 +4354,9 @@
 							"$ref": "#/components/schemas/problem"
 						},
 						"examples": {
+							"plugin-running": {
+								"$ref": "#/components/examples/plugin-running"
+							},
 							"box-in-standby": {
 								"$ref": "#/components/examples/box-in-standby"
 							},
@@ -4361,7 +4397,7 @@
 					}
 				}
 			},
-			"refused-409-29": {
+			"refused-409-31": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -4371,6 +4407,9 @@
 						"examples": {
 							"timeshift-running": {
 								"$ref": "#/components/examples/timeshift-running"
+							},
+							"plugin-running": {
+								"$ref": "#/components/examples/plugin-running"
 							},
 							"mode-unavailable": {
 								"$ref": "#/components/examples/mode-unavailable"
@@ -4511,7 +4550,7 @@
 					}
 				}
 			},
-			"refused-409-30": {
+			"refused-409-32": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -4519,6 +4558,9 @@
 							"$ref": "#/components/schemas/problem"
 						},
 						"examples": {
+							"plugin-running": {
+								"$ref": "#/components/examples/plugin-running"
+							},
 							"playback-running": {
 								"$ref": "#/components/examples/playback-running"
 							},
@@ -4661,7 +4703,7 @@
 					}
 				}
 			},
-			"refused-409-31": {
+			"refused-409-33": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -4697,7 +4739,7 @@
 					}
 				}
 			},
-			"refused-409-32": {
+			"refused-409-34": {
 				"description": "Conflict",
 				"content": {
 					"application/problem+json": {
@@ -5890,6 +5932,14 @@
 					"title": "Not implemented",
 					"status": 501,
 					"detail": "the kernel does not hand its log to this program"
+				}
+			},
+			"plugin-running-2": {
+				"value": {
+					"type": "/errors/plugin-running",
+					"title": "Conflict",
+					"status": 409,
+					"detail": "a plugin the box started has not returned yet; only going to standby is refused, waking is not"
 				}
 			},
 			"value-has-zero-byte-13": {
@@ -7532,7 +7582,7 @@
 					"detail": "the box did not put its tuners through a reset"
 				}
 			},
-			"plugin-running-2": {
+			"plugin-running-3": {
 				"value": {
 					"type": "/errors/plugin-running",
 					"title": "Conflict",
@@ -12234,8 +12284,8 @@
 				"tags": [
 					"channels"
 				],
-				"summary": "asks the box to play one channel; refused with plugin-running while a plugin the box started holds the screen, with recording-holds-tuner while a recording holds the tuner the channel needs, with playback-running while the movie player plays a file unless stop_playback is set, and with box-in-standby in standby unless wake is set",
-				"description": "Switches live playback to the channel `channel_id` names, as choosing it on the remote control would. `202` means the box has queued the switch, not that it has happened: watch for the `zap` event on `GET /api/v1/events`, or read `GET /api/v1/channels/current`.\n\n**Preconditions:** no plugin the box started holds the screen. The box is not in standby, or `wake` is `true`. The movie player plays no file, or `stop_playback` is `true`. No running recording holds the tuner the channel needs.\n\n**Refusals:**\n- `404 no-such-channel`: no channel has that id. Take ids from `GET /api/v1/channels`.\n- `409 plugin-running`: a plugin the box started is on the screen and has not returned; the box would take the switch only once it ends. Neither `wake` nor `stop_playback` helps. Ask the user to close the plugin at the box (`GET /api/v1/plugins` says `running`), then send again.\n- `409 recording-holds-tuner`: a recording occupies the tuner this channel needs. This is checked before the playback and the standby, so neither `stop_playback` nor `wake` helps. Pick a channel the free tuner receives, or end the recording with `DELETE /api/v1/recordings/{id}`.\n- `409 playback-running`: the movie player is playing a file, such as a finished recording, and `stop_playback` was not `true`. A web channel or the timeshift playing is not refused. Send again with `stop_playback: true` to end the playback and play the channel.\n- `409 mode-unavailable`: the box is still starting and has not settled on a mode. Send again once it has.\n- `409 box-in-standby`: the box is in standby and `wake` was not `true`. Send again with `wake: true` to switch the box on and play the channel.\n\n**Related:** `POST /api/v1/mode`, `GET /api/v1/system/standby`, `POST /api/v1/system/standby`.",
+				"summary": "asks the box to play one channel; refused with plugin-running while a plugin the box started is still running, with recording-holds-tuner while a recording holds the tuner the channel needs, with playback-running while the movie player plays a file unless stop_playback is set, and with box-in-standby in standby unless wake is set",
+				"description": "Switches live playback to the channel `channel_id` names, as choosing it on the remote control would. `202` means the box has queued the switch, not that it has happened: watch for the `zap` event on `GET /api/v1/events`, or read `GET /api/v1/channels/current`.\n\n**Preconditions:** no plugin the box started is still running. The box is not in standby, or `wake` is `true`. The movie player plays no file, or `stop_playback` is `true`. No running recording holds the tuner the channel needs.\n\n**Refusals:**\n- `404 no-such-channel`: no channel has that id. Take ids from `GET /api/v1/channels`.\n- `409 plugin-running`: a plugin the box started is still running; the box would take the switch only once it ends. Neither `wake` nor `stop_playback` helps. Ask the user to close the plugin at the box if it is on the screen (`GET /api/v1/plugins` says `running`), then send again.\n- `409 recording-holds-tuner`: a recording occupies the tuner this channel needs. This is checked before the playback and the standby, so neither `stop_playback` nor `wake` helps. Pick a channel the free tuner receives, or end the recording with `DELETE /api/v1/recordings/{id}`.\n- `409 playback-running`: the movie player is playing a file, such as a finished recording, and `stop_playback` was not `true`. A web channel or the timeshift playing is not refused. Send again with `stop_playback: true` to end the playback and play the channel.\n- `409 mode-unavailable`: the box is still starting and has not settled on a mode. Send again once it has.\n- `409 box-in-standby`: the box is in standby and `wake` was not `true`. Send again with `wake: true` to switch the box on and play the channel.\n\n**Related:** `POST /api/v1/mode`, `GET /api/v1/system/standby`, `POST /api/v1/system/standby`.",
 				"x-auth-level": "write",
 				"security": [
 					{
@@ -12322,8 +12372,8 @@
 				"tags": [
 					"channels"
 				],
-				"summary": "asks the box to change between television and radio; refused with plugin-running while a plugin the box started holds the screen, and with box-in-standby in standby unless wake is set",
-				"description": "Switches the box between television and radio mode, as the TV and radio keys of the remote control do; the box then plays from that list. `202` means the box has queued the change: watch for the `mode` event on `GET /api/v1/events`.\n\n**Preconditions:** no plugin the box started holds the screen; the movie player plays nothing; the box is not in standby, or `wake` is `true`.\n\n**Refusals:**\n- `409 plugin-running`: a plugin the box started is on the screen and has not returned; the box would change the mode only once it ends. Ask the user to close the plugin at the box (`GET /api/v1/plugins` says `running`), then send again.\n- `409 playback-running`: the movie player plays a recording, a file or a stream, or the box plays back its time shift. The TV and radio keys change no mode then either; send again once the playback has ended.\n- `409 mode-unavailable`: the box is still starting and has not settled on a mode. Send again once it has.\n- `409 box-in-standby`: the box is in standby and `wake` was not `true`. Send again with `wake: true` to switch the box on in that mode.\n\n**Related:** `POST /api/v1/zap`, `GET /api/v1/system/standby`, `GET /api/v1/playback`.",
+				"summary": "asks the box to change between television and radio; refused with plugin-running while a plugin the box started is still running, and with box-in-standby in standby unless wake is set",
+				"description": "Switches the box between television and radio mode, as the TV and radio keys of the remote control do; the box then plays from that list. `202` means the box has queued the change: watch for the `mode` event on `GET /api/v1/events`.\n\n**Preconditions:** no plugin the box started is still running; the movie player plays nothing; the box is not in standby, or `wake` is `true`.\n\n**Refusals:**\n- `409 plugin-running`: a plugin the box started is still running; the box would change the mode only once it ends. Ask the user to close the plugin at the box if it is on the screen (`GET /api/v1/plugins` says `running`), then send again.\n- `409 playback-running`: the movie player plays a recording, a file or a stream, or the box plays back its time shift. The TV and radio keys change no mode then either; send again once the playback has ended.\n- `409 mode-unavailable`: the box is still starting and has not settled on a mode. Send again once it has.\n- `409 box-in-standby`: the box is in standby and `wake` was not `true`. Send again with `wake: true` to switch the box on in that mode.\n\n**Related:** `POST /api/v1/zap`, `GET /api/v1/system/standby`, `GET /api/v1/playback`.",
 				"x-auth-level": "write",
 				"security": [
 					{
@@ -14379,7 +14429,7 @@
 					"system"
 				],
 				"summary": "asks the box to go to standby or to come out of it",
-				"description": "Asks the box to go to standby or to come out of it, depending on `on`. `202` means the request has reached the box's own event loop, not that standby has changed yet: watch the `standby` event on `GET /api/v1/events`, or poll `GET /api/v1/system/standby`. Going to standby while already in it, or coming out of it while not in it, changes nothing and still answers `202`, which is why `on` must name the direction rather than this route toggling it.\n\n**Side effects:** switching to standby stops live playback and the shift the box keeps of what it is showing; a recording or a timer already running is not stopped by it. While the box is in standby, `POST /api/v1/zap` and `POST /api/v1/mode` are refused with `409 box-in-standby` unless sent with `wake: true`, which switches the box on again as part of carrying out that request.\n\n**Related:** `GET /api/v1/system/standby`, `POST /api/v1/zap`, `POST /api/v1/mode`.",
+				"description": "Asks the box to go to standby or to come out of it, depending on `on`. `202` means the request has reached the box's own event loop, not that standby has changed yet: watch the `standby` event on `GET /api/v1/events`, or poll `GET /api/v1/system/standby`. Going to standby while already in it, or coming out of it while not in it, changes nothing and still answers `202`, which is why `on` must name the direction rather than this route toggling it.\n\n**Side effects:** switching to standby stops live playback and the shift the box keeps of what it is showing; a recording or a timer already running is not stopped by it. While the box is in standby, `POST /api/v1/zap` and `POST /api/v1/mode` are refused with `409 box-in-standby` unless sent with `wake: true`, which switches the box on again as part of carrying out that request.\n\n**Refusals:**\n- `409 plugin-running`: going to standby while a plugin the box started is still running; waking is not refused. Ask the user to close the plugin if it is on the screen, then try again.\n\n**Related:** `GET /api/v1/system/standby`, `POST /api/v1/zap`, `POST /api/v1/mode`.",
 				"x-auth-level": "system",
 				"security": [
 					{
@@ -14433,6 +14483,9 @@
 					},
 					"403": {
 						"$ref": "#/components/responses/refused-403-2"
+					},
+					"409": {
+						"$ref": "#/components/responses/refused-409-9"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -14570,7 +14623,7 @@
 					"system"
 				],
 				"summary": "asks the box to restart itself",
-				"description": "Asks the box to restart itself: the Linux system reboots, not only this program. `202` means the request has reached the box's own event loop before this answer was sent, not that the box has restarted. If a recording is running, the box first shows a confirmation on its own screen; unless that is answered there, the reboot does not happen and this server keeps running, even though the answer already said `202`. When the reboot does go ahead, the connection this request arrived on is dropped and nothing further is answered on it. A client should expect the connection to close and should retry `GET /api/v1/system/info` after a pause to learn when the box is back.\n\n**Side effects:** live playback and every daemon on the box stop; a recording that is allowed to proceed past the confirmation above is stopped as well.\n\n**Related:** `POST /api/v1/system/shutdown`, `POST /api/v1/system/restart`.",
+				"description": "Asks the box to restart itself: the Linux system reboots, not only this program. `202` means the request has reached the box's own event loop before this answer was sent, not that the box has restarted. If a recording is running, the box first shows a confirmation on its own screen; unless that is answered there, the reboot does not happen and this server keeps running, even though the answer already said `202`. When the reboot does go ahead, the connection this request arrived on is dropped and nothing further is answered on it. A client should expect the connection to close and should retry `GET /api/v1/system/info` after a pause to learn when the box is back.\n\n**Side effects:** live playback and every daemon on the box stop; a recording that is allowed to proceed past the confirmation above is stopped as well.\n\n**Refusals:**\n- `409 plugin-running`: a plugin the box started is still running; the box does not do this while it runs. Ask the user to close it if it is on the screen, then try again.\n\n**Related:** `POST /api/v1/system/shutdown`, `POST /api/v1/system/restart`.",
 				"x-auth-level": "system",
 				"security": [
 					{
@@ -14601,6 +14654,9 @@
 					},
 					"403": {
 						"$ref": "#/components/responses/refused-403-2"
+					},
+					"409": {
+						"$ref": "#/components/responses/refused-409-10"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -14618,7 +14674,7 @@
 					"system"
 				],
 				"summary": "asks the box to switch off",
-				"description": "Asks the box to switch off. `202` means the request has reached the box's own event loop, not that the box is off. While the box's stream server sends a channel to a client the request is dropped and nothing happens at all. While a recording is running, the box first shows a confirmation on its own screen; unless that is answered there, it does not switch off. With `shutdown_block_while_recording` on, the box instead goes into standby while a recording is running or a recording timer is still to come, and keeps retrying on its own until nothing is pending, rather than fully powering off straight away. Once it does power off, the connection this request arrived on is dropped and nothing further is answered on it. Unlike standby, shutdown is not reversed by a request to this interface: the box has to be switched on again at the box itself, by a timer that is due to wake it, or by whatever external power control it has.\n\n**Side effects:** live playback and every daemon on the box stop once the box actually powers off.\n\n**Related:** `POST /api/v1/system/reboot`, `POST /api/v1/system/standby`.",
+				"description": "Asks the box to switch off. `202` means the request has reached the box's own event loop, not that the box is off. While the box's stream server sends a channel to a client the request is dropped and nothing happens at all. While a recording is running, the box first shows a confirmation on its own screen; unless that is answered there, it does not switch off. With `shutdown_block_while_recording` on, the box instead goes into standby while a recording is running or a recording timer is still to come, and keeps retrying on its own until nothing is pending, rather than fully powering off straight away. Once it does power off, the connection this request arrived on is dropped and nothing further is answered on it. Unlike standby, shutdown is not reversed by a request to this interface: the box has to be switched on again at the box itself, by a timer that is due to wake it, or by whatever external power control it has.\n\n**Side effects:** live playback and every daemon on the box stop once the box actually powers off.\n\n**Refusals:**\n- `409 plugin-running`: a plugin the box started is still running; the box does not do this while it runs. Ask the user to close it if it is on the screen, then try again.\n\n**Related:** `POST /api/v1/system/reboot`, `POST /api/v1/system/standby`.",
 				"x-auth-level": "system",
 				"security": [
 					{
@@ -14649,6 +14705,9 @@
 					},
 					"403": {
 						"$ref": "#/components/responses/refused-403-2"
+					},
+					"409": {
+						"$ref": "#/components/responses/refused-409-10"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -14702,7 +14761,7 @@
 					"system"
 				],
 				"summary": "puts the settings of an uploaded archive back and restarts the box",
-				"description": "Puts back an archive uploaded to /tmp beforehand and restarts the box at once, as the settings menu does, so the program does not save its own settings over what was put back. A build for a PC that runs other things besides restarts only the program, started again in its own place without saving, and not the system (`--with-restore-restart`). `202` says the settings are back and the restart starts a few seconds later; the box, or the program, is then gone until it is up again. One restore runs at a time.\n\nThe box first takes the upload over: it copies it into a directory of its own under a name it chooses and removes the upload, so what it checks is what it puts back. Then every name in the archive is read from its headers. Each has to land in the configuration directory or on a path the box's tobackup.conf names: a directory, a file or a pattern. Names land below the box's /var/tuxbox where any of them begins with `config/`, and below `/` otherwise. An absolute name, one that climbs with `..`, one with a `.` or an empty part, one beginning with `.restore-`, a name with a control character, a link of either kind or a device in the archive, a link already on the box below where a name lands, a file where the box has a directory or the other way round, and an archive that holds one name as a file and as a directory or puts an entry below one of its files are refused, and so is an archive that cannot be read, one larger than 64 MiB, one whose headers say it unpacks to more than 256 MiB, or one of more than 20000 names.\n\nThe box unpacks the archive itself, with the same reading of its headers that checked it. From then on until the restart it saves no settings of its own, the saves under way finished first. Each file is written beside its place and takes its name only once every file is whole, with the permissions its entry carries, no set-id bits, and the owner the file had on the box where it had one; directories on the way, also a listed one the box does not have yet, are made where they are missing and not followed where they are links, and a directory entry sets its directory's permissions last.\n\nThe login stays as the box has it, whatever the archive carries: nhttpd-access.conf (the password, the API tokens and the rest of who may reach the box), the name that store had before and the working files the two servers write their files through are not put back, and an nhttpd.conf in the archive is put back with its lines for the user name and the password replaced by the box's own. So a restore never sets a login, also not the one of the box the archive was made on; the restore in the settings menu at the box does.\n\n**Preconditions:** the archive was uploaded to /tmp, as `PUT` and `PATCH /api/v1/storage/file` do in pieces for a file larger than one request.\n\n**Refusals:**\n- `400 bad-name`: `file` is not a plain name in /tmp ending in .tar.gz, .tgz or .tar.\n- `404 no-such-name`: no file of that name was uploaded.\n- `400 restore-refused`: the archive cannot be read or holds a name it may not; the detail names the first. Nothing was written.\n- `409 restore-refused`: another restore is under way, or settings put back before wait for their restart.\n- `500 restore-refused`: the box cannot restart itself, and nothing was put back; or it could not take the archive over or write a file of it, and its settings are as they were and it is not restarted; or, rarely, a file could not take its place after others had, and the settings are back in part and the box is not restarted; or the settings are back and the restart could not be started. The detail says which; in the last two the box saves no settings and has to be restarted by hand.\n\n**Related:** `GET /api/v1/system/backup`.",
+				"description": "Puts back an archive uploaded to /tmp beforehand and restarts the box at once, as the settings menu does, so the program does not save its own settings over what was put back. A build for a PC that runs other things besides restarts only the program, started again in its own place without saving, and not the system (`--with-restore-restart`). `202` says the settings are back and the restart starts a few seconds later; the box, or the program, is then gone until it is up again. One restore runs at a time.\n\nThe box first takes the upload over: it copies it into a directory of its own under a name it chooses and removes the upload, so what it checks is what it puts back. Then every name in the archive is read from its headers. Each has to land in the configuration directory or on a path the box's tobackup.conf names: a directory, a file or a pattern. Names land below the box's /var/tuxbox where any of them begins with `config/`, and below `/` otherwise. An absolute name, one that climbs with `..`, one with a `.` or an empty part, one beginning with `.restore-`, a name with a control character, a link of either kind or a device in the archive, a link already on the box below where a name lands, a file where the box has a directory or the other way round, and an archive that holds one name as a file and as a directory or puts an entry below one of its files are refused, and so is an archive that cannot be read, one larger than 64 MiB, one whose headers say it unpacks to more than 256 MiB, or one of more than 20000 names.\n\nThe box unpacks the archive itself, with the same reading of its headers that checked it. From then on until the restart it saves no settings of its own, the saves under way finished first. Each file is written beside its place and takes its name only once every file is whole, with the permissions its entry carries, no set-id bits, and the owner the file had on the box where it had one; directories on the way, also a listed one the box does not have yet, are made where they are missing and not followed where they are links, and a directory entry sets its directory's permissions last.\n\nThe login stays as the box has it, whatever the archive carries: nhttpd-access.conf (the password, the API tokens and the rest of who may reach the box), the name that store had before and the working files the two servers write their files through are not put back, and an nhttpd.conf in the archive is put back with its lines for the user name and the password replaced by the box's own. So a restore never sets a login, also not the one of the box the archive was made on; the restore in the settings menu at the box does.\n\n**Preconditions:** the archive was uploaded to /tmp, as `PUT` and `PATCH /api/v1/storage/file` do in pieces for a file larger than one request.\n\n**Refusals:**\n- `400 bad-name`: `file` is not a plain name in /tmp ending in .tar.gz, .tgz or .tar.\n- `404 no-such-name`: no file of that name was uploaded.\n- `409 plugin-running`: a plugin the box started is still running, and the restart would come down on it; nothing was put back. Ask the user to close it if it is on the screen, then try again.\n- `400 restore-refused`: the archive cannot be read or holds a name it may not; the detail names the first. Nothing was written.\n- `409 restore-refused`: another restore is under way, or settings put back before wait for their restart.\n- `500 restore-refused`: the box cannot restart itself, and nothing was put back; or it could not take the archive over or write a file of it, and its settings are as they were and it is not restarted; or, rarely, a file could not take its place after others had, and the settings are back in part and the box is not restarted; or the settings are back and the restart could not be started. The detail says which; in the last two the box saves no settings and has to be restarted by hand.\n\n**Related:** `GET /api/v1/system/backup`.",
 				"x-auth-level": "system",
 				"security": [
 					{
@@ -14763,7 +14822,7 @@
 						"$ref": "#/components/responses/refused-404-16"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-9"
+						"$ref": "#/components/responses/refused-409-11"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -14784,7 +14843,7 @@
 					"system"
 				],
 				"summary": "asks the box to start its own program again without restarting the box",
-				"description": "Asks the box to start its own application again without rebooting the Linux system underneath it. `202` means the request has reached the box's own event loop, not that the restart has happened. If a recording is running, the box refuses the restart with a message on its own screen, and this server keeps running, even though the answer already said `202`. When the restart does go ahead, the connection this request arrived on, and every other connection this server holds, is dropped as the program ends, and this server is unreachable until the new process has come up. A client should retry `GET /api/v1/system/info` after a pause.\n\n**Side effects:** live playback stops and is set up again from scratch.\n\n**Related:** `POST /api/v1/system/reboot`.",
+				"description": "Asks the box to start its own application again without rebooting the Linux system underneath it. `202` means the request has reached the box's own event loop, not that the restart has happened. If a recording is running, the box refuses the restart with a message on its own screen, and this server keeps running, even though the answer already said `202`. When the restart does go ahead, the connection this request arrived on, and every other connection this server holds, is dropped as the program ends, and this server is unreachable until the new process has come up. A client should retry `GET /api/v1/system/info` after a pause.\n\n**Side effects:** live playback stops and is set up again from scratch.\n\n**Refusals:**\n- `409 plugin-running`: a plugin the box started is still running; the box does not do this while it runs. Ask the user to close it if it is on the screen, then try again.\n\n**Related:** `POST /api/v1/system/reboot`.",
 				"x-auth-level": "system",
 				"security": [
 					{
@@ -14815,6 +14874,9 @@
 					},
 					"403": {
 						"$ref": "#/components/responses/refused-403-2"
+					},
+					"409": {
+						"$ref": "#/components/responses/refused-409-10"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -15111,7 +15173,7 @@
 						"$ref": "#/components/responses/refused-403-2"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-10"
+						"$ref": "#/components/responses/refused-409-12"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -15261,7 +15323,7 @@
 						"$ref": "#/components/responses/refused-404-16"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-11"
+						"$ref": "#/components/responses/refused-409-13"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -15426,7 +15488,7 @@
 						"$ref": "#/components/responses/refused-404-18"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-11"
+						"$ref": "#/components/responses/refused-409-13"
 					},
 					"500": {
 						"$ref": "#/components/responses/refused-500-11"
@@ -15527,7 +15589,7 @@
 						"$ref": "#/components/responses/refused-404-19"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-12"
+						"$ref": "#/components/responses/refused-409-14"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -15972,7 +16034,7 @@
 						"$ref": "#/components/responses/refused-403-2"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-13"
+						"$ref": "#/components/responses/refused-409-15"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -16059,7 +16121,7 @@
 						"$ref": "#/components/responses/refused-404-20"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-14"
+						"$ref": "#/components/responses/refused-409-16"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -16122,7 +16184,7 @@
 						"$ref": "#/components/responses/refused-404-21"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-15"
+						"$ref": "#/components/responses/refused-409-17"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -16257,7 +16319,7 @@
 						"$ref": "#/components/responses/refused-403-2"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-16"
+						"$ref": "#/components/responses/refused-409-18"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -16342,7 +16404,7 @@
 						"$ref": "#/components/responses/refused-404-22"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-17"
+						"$ref": "#/components/responses/refused-409-19"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -17016,7 +17078,7 @@
 						"$ref": "#/components/responses/refused-403-2"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-18"
+						"$ref": "#/components/responses/refused-409-20"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -17092,7 +17154,7 @@
 						"$ref": "#/components/responses/refused-403-2"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-19"
+						"$ref": "#/components/responses/refused-409-21"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -17168,7 +17230,7 @@
 						"$ref": "#/components/responses/refused-403-2"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-20"
+						"$ref": "#/components/responses/refused-409-22"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -17874,7 +17936,7 @@
 						"$ref": "#/components/responses/refused-403-2"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-21"
+						"$ref": "#/components/responses/refused-409-23"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -17998,7 +18060,7 @@
 						"$ref": "#/components/responses/refused-404-23"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-22"
+						"$ref": "#/components/responses/refused-409-24"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -18333,7 +18395,7 @@
 						"$ref": "#/components/responses/refused-403-2"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-23"
+						"$ref": "#/components/responses/refused-409-25"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -18768,7 +18830,7 @@
 						"$ref": "#/components/responses/refused-404-10"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-24"
+						"$ref": "#/components/responses/refused-409-26"
 					},
 					"416": {
 						"$ref": "#/components/responses/refused-416"
@@ -18831,7 +18893,7 @@
 						"$ref": "#/components/responses/refused-404-10"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-25"
+						"$ref": "#/components/responses/refused-409-27"
 					},
 					"416": {
 						"$ref": "#/components/responses/refused-416"
@@ -18945,7 +19007,7 @@
 						"$ref": "#/components/responses/refused-404-25"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-25"
+						"$ref": "#/components/responses/refused-409-27"
 					},
 					"416": {
 						"$ref": "#/components/responses/refused-416"
@@ -19415,7 +19477,7 @@
 						"$ref": "#/components/responses/refused-403-2"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-26"
+						"$ref": "#/components/responses/refused-409-28"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -20105,7 +20167,7 @@
 						"$ref": "#/components/responses/refused-404-4"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-27"
+						"$ref": "#/components/responses/refused-409-29"
 					},
 					"500": {
 						"$ref": "#/components/responses/refused-500-25"
@@ -20340,7 +20402,7 @@
 					"recordings"
 				],
 				"summary": "asks the box to record the channel it is showing",
-				"description": "Starts a recording of the channel the box is showing, as the record key does, into the box's record directory. `202` means the command reached the loop that writes recordings, not that the recording has begun: watch `GET /api/v1/recordings` for the row. A shift the box keeps of that channel does not count: the recording starts beside it, as a file of its own, and holds nothing of what the shift held before.\n\n**Preconditions:** the box is not in standby, or `wake` is `true`; the channel is not being recorded already.\n\n**Refusals:**\n- `409 box-in-standby`: the box is in standby and `wake` was not `true`. Send again with `wake: true` to record all the same; the box stays in standby while it records.\n- `409 recording-running`: the channel the box is showing is being recorded already.\n\n**Related:** `GET /api/v1/recordings`, `DELETE /api/v1/recordings/{id}`.",
+				"description": "Starts a recording of the channel the box is showing, as the record key does, into the box's record directory. `202` means the command reached the loop that writes recordings, not that the recording has begun: watch `GET /api/v1/recordings` for the row. A shift the box keeps of that channel does not count: the recording starts beside it, as a file of its own, and holds nothing of what the shift held before.\n\n**Preconditions:** no plugin the box started is still running. The box is not in standby, or `wake` is `true`; the channel is not being recorded already.\n\n**Refusals:**\n- `409 plugin-running`: a plugin the box started is still running; the box records nothing it is asked for while it runs. Ask the user to close it if it is on the screen, then try again.\n- `409 box-in-standby`: the box is in standby and `wake` was not `true`. Send again with `wake: true` to record all the same; the box stays in standby while it records.\n- `409 recording-running`: the channel the box is showing is being recorded already.\n\n**Related:** `GET /api/v1/recordings`, `DELETE /api/v1/recordings/{id}`.",
 				"x-auth-level": "write",
 				"security": [
 					{
@@ -20393,7 +20455,7 @@
 						"$ref": "#/components/responses/refused-403-2"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-28"
+						"$ref": "#/components/responses/refused-409-30"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -20451,7 +20513,7 @@
 					"recordings"
 				],
 				"summary": "asks the box to begin shifting the channel it is showing",
-				"description": "Asks the box to start keeping a time shift of whatever channel it is currently showing, as the timeshift key does. `202` means the command reached the loop that writes recordings, not that the shift has begun: the loop starts it once no menu or other screen is open over the picture. Watch `GET /api/v1/recordings` for a row with `timeshift` set to true to see it running.\n\n**Preconditions:** the box shows a channel or a web channel: it is not in standby, the movie player plays nothing, and no audio player, picture viewer, UPnP browser or AV input is on the screen. The box is not already keeping a shift.\n\n**Side effects:** a new recording of the current channel starts under the box's own tuner, listed like any other recording.\n\n**Refusals:**\n- `409 timeshift-running`: the box is already keeping a shift.\n- `409 mode-unavailable`: the box is still starting and has not settled on a mode. Send again once it has.\n- `409 box-in-standby`: the box is in standby, where it shifts nothing.\n- `409 playback-running`: the movie player plays a recording, a file or a stream, or the box plays back its time shift.\n- `409 no-running-channel`: the audio player, the picture viewer, the UPnP browser or an AV input is on the screen, so the box shows no channel to shift.\n\n**Related:** `GET /api/v1/recordings`, `DELETE /api/v1/recordings/timeshift`, `GET /api/v1/playback`.",
+				"description": "Asks the box to start keeping a time shift of whatever channel it is currently showing, as the timeshift key does. `202` means the command reached the loop that writes recordings, not that the shift has begun: the loop starts it once no menu or other screen is open over the picture. Watch `GET /api/v1/recordings` for a row with `timeshift` set to true to see it running.\n\n**Preconditions:** no plugin the box started is still running, and the box shows a channel or a web channel: it is not in standby, the movie player plays nothing, and no audio player, picture viewer, UPnP browser or AV input is on the screen. The box is not already keeping a shift.\n\n**Side effects:** a new recording of the current channel starts under the box's own tuner, listed like any other recording.\n\n**Refusals:**\n- `409 timeshift-running`: the box is already keeping a shift.\n- `409 plugin-running`: a plugin the box started is still running; the box starts no shift while it runs. Ask the user to close it if it is on the screen, then try again.\n- `409 mode-unavailable`: the box is still starting and has not settled on a mode. Send again once it has.\n- `409 box-in-standby`: the box is in standby, where it shifts nothing.\n- `409 playback-running`: the movie player plays a recording, a file or a stream, or the box plays back its time shift.\n- `409 no-running-channel`: the audio player, the picture viewer, the UPnP browser or an AV input is on the screen, so the box shows no channel to shift.\n\n**Related:** `GET /api/v1/recordings`, `DELETE /api/v1/recordings/timeshift`, `GET /api/v1/playback`.",
 				"x-auth-level": "write",
 				"security": [
 					{
@@ -20484,7 +20546,7 @@
 						"$ref": "#/components/responses/refused-403-2"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-29"
+						"$ref": "#/components/responses/refused-409-31"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -20500,7 +20562,7 @@
 					"recordings"
 				],
 				"summary": "asks the box to end the shift it is keeping",
-				"description": "Asks the box to stop the time shift it is keeping of the channel it is showing, which also stops the box from starting the next one on its own. `202` means the command reached the loop, not that the shift has already ended: watch `GET /api/v1/recordings` for the row to disappear.\n\n**Side effects:** the file the shift was writing stops growing and is no longer listed under `GET /api/v1/recordings`.\n\n**Refusals:**\n- `404 no-timeshift`: the box is keeping no shift, also when it has ended already.\n\n**Related:** `POST /api/v1/recordings/timeshift`, `GET /api/v1/recordings`.",
+				"description": "Asks the box to stop the time shift it is keeping of the channel it is showing, which also stops the box from starting the next one on its own. `202` means the command reached the loop, not that the shift has already ended: watch `GET /api/v1/recordings` for the row to disappear.\n\n**Side effects:** the file the shift was writing stops growing and is no longer listed under `GET /api/v1/recordings`.\n\n**Refusals:**\n- `404 no-timeshift`: the box is keeping no shift, also when it has ended already.\n- `409 plugin-running`: a plugin the box started is still running; the box ends no shift while it runs. Ask the user to close it if it is on the screen, then try again.\n\n**Related:** `POST /api/v1/recordings/timeshift`, `GET /api/v1/recordings`.",
 				"x-auth-level": "write",
 				"security": [
 					{
@@ -20534,6 +20596,9 @@
 					},
 					"404": {
 						"$ref": "#/components/responses/refused-404-32"
+					},
+					"409": {
+						"$ref": "#/components/responses/refused-409-10"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -20844,7 +20909,7 @@
 						"$ref": "#/components/responses/refused-404-34"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-31"
+						"$ref": "#/components/responses/refused-409-33"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -20907,8 +20972,8 @@
 				"tags": [
 					"recordings"
 				],
-				"summary": "asks the box to play one finished recording on the television; refused with playback-running while the movie player plays a file unless stop_playback is set, and with box-in-standby in standby unless wake is set",
-				"description": "Hands one finished recording to the box's movie player, which plays it on the television in place of live television and returns to it when the recording ends or the viewer stops it; with the player set to repeat, it plays until the viewer stops it. `202` means the request reached the box's loop, not that the picture has changed; this route never waits for the player.\n\n**Preconditions:** the box is not in standby, or `wake` is `true`. The movie player plays no file, or `stop_playback` is `true`. The box is not playing back its timeshift.\n\n**Refusals:**\n- `404 no-such-recording`: no recording has that `id`.\n- `409 playback-running`: the movie player is playing a file, this recording or any other, and `stop_playback` was not `true`. Send again with `stop_playback: true` to end that playback and play this recording.\n- `409 recording-playing`: the box is playing back the shift it keeps of live television. Neither `stop_playback` nor `wake` helps; end the timeshift first.\n- `409 mode-unavailable`: the box is still starting and has not settled on a mode. Send again once it has.\n- `409 box-in-standby`: the box is in standby and `wake` was not `true`. Send again with `wake: true` to switch the box on and play the recording.\n\n**Related:** `GET /api/v1/recordings/archive`, `GET /api/v1/system/standby`, `POST /api/v1/zap`.",
+				"summary": "asks the box to play one finished recording on the television; refused with plugin-running while a plugin runs, with playback-running while the movie player plays a file unless stop_playback is set, and with box-in-standby in standby unless wake is set",
+				"description": "Hands one finished recording to the box's movie player, which plays it on the television in place of live television and returns to it when the recording ends or the viewer stops it; with the player set to repeat, it plays until the viewer stops it. `202` means the request reached the box's loop, not that the picture has changed; this route never waits for the player.\n\n**Preconditions:** no plugin the box started is still running. The box is not in standby, or `wake` is `true`. The movie player plays no file, or `stop_playback` is `true`. The box is not playing back its timeshift.\n\n**Refusals:**\n- `404 no-such-recording`: no recording has that `id`.\n- `409 plugin-running`: a plugin the box started is still running, whatever `stop_playback` and `wake` say. Ask the user to close it if it is on the screen, then try again.\n- `409 playback-running`: the movie player is playing a file, this recording or any other, and `stop_playback` was not `true`. Send again with `stop_playback: true` to end that playback and play this recording.\n- `409 recording-playing`: the box is playing back the shift it keeps of live television. Neither `stop_playback` nor `wake` helps; end the timeshift first.\n- `409 mode-unavailable`: the box is still starting and has not settled on a mode. Send again once it has.\n- `409 box-in-standby`: the box is in standby and `wake` was not `true`. Send again with `wake: true` to switch the box on and play the recording.\n\n**Related:** `GET /api/v1/recordings/archive`, `GET /api/v1/system/standby`, `POST /api/v1/zap`.",
 				"x-auth-level": "write",
 				"security": [
 					{
@@ -20980,7 +21045,7 @@
 						"$ref": "#/components/responses/refused-404-34"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-30"
+						"$ref": "#/components/responses/refused-409-32"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"
@@ -21249,7 +21314,7 @@
 						"$ref": "#/components/responses/refused-403-2"
 					},
 					"409": {
-						"$ref": "#/components/responses/refused-409-32"
+						"$ref": "#/components/responses/refused-409-34"
 					},
 					"413": {
 						"$ref": "#/components/responses/refused-413"

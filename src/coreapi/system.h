@@ -82,6 +82,9 @@ Result<void> standby(bool on);
 // Said once the box has gone into standby or come out of it. Asking is not
 // going: a request can be refused, and one can be dropped half way.
 void announceStandby(bool on);
+
+// Conflict PluginRunning while a plugin runs (plugins::screenFree), for these three
+// and for standby(true); waking is never held up.
 Result<void> reboot();
 Result<void> shutdown();
 Result<void> restart();

@@ -270,6 +270,8 @@ const Param kStartRecordingParams[] = {
 };
 
 const RouteRefusal kStartRecordingRefusals[] = {
+	HTTPD_REFUSES(Conflict, PluginRunning,
+		"a plugin the box started has not returned yet"),
 	HTTPD_REFUSES(Conflict, BoxInStandby,
 		"the box is in standby"),
 	HTTPD_REFUSES(Conflict, RecordingRunning,
@@ -279,6 +281,8 @@ const RouteRefusal kStartRecordingRefusals[] = {
 const RouteRefusal kStartTimeshiftRefusals[] = {
 	HTTPD_REFUSES(Conflict, TimeshiftRunning,
 		"the box is already keeping a shift"),
+	HTTPD_REFUSES(Conflict, PluginRunning,
+		"a plugin the box started has not returned yet"),
 	HTTPD_REFUSES(Conflict, ModeUnavailable,
 		"the box has not finished starting"),
 	HTTPD_REFUSES(Conflict, BoxInStandby,
@@ -292,6 +296,8 @@ const RouteRefusal kStartTimeshiftRefusals[] = {
 const RouteRefusal kStopTimeshiftRefusals[] = {
 	HTTPD_REFUSES(NotFound, NoTimeshift,
 		"the box is keeping no shift"),
+	HTTPD_REFUSES(Conflict, PluginRunning,
+		"a plugin the box started has not returned yet"),
 };
 
 const RouteRefusal kStopRecordingRefusals[] = {
@@ -704,6 +710,7 @@ const RouteRefusal kArchiveCoverRefusals[] = {
 
 const RouteRefusal kArchivePlayRefusals[] = {
 	HTTPD_REFUSES(NotFound, NoSuchRecording, "no recording has that id"),
+	HTTPD_REFUSES(Conflict, PluginRunning, "a plugin the box started has not returned yet"),
 	HTTPD_REFUSES(Conflict, PlaybackRunning, "something is playing in the movie player"),
 	HTTPD_REFUSES(Conflict, RecordingPlaying, "the box is playing back its timeshift"),
 	HTTPD_REFUSES(Conflict, ModeUnavailable, "the box has not finished starting"),
@@ -749,9 +756,12 @@ const Endpoint kRecordingEndpoints[] = {
 	  "`GET /api/v1/recordings` for the row. A shift the box keeps of that channel "
 	  "does not count: the recording starts beside it, as a file of its own, and "
 	  "holds nothing of what the shift held before.\n\n"
-	  "**Preconditions:** the box is not in standby, or `wake` is `true`; the "
+	  "**Preconditions:** no plugin the box started is still running. The box is not in standby, or `wake` "
+	  "is `true`; the "
 	  "channel is not being recorded already.\n\n"
 	  "**Refusals:**\n"
+	  "- `409 plugin-running`: a plugin the box started is still running; the box records nothing it is "
+	  "asked for while it runs. Ask the user to close it if it is on the screen, then try again.\n"
 	  "- `409 box-in-standby`: the box is in standby and `wake` was not `true`. Send "
 	  "again with `wake: true` to record all the same; the box stays in standby while "
 	  "it records.\n"
@@ -785,7 +795,8 @@ const Endpoint kRecordingEndpoints[] = {
 	  "it once no menu or other screen is open over the picture. Watch "
 	  "`GET /api/v1/recordings` for a row with `timeshift` set to true to see it "
 	  "running.\n\n"
-	  "**Preconditions:** the box shows a channel or a web channel: it is not in "
+	  "**Preconditions:** no plugin the box started is still running, and the box shows a channel or a web "
+	  "channel: it is not in "
 	  "standby, the movie player plays nothing, and no audio player, picture viewer, "
 	  "UPnP browser or AV input is on the screen. The box is not already keeping a "
 	  "shift.\n\n"
@@ -793,6 +804,8 @@ const Endpoint kRecordingEndpoints[] = {
 	  "box's own tuner, listed like any other recording.\n\n"
 	  "**Refusals:**\n"
 	  "- `409 timeshift-running`: the box is already keeping a shift.\n"
+	  "- `409 plugin-running`: a plugin the box started is still running; the box starts no shift while it "
+	  "runs. Ask the user to close it if it is on the screen, then try again.\n"
 	  "- `409 mode-unavailable`: the box is still starting and has not settled on a "
 	  "mode. Send again once it has.\n"
 	  "- `409 box-in-standby`: the box is in standby, where it shifts nothing.\n"
@@ -815,7 +828,9 @@ const Endpoint kRecordingEndpoints[] = {
 	  "longer listed under `GET /api/v1/recordings`.\n\n"
 	  "**Refusals:**\n"
 	  "- `404 no-timeshift`: the box is keeping no shift, also when it has ended "
-	  "already.\n\n"
+	  "already.\n"
+	  "- `409 plugin-running`: a plugin the box started is still running; the box ends no shift while it "
+	  "runs. Ask the user to close it if it is on the screen, then try again.\n\n"
 	  "**Related:** `POST /api/v1/recordings/timeshift`, `GET /api/v1/recordings`.",
 	  NULL, 0, NULL, &stopTimeshift, false,
 	  Answers202, HTTPD_REFUSALS(kStopTimeshiftRefusals) },
@@ -886,18 +901,21 @@ const Endpoint kRecordingEndpoints[] = {
 	  HTTPD_PARAMS(kArchiveOneParams), NULL, &archivedCover, false,
 	  Answers200, HTTPD_REFUSALS(kArchiveCoverRefusals) },
 	{ Method::Post, "/api/v1/recordings/archive/{id}/play", AuthLevel::Write,
-	  "asks the box to play one finished recording on the television; refused with playback-running while "
-	  "the movie player plays a file unless stop_playback is set, and with box-in-standby in standby unless "
-	  "wake is set",
+	  "asks the box to play one finished recording on the television; refused with plugin-running while a "
+	  "plugin runs, with playback-running while the movie player plays a file unless stop_playback is set, "
+	  "and with box-in-standby in standby unless wake is set",
 	  "Hands one finished recording to the box's movie player, which plays it on the television in place of "
 	  "live television and returns to it when the recording ends or the viewer stops it; with the player set "
 	  "to repeat, it plays until the viewer stops it. `202` means the "
 	  "request reached the box's loop, not that the picture has changed; this route never waits for the "
 	  "player.\n\n"
-	  "**Preconditions:** the box is not in standby, or `wake` is `true`. The movie player plays no file, or "
+	  "**Preconditions:** no plugin the box started is still running. The box is not in standby, or `wake` is "
+	  "`true`. The movie player plays no file, or "
 	  "`stop_playback` is `true`. The box is not playing back its timeshift.\n\n"
 	  "**Refusals:**\n"
 	  "- `404 no-such-recording`: no recording has that `id`.\n"
+	  "- `409 plugin-running`: a plugin the box started is still running, whatever `stop_playback` and "
+	  "`wake` say. Ask the user to close it if it is on the screen, then try again.\n"
 	  "- `409 playback-running`: the movie player is playing a file, this recording or any other, and "
 	  "`stop_playback` was not `true`. Send again with `stop_playback: true` to end that playback and play "
 	  "this recording.\n"
@@ -989,7 +1007,8 @@ const ToolFlag kRecordingTools[] = {
 		"television for it and returns when it ends or the viewer stops it; if the player repeats, only "
 		"stopping ends it. Accepted means queued: now_playing tells when it plays. A file already playing "
 		"refuses with playback-running unless stop_playback is true; a box in standby refuses with "
-		"box-in-standby unless wake is true."),
+		"box-in-standby unless wake is true. A plugin the box started and still running refuses with "
+		"plugin-running whatever the flags say."),
 	HTTPD_TOOL_AS(Method::Delete, "/api/v1/recordings/archive/{id}", "delete_recording",
 		"Deletes one finished recording from the media library for good, with its guide text and cover, by "
 		"the id list_archive gives it. Ask the user before calling this, unless the request asks for exactly "

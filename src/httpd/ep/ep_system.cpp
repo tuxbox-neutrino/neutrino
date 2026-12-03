@@ -581,6 +581,7 @@ const RouteRefusal kRestoreRefusals[] = {
 		"there is no uploaded archive of that name"),
 	HTTPD_REFUSES(InvalidArgument, RestoreRefused,
 		"the archive would write where the box backs nothing up: /etc/passwd"),
+	HTTPD_REFUSES(Conflict, PluginRunning, "a plugin the box started has not returned yet"),
 	HTTPD_REFUSES(Conflict, RestoreRefused,
 		"another restore is under way"),
 	HTTPD_REFUSES(Internal, RestoreRefused,
@@ -713,6 +714,16 @@ const RouteRefusal kBoxInfoRefusals[] = {
 		"the box could not be identified"),
 };
 
+// Only going to standby is refused: a timer may run a script while the box sleeps.
+const RouteRefusal kStandbyRefusals[] = {
+	HTTPD_REFUSES(Conflict, PluginRunning,
+		"a plugin the box started has not returned yet; only going to standby is refused, waking is not"),
+};
+
+const RouteRefusal kPowerRefusals[] = {
+	HTTPD_REFUSES(Conflict, PluginRunning, "a plugin the box started has not returned yet"),
+};
+
 const Endpoint kSystemEndpoints[] = {
 	{ Method::Get, "/api/v1/system/info", AuthLevel::Read,
 	  "what the box is and what it is running", "Reads what the box is and what it is currently "
@@ -803,9 +814,12 @@ const Endpoint kSystemEndpoints[] = {
 	  "While the box is in standby, `POST /api/v1/zap` "
 	  "and `POST /api/v1/mode` are refused with `409 box-in-standby` unless sent with "
 	  "`wake: true`, which switches the box on again as part of carrying out that request.\n\n"
+	  "**Refusals:**\n"
+	  "- `409 plugin-running`: going to standby while a plugin the box started is still running; waking "
+	  "is not refused. Ask the user to close the plugin if it is on the screen, then try again.\n\n"
 	  "**Related:** `GET /api/v1/system/standby`, `POST /api/v1/zap`, `POST /api/v1/mode`.",
 	  HTTPD_PARAMS(kStandbyParams), NULL, &standby, false,
-	  Answers202, HTTPD_NO_REFUSALS },
+	  Answers202, HTTPD_REFUSALS(kStandbyRefusals) },
 	{ Method::Post, "/api/v1/system/reboot", AuthLevel::System,
 	  "asks the box to restart itself", "Asks the box to restart itself: the Linux system "
 	  "reboots, not only this program. `202` means the request has reached the box's own event "
@@ -818,9 +832,12 @@ const Endpoint kSystemEndpoints[] = {
 	  "when the box is back.\n\n"
 	  "**Side effects:** live playback and every daemon on the box stop; a recording that is "
 	  "allowed to proceed past the confirmation above is stopped as well.\n\n"
+	  "**Refusals:**\n"
+	  "- `409 plugin-running`: a plugin the box started is still running; the box does not do this "
+	  "while it runs. Ask the user to close it if it is on the screen, then try again.\n\n"
 	  "**Related:** `POST /api/v1/system/shutdown`, `POST /api/v1/system/restart`.",
 	  NULL, 0, NULL, &reboot, false,
-	  Answers202, HTTPD_NO_REFUSALS },
+	  Answers202, HTTPD_REFUSALS(kPowerRefusals) },
 	{ Method::Post, "/api/v1/system/shutdown", AuthLevel::System,
 	  "asks the box to switch off", "Asks the box to switch off. `202` means the request has "
 	  "reached the box's own event loop, not that the box is off. While the box's stream server "
@@ -835,9 +852,12 @@ const Endpoint kSystemEndpoints[] = {
 	  "by a timer that is due to wake it, or by whatever external power control it has.\n\n"
 	  "**Side effects:** live playback and every daemon on the box stop once the box actually "
 	  "powers off.\n\n"
+	  "**Refusals:**\n"
+	  "- `409 plugin-running`: a plugin the box started is still running; the box does not do this "
+	  "while it runs. Ask the user to close it if it is on the screen, then try again.\n\n"
 	  "**Related:** `POST /api/v1/system/reboot`, `POST /api/v1/system/standby`.",
 	  NULL, 0, NULL, &shutdown, false,
-	  Answers202, HTTPD_NO_REFUSALS },
+	  Answers202, HTTPD_REFUSALS(kPowerRefusals) },
 	{ Method::Get, "/api/v1/system/backup", AuthLevel::System,
 	  "the box's settings as one archive to keep",
 	  "Packs the box's settings with its own backup.sh, the script the settings menu on the screen "
@@ -888,6 +908,8 @@ const Endpoint kSystemEndpoints[] = {
 	  "**Refusals:**\n"
 	  "- `400 bad-name`: `file` is not a plain name in /tmp ending in .tar.gz, .tgz or .tar.\n"
 	  "- `404 no-such-name`: no file of that name was uploaded.\n"
+	  "- `409 plugin-running`: a plugin the box started is still running, and the restart would come down on "
+	  "it; nothing was put back. Ask the user to close it if it is on the screen, then try again.\n"
 	  "- `400 restore-refused`: the archive cannot be read or holds a name it may not; the detail "
 	  "names the first. Nothing was written.\n"
 	  "- `409 restore-refused`: another restore is under way, or settings put back before wait for "
@@ -912,9 +934,12 @@ const Endpoint kSystemEndpoints[] = {
 	  "holds, is dropped as the program ends, and this server is unreachable until the new "
 	  "process has come up. A client should retry `GET /api/v1/system/info` after a pause.\n\n"
 	  "**Side effects:** live playback stops and is set up again from scratch.\n\n"
+	  "**Refusals:**\n"
+	  "- `409 plugin-running`: a plugin the box started is still running; the box does not do this "
+	  "while it runs. Ask the user to close it if it is on the screen, then try again.\n\n"
 	  "**Related:** `POST /api/v1/system/reboot`.",
 	  NULL, 0, NULL, &restart, false,
-	  Answers202, HTTPD_NO_REFUSALS },
+	  Answers202, HTTPD_REFUSALS(kPowerRefusals) },
 };
 
 const ToolFlag kSystemTools[] = {

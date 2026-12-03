@@ -71,7 +71,8 @@ Result<void> stop(uint32_t id);
    end while it is keeping none. Both are read before the command goes out and
    both can be overtaken; what settles either for good is the loop, where the
    answer and the act are not separated by a thread. Ok says the command reached
-   the loop's socket and no more. */
+   the loop's socket and no more. While a plugin runs, Conflict PluginRunning
+   (plugins::screenFree), after those two and before the mode and the player. */
 Result<void> startTimeshift();
 Result<void> stopTimeshift();
 
@@ -81,7 +82,9 @@ Result<void> stopTimeshift();
    loop would switch it on to record), Conflict RecordingRunning when that channel
    is already being recorded, the shift aside, since the loop would start nothing.
    Both are read before the command goes out and can be overtaken. Ok says the
-   command reached the loop and no more: watch list() for the row. */
+   command reached the loop and no more: watch list() for the row. Conflict
+   PluginRunning comes first, while a plugin runs, so that no caller is asked to
+   wake the box for a recording that would be refused after all. */
 Result<void> startInstant(bool wake);
 
 /* A directory a recording timer can be given to write into. */

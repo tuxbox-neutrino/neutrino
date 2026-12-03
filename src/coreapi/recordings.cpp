@@ -26,6 +26,7 @@
 #include "coreapi/base/errors.h"
 #include "coreapi/channels.h"
 #include "coreapi/library.h"
+#include "coreapi/plugins.h"
 #include "coreapi/recordings_internal.h"
 
 #include <neutrinoMessages.h>
@@ -165,6 +166,9 @@ Result<void> startTimeshift()
 	if (anyTimeshift(all))
 		return fail(Status::Conflict, ErrorCode::TimeshiftRunning,
 			    "the box is already keeping a shift");
+	Result<void> screen = plugins::screenFree();
+	if (!screen.ok())
+		return screen;
 
 	/* Refused where the loop would start nothing, rather than accepted and dropped
 	   there, or noted and started long after, once a player has ended. */
@@ -197,12 +201,18 @@ Result<void> stopTimeshift()
 	if (!anyTimeshift(all))
 		return fail(Status::NotFound, ErrorCode::NoTimeshift,
 			    "the box is keeping no shift");
+	Result<void> screen = plugins::screenFree();
+	if (!screen.ok())
+		return screen;
 
 	return postEvent(BoxEvent::StopTimeshift);
 }
 
 Result<void> startInstant(bool wake)
 {
+	Result<void> screen = plugins::screenFree();
+	if (!screen.ok())
+		return screen;
 	Result<void> allowed = channels::standbyAllows(wake);
 	if (!allowed.ok())
 		return allowed;

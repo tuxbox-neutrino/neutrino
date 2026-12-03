@@ -97,7 +97,10 @@ Result<Archive> make();
 
    The names are read from the archive's own headers, GNU long names and pax
    records included, and not from what a tar prints about them; where a header
-   carries two names, all of them have to pass. */
+   carries two names, all of them have to pass.
+
+   Conflict PluginRunning while a plugin runs, after the name, the file and its size
+   are checked and before anything is put back: the restart would come down on it. */
 Result<void> restore(const std::string &file);
 
 /* The restart after settings were put back, by this route or by restore.sh

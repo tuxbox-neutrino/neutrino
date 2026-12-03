@@ -753,3 +753,25 @@ TEST_CASE("the stop route answers 202 when it asked and 204 when there was nothi
 	REQUIRE(askStop("{\"stop\":true}").code == 400);
 	freePosted(sink);
 }
+
+TEST_CASE("a stop still reaches the loop while a plugin runs", "[playback][stop][routes]")
+{
+	// The player a plugin starts hands the stop on, so it is not refused.
+	Shelf shelf;
+	FakeChannelSource channels;
+	InstalledChannelSource in_channels(&channels);
+	channels.mode = NeutrinoModes::mode_tv;
+	FakeCommandSink sink;
+	InstalledSink in_sink(&sink);
+	FakePluginSource plugins;
+	plugins.running = true;
+	InstalledPluginSource installed_plugins(&plugins);
+	const std::string path = shelf.recording("Tatort", "Tatort");
+	{
+		PlayingNow p(path);
+		CHECK(askStop("").code == 202);
+		CHECK(sink.posted.size() == 1u);
+	}
+	for (size_t i = 0; i < sink.posted.size(); ++i)
+		delete[] (unsigned char *) sink.posted[i].second;
+}

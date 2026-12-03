@@ -2583,3 +2583,40 @@ TEST_CASE("the playing file is not looked at in a directory that did not answer"
 	p = archive::list("", 0, 10).value();
 	REQUIRE(p.items[0].playing);
 }
+
+TEST_CASE("playing a recording is refused while a plugin runs and goes through once it returns", "[archive][routes]")
+{
+	Archive a;
+	a.disk.recording("one", "One", "X", 1, 1790000000);
+	FakeChannelSource channels;
+	InstalledChannelSource in_channels(&channels);
+	channels.mode = NeutrinoModes::mode_tv;
+	FakeCommandSink sink;
+	InstalledSink in_sink(&sink);
+	FakePluginSource plugins;
+	plugins.running = true;
+	InstalledPluginSource installed_plugins(&plugins);
+	const std::string id = archive::list("", 0, 1).value().items[0].id;
+	const std::string play = "/api/v1/recordings/archive/" + id + "/play";
+
+	httpd::Response refused = httpd::dispatch(httpd::Post, play, "", "{}", "192.168.1.9", httpd::AuthLevel::Write);
+	CHECK(refused.code == 409);
+	CHECK(refused.body.find("/errors/plugin-running") != std::string::npos);
+	CHECK(ask(httpd::Post, "/api/v1/recordings/archive/0000000000000000/play", "").code == 404);
+
+	// With a file playing as well the plugin is what holds the box, and the caller is not
+	// asked to end the file.
+	archive::notePlaying(a.disk.base + "/one.ts");
+	httpd::Response busy = httpd::dispatch(httpd::Post, play, "", "{\"stop_playback\":false}", "192.168.1.9",
+	                                       httpd::AuthLevel::Write);
+	CHECK(busy.code == 409);
+	CHECK(busy.body.find("/errors/plugin-running") != std::string::npos);
+	archive::notePlaying(std::string());
+	CHECK(sink.posted.empty());
+
+	plugins.running = false;
+	CHECK(httpd::dispatch(httpd::Post, play, "", "{}", "192.168.1.9", httpd::AuthLevel::Write).code == 202);
+	CHECK(sink.posted.size() == 1u);
+	for (size_t i = 0; i < sink.posted.size(); ++i)
+		delete[] (unsigned char *) sink.posted[i].second;
+}

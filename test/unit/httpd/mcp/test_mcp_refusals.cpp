@@ -218,19 +218,33 @@ TEST_CASE("a refusal at call time comes with the same hint", "[mcp-refusals]")
 	REQUIRE(tools.hint("no_such_tool", coreapi::ErrorCode::BoxInStandby).empty());
 }
 
-TEST_CASE("a plugin on the screen sends a switching caller to the box", "[mcp-refusals]")
+const char kStillRunning[] =
+	"A plugin the box started is still running, and the box does not do this while it runs. If it is on the "
+	"screen, the user can close it at the box; list_plugins says when it has ended. Then ask again.";
+
+TEST_CASE("a plugin still running sends a switching caller to the box", "[mcp-refusals]")
 {
-	const std::string switching = "A plugin is on the box's screen, and the box switches neither channel nor mode "
-	                              "until it ends. Tell the user to close it at the box; list_plugins says when it "
-	                              "has. Then ask again.";
+	const std::string switching = "A plugin the box started is still running, and the box switches neither channel "
+	                              "nor mode until it ends. If it is on the screen, the user can close it at the box; "
+	                              "list_plugins says when it has ended. Then ask again.";
 	REQUIRE(mcp::boxTools().hint("switch_channel", coreapi::ErrorCode::PluginRunning) == switching);
 	REQUIRE(mcp::boxTools().hint("set_mode", coreapi::ErrorCode::PluginRunning) == switching);
 	REQUIRE(mcp::boxTools().hint("start_plugin", coreapi::ErrorCode::PluginRunning).find("the box starts no second one")
 	        != std::string::npos);
-	// Taking wake does not make a route one that switches.
+	// Taking wake makes a route neither one that switches nor one that starts a plugin.
 	const char *other = mcp::retryHint(coreapi::ErrorCode::PluginRunning, kRoutes[0]);
 	REQUIRE(other != NULL);
-	REQUIRE(std::string(other).find("the box starts no second one") != std::string::npos);
+	REQUIRE(std::string(other) == kStillRunning);
+}
+
+TEST_CASE("a plugin still running sends every other caller to the box too", "[mcp-refusals]")
+{
+	const char *tools[] = { "set_standby", "timeshift_start", "timeshift_stop", "play_recording" };
+	for (size_t i = 0; i < sizeof(tools) / sizeof(tools[0]); ++i)
+	{
+		INFO(tools[i]);
+		CHECK(mcp::boxTools().hint(tools[i], coreapi::ErrorCode::PluginRunning) == kStillRunning);
+	}
 }
 
 TEST_CASE("nothing playing tells a reading caller what it cannot do itself", "[mcp-refusals]")

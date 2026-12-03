@@ -25,6 +25,7 @@
 
 #include "coreapi/base/deps.h"
 #include "coreapi/base/eventbus.h"
+#include "coreapi/plugins.h"
 
 #include <OpenThreads/Mutex>
 #include <OpenThreads/ScopedLock>
@@ -46,6 +47,13 @@ Result<BoxInfo> info()
 
 Result<void> standby(bool on)
 {
+	// Only going to sleep: a timer may run a script while the box sleeps, and waking stays possible.
+	if (on)
+	{
+		Result<void> screen = plugins::screenFree();
+		if (!screen.ok())
+			return screen;
+	}
 	return postEvent(on ? BoxEvent::StandbyOn : BoxEvent::StandbyOff);
 }
 
@@ -57,11 +65,29 @@ void announceStandby(bool on)
 	EventBus::instance().publish(e);
 }
 
-Result<void> reboot() { return postEvent(BoxEvent::Reboot); }
+Result<void> reboot()
+{
+	Result<void> screen = plugins::screenFree();
+	if (!screen.ok())
+		return screen;
+	return postEvent(BoxEvent::Reboot);
+}
 
-Result<void> shutdown() { return postEvent(BoxEvent::Shutdown); }
+Result<void> shutdown()
+{
+	Result<void> screen = plugins::screenFree();
+	if (!screen.ok())
+		return screen;
+	return postEvent(BoxEvent::Shutdown);
+}
 
-Result<void> restart() { return postEvent(BoxEvent::Restart); }
+Result<void> restart()
+{
+	Result<void> screen = plugins::screenFree();
+	if (!screen.ok())
+		return screen;
+	return postEvent(BoxEvent::Restart);
+}
 
 Result<void> hdmiCec(bool view_on)
 {
