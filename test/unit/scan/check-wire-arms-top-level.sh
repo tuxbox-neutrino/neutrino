@@ -131,22 +131,22 @@ for triple in 'msg == NeutrinoMessages::EVT_RELOAD_PLUGINS|plugins_reload_pendin
 			bad=1
 			;;
 	esac
-	# And inside the loop before it lets luaclient scripts in: from UnBlock
-	# until Block a script runs on a thread of its own, so UnBlock comes after
-	# the request, as the last statement ahead of the wait for the next
-	# message, and nowhere before it.
+	# And inside the loop before it lets client scripts in, the Lua ones and
+	# then the Python ones: from UnBlock until Block a script runs on a thread
+	# of its own, so the two UnBlocks come after the request, as the last
+	# statements ahead of the wait for the next message, and nowhere before it.
 	case "$top" in
-		*"while(true){"*"if($pending){$pending=false;$action}"*"luaServer->UnBlock();#endif") ;;
+		*"while(true){"*"if($pending){$pending=false;$action}"*"luaServer->UnBlock();#endif#ifdefENABLE_PYTHONpyServer->UnBlock();#endif") ;;
 		*)
 			echo "check-wire-arms-top-level.sh: RealRun takes up $pending outside" >&2
-			echo "  its loop or after luaServer->UnBlock(), where a luaclient script" >&2
-			echo "  may run beside what was asked" >&2
+			echo "  its loop or after luaServer->UnBlock() and pyServer->UnBlock()," >&2
+			echo "  where a client script may run beside what was asked" >&2
 			bad=1
 			;;
 	esac
 	case "$top" in
 		*"UnBlock();"*"if($pending){"*)
-			echo "check-wire-arms-top-level.sh: RealRun lets luaclient scripts in" >&2
+			echo "check-wire-arms-top-level.sh: RealRun lets client scripts in" >&2
 			echo "  before it takes up $pending" >&2
 			bad=1
 			;;

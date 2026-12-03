@@ -20,8 +20,8 @@
 # opened meanwhile; before neutrino.conf is saved,
 # so that no save puts the values the box runs on over a file a reload was asked
 # to read; by the exit and the restart before their saves, as they never return
-# to an input; and at the top of the main loop, before luaclient scripts are
-# let in.
+# to an input; and at the top of the main loop, before Lua and Python client
+# scripts are let in.
 #
 # Checked as text: CNeutrinoApp is the application and stands in no LDADD,
 # and the inputs are screens.
@@ -160,17 +160,17 @@ case "$save" in
 	*) fail "saveSetup writes neutrino.conf without taking up what waits for the inputs first" ;;
 esac
 
-# At the top of the main loop, first thing, and before UnBlock lets luaclient
-# scripts in.
+# At the top of the main loop, first thing, and before the two UnBlocks let
+# Lua and Python client scripts in.
 top=`awk '
 	index($0, "void CNeutrinoApp::RealRun(") > 0 { inrun = 1 }
 	inrun && index($0, "g_RCInput->getMsg(&msg, &data, 100") > 0 { exit }
 	inrun { print }
 ' "$tmp/app" | tr -d '[:space:]'`
 case "$top" in
-	*"while(true){if(!CStringInputOpen::any())carryWaitingSettings();"*"luaServer->UnBlock();#endif") ;;
+	*"while(true){if(!CStringInputOpen::any())carryWaitingSettings();"*"luaServer->UnBlock();#endif#ifdefENABLE_PYTHONpyServer->UnBlock();#endif") ;;
 	*) fail "RealRun does not take up what waits for the inputs first in its loop, with" \
-		"  no input open, ahead of luaServer->UnBlock()" ;;
+		"  no input open, ahead of luaServer->UnBlock() and pyServer->UnBlock()" ;;
 esac
 
 # The two ways out that do not come back to the main loop: the exit once it is
