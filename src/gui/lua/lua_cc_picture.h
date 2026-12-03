@@ -30,7 +30,10 @@
 class CLuaCCPicture : public ScriptPicture
 {
 	public:
-		explicit CLuaCCPicture(const params_t &pars) : ScriptPicture(pars) {}
+		/* the window's handle, held in the registry while the picture lives:
+		   CLuaInstCCWindow::ParentHold() */
+		int parent_ref;
+		explicit CLuaCCPicture(const params_t &pars) : ScriptPicture(pars), parent_ref(LUA_NOREF) {}
 };
 
 class CLuaInstCCPicture

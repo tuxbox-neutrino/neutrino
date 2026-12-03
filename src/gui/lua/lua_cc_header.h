@@ -28,7 +28,10 @@
 class CLuaCCHeader : public ScriptHeader
 {
 	public:
-		explicit CLuaCCHeader(const params_t &pars) : ScriptHeader(pars) {}
+		/* the window's handle, held in the registry while the header lives:
+		   CLuaInstCCWindow::ParentHold() */
+		int parent_ref;
+		explicit CLuaCCHeader(const params_t &pars) : ScriptHeader(pars), parent_ref(LUA_NOREF) {}
 };
 
 class CLuaInstCCHeader
