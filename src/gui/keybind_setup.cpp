@@ -363,6 +363,14 @@ int CKeybindSetup::showKeySetup()
 }
 
 
+// Entry of key binding i: shows the name of the bound key and its button icon.
+CMenuForwarder *CKeybindSetup::keyForwarder(const int i, const neutrino_msg_t DirectKey)
+{
+	CMenuForwarder *mf = new CMenuForwarder(key_settings[i].keydescription, true, keychooser[i]->getKeyName(), keychooser[i], NULL, DirectKey);
+	keychooser[i]->setKeyItem(mf);
+	return mf;
+}
+
 void CKeybindSetup::showKeyBindSetup(CMenuWidget *bindSettings)
 {
 	int shortcut = 1;
@@ -410,7 +418,7 @@ void CKeybindSetup::showKeyBindSetup(CMenuWidget *bindSettings)
 	bindSettings->addItem(new CMenuSeparator(CMenuSeparator::LINE | CMenuSeparator::STRING, LOCALE_KEYBINDINGMENU_VIDEO));
 	for (int i = NKEY_NEXT43MODE; i <= NKEY_SWITCHFORMAT; i++)
 	{
-		mf = new CMenuForwarder(key_settings[i].keydescription, true, keychooser[i]->getKeyName(), keychooser[i]);
+		mf = keyForwarder(i);
 		mf->setHint("", key_settings[i].hint);
 		bindSettings->addItem(mf);
 	}
@@ -419,7 +427,7 @@ void CKeybindSetup::showKeyBindSetup(CMenuWidget *bindSettings)
 	bindSettings->addItem(new CMenuSeparator(CMenuSeparator::LINE | CMenuSeparator::STRING, LOCALE_KEYBINDINGMENU_NAVIGATION));
 	for (int i = NKEY_PAGE_UP; i <= NKEY_PAGE_DOWN; i++)
 	{
-		mf = new CMenuForwarder(key_settings[i].keydescription, true, keychooser[i]->getKeyName(), keychooser[i]);
+		mf = keyForwarder(i);
 		mf->setHint("", key_settings[i].hint);
 		bindSettings->addItem(mf);
 	}
@@ -430,7 +438,7 @@ void CKeybindSetup::showKeyBindSetup(CMenuWidget *bindSettings)
 	// volume
 	bindSettings->addItem(new CMenuSeparator(CMenuSeparator::LINE | CMenuSeparator::STRING, LOCALE_KEYBINDINGMENU_VOLUME));
 	for (int i = NKEY_VOLUME_UP; i <= NKEY_VOLUME_DOWN; i++)
-		bindSettings->addItem(new CMenuForwarder(key_settings[i].keydescription, true, keychooser[i]->getKeyName(), keychooser[i]));
+		bindSettings->addItem(keyForwarder(i));
 
 	// misc
 	bindSettings->addItem(new CMenuSeparator(CMenuSeparator::LINE | CMenuSeparator::STRING, LOCALE_KEYBINDINGMENU_MISC));
@@ -446,51 +454,51 @@ void CKeybindSetup::showKeyBindSetup(CMenuWidget *bindSettings)
 	bindSettings->addItem(new CMenuSeparator());
 
 	// favorites
-	mf = new CMenuForwarder(key_settings[NKEY_FAVORITES].keydescription, true, keychooser[NKEY_FAVORITES]->getKeyName(), keychooser[NKEY_FAVORITES]);
+	mf = keyForwarder(NKEY_FAVORITES);
 	mf->setHint("", key_settings[NKEY_FAVORITES].hint);
 	bindSettings->addItem(mf);
 	// timeshift
-	mf = new CMenuForwarder(key_settings[NKEY_TIMESHIFT].keydescription, true, keychooser[NKEY_TIMESHIFT]->getKeyName(), keychooser[NKEY_TIMESHIFT]);
+	mf = keyForwarder(NKEY_TIMESHIFT);
 	mf->setHint("", key_settings[NKEY_TIMESHIFT].hint);
 	bindSettings->addItem(mf);
 	// unlock
-	mf = new CMenuForwarder(key_settings[NKEY_UNLOCK].keydescription, true, keychooser[NKEY_UNLOCK]->getKeyName(), keychooser[NKEY_UNLOCK]);
+	mf = keyForwarder(NKEY_UNLOCK);
 	mf->setHint("", key_settings[NKEY_UNLOCK].hint);
 	bindSettings->addItem(mf);
 #ifdef SCREENSHOT
 	// screenshot
-	mf = new CMenuForwarder(key_settings[NKEY_SCREENSHOT].keydescription, true, keychooser[NKEY_SCREENSHOT]->getKeyName(), keychooser[NKEY_SCREENSHOT]);
+	mf = keyForwarder(NKEY_SCREENSHOT);
 	mf->setHint("", key_settings[NKEY_SCREENSHOT].hint);
 	bindSettings->addItem(mf);
 #endif
 	// sleeptimer
-	mf = new CMenuForwarder(key_settings[NKEY_SLEEP].keydescription, true, keychooser[NKEY_SLEEP]->getKeyName(), keychooser[NKEY_SLEEP]);
+	mf = keyForwarder(NKEY_SLEEP);
 	mf->setHint("", key_settings[NKEY_SLEEP].hint);
 	bindSettings->addItem(mf);
 #if ENABLE_PIP
 	// pip
-	mf = new CMenuForwarder(key_settings[NKEY_PIP_CLOSE].keydescription, true, keychooser[NKEY_PIP_CLOSE]->getKeyName(), keychooser[NKEY_PIP_CLOSE]);
+	mf = keyForwarder(NKEY_PIP_CLOSE);
 	mf->setHint("", key_settings[NKEY_PIP_CLOSE].hint);
 	bindSettings->addItem(mf);
-	mf = new CMenuForwarder(key_settings[NKEY_PIP_CLOSE_AVINPUT].keydescription, true, keychooser[NKEY_PIP_CLOSE_AVINPUT]->getKeyName(), keychooser[NKEY_PIP_CLOSE_AVINPUT]);
+	mf = keyForwarder(NKEY_PIP_CLOSE_AVINPUT);
 	//mf->setHint("", key_settings[NKEY_PIP_CLOSE_AVINPUT].hint);
 	bindSettings->addItem(mf);
-	mf = new CMenuForwarder(key_settings[NKEY_PIP_SETUP].keydescription, true, keychooser[NKEY_PIP_SETUP]->getKeyName(), keychooser[NKEY_PIP_SETUP]);
+	mf = keyForwarder(NKEY_PIP_SETUP);
 	mf->setHint("", key_settings[NKEY_PIP_SETUP].hint);
 	bindSettings->addItem(mf);
-	mf = new CMenuForwarder(key_settings[NKEY_PIP_SWAP].keydescription, true, keychooser[NKEY_PIP_SWAP]->getKeyName(), keychooser[NKEY_PIP_SWAP]);
+	mf = keyForwarder(NKEY_PIP_SWAP);
 	mf->setHint("", key_settings[NKEY_PIP_SWAP].hint);
 	bindSettings->addItem(mf);
-	mf = new CMenuForwarder(key_settings[NKEY_PIP_ROTATE_CW].keydescription, true, keychooser[NKEY_PIP_ROTATE_CW]->getKeyName(), keychooser[NKEY_PIP_ROTATE_CW]);
+	mf = keyForwarder(NKEY_PIP_ROTATE_CW);
 	mf->setHint("", key_settings[NKEY_PIP_ROTATE_CW].hint);
 	bindSettings->addItem(mf);
-	mf = new CMenuForwarder(key_settings[NKEY_PIP_ROTATE_CCW].keydescription, true, keychooser[NKEY_PIP_ROTATE_CCW]->getKeyName(), keychooser[NKEY_PIP_ROTATE_CCW]);
+	mf = keyForwarder(NKEY_PIP_ROTATE_CCW);
 	mf->setHint("", key_settings[NKEY_PIP_ROTATE_CCW].hint);
 	bindSettings->addItem(mf);
 #endif
 
-	bindSettings->addItem(new CMenuForwarder(key_settings[NKEY_HELP].keydescription, true, keychooser[NKEY_HELP]->getKeyName(), keychooser[NKEY_HELP]));
-	bindSettings->addItem(new CMenuForwarder(key_settings[NKEY_RECORD].keydescription, true, keychooser[NKEY_RECORD]->getKeyName(), keychooser[NKEY_RECORD]));
+	bindSettings->addItem(keyForwarder(NKEY_HELP));
+	bindSettings->addItem(keyForwarder(NKEY_RECORD));
 
 	bindSettings->addItem(new CMenuSeparator());
 
@@ -506,15 +514,15 @@ void CKeybindSetup::showKeyBindModeSetup(CMenuWidget *bindSettings_modes)
 	bindSettings_modes->addIntroItems(LOCALE_KEYBINDINGMENU_MODECHANGE);
 
 	// tv/radio
-	mf = new CMenuForwarder(key_settings[NKEY_TV_RADIO_MODE].keydescription, true, keychooser[NKEY_TV_RADIO_MODE]->getKeyName(), keychooser[NKEY_TV_RADIO_MODE], NULL, CRCInput::RC_red);
+	mf = keyForwarder(NKEY_TV_RADIO_MODE, CRCInput::RC_red);
 	mf->setHint("", key_settings[NKEY_TV_RADIO_MODE].hint);
 	bindSettings_modes->addItem(mf);
 
-	mf = new CMenuForwarder(key_settings[NKEY_POWER_OFF].keydescription, true, keychooser[NKEY_POWER_OFF]->getKeyName(), keychooser[NKEY_POWER_OFF], NULL, CRCInput::RC_green);
+	mf = keyForwarder(NKEY_POWER_OFF, CRCInput::RC_green);
 	mf->setHint("", key_settings[NKEY_POWER_OFF].hint);
 	bindSettings_modes->addItem(mf);
 
-	mf = new CMenuForwarder(key_settings[NKEY_STANDBY_OFF_ADD].keydescription, true, keychooser[NKEY_STANDBY_OFF_ADD]->getKeyName(), keychooser[NKEY_STANDBY_OFF_ADD], NULL, CRCInput::RC_yellow);
+	mf = keyForwarder(NKEY_STANDBY_OFF_ADD, CRCInput::RC_yellow);
 	mf->setHint("", key_settings[NKEY_STANDBY_OFF_ADD].hint);
 	bindSettings_modes->addItem(mf);
 }
@@ -528,7 +536,7 @@ void CKeybindSetup::showKeyBindChannellistSetup(CMenuWidget *bindSettings_chlist
 
 	for (int i = NKEY_LIST_START; i <= NKEY_CURRENT_TRANSPONDER; i++)
 	{
-		CMenuForwarder *mf = new CMenuForwarder(key_settings[i].keydescription, true, keychooser[i]->getKeyName(), keychooser[i]);
+		CMenuForwarder *mf = keyForwarder(i);
 		mf->setHint("", key_settings[i].hint);
 		bindSettings_chlist->addItem(mf);
 	}
@@ -544,7 +552,7 @@ void CKeybindSetup::showKeyBindQuickzapSetup(CMenuWidget *bindSettings_qzap)
 
 	for (int i = NKEY_CHANNEL_UP; i <= NKEY_LASTCHANNEL; i++)
 	{
-		CMenuForwarder *mf = new CMenuForwarder(key_settings[i].keydescription, true, keychooser[i]->getKeyName(), keychooser[i]);
+		CMenuForwarder *mf = keyForwarder(i);
 		mf->setHint("", key_settings[i].hint);
 		bindSettings_qzap->addItem(mf);
 	}
@@ -556,7 +564,7 @@ void CKeybindSetup::showKeyBindMovieplayerSetup(CMenuWidget *bindSettings_mplaye
 
 	for (int i = MPKEY_PLAY; i <= MPKEY_PLUGIN; i++)
 	{
-		CMenuForwarder *mf = new CMenuForwarder(key_settings[i].keydescription, true, keychooser[i]->getKeyName(), keychooser[i]);
+		CMenuForwarder *mf = keyForwarder(i);
 		mf->setHint("", key_settings[i].hint);
 		bindSettings_mplayer->addItem(mf);
 	}
@@ -577,7 +585,7 @@ void CKeybindSetup::showKeyBindMoviebrowserSetup(CMenuWidget *bindSettings_mbrow
 
 	for (int i = MBKEY_COPY_ONEFILE; i <= MBKEY_COVER; i++)
 	{
-		CMenuForwarder *mf = new CMenuForwarder(key_settings[i].keydescription, true, keychooser[i]->getKeyName(), keychooser[i]);
+		CMenuForwarder *mf = keyForwarder(i);
 		mf->setHint("", key_settings[i].hint);
 		bindSettings_mbrowser->addItem(mf);
 	}

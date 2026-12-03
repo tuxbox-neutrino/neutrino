@@ -226,6 +226,7 @@ int CUserMenuSetup::showSetup()
 	{
 		CKeyChooser *kc = new CKeyChooser(&g_settings.usermenu[button]->key, LOCALE_USERMENU_KEY_SELECT, NEUTRINO_ICON_SETTINGS);
 		CMenuDForwarder *kf = new CMenuDForwarder(LOCALE_USERMENU_KEY, true, kc->getKeyName(), kc);
+		kc->setKeyItem(kf);
 		ums->addItem(kf);
 	}
 

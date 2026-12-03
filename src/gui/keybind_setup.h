@@ -114,6 +114,7 @@ class CKeybindSetup : public CMenuTarget, public CChangeObserver
 		int width;
 
 		int showKeySetup();
+		CMenuForwarder *keyForwarder(const int i, const neutrino_msg_t DirectKey = RC_NOKEY);
 		void showKeyBindSetup(CMenuWidget *bindSettings);
 		void showKeyBindModeSetup(CMenuWidget *bindSettings_modes);
 		void showKeyBindChannellistSetup(CMenuWidget *bindSettings_chlist);

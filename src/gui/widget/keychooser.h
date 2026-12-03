@@ -35,6 +35,9 @@ class CKeyChooser : public CMenuWidget
 	private:
 		unsigned int *		key;
 		std::string		keyName;
+		CMenuItem *		currentKeyItem;
+		CMenuItem *		keyItem;
+		void updateKey();
 
 	public:
 		CKeyChooser(unsigned int * const Key, const neutrino_locale_t title, const std::string & Icon = "");
@@ -42,6 +45,12 @@ class CKeyChooser : public CMenuWidget
 		void reinitName();
 		void paint();
 		const std::string & getKeyName(){return keyName;};
+		/* The item, mostly in the parent menu, that shows the key's name:
+		   it gets the key's button icon at its right edge as well. */
+		void setKeyItem(CMenuItem * const Item);
+		/* Button icon of a remote control key, NULL if there is none.
+		   A long press shows the icon of the key itself. */
+		static const char * getKeyIcon(const unsigned int Key);
 };
 
 class CKeyChooserItem : public CMenuTarget
