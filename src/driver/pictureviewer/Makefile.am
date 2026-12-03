@@ -10,6 +10,7 @@ AM_CPPFLAGS = \
 	-I$(top_srcdir)/src/include \
 	@HWLIB_CFLAGS@ \
 	@LUA_CFLAGS@ \
+	@PNG_CFLAGS@ \
 	@SIGC_CFLAGS@ \
 	@WEBP_CFLAGS@
 
