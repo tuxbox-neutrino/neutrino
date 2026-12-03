@@ -1835,7 +1835,7 @@ body ul.webui-side-list > li {
 	border-radius: 4px;
 	background: #1e242e;
 	overflow: hidden;
-	font-size: 0.65rem;
+	font-size: 0.7rem;
 	font-weight: 600;
 	line-height: 1.1;
 	text-align: center;
@@ -3132,7 +3132,7 @@ details summary:focus-visible:not([role]) {
 
 .webui-btn.sm {
 	padding: 0.2rem 0.4rem;
-	font-size: calc(var(--webui-font-xs) * 0.9);
+	font-size: 0.7rem;
 }
 
 .webui-btn.sm svg {
@@ -4048,7 +4048,7 @@ html:not([data-theme="dark"]) .webui-remote .webui-rc-power {
 }
 
 .webui-remote .webui-rc-rocker-label {
-	font-size: 0.6rem;
+	font-size: 0.7rem;
 	font-weight: 700;
 	text-transform: uppercase;
 	letter-spacing: 0.1em;
@@ -4383,7 +4383,7 @@ html:not([data-theme="dark"]) .webui-rc-sheet-handle { background-color: #aaa; }
 }
 
 .webui-remote .webui-rc-digit small {
-	font-size: 0.62rem;
+	font-size: 0.7rem;
 	font-weight: 500;
 	letter-spacing: 0.06em;
 	opacity: 0.75;
@@ -4917,7 +4917,7 @@ body.webui-remote-open {
 	border-radius: 999px;
 	background: var(--pico-muted-border-color);
 	color: var(--pico-muted-color);
-	font-size: 0.65rem;
+	font-size: 0.7rem;
 	font-weight: 600;
 	letter-spacing: 0;
 }
