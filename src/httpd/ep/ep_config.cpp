@@ -186,6 +186,7 @@ const Endpoint kConfigEndpoints[] = {
 	  "lists of HD, web TV or web radio channels has changed since it was last loaded; otherwise the "
 	  "running channel and bouquet lists are left as they are.\n"
 	  "\n"
+	  "**While a plugin runs:** the box may carry this out only once the plugin it started waits for a key or has ended.\n\n"
 	  "**Related:** `GET /api/v1/config/{document}`.",
 	  NULL, 0, NULL, &reloadSetup, false,
 	  Answers202, HTTPD_NO_REFUSALS },

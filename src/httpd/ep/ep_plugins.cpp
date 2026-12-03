@@ -343,6 +343,7 @@ const Endpoint kPluginEndpoints[] = {
 	  "request: the rebuild runs on the thread that draws the screens, so this "
 	  "server cannot say when it is done. Read `GET /api/v1/plugins` afterwards "
 	  "to see the new list.\n\n"
+	  "**While a plugin runs:** the box reads the list again only once the plugin it started has ended.\n\n"
 	  "**Related:** `GET /api/v1/plugins`.",
 	  NULL, 0, NULL, &reloadPlugins, false,
 	  Answers202, HTTPD_NO_REFUSALS },

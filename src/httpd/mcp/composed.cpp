@@ -1155,7 +1155,8 @@ const Endpoint kComposedEndpoints[] = {
 	  "records one programme by the id and start the guide gives it",
 	  "Records one programme, named by the id and start that whats_on or find_programme returned. "
 	  "A programme already running is recorded from now to its end. Asking again for the same "
-	  "programme records it once; already_scheduled says so. " HTTPD_TOOL_GUIDE_TEXTS,
+	  "programme records it once; already_scheduled says so. While a plugin the box started runs, the box may "
+	  "start recording one already running only once the plugin waits for a key or has ended. " HTTPD_TOOL_GUIDE_TEXTS,
 	  HTTPD_PARAMS(kRecordParams), &kRecordSchema, &recordProgramme, false,
 	  Answers200, HTTPD_REFUSALS(kRecordRefusals) },
 	{ Method::Put, "/mcp/tools/switch_channel", AuthLevel::Write,

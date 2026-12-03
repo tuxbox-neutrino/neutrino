@@ -296,6 +296,7 @@ const Endpoint kPlaybackEndpoints[] = {
 	  "**Refusals:**\n"
 	  "- `409 command-not-posted`: the box's loop did not take the request, its queue being full; try again.\n"
 	  "- `500 command-not-posted`: the box has no loop to take it.\n\n"
+	  "**While a plugin runs:** the box may end the file only once the plugin it started waits for a key or has ended; a player a plugin opened hands the stop on at once.\n\n"
 	  "**Related:** `GET /api/v1/playback`, `POST /api/v1/recordings/archive/{id}/play`.",
 	  HTTPD_PARAMS(kStopParams), NULL, &stopPlayback, false,
 	  Answers202 | Answers204, HTTPD_REFUSALS_AND_BODY(kStopRefusals, "{\"id\":\"0123456789abcdef\"}") },

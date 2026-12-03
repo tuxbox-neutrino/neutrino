@@ -1577,6 +1577,8 @@ const Endpoint kSettingsEndpoints[] = {
 	  "- `500 channel-list-unavailable`: the id of a start channel was sent alone and the channel list "
 	  "could not be read to name it.\n"
 	  "\n"
+	  "**While a plugin runs:** the box takes the values over and saves them only once the plugin it started "
+	  "waits for a key or has ended.\n\n"
 	  "**Related:** `GET /api/v1/settings/schema`, `GET /api/v1/settings/{section}`, "
 	  "`POST /api/v1/settings/secret/clear`.",
 	  HTTPD_PARAMS(kWriteParams), &kValueListSchema, &settingsWrite, false,
@@ -1608,9 +1610,9 @@ const ToolFlag kSettingsTools[] = {
 		"names them. A section the owner has not opened is refused with settings-section-not-allowed; a setting no AI "
 		"client may change, also one the box would change along with those sent, refuses the whole call with "
 		"settings-section-denied, and nothing is written. Tell the user what will change before calling this. A "
-		"successful answer lists the section as it reads then and means the values were handed to the box, which saves "
-		"and applies them on its own loop afterwards: the answer cannot confirm that, and a failure to apply one shows "
-		"only in the box's log. A setting settings_schema marks as needing a restart takes effect only after the next "
+		"successful answer lists the section as it reads then; the box saves and applies the values on its own loop "
+		"afterwards, while a plugin it started runs only once that waits for a key or has ended, and a failure to "
+		"apply one shows only in its log. A setting settings_schema marks as needing a restart takes effect only after the next "
 		"restart. Where some values were taken and others refused, the call fails with setting-not-written naming "
 		"both; read_settings shows what the box holds."),
 };
