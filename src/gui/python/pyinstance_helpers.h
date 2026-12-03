@@ -105,6 +105,12 @@ class CComponentsForm;
  * its userdata. NULL where the object stands for none. */
 CComponentsForm *pyLookupParentForm(PyObject *kw, const char *what);
 
+/* The object kw names under what, as a new reference, for a widget that
+ * pyLookupParentForm() gave a form: the parent deletes the widgets in its
+ * form when it goes, so the widget holds the parent until it is deleted
+ * itself and drops the reference after that. */
+PyObject *pyHoldParent(PyObject *kw, const char *what);
+
 /* Where the running script stands, "file:line", as the Lua bindings name
  * it for a notice. Answers "" when there is nothing to name. */
 std::string pyScriptWhere(void);

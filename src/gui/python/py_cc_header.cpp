@@ -34,6 +34,7 @@ typedef struct
 {
 	PyObject_HEAD
 	CPyCCHeader *d;
+	PyObject *parent;	/* the window, held while this lives */
 } PyCCHeaderObject;
 
 static PyTypeObject *ccheader_type = NULL;
@@ -109,6 +110,7 @@ PyObject *CPythonInstCCHeader::CCHeaderNew(PyTypeObject *type, PyObject *args, P
 	}
 
 	self->d = new CPyCCHeader(pars);
+	self->parent = pw ? pyHoldParent(kwds, "parent") : NULL;
 	return (PyObject *)self;
 }
 
@@ -127,6 +129,7 @@ void CPythonInstCCHeader::CCHeaderDelete(PyObject *self)
 	PyCCHeaderObject *o = (PyCCHeaderObject *)self;
 	delete o->d;
 	o->d = NULL;
+	Py_CLEAR(o->parent);
 	Py_TYPE(self)->tp_free(self);
 }
 

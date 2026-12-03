@@ -36,6 +36,7 @@ typedef struct
 {
 	PyObject_HEAD
 	CPyCCSignalBox *d;
+	PyObject *parent;	/* the window, held while this lives */
 } PyCCSignalBoxObject;
 
 static PyTypeObject *ccsignalbox_type = NULL;
@@ -92,6 +93,7 @@ PyObject *CPythonInstCCSignalbox::CCSignalBoxNew(PyTypeObject *type, PyObject *a
 	}
 
 	self->d = new CPyCCSignalBox(pars);
+	self->parent = pw ? pyHoldParent(kwds, "parent") : NULL;
 	return (PyObject *)self;
 }
 
@@ -110,6 +112,7 @@ void CPythonInstCCSignalbox::CCSignalBoxDelete(PyObject *self)
 	PyCCSignalBoxObject *o = (PyCCSignalBoxObject *)self;
 	delete o->d;
 	o->d = NULL;
+	Py_CLEAR(o->parent);
 	Py_TYPE(self)->tp_free(self);
 }
 

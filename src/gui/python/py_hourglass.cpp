@@ -34,6 +34,7 @@ typedef struct
 {
 	PyObject_HEAD
 	CPyHourGlass *d;
+	PyObject *parent;	/* the window, held while this lives */
 } PyHourGlassObject;
 
 static PyTypeObject *hourglass_type = NULL;
@@ -107,6 +108,7 @@ PyObject *CPythonInstHourGlass::HourGlassNew(PyTypeObject *type, PyObject *args,
 	}
 
 	self->d = new CPyHourGlass(pars);
+	self->parent = parent_container ? pyHoldParent(kwds, "parent") : NULL;
 	return (PyObject *)self;
 }
 
@@ -127,6 +129,7 @@ void CPythonInstHourGlass::HourGlassDelete(PyObject *self)
 		o->d->h->kill();
 	delete o->d;
 	o->d = NULL;
+	Py_CLEAR(o->parent);
 	Py_TYPE(self)->tp_free(self);
 }
 

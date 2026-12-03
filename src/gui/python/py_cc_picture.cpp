@@ -34,6 +34,7 @@ typedef struct
 {
 	PyObject_HEAD
 	CPyCCPicture *d;
+	PyObject *parent;	/* the window, held while this lives */
 } PyCCPictureObject;
 
 static PyTypeObject *ccpicture_type = NULL;
@@ -119,6 +120,7 @@ PyObject *CPythonInstCCPicture::CCPictureNew(PyTypeObject *type, PyObject *args,
 	}
 
 	self->d = new CPyCCPicture(pars);
+	self->parent = pw ? pyHoldParent(kwds, "parent") : NULL;
 	return (PyObject *)self;
 }
 
@@ -137,6 +139,7 @@ void CPythonInstCCPicture::CCPictureDelete(PyObject *self)
 	PyCCPictureObject *o = (PyCCPictureObject *)self;
 	delete o->d;
 	o->d = NULL;
+	Py_CLEAR(o->parent);
 	Py_TYPE(self)->tp_free(self);
 }
 

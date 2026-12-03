@@ -38,6 +38,7 @@ typedef struct
 {
 	PyObject_HEAD
 	CPyCCText *d;
+	PyObject *parent;	/* the window, held while this lives */
 } PyCCTextObject;
 
 static PyTypeObject *cctext_type = NULL;
@@ -127,6 +128,7 @@ PyObject *CPythonInstCCText::CCTextNew(PyTypeObject *type, PyObject *args, PyObj
 	}
 
 	self->d = new CPyCCText(pars);
+	self->parent = pw ? pyHoldParent(kwds, "parent") : NULL;
 	return (PyObject *)self;
 }
 
@@ -145,6 +147,7 @@ void CPythonInstCCText::CCTextDelete(PyObject *self)
 	PyCCTextObject *o = (PyCCTextObject *)self;
 	delete o->d;
 	o->d = NULL;
+	Py_CLEAR(o->parent);
 	Py_TYPE(self)->tp_free(self);
 }
 

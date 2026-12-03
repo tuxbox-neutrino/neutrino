@@ -278,6 +278,15 @@ CComponentsForm *pyLookupParentForm(PyObject *kw, const char *what)
 	return form;
 }
 
+PyObject *pyHoldParent(PyObject *kw, const char *what)
+{
+	PyObject *item = NULL;
+	if (!pyLookupObject(kw, what, &item))
+		return NULL;
+	Py_INCREF(item);
+	return item;
+}
+
 
 
 /* The notices below say what the Lua bindings say, out of the same locale
