@@ -80,13 +80,18 @@ enum class Mode { Tv, Radio };
 
 // The channel is looked up before the message goes out, because a posted command
 // reports nothing back and a zap to an id nobody has would otherwise be
-// unobservable. NotFound then, and nothing is posted. Conflict while a recording
-// holds the tuner the channel needs, while the movie player plays a file unless
-// stop_playback is set, while the box starts, and in standby unless wake is set,
-// in that order.
+// unobservable. NotFound then, and nothing is posted. Conflict while a plugin the
+// box started has not returned, while a recording holds the tuner the channel
+// needs, while the movie player plays a file unless stop_playback is set, while
+// the box starts, and in standby unless wake is set, in that order.
+//
+// A plugin counts as started once the loop runs it, not when start is posted: a
+// zap sent right after a start can still pass and wait behind the plugin.
 Result<void> zap(ChannelId id, bool wake, bool stop_playback);
 
-// Conflict while the box starts, and in standby unless wake is set.
+// Conflict while a plugin the box started has not returned (as for zap), while
+// the movie player plays, while the box starts, and in standby unless wake is set,
+// in that order.
 Result<void> setMode(Mode m, bool wake);
 
 // The standby rule of the two above, for any other command the loop wakes the box for.

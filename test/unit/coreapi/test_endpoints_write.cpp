@@ -1680,6 +1680,26 @@ TEST_CASE("a zap or a mode change in standby is refused unless it may switch the
 	delete[] (unsigned char *) box.commands.posted[0].second;
 }
 
+TEST_CASE("a zap or a mode change while a plugin holds the screen is refused and posts nothing", "[write]")
+{
+	ShippedRoutes shipped;
+	BoxFixture box;
+	box.channels.mode = NeutrinoModes::mode_tv;
+	FakePluginSource plugins;
+	plugins.running = true;
+	InstalledPluginSource installed_plugins(&plugins);
+
+	const Reply zap = authedPost("/api/v1/zap", "{\"channel_id\":\"2b66\",\"wake\":true,\"stop_playback\":true}");
+	REQUIRE(zap.code == 409);
+	REQUIRE(zap.body.find("/errors/plugin-running") != std::string::npos);
+
+	const Reply mode = authedPost("/api/v1/mode", "{\"mode\":\"radio\",\"wake\":true}");
+	REQUIRE(mode.code == 409);
+	REQUIRE(mode.body.find("/errors/plugin-running") != std::string::npos);
+
+	REQUIRE(box.commands.posted.empty());
+}
+
 TEST_CASE("wake is read as a yes or a no", "[write]")
 {
 	ShippedRoutes shipped;

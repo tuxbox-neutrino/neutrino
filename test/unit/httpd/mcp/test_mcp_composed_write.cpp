@@ -321,6 +321,17 @@ TEST_CASE("switch_channel ends a file playing only when asked", "[mcp-composed-w
 	REQUIRE(takePayload(deps.commands.posted[0].second).channel_id == ERSTE);
 }
 
+TEST_CASE("switch_channel refuses while a plugin holds the screen", "[mcp-composed-write]")
+{
+	Box box(T0);
+	InstalledDependencies &deps = box.deps;
+	deps.channels.mode = NeutrinoModes::mode_tv;
+	deps.plugins.running = true;
+	REQUIRE(refused("switch_channel", "{\"channel\":\"das erste\",\"wake\":true}").code
+	        == coreapi::ErrorCode::PluginRunning);
+	REQUIRE(deps.commands.posted.empty());
+}
+
 TEST_CASE("set_timer makes a recording a zap and a reminder of the right kind", "[mcp-composed-write]")
 {
 	Box box(T0 - 3600);

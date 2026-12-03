@@ -204,6 +204,21 @@ TEST_CASE("a refusal at call time comes with the same hint", "[mcp-refusals]")
 	REQUIRE(tools.hint("no_such_tool", coreapi::ErrorCode::BoxInStandby).empty());
 }
 
+TEST_CASE("a plugin on the screen sends a switching caller to the box", "[mcp-refusals]")
+{
+	const std::string switching = "A plugin is on the box's screen, and the box switches neither channel nor mode "
+	                              "until it ends. Tell the user to close it at the box; list_plugins says when it "
+	                              "has. Then ask again.";
+	REQUIRE(mcp::boxTools().hint("switch_channel", coreapi::ErrorCode::PluginRunning) == switching);
+	REQUIRE(mcp::boxTools().hint("set_mode", coreapi::ErrorCode::PluginRunning) == switching);
+	REQUIRE(mcp::boxTools().hint("start_plugin", coreapi::ErrorCode::PluginRunning).find("the box starts no second one")
+	        != std::string::npos);
+	// Taking wake does not make a route one that switches.
+	const char *other = mcp::retryHint(coreapi::ErrorCode::PluginRunning, kRoutes[0]);
+	REQUIRE(other != NULL);
+	REQUIRE(std::string(other).find("the box starts no second one") != std::string::npos);
+}
+
 TEST_CASE("nothing playing tells a reading caller what it cannot do itself", "[mcp-refusals]")
 {
 	const char *hint = mcp::retryHint(coreapi::ErrorCode::NoRunningChannel, kRoutes[2]);
@@ -461,6 +476,18 @@ void tunerHeld(InstalledDependencies &d)
 	d.channels.zap_possible = false;
 }
 
+void pluginOnScreen(InstalledDependencies &d)
+{
+	base(d);
+	d.plugins.running = true;
+}
+
+void stillStarting(InstalledDependencies &d)
+{
+	base(d);
+	d.channels.mode_status = coreapi::Status::NotFound;
+}
+
 // Taken away again after every call below.
 void filePlaying(InstalledDependencies &d)
 {
@@ -616,6 +643,8 @@ const Case kCases[] = {
 	{ "switch_channel", "{\"channel\":\"das erste\"}", &standby },
 	{ "switch_channel", "{\"channel\":\"das erste\"}", &tunerHeld },
 	{ "switch_channel", "{\"channel\":\"das erste\"}", &filePlaying },
+	{ "switch_channel", "{\"channel\":\"das erste\"}", &pluginOnScreen },
+	{ "switch_channel", "{\"channel\":\"das erste\"}", &stillStarting },
 	{ "set_timer", "{\"kind\":\"record\",\"channel\":\"das erste\",\"start\":1790000000}", &base },
 	{ "set_timer", "{\"kind\":\"reminder\",\"channel\":\"das erste\",\"start\":1790000000}", &base },
 	{ "set_timer", "{\"kind\":\"zap\",\"channel\":\"das erste\",\"start\":1790000000,\"end\":1790003600}", &base },

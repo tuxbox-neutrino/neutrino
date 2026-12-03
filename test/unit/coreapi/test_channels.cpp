@@ -466,6 +466,114 @@ TEST_CASE("a zap to an id nobody has is not posted", "[channels]")
 	REQUIRE(sink.posted.empty());
 }
 
+TEST_CASE("a plugin on the screen is said before every other conflict of a zap or a mode change", "[channels]")
+{
+	FakeChannelSource fake;
+	fake.channels.push_back(mk(ERSTE, ERSTE_NAME, ServiceKind::Tv));
+	fake.mode = NeutrinoModes::mode_standby;
+	fake.zap_possible = false;
+	InstalledChannelSource installed_source(&fake);
+
+	FakeCommandSink sink;
+	InstalledSink installed_sink(&sink);
+
+	FakePluginSource plugins;
+	plugins.running = true;
+	InstalledPluginSource installed_plugins(&plugins);
+
+	// A tuner held, a file playing and standby all at once: the plugin is what is said.
+	archive::notePlaying("/media/hdd/movie/one.ts");
+	Result<void> z = channels::zap(ERSTE, false, false);
+	Result<void> m = channels::setMode(channels::Mode::Radio, false);
+	fake.mode_status = Status::NotFound;
+	Result<void> starting = channels::setMode(channels::Mode::Radio, false);
+	archive::notePlaying(std::string());
+
+	REQUIRE_FALSE(z.ok());
+	REQUIRE(z.error().code == ErrorCode::PluginRunning);
+	REQUIRE_FALSE(m.ok());
+	REQUIRE(m.error().code == ErrorCode::PluginRunning);
+	REQUIRE_FALSE(starting.ok());
+	REQUIRE(starting.error().code == ErrorCode::PluginRunning);
+	REQUIRE(sink.posted.empty());
+}
+
+TEST_CASE("a zap while a plugin holds the screen is refused and not posted", "[channels]")
+{
+	FakeChannelSource fake;
+	fake.channels.push_back(mk(ERSTE, ERSTE_NAME, ServiceKind::Tv));
+	fake.mode = NeutrinoModes::mode_tv;
+	InstalledChannelSource installed_source(&fake);
+
+	FakeCommandSink sink;
+	InstalledSink installed_sink(&sink);
+
+	FakePluginSource plugins;
+	plugins.running = true;
+	InstalledPluginSource installed_plugins(&plugins);
+
+	// Neither flag lets a zap past a plugin: the loop would take it only once the plugin ends.
+	Result<void> refused = channels::zap(ERSTE, true, true);
+	REQUIRE_FALSE(refused.ok());
+	REQUIRE(refused.error().status == Status::Conflict);
+	REQUIRE(refused.error().code == ErrorCode::PluginRunning);
+	REQUIRE(refused.error().message == std::string("a plugin the box started has not returned yet"));
+	REQUIRE(sink.posted.empty());
+
+	plugins.running = false;
+	REQUIRE(channels::zap(ERSTE, false, false).ok());
+	REQUIRE(sink.posted.size() == 1);
+	REQUIRE(sink.posted[0].first == NeutrinoMessages::ZAPTO);
+	REQUIRE(takePayload(sink.posted[0].second).channel_id == ERSTE);
+}
+
+TEST_CASE("a mode change while a plugin holds the screen is refused and not posted", "[channels]")
+{
+	FakeChannelSource fake;
+	fake.channels.push_back(mk(ERSTE, ERSTE_NAME, ServiceKind::Tv));
+	fake.mode = NeutrinoModes::mode_tv;
+	InstalledChannelSource installed_source(&fake);
+
+	FakeCommandSink sink;
+	InstalledSink installed_sink(&sink);
+
+	FakePluginSource plugins;
+	plugins.running = true;
+	InstalledPluginSource installed_plugins(&plugins);
+
+	Result<void> refused = channels::setMode(channels::Mode::Radio, true);
+	REQUIRE_FALSE(refused.ok());
+	REQUIRE(refused.error().status == Status::Conflict);
+	REQUIRE(refused.error().code == ErrorCode::PluginRunning);
+	REQUIRE(refused.error().message == std::string("a plugin the box started has not returned yet"));
+	REQUIRE(sink.posted.empty());
+
+	plugins.running = false;
+	REQUIRE(channels::setMode(channels::Mode::Radio, false).ok());
+	REQUIRE(sink.posted.size() == 1);
+	REQUIRE(sink.posted[0].first == NeutrinoMessages::CHANGEMODE);
+}
+
+TEST_CASE("a zap to an id nobody has says so while a plugin holds the screen", "[channels]")
+{
+	FakeChannelSource fake;
+	fake.channels.push_back(mk(ERSTE, ERSTE_NAME, ServiceKind::Tv));
+	fake.mode = NeutrinoModes::mode_tv;
+	InstalledChannelSource installed_source(&fake);
+
+	FakeCommandSink sink;
+	InstalledSink installed_sink(&sink);
+
+	FakePluginSource plugins;
+	plugins.running = true;
+	InstalledPluginSource installed_plugins(&plugins);
+
+	Result<void> refused = channels::zap(ABSENT, false, false);
+	REQUIRE_FALSE(refused.ok());
+	REQUIRE(refused.error().code == ErrorCode::NoSuchChannel);
+	REQUIRE(sink.posted.empty());
+}
+
 TEST_CASE("an unreadable channel list stops a zap before it is posted", "[channels]")
 {
 	FakeChannelSource fake;

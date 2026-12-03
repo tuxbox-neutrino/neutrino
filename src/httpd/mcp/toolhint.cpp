@@ -152,6 +152,16 @@ bool isChannelListRoute(const Endpoint &ep)
 	return ep.method == Get && ep.path != NULL && std::strcmp(ep.path, "/api/v1/channels") == 0;
 }
 
+// The routes that switch the box to a channel or a mode, which a plugin on the screen holds up.
+bool isSwitchingRoute(const Endpoint &ep)
+{
+	if (ep.path == NULL)
+		return false;
+	if (ep.method == Put)
+		return std::strcmp(ep.path, "/mcp/tools/switch_channel") == 0;
+	return ep.method == Post && (std::strcmp(ep.path, "/api/v1/zap") == 0 || std::strcmp(ep.path, "/api/v1/mode") == 0);
+}
+
 } // namespace
 
 const char *retryHint(coreapi::ErrorCode code, const Endpoint &ep)
@@ -168,6 +178,11 @@ const char *retryHint(coreapi::ErrorCode code, const Endpoint &ep)
 			  "request already says so."
 			: "If the user wants the playback ended, switch_channel with stop_playback true ends it and tunes "
 			  "the channel it names; ask first unless the request already says so.";
+	/* A switch of channel or mode waits for the plugin; starting a plugin keeps the words for
+	   a second start from the table above. */
+	if (code == coreapi::ErrorCode::PluginRunning && isSwitchingRoute(ep))
+		return "A plugin is on the box's screen, and the box switches neither channel nor mode until it ends. "
+		       "Tell the user to close it at the box; list_plugins says when it has. Then ask again.";
 	/* The channel list refuses no-such-channel only for its cursor: the list no longer holds
 	   the channel it names, or its page came with other filters. A walk starts over then. */
 	if (code == coreapi::ErrorCode::NoSuchChannel && isChannelListRoute(ep))
