@@ -91,10 +91,19 @@ int main(int argc, char **argv)
 		fun = "Recv (1) failed";
 		goto fail;
 	}
-	if (size)
-		result = (char *) malloc(size);
+	if (size == 0)
+	{
+		fun = "empty result";
+		goto fail;
+	}
+	result = (char *) malloc(size);
+	if (result == NULL)
+	{
+		fun = "out of memory";
+		goto fail;
+	}
 
-	if (result && !client.Recv(result, size))
+	if (!client.Recv(result, size))
 	{
 		fun = "Recv (2) failed";
 		goto fail;

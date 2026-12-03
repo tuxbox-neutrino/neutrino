@@ -222,6 +222,10 @@ bool CPythonServer::pyserver_parse_command(CBasicMessage::Header &rmsg __attribu
 		fprintf(stderr, "%s %s %d: receive_data failed\n", __file__, __func__, __LINE__);
 		return true;
 	}
+	if (size == 0) {
+		fprintf(stderr, "%s %s %d: empty request\n", __file__, __func__, __LINE__);
+		return true;
+	}
 	char data[size];
 	if (!CBasicServer::receive_data(connfd, data, size)) {
 		fprintf(stderr, "%s %s %d: receive_data failed\n", __file__, __func__, __LINE__);
