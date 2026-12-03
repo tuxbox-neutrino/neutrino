@@ -311,7 +311,6 @@ int CScanTs::exec(CMenuTarget* /*parent*/, const std::string & actionKey)
 	if(!satList.empty())
 		g_Zapit->setScanSatelliteList( satList);
 
-	tuned = -1;
 	paint(test);
 
 	/* go */
@@ -540,18 +539,11 @@ neutrino_msg_t CScanTs::handleMsg(neutrino_msg_t msg, neutrino_msg_data_t data)
 
 void CScanTs::paintRadar(void)
 {
-	char filename[30];
-
 	CFrontend * frontend = CServiceScan::getInstance()->GetFrontend();
-	bool status = frontend->getStatus();
-	if(tuned != status) {
-		tuned = status;
-		frameBuffer->loadPal(tuned ? "radar.pal" : "radar_red.pal", 18, 38);
-	}
-
-	snprintf(filename,sizeof(filename), "radar%d.raw", radar);
+	std::string frame = (frontend->getStatus() ? NEUTRINO_ICON_RADAR : NEUTRINO_ICON_RADAR_RED) + to_string(radar);
 	radar = (radar + 1) % 10;
-	frameBuffer->paintIcon8(filename, xpos_radar, ypos_radar, 18);
+	/* the frames are partly transparent: clear the previous one */
+	frameBuffer->paintIcon(frame, xpos_radar, ypos_radar, 0, 1, true, true, COL_MENUCONTENT_PLUS_0);
 }
 
 void CScanTs::hide()
@@ -582,8 +574,6 @@ void CScanTs::paint(bool fortest)
 	header.paint(CC_SAVE_SCREEN_NO);
 
 	frameBuffer->paintBoxRel(x, y + hheight, width, height - hheight, COL_MENUCONTENT_PLUS_0, RADIUS_LARGE, CORNER_BOTTOM);
-
-	frameBuffer->loadPal(tuned ? "radar.pal" : "radar_red.pal", 18, 38);
 
 	int ypos = y + hheight + (mheight >> 1);
 

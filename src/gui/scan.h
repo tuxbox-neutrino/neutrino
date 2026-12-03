@@ -64,7 +64,6 @@ class CScanTs : public CMenuTarget
 		bool istheend;
 		uint32_t total;
 		uint32_t done;
-		int tuned;
 		CSignalBox *signalbox;
 		bool canceled;
 

@@ -318,5 +318,8 @@
 
 /* activity */
 #define NEUTRINO_ICON_LOADER		"hourglass"
+/* frames 0..9 of the scan radar, with and without signal lock */
+#define NEUTRINO_ICON_RADAR		"radar"
+#define NEUTRINO_ICON_RADAR_RED		"radar_red"
 
 #endif /* __gui_widget_icons_h__ */
