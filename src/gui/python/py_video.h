@@ -50,6 +50,14 @@ class CPythonInstVideo
 		/* Called by the movie player while a script's play runs, with the
 		 * picture it is showing. */
 		static bool execPythonInfoFunc(PyObject *video, int xres, int yres, int aspectRatio, int framerate);
+		/* Whether a play of a script runs; asked with the interpreter
+		 * held. */
+		static bool playerInUse(void);
+		/* Called by runScript with the interpreter held as a script
+		 * begins and as it ends; the end restores the box that a play of
+		 * the script left blocked, unless a play still runs. */
+		static void scriptBegins(void);
+		static void scriptEnds(void);
 
 	private:
 		static PyObject *VideoNew(PyTypeObject *type, PyObject *args, PyObject *kwds);

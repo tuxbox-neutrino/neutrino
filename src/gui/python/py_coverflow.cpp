@@ -203,9 +203,14 @@ PyObject *CPythonInstCoverFlow::CoverFlowExec(PyObject *self, PyObject *args, Py
 	if (!PyArg_ParseTupleAndKeywords(args, kwds, "|i", (char **)kwlist, &timeout))
 		return NULL;
 
-	ScriptUi::open();
-	int selected = D->exec(timeout);
-	ScriptUi::close();
+	int selected = 0;
+	{
+		/* the coverflow reads the keys and keeps the interpreter */
+		CPyRemote remote;
+		ScriptUi::open();
+		selected = D->exec(timeout);
+		ScriptUi::close();
+	}
 	return PyLong_FromLong(selected);
 }
 

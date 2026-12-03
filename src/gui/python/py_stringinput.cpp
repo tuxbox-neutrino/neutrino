@@ -80,7 +80,12 @@ PyObject *CPythonInstStringInput::StringInputExec(PyObject * /*self*/, PyObject 
 	pars.sms = sms;
 	pars.pin = pin;
 
-	std::string value = ScriptStringinput::exec(pars);
+	std::string value;
+	{
+		/* the input reads the keys and keeps the interpreter */
+		CPyRemote remote;
+		value = ScriptStringinput::exec(pars);
+	}
 
 	return PyUnicode_FromStringAndSize(value.c_str(), (Py_ssize_t)value.length());
 }

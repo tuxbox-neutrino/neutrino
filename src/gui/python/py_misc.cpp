@@ -334,7 +334,7 @@ PyObject *CPythonInstMisc::checkVersion(PyObject * /*self*/, PyObject *args, PyO
 	std::string msg;
 	if (!ScriptMisc::versionOk(major, minor, PYTHON_API_VERSION_MAJOR, PYTHON_API_VERSION_MINOR, msg))
 	{
-		DisplayErrorMessage(msg.c_str(), "Python Script Error:");
+		pyShowError(msg.c_str(), "Python Script Error:");
 		/* the script is no longer stopped here, so tell it */
 		return PyLong_FromLong(0);
 	}
@@ -366,7 +366,11 @@ PyObject *CPythonInstMisc::FlashUpdate(PyObject * /*self*/, PyObject *args, PyOb
 	if (!PyArg_ParseTupleAndKeywords(args, kwds, "s", (char **)kwlist, &mode))
 		return NULL;
 
-	ScriptMisc::flashUpdate(mode);
+	{
+		/* the update reads the keys and keeps the interpreter */
+		CPyRemote remote;
+		ScriptMisc::flashUpdate(mode);
+	}
 	Py_RETURN_NONE;
 }
 

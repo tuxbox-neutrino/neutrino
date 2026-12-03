@@ -59,17 +59,27 @@ int ScriptNeutrino::RenderString(CFBWindow *fbwin, Font *font, const std::string
 	return rwidth;
 }
 
-/* One message out of the window's input. The hand-off below is the TODO both
- * bindings carried beside it, word for word: a message bigger than a key is
- * given to the box, and neither side was sure that it belongs here. It is
- * carried over as it stood. */
+/* One message out of the window's input, handed on to the box where it is
+ * bigger than a key. */
 void ScriptNeutrino::GetInput(CRCInput *rcinput, int timeout, neutrino_msg_t &msg, neutrino_msg_data_t &data)
 {
 	if (!rcinput)
 		return;
 
-	rcinput->getMsg_ms(&msg, &data, timeout);
+	WaitInput(rcinput, timeout, msg, data);
+	PassInput(msg, data);
+}
 
+void ScriptNeutrino::WaitInput(CRCInput *rcinput, int timeout, neutrino_msg_t &msg, neutrino_msg_data_t &data)
+{
+	if (rcinput)
+		rcinput->getMsg_ms(&msg, &data, timeout);
+}
+
+/* A message other than a key, such as an event of the box, goes to
+ * Neutrino's own handler, which may draw; a wait that ran out does not. */
+void ScriptNeutrino::PassInput(neutrino_msg_t msg, neutrino_msg_data_t data)
+{
 	if (msg != CRCInput::RC_timeout && msg > CRCInput::RC_MaxRC)
 		CNeutrinoApp::getInstance()->handleMsg(msg, data);
 }

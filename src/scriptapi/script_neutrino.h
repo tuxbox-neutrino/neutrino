@@ -85,7 +85,8 @@ class ScriptNeutrino
 		 * A template for the same reason the others are: the two maps belong to
 		 * the binding and keep their keys under types of its own. */
 		template <typename ScreenMapT, typename FontMapT>
-		static bool WindowDrop(CFBWindow *&fbwin, CRCInput *&rcinput, ScreenMapT &screenmap, FontMapT &fontmap)
+		static bool WindowDrop(CFBWindow *&fbwin, CRCInput *&rcinput, ScreenMapT &screenmap, FontMapT &fontmap,
+				bool mayRestore = true)
 		{
 			for (typename ScreenMapT::iterator it = screenmap.begin(); it != screenmap.end(); ++it)
 				if (it->second != NULL)
@@ -95,9 +96,11 @@ class ScriptNeutrino
 
 			CNeutrinoFonts::getInstance()->deleteDynFontExtAll();
 
-			/* restoreNeutrino at plugin closing, when blocked from plugin */
+			/* restoreNeutrino at plugin closing, when blocked from plugin,
+			 * unless the caller knows of a play that still runs */
 			bool restored = false;
-			if (CMoviePlayerGui::getInstance().getBlockedFromPlugin() &&
+			if (mayRestore &&
+			    CMoviePlayerGui::getInstance().getBlockedFromPlugin() &&
 			    CMoviePlayerGui::getInstance().Playing())
 			{
 				CMoviePlayerGui::getInstance().setBlockedFromPlugin(false);
@@ -118,6 +121,13 @@ class ScriptNeutrino
 		 * the message and the data that came with it. */
 		static void GetInput(CRCInput *rcinput, int timeout,
 				neutrino_msg_t &msg, neutrino_msg_data_t &data);
+
+		/* The two halves of GetInput, for a binding that waits without its
+		 * interpreter: WaitInput only waits for the message, and PassInput
+		 * hands a bigger one on to the box, which may draw. */
+		static void WaitInput(CRCInput *rcinput, int timeout,
+				neutrino_msg_t &msg, neutrino_msg_data_t &data);
+		static void PassInput(neutrino_msg_t msg, neutrino_msg_data_t data);
 
 		/* The map of screens a window has saved, walked the same way in both
 		 * bindings: a screen is saved under the next number, looked up by the

@@ -245,7 +245,9 @@ void CPythonInstThreads::ThreadDelete(PyObject *self)
 		if (T->started && !T->detached && !own)
 		{
 			Py_BEGIN_ALLOW_THREADS
+			int remote = CPyRemote::suspend();
 			T->waitEnded(-1);
+			CPyRemote::resume(remote);
 			Py_END_ALLOW_THREADS
 		}
 		/* a thread whose code still runs reads its arguments and writes its
@@ -469,9 +471,18 @@ PyObject *CPythonInstThreads::ThreadJoin(PyObject *self, PyObject *args, PyObjec
 	/* The thread runs Python and needs the interpreter to do it, so the
 	 * wait lets the interpreter go. It waits for the end that the thread
 	 * marks once it is done with the interpreter, also where the thread has
-	 * not begun to run yet, and any number of threads can wait at once. */
+	 * not begun to run yet, and any number of threads can wait at once.
+	 * Without a limit it lets go of the remote as well, since the thread
+	 * may wait for a key; a bounded wait ends in any case. */
 	Py_BEGIN_ALLOW_THREADS
-	T->waitEnded(timeout);
+	if (timeout < 0)
+	{
+		int remote = CPyRemote::suspend();
+		T->waitEnded(-1);
+		CPyRemote::resume(remote);
+	}
+	else
+		T->waitEnded(timeout);
 	Py_END_ALLOW_THREADS
 	Py_RETURN_NONE;
 }

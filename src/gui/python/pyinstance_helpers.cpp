@@ -16,15 +16,19 @@
  */
 
 #include "pyinstance_helpers.h"
+#include "pyinstance.h"
 
 #include <config.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
+#include <pthread.h>
+
 #include <global.h>
 #include <system/debug.h>
 #include <gui/components/cc.h>
+#include <gui/widget/msgbox.h>
 #include <neutrino.h>
 #include <scriptapi/script_color.h>
 #include <scriptapi/script_deprecated.h>
@@ -317,4 +321,154 @@ void pyFunctionDeprecated(const char *oldFunc, const char *newFunc)
 void pyObsoleteHideParameter(void)
 {
 	ScriptDeprecated::hideParameter("Python", pyScriptWhere());
+}
+
+/* The remote. A thread asks for it with a ticket and gets it when its
+ * ticket is served, so it is handed on in the order it was asked for. Only
+ * the thread that holds it can take it again, and only that one lets go of
+ * it. */
+static pthread_mutex_t remote_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t remote_cond = PTHREAD_COND_INITIALIZER;
+static unsigned long remote_next = 0;		/* the next ticket handed out */
+static unsigned long remote_serving = 0;	/* the ticket whose turn it is */
+static bool remote_held = false;
+static pthread_t remote_owner;
+static int remote_depth = 0;
+
+/* Takes the remote without waiting: where this thread holds it already, or
+ * where nobody holds it and nobody waits for it. */
+static bool remoteTryLock(void)
+{
+	bool got = false;
+	pthread_mutex_lock(&remote_mutex);
+	if (remote_held && pthread_equal(remote_owner, pthread_self()))
+	{
+		remote_depth++;
+		got = true;
+	}
+	else if (!remote_held && remote_next == remote_serving)
+	{
+		remote_next++;
+		remote_held = true;
+		remote_owner = pthread_self();
+		remote_depth = 1;
+		got = true;
+	}
+	pthread_mutex_unlock(&remote_mutex);
+	return got;
+}
+
+/* Waits for the remote and takes it depth times. */
+static void remoteLock(int depth)
+{
+	pthread_mutex_lock(&remote_mutex);
+	if (remote_held && pthread_equal(remote_owner, pthread_self()))
+	{
+		remote_depth += depth;
+		pthread_mutex_unlock(&remote_mutex);
+		return;
+	}
+	unsigned long ticket = remote_next++;
+	while (remote_held || ticket != remote_serving)
+		pthread_cond_wait(&remote_cond, &remote_mutex);
+	remote_held = true;
+	remote_owner = pthread_self();
+	remote_depth = depth;
+	pthread_mutex_unlock(&remote_mutex);
+}
+
+/* Lets go of the remote once, or altogether, and answers how often it was
+ * let go of: 0 where this thread does not hold it. */
+static int remoteUnlock(bool altogether)
+{
+	int depth = 0;
+	pthread_mutex_lock(&remote_mutex);
+	if (remote_held && pthread_equal(remote_owner, pthread_self()))
+	{
+		depth = altogether ? remote_depth : 1;
+		remote_depth -= depth;
+		if (remote_depth == 0)
+		{
+			remote_held = false;
+			remote_serving++;
+			pthread_cond_broadcast(&remote_cond);
+		}
+	}
+	pthread_mutex_unlock(&remote_mutex);
+	return depth;
+}
+
+/* Waits for the remote; where the thread holds the interpreter, it lets the
+ * interpreter go meanwhile, since the thread that holds the remote may need
+ * the interpreter before it can let go of the remote. */
+static void remoteLockLettingGo(int depth)
+{
+	if (PyGILState_Check())
+	{
+		Py_BEGIN_ALLOW_THREADS
+		remoteLock(depth);
+		Py_END_ALLOW_THREADS
+	}
+	else
+		remoteLock(depth);
+}
+
+CPyRemote::CPyRemote(bool wait) : is_held(false)
+{
+	if (remoteTryLock())
+		is_held = true;
+	else if (wait)
+	{
+		remoteLockLettingGo(1);
+		is_held = true;
+	}
+}
+
+CPyRemote::~CPyRemote()
+{
+	if (is_held)
+		remoteUnlock(false);
+}
+
+int CPyRemote::suspend(void)
+{
+	return remoteUnlock(true);
+}
+
+void CPyRemote::resume(int depth)
+{
+	if (depth > 0)
+		remoteLock(depth);
+}
+
+CPyRemoteLetGo::CPyRemoteLetGo() : depth(remoteUnlock(true))
+{
+}
+
+CPyRemoteLetGo::~CPyRemoteLetGo()
+{
+	if (depth > 0)
+		remoteLockLettingGo(depth);
+}
+
+void pyShowError(const char *msg, const char *title)
+{
+	/* the remote first, then the interpreter, as for every dialog of a
+	   script: a caller without the interpreter, such as a script whose file
+	   cannot be read, takes it here, so that no thread of a script draws
+	   beside the message */
+	CPyRemote remote;
+	/* only a caller without it takes the interpreter: taken and let go of
+	   again by a caller that holds it, on a thread whose thread state is
+	   being taken down, it would take that state down a second time */
+	bool take = PythonInstReady() && !PyGILState_Check();
+	PyGILState_STATE gstate = PyGILState_UNLOCKED;
+	if (take)
+		gstate = PyGILState_Ensure();
+	if (title != NULL)
+		DisplayErrorMessage(msg, std::string(title));
+	else
+		DisplayErrorMessage(msg);
+	if (take)
+		PyGILState_Release(gstate);
 }

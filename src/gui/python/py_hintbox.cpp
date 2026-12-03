@@ -141,9 +141,13 @@ PyObject *CPythonInstHintbox::HintboxExec(PyObject *self, PyObject *args, PyObje
 	if (!PyArg_ParseTupleAndKeywords(args, kwds, "|i", (char **)kwlist, &timeout))
 		return NULL;
 
-	ScriptUi::open();
-	D->exec(timeout);
-	ScriptUi::close();
+	{
+		/* the hint box reads the keys and keeps the interpreter */
+		CPyRemote remote;
+		ScriptUi::open();
+		D->exec(timeout);
+		ScriptUi::close();
+	}
 	Py_RETURN_NONE;
 }
 

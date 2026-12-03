@@ -228,7 +228,11 @@ PyObject *CPythonInstCurl::CurlDownload(PyObject * /*self*/, PyObject *args, PyO
 	pyLookupBool(kwds, "redirectOnly", params.redirectOnly);
 
 	std::string answer = "";
-	int ret = ScriptCurl::Download(params, answer);
+	int ret = 0;
+	/* the other threads of the script run on while this one downloads */
+	Py_BEGIN_ALLOW_THREADS
+	ret = ScriptCurl::Download(params, answer);
+	Py_END_ALLOW_THREADS
 
 	if (ret != ScriptCurl::OK)
 		return Py_BuildValue("(is)", ret, answer.c_str());

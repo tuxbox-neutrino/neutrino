@@ -16,6 +16,7 @@
  */
 
 #include "py_neutrino.h"
+#include "py_video.h"
 
 #include <config.h>
 #include <cstdio>
@@ -151,7 +152,12 @@ void CPythonInstNeutrino::WindowDelete(PyObject *self)
 		/* Where the Lua binding also rezaps the channel on a blank video, the
 		 * video binding does it; that one is not here yet, so whether a movie
 		 * was taken up again is not asked here. */
-		ScriptNeutrino::WindowDrop(W->fbwin, W->rcinput, W->screenmap, W->fontmap);
+		/* while a play of a script runs, as where a thread drops a window
+		 * during the play's info function, the box is not restored under
+		 * it: the end of the script does that, or the end of the play
+		 * where no script runs by then */
+		ScriptNeutrino::WindowDrop(W->fbwin, W->rcinput, W->screenmap, W->fontmap,
+				!CPythonInstVideo::playerInUse());
 		delete W;
 	}
 	o->d = NULL;
@@ -180,7 +186,23 @@ PyObject *CPythonInstNeutrino::GetInput(PyObject *self, PyObject *args, PyObject
 	}
 	pyLookupInt(kwds, "timeout", timeout);
 
-	ScriptNeutrino::GetInput(W->rcinput, (int)timeout, msg, data);
+	msg = CRCInput::RC_timeout;
+	data = 0;
+	{
+		/* One thread at a time reads the remote. A wait of 0 only looks
+		 * for a key, so it does not wait for the remote either. */
+		CPyRemote remote(timeout != 0);
+		if (remote.held())
+		{
+			/* the other threads of the script run on while this one waits */
+			Py_BEGIN_ALLOW_THREADS
+			ScriptNeutrino::WaitInput(W->rcinput, (int)timeout, msg, data);
+			Py_END_ALLOW_THREADS
+			/* what the box does with a bigger message may draw, as the
+			 * other threads may, so it is done with the interpreter held */
+			ScriptNeutrino::PassInput(msg, data);
+		}
+	}
 
 	return Py_BuildValue("(kk)", (unsigned long)msg, (unsigned long)data);
 }

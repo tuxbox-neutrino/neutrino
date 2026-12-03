@@ -115,4 +115,52 @@ CComponentsForm *pyLookupParentForm(PyObject *kw, const char *what, PyObject **o
  * it for a notice. Answers "" when there is nothing to name. */
 std::string pyScriptWhere(void);
 
+/* The remote control, which one thread at a time reads. GetInput() holds it
+ * while it waits for a key and lets the interpreter go meanwhile, so that
+ * the other threads of a script run on. A dialog that reads the keys holds
+ * it as well but keeps the interpreter, since a thread running beside the
+ * dialog could draw into it.
+ *
+ * It is handed on in the order it was asked for, and the thread that holds
+ * it can take it again. A thread never waits for it while it holds the
+ * interpreter: the interpreter is let go first and taken again once the
+ * remote is held. */
+class CPyRemote
+{
+	public:
+		/* Takes the remote for the calling thread. With wait false it is
+		 * taken only where that needs no wait, and held() tells. */
+		explicit CPyRemote(bool wait = true);
+		~CPyRemote();
+		bool held() const { return is_held; }
+
+		/* A thread that waits for another one without the interpreter
+		 * lets go of the remote meanwhile, since the other one may wait
+		 * for it: suspend() lets go of it altogether and answers how
+		 * often it was held, resume() takes it again as often. */
+		static int suspend(void);
+		static void resume(int depth);
+
+	private:
+		bool is_held;
+};
+
+/* Lives while Python code of the script runs from inside a dialog, such as
+ * the callable of a menu row: the remote is let go of until the end of the
+ * scope, so that the code can wait for another thread of the script that
+ * reads the keys, and is taken again with the interpreter let go. */
+class CPyRemoteLetGo
+{
+	public:
+		CPyRemoteLetGo();
+		~CPyRemoteLetGo();
+
+	private:
+		int depth;
+};
+
+/* An error message of a script, shown with the remote and the interpreter
+ * held. Without a title it bears the one the box gives an error. */
+void pyShowError(const char *msg, const char *title = NULL);
+
 #endif // _PYINSTANCEHELPERS_H

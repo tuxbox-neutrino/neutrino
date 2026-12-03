@@ -225,6 +225,7 @@ int CPyMenuTarget::callScript(PyObject *value)
 	if (action == NULL || action == Py_None)
 		return res;
 
+	CPyRemoteLetGo letgo;
 	PyGILState_STATE gstate = PyGILState_Ensure();
 
 	PyObject *id_obj = PyUnicode_FromString(id.c_str());
@@ -262,7 +263,7 @@ int CPyMenuTarget::callScript(PyObject *value)
 		}
 
 		fprintf(stderr, "[CPyMenuTarget::%s] error in script: %s\n", __func__, what.c_str());
-		DisplayErrorMessage(what.c_str(), "Python Script Error:");
+		pyShowError(what.c_str(), "Python Script Error:");
 
 		Py_XDECREF(type);
 		Py_XDECREF(val);
@@ -359,6 +360,7 @@ bool CPyMenuObserver::notify(void *data)
 	else if (data != NULL)
 		value = (const char *)data;
 
+	CPyRemoteLetGo letgo;
 	PyGILState_STATE gstate = PyGILState_Ensure();
 	PyObject *id_obj = PyUnicode_FromString(id.c_str());
 	PyObject *val_obj = PyUnicode_FromString(value.c_str());
@@ -398,7 +400,7 @@ bool CPyMenuObserver::notify(void *data)
 				PyErr_Clear();
 		}
 		fprintf(stderr, "[CPyMenuObserver::%s] error in script: %s\n", __func__, what.c_str());
-		DisplayErrorMessage(what.c_str(), "Python Script Error:");
+		pyShowError(what.c_str(), "Python Script Error:");
 		Py_XDECREF(type);
 		Py_XDECREF(val);
 		Py_XDECREF(tb);
@@ -593,10 +595,15 @@ PyObject *CPythonInstMenu::MenuExec(PyObject *self, PyObject * /*args*/, PyObjec
 		return NULL;
 	}
 
-	ScriptUi::open();
-	D->m->exec(NULL, "");
-	D->m->hide();
-	ScriptUi::close();
+	{
+		/* the menu reads the keys; it keeps the interpreter, so no other
+		 * thread of the script draws while it is shown */
+		CPyRemote remote;
+		ScriptUi::open();
+		D->m->exec(NULL, "");
+		D->m->hide();
+		ScriptUi::close();
+	}
 
 	Py_RETURN_NONE;
 }

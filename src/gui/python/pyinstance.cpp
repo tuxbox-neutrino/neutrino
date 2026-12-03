@@ -329,7 +329,7 @@ static std::string reportScriptError(std::string *error_string)
 		if (PyErr_Occurred())
 			PyErr_Clear();
 	}
-	DisplayErrorMessage(msg.c_str(), "Python Script Error:");
+	pyShowError(msg.c_str(), "Python Script Error:");
 	if (error_string != NULL)
 		*error_string = msg;
 
@@ -371,7 +371,7 @@ void CPythonInstance::runScript(const char *fileName, std::vector<std::string> *
 	if (fp == NULL) {
 		std::string msg = "Can't load file: " + std::string(strerror(errno));
 		fprintf(stderr, "[CPythonInstance::%s] Can't load file: %s\n", __func__, msg.c_str());
-		DisplayErrorMessage(msg.c_str(), "Python Script Error:");
+		pyShowError(msg.c_str(), "Python Script Error:");
 		if (error_string != NULL)
 			*error_string = msg;
 		return;
@@ -427,6 +427,7 @@ void CPythonInstance::runScript(const char *fileName, std::vector<std::string> *
 			PyErr_Clear();
 	}
 
+	CPythonInstVideo::scriptBegins();
 	PyObject *res = PyRun_FileExFlags(fp, fileName, Py_file_input, globals, globals, 1, NULL);
 
 	pthread_mutex_lock(&running_mutex);
@@ -461,10 +462,10 @@ void CPythonInstance::runScript(const char *fileName, std::vector<std::string> *
 	}
 
 	/* The same recovery the Lua bindings do around a script that failed
-	 * or that took the screen. What they add where the video is blank,
-	 * the rezap of the channel, belongs to the video binding and comes
-	 * with it. */
-	ScriptVideo::restoreAfterScript();
+	 * or that took the screen, unless a play still runs. What they add
+	 * where the video is blank, the rezap of the channel, belongs to the
+	 * video binding and comes with it. */
+	CPythonInstVideo::scriptEnds();
 
 	PyGILState_Release(gstate);
 }

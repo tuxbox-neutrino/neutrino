@@ -284,7 +284,7 @@ PyObject *CPythonInstFileHelpers::FileHelpersIsEmpty(PyObject * /*self*/, PyObje
 	if (!ScriptFileHelpers::IsEmpty(file, ret, error))
 	{
 		fileHelpersError(error);
-		DisplayErrorMessage(error.msg.c_str(), "Python Script Error:");
+		pyShowError(error.msg.c_str(), "Python Script Error:");
 		Py_RETURN_NONE;
 	}
 

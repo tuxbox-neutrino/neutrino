@@ -156,12 +156,22 @@ bool CPythonInstVideo::execPythonInfoFunc(PyObject *video, int xres, int yres, i
 	if (video == NULL)
 		return false;
 
-	PyVideoObject *o = (PyVideoObject *)video;
-	if (o->d == NULL || o->d->infoFunc == NULL || o->d->infoFunc == Py_None)
-		return false;
-
+	/* the function is read with the interpreter held and held on to while
+	   it runs, since another thread of the script may set another one
+	   meanwhile */
 	PyGILState_STATE gstate = PyGILState_Ensure();
-	PyObject *res = PyObject_CallFunction(o->d->infoFunc, "iiii", xres, yres, aspectRatio, framerate);
+	PyVideoObject *o = (PyVideoObject *)video;
+	PyObject *func = (o->d != NULL) ? o->d->infoFunc : NULL;
+	if (func == NULL || func == Py_None)
+	{
+		PyGILState_Release(gstate);
+		return false;
+	}
+	Py_INCREF(func);
+
+	CPyRemoteLetGo letgo;
+	bool ok = true;
+	PyObject *res = PyObject_CallFunction(func, "iiii", xres, yres, aspectRatio, framerate);
 	if (res == NULL)
 	{
 		PyObject *type = NULL, *value = NULL, *traceback = NULL;
@@ -186,16 +196,44 @@ bool CPythonInstVideo::execPythonInfoFunc(PyObject *video, int xres, int yres, i
 		}
 		snprintf(msg, sizeof(msg) - 1, "[CPythonInstVideo::%s] error running the info function: %s", __func__, what.c_str());
 		fprintf(stderr, "%s\n", msg);
-		DisplayErrorMessage(msg);
+		pyShowError(msg);
 		Py_XDECREF(type);
 		Py_XDECREF(value);
 		Py_XDECREF(traceback);
-		PyGILState_Release(gstate);
-		return false;
+		ok = false;
 	}
-	Py_DECREF(res);
+	else
+		Py_DECREF(res);
+
+	Py_DECREF(func);
 	PyGILState_Release(gstate);
-	return true;
+	return ok;
+}
+
+/* Whether a play of a script runs, and how many scripts run; read and set
+ * with the interpreter held. */
+static bool player_in_use = false;
+static int scripts_running = 0;
+
+bool CPythonInstVideo::playerInUse(void)
+{
+	return player_in_use;
+}
+
+void CPythonInstVideo::scriptBegins(void)
+{
+	scripts_running++;
+}
+
+/* The box is not restored under a play that still runs, as where the
+ * script ends during the info function of a play of one of its threads:
+ * the end of another script does it then, or the play itself where no
+ * script runs by the time it ends. */
+void CPythonInstVideo::scriptEnds(void)
+{
+	scripts_running--;
+	if (!player_in_use)
+		ScriptVideo::restoreAfterScript();
 }
 
 /* The info function of a script is a python object, so the player is told
@@ -242,9 +280,31 @@ PyObject *CPythonInstVideo::PlayFile(PyObject *self, PyObject *args, PyObject *k
 
 	printf("CPythonInstVideo::%s: title %s file %s\n", __func__, title.c_str(), file.c_str());
 
-	bool haveFunc = (D->infoFunc != NULL && D->infoFunc != Py_None);
-	CPyPlayHook hook((PyObject *)self, haveFunc);
-	int ret = ScriptVideo::playFile(D->singlePlay, title, file, info1, info2, file2, &hook);
+	int ret = 0;
+	{
+		/* The player reads the keys and keeps the interpreter. Whether
+		 * there is an info function is read once the remote is held: a
+		 * thread that waits for it lets the interpreter go meanwhile. */
+		CPyRemote remote;
+		/* The box has one player. The info function of a play lets go of
+		 * the remote and may let go of the interpreter, so another thread
+		 * of the script, or the function itself, could start a second play
+		 * on the player the first one still runs on; that is refused. */
+		if (player_in_use)
+		{
+			PyErr_SetString(PyExc_RuntimeError, "the player is in use");
+			return NULL;
+		}
+		player_in_use = true;
+		bool haveFunc = (D->infoFunc != NULL && D->infoFunc != Py_None);
+		CPyPlayHook hook((PyObject *)self, haveFunc);
+		ret = ScriptVideo::playFile(D->singlePlay, title, file, info1, info2, file2, &hook);
+		player_in_use = false;
+		/* a play that outlasts the scripts, as one of a thread whose
+		   script has ended, does what the end of the script did not */
+		if (scripts_running == 0)
+			ScriptVideo::restoreAfterScript();
+	}
 	if (D->infoFunc != NULL && D->infoFunc != Py_None)
 		Py_CLEAR(D->infoFunc);
 
