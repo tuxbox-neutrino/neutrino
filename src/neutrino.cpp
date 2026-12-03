@@ -4075,14 +4075,21 @@ void CNeutrinoApp::RealRun()
 		pyServer->UnBlock();
 #endif
 		g_RCInput->getMsg(&msg, &data, 100, ((g_settings.mode_left_right_key_tv == SNeutrinoSettings::VOLUME) && (g_RemoteControl->subChannels.size() < 1)) ? true : false);	// 10 secs..
+		/* Each server takes back what its UnBlock gave, whether or not
+		   the other one ran a script: a turn left open lets that server's
+		   next script run beside this loop. The message a script's run
+		   held back is posted again once, by the first of them that ran
+		   one, so the second is handed a timeout in its place. */
+		bool script_ran = false;
 #ifdef ENABLE_LUA
-		if (luaServer->Block(msg, data))
-			continue;
+		script_ran = luaServer->Block(msg, data);
 #endif
 #ifdef ENABLE_PYTHON
-		if (pyServer->Block(msg, data))
-			continue;
+		if (pyServer->Block(script_ran ? (neutrino_msg_t) CRCInput::RC_timeout : msg, data))
+			script_ran = true;
 #endif
+		if (script_ran)
+			continue;
 
 		if (msg <= CRCInput::RC_MaxRC)
 			CScreenSaver::getInstance()->resetIdleTime();
