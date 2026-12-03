@@ -400,12 +400,17 @@ bool CPythonInstCCWindow::CCWindowRegister(PyObject *module)
 		{ 0, NULL }
 	};
 
+	/* Not a base type: a window holds nothing of the script's, while each
+	 * widget in its body holds the window. An instance of a subclass has a
+	 * dictionary and could hold its widgets, a cycle the collector cannot
+	 * break, since the widget types do not take part in it: the window and
+	 * its widgets would stay until Neutrino ends. */
 	static PyType_Spec ccwindow_spec =
 	{
 		"neutrino.cwindow.cwindow",
 		sizeof(PyCCWindowObject),
 		0,
-		Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
+		Py_TPFLAGS_DEFAULT,
 		ccwindow_slots
 	};
 
