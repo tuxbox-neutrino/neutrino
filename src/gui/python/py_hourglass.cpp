@@ -125,8 +125,9 @@ PyObject *CPythonInstHourGlass::HourGlassNewModule(PyObject * /*self*/, PyObject
 void CPythonInstHourGlass::HourGlassDelete(PyObject *self)
 {
 	PyHourGlassObject *o = (PyHourGlassObject *)self;
-	if (o->d != NULL && o->d->h != NULL)
-		o->d->h->kill();
+	/* An hourglass in a window belongs to the window's form, which may
+	 * still show it: ~ScriptHourglass takes only one without a form off
+	 * the screen and deletes it. */
 	delete o->d;
 	o->d = NULL;
 	Py_CLEAR(o->parent);

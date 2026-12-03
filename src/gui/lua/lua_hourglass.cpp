@@ -156,7 +156,9 @@ int CLuaInstHourGlass::HourGlassDelete(lua_State *L)
 	CLuaHourGlass *D = HourGlassCheck(L, 1);
 	if (!D)
 		return 0;
-	D->h->kill();
+	/* An hourglass in a window belongs to the window's form, which may
+	   still show it: ~ScriptHourglass takes only one without a form off
+	   the screen and deletes it. */
 	CLuaInstCCWindow::ParentRelease(L, D->parent_ref);
 	delete D;
 	return 0;
