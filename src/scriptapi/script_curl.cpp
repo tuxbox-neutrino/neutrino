@@ -254,8 +254,10 @@ int ScriptCurl::Download(const ScriptCurlParams &params, std::string &answer)
 		curl_easy_setopt(curl_handle, CURLOPT_HTTPHEADER, hlist);
 	}
 
+	/* curl reads it on every frame until the transfer is done, so it
+	   lives as long as the call does */
+	progressData pgd;
 	if (!silent) {
-		progressData pgd;
 		pgd.curl = curl_handle;
 		/* -1, where the Python binding stood at 0: the first frame is drawn
 		   either way, and this is the one the Lua binding drew. */
