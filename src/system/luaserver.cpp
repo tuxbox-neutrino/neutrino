@@ -239,8 +239,19 @@ bool CLuaServer::luaserver_parse_command(CBasicMessage::Header &rmsg __attribute
 	std::string luascript;
 	if (data[0] == '/')
 		luascript = data;
-	const char * path[2] = { LUACLIENTSCRIPTDIR_VAR, LUACLIENTSCRIPTDIR };
-	for (unsigned int i = 0; i < 2; i++)
+	/* then the default directories of the older option names, which
+	   configure defines only for a build that sets neither option: a
+	   script put there earlier still runs by its name */
+	const char * path[] = {
+		LUACLIENTSCRIPTDIR_VAR, LUACLIENTSCRIPTDIR,
+#ifdef LUACLIENTSCRIPTDIR_VAR_OLD
+		LUACLIENTSCRIPTDIR_VAR_OLD,
+#endif
+#ifdef LUACLIENTSCRIPTDIR_OLD
+		LUACLIENTSCRIPTDIR_OLD,
+#endif
+	};
+	for (unsigned int i = 0; i < sizeof(path) / sizeof(path[0]); i++)
 	{
 		std::string filename = path[i];
 		filename += "/";

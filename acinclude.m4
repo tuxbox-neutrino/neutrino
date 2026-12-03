@@ -171,6 +171,36 @@ AC_DEFINE_UNQUOTED($2,"$_$2",$7)
 AC_SUBST(TARGET_$2)
 ])
 
+dnl An option a directory had under an older name: given alone, it is taken as
+dnl the new one; given with the new one, the new one counts. Expanded ahead of
+dnl TUXBOX_APPS_DIRECTORY_ONE for the new name.
+dnl   TUXBOX_APPS_DIRECTORY_OLD_OPTION(old name, new name)
+AC_DEFUN([TUXBOX_APPS_DIRECTORY_OLD_OPTION], [
+AC_ARG_WITH($1, AS_HELP_STRING([--with-$1=PATH], [older name of --with-$2], [32], [79]), [
+	if test "${with_$2+set}" = set; then
+		AC_MSG_WARN([--with-$1 and --with-$2 are both given, --with-$2 is used])
+	else
+		with_$2=$withval
+	fi
+])
+])
+
+dnl The default a directory had under its older name, defined as NAME when
+dnl neither the old nor the new option is given, so that a lookup can try it
+dnl after the new directory. Same bases as TUXBOX_APPS_DIRECTORY_ONE.
+dnl   TUXBOX_APPS_DIRECTORY_FALLBACK(new name, old name, NAME, base, suffix)
+AC_DEFUN([TUXBOX_APPS_DIRECTORY_FALLBACK], [
+if test "${with_$1+set}" != set && test "${with_$2+set}" != set; then
+	TUXBOX_EXPAND_VARIABLE($3,"${$4}$5")
+	if test "$TARGET" = "cdk"; then
+		TUXBOX_EXPAND_VARIABLE(_$3,"${target$4}$5")
+	else
+		_$3=${$3}
+	fi
+	AC_DEFINE_UNQUOTED($3,"$_$3",[default of --with-$2, looked in after the directory of --with-$1])
+fi
+])
+
 AC_DEFUN([TUXBOX_APPS_DIRECTORY], [
 AC_REQUIRE([TUXBOX_APPS])
 
@@ -238,11 +268,21 @@ TUXBOX_APPS_DIRECTORY_ONE(plugindir_var, PLUGINDIR_VAR, localstatedir, /var, /tu
 TUXBOX_APPS_DIRECTORY_ONE(plugindir_mnt, PLUGINDIR_MNT, mntdir, /mnt, /plugins,
 	[--with-plugindir_mnt=PATH], [where to find external plugins])
 
+TUXBOX_APPS_DIRECTORY_OLD_OPTION(luaplugindir, luaclientscriptdir)
 TUXBOX_APPS_DIRECTORY_ONE(luaclientscriptdir, LUACLIENTSCRIPTDIR, datadir, /share, /tuxbox/neutrino/client-scripts/luaclient,
 	[--with-luaclientscriptdir=PATH], [where to find Lua client scripts])
 
+TUXBOX_APPS_DIRECTORY_OLD_OPTION(luaplugindir_var, luaclientscriptdir_var)
 TUXBOX_APPS_DIRECTORY_ONE(luaclientscriptdir_var, LUACLIENTSCRIPTDIR_VAR, localstatedir, /var, /tuxbox/client-scripts/luaclient,
 	[--with-luaclientscriptdir_var=PATH], [where to find Lua client scripts in /var])
+
+dnl where the Lua client scripts were looked up by default under the older
+dnl option names; defined only for a directory set by neither option, so that
+dnl luaclient still finds a script put there by its name
+TUXBOX_APPS_DIRECTORY_FALLBACK(luaclientscriptdir, luaplugindir, LUACLIENTSCRIPTDIR_OLD,
+	datadir, /tuxbox/neutrino/luaplugins)
+TUXBOX_APPS_DIRECTORY_FALLBACK(luaclientscriptdir_var, luaplugindir_var, LUACLIENTSCRIPTDIR_VAR_OLD,
+	localstatedir, /tuxbox/luaplugins)
 
 TUXBOX_APPS_DIRECTORY_ONE(pyclientscriptdir, PYCLIENTSCRIPTDIR, datadir, /share, /tuxbox/neutrino/client-scripts/pyclient,
 	[--with-pyclientscriptdir=PATH], [where to find Python client scripts])

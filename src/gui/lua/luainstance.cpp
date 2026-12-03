@@ -179,6 +179,14 @@ static void set_lua_variables(lua_State *L)
 		lua_pushstring(L, directories[i].value);
 		lua_settable(L, -3);
 	}
+	/* the older names of the two client script directories, for scripts
+	   that still read them */
+	lua_pushstring(L, "LUAPLUGINDIR");
+	lua_pushstring(L, LUACLIENTSCRIPTDIR);
+	lua_settable(L, -3);
+	lua_pushstring(L, "LUAPLUGINDIR_VAR");
+	lua_pushstring(L, LUACLIENTSCRIPTDIR_VAR);
+	lua_settable(L, -3);
 	lua_setglobal(L, "DIR");
 }
 
