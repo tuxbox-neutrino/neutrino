@@ -311,14 +311,15 @@ var SETTINGS_REGISTRY = [
 		icon: regIcon('<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>'),
 		label: webuiL('reg.personalize', 'Personalization'),
 		// Gruppen und Reihenfolge wie Neutrinos Menuebaum (neutrino_menue.cpp:
-		// 137-506, mediaplayer.cpp:150-207, personalize.cpp:463-532).
+		// 137-516, mediaplayer.cpp:150-207, personalize.cpp:469-542).
 		// requireKeys: Neutrino schreibt beim Speichern immer die volle
 		// Key-Tabelle (neutrino.cpp:1920) — fehlt ein Key in der Config, kennt
 		// diese Box ihn nicht (ENABLE_PIP, ENABLE_UPNP, HAVE_CST_HARDWARE) und
 		// das Feld entfaellt.
 		// Nicht angeboten, weil im C++ wirkungslos: personalize_media_menu
-		// (nirgends ausgewertet), personalize_tools und personalize_scripts
-		// (Menuepunkte stehen in #if 0, neutrino_menue.cpp:198-222).
+		// (nirgends ausgewertet), personalize_tools, personalize_scripts und
+		// personalize_python (Menuepunkte stehen in #if 0,
+		// neutrino_menue.cpp:198-232).
 		requireKeys: true,
 		sections: [
 			{
@@ -423,7 +424,8 @@ var SETTINGS_REGISTRY = [
 					persBool('usermenu_plugin_type_games', webuiL('pers.plugin_games', 'Games')),
 					persBool('usermenu_plugin_type_tools', webuiL('pers.plugin_tools', 'Tools')),
 					persBool('usermenu_plugin_type_scripts', webuiL('pers.plugin_scripts', 'Scripts')),
-					persBool('usermenu_plugin_type_lua', webuiL('pers.plugin_lua', 'Lua Plugins'))
+					persBool('usermenu_plugin_type_lua', webuiL('pers.plugin_lua', 'Lua Plugins')),
+					persBool('usermenu_plugin_type_python', webuiL('pers.plugin_python', 'Python Plugins'))
 				]
 			},
 			{

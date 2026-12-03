@@ -1135,6 +1135,7 @@
 	"pers.plugin_tools": "Tools",
 	"pers.plugin_scripts": "Scripts",
 	"pers.plugin_lua": "Lua Plugins",
+	"pers.plugin_python": "Python Plugins",
 	"pers.feat_fav": "add channel to favorites",
 	"pers.feat_timerlist": "Timer list",
 	"pers.feat_vtxt": "Videotext",
