@@ -237,20 +237,28 @@ static void addPythonCompatPaths(void)
 /* sys.argv of the script, which is where a Python script reads what a Lua
  * script reads out of 'arg': the script itself first, then the arguments.
  * The argument "DisableAbort" is taken out of the list and read as the
- * switch it is, as the Lua bindings read it. */
-static void setScriptArgs(const char *fileName, std::vector<std::string> *argv)
+ * switch it is, as the Lua bindings read it: the answer says whether it was
+ * given. */
+static bool setScriptArgs(const char *fileName, std::vector<std::string> *argv)
 {
+	bool disable_abort = false;
+	if (argv != NULL) {
+		for (std::vector<std::string>::iterator it = argv->begin(); it != argv->end(); ++it)
+			if (!it->compare("DisableAbort"))
+				disable_abort = true;
+	}
+
 	PyObject *sys = PyImport_ImportModule("sys");
 	if (sys == NULL) {
 		PyErr_Clear();
-		return;
+		return disable_abort;
 	}
 
 	PyObject *list = PyList_New(0);
 	if (list == NULL) {
 		PyErr_Clear();
 		Py_DECREF(sys);
-		return;
+		return disable_abort;
 	}
 
 	PyObject *name = PyUnicode_FromString(fileName);
@@ -280,6 +288,7 @@ static void setScriptArgs(const char *fileName, std::vector<std::string> *argv)
 		PyErr_Clear();
 	Py_DECREF(list);
 	Py_DECREF(sys);
+	return disable_abort;
 }
 
 /* Says what went wrong the way the Lua bindings say it, and answers the
@@ -391,7 +400,10 @@ void CPythonInstance::runScript(const char *fileName, std::vector<std::string> *
 	setGlobalString(globals, "__name__", "__main__");
 	if (PyDict_SetItemString(globals, "__builtins__", PyEval_GetBuiltins()) < 0)
 		PyErr_Clear();
-	setScriptArgs(fileName, argv);
+	/* DisableAbort is true while the script may be aborted, as in the Lua
+	 * bindings. */
+	if (setScriptArgs(fileName, argv))
+		DisableAbort = false;
 	addPythonCompatPaths();
 
 	/* The thread the script runs on, so that abortScript() can raise in
