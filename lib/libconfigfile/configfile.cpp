@@ -93,6 +93,23 @@ bool CConfigFile::loadConfig(const std::string &filename, char _delimiter)
 	return loadConfig(filename.c_str(), _delimiter);
 }
 
+namespace
+{
+
+// How a file system that keeps no mode per file answers an attempt to set one.
+bool modeNotKept(int err)
+{
+	if (err == EPERM || err == EACCES || err == EOPNOTSUPP)
+		return true;
+#if defined(ENOTSUP) && ENOTSUP != EOPNOTSUPP
+	if (err == ENOTSUP)
+		return true;
+#endif
+	return false;
+}
+
+} // anonymous namespace
+
 bool CConfigFile::saveConfig(const char *const filename, char _delimiter)
 {
 	/* Settings put back from an archive wait for the restart that reads them:
@@ -105,40 +122,83 @@ bool CConfigFile::saveConfig(const char *const filename, char _delimiter)
 		std::cerr << "[configfile] settings are being put back, " << filename << " left alone" << std::endl;
 		return false;
 	}
-	std::string tmpname = std::string(filename) + ".tmp";
-	unlink(tmpname.c_str());
-	std::fstream configFile(tmpname.c_str(), std::ios::out);
+	std::ostringstream content;
+	for (ConfigDataMap::const_iterator it = configData.begin(); it != configData.end(); ++it)
+		content << it->first << _delimiter << it->second << '\n';
+	const std::string data = content.str();
 
-	if (configFile.good())
-	{
-		std::cout << "[ConfigFile] saving " << filename << std::endl;
-		for (ConfigDataMap::const_iterator it = configData.begin(); it != configData.end(); ++it)
-		{
-			configFile << it->first << _delimiter << it->second << std::endl;
-		}
-
-		configFile.flush();
-		configFile.close();
-		{
-			int syncfd = ::open(tmpname.c_str(), O_RDWR);
-			if (syncfd >= 0) {
-				::fdatasync(syncfd);
-				::close(syncfd);
-			}
-		}
-
-		chmod(tmpname.c_str(), S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
-		/* TODO: check available space? */
-		rename(tmpname.c_str(), filename);
-
-		modifiedFlag = false;
-		return true;
-	}
+	/* Written to a file of this save's own beside the target and renamed over
+	   it, so a save running at the same time can neither rename this one's half
+	   written file nor have its own renamed away. The name is not made from the
+	   target's, which may already be as long as a name can be. */
+	const std::string target(filename);
+	const std::string::size_type slash = target.rfind('/');
+	std::string tmpname;
+	if (slash == std::string::npos)
+		tmpname = ".cfgXXXXXX";
 	else
+		tmpname = target.substr(0, slash + 1) + ".cfgXXXXXX";
+
+	int fd = mkstemp(&tmpname[0]);
+	if (fd < 0)
 	{
-		std::cerr << "[ConfigFile] Unable to open file " << tmpname << " for writing: " << strerror(errno) << std::endl;
+		const int why = errno;
+		std::cerr << "[ConfigFile] Unable to open a file beside " << filename << " for writing: " << strerror(why) << std::endl;
 		return false;
 	}
+	std::cout << "[ConfigFile] saving " << filename << std::endl;
+
+	/* Every step is checked, a full disk showing up at the write, the sync or
+	   the close: a save that did not land keeps the change marked, so the next
+	   save writes it again. */
+	const char *failed = NULL;
+	int err = 0;
+	size_t done = 0;
+	while (failed == NULL && done < data.size())
+	{
+		const ssize_t n = ::write(fd, data.data() + done, data.size() - done);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0)
+		{
+			failed = "write";
+			err = n < 0 ? errno : EIO;
+		}
+		else
+			done += (size_t) n;
+	}
+	/* mkstemp makes the file its owner's alone; the settings are readable by all.
+	   A file system that keeps no mode per file, FAT on a stick or a share
+	   without modes, refuses to set one and keeps the data all the same. */
+	if (failed == NULL && ::fchmod(fd, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH) != 0 && !modeNotKept(errno))
+	{
+		failed = "chmod";
+		err = errno;
+	}
+	if (failed == NULL && ::fdatasync(fd) != 0)
+	{
+		failed = "sync";
+		err = errno;
+	}
+	if (::close(fd) != 0 && failed == NULL)
+	{
+		failed = "close";
+		err = errno;
+	}
+	if (failed == NULL && ::rename(tmpname.c_str(), filename) != 0)
+	{
+		failed = "rename";
+		err = errno;
+	}
+	if (failed != NULL)
+	{
+		::unlink(tmpname.c_str());
+		std::cerr << "[ConfigFile] saving " << filename << " failed at " << failed << ": " << strerror(err) << std::endl;
+		return false;
+	}
+
+	modifiedFlag = false;
+	return true;
 }
 
 bool CConfigFile::saveConfig(const std::string &filename, char _delimiter)

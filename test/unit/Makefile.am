@@ -123,6 +123,7 @@ coreapi_tests_SOURCES = \
 	coreapi/test_couple.cpp \
 	coreapi/test_available.cpp \
 	lib/connection/test_basicclient.cpp \
+	lib/libconfigfile/test_configfile.cpp \
 	lib/libeventserver/test_eventserver_outbox.cpp \
 	coreapi/test_channelsource.cpp \
 	zapit/test_zapitchannel_copy.cpp \
