@@ -145,8 +145,9 @@ class CPyMenuObserver : public CChangeObserver
  * has: the callable a row calls, and the filters of a filebrowser. */
 struct py_item_params : ScriptMenuItemParams
 {
-	PyObject			*action;
+	PyObject			*action;	/* NULL: the script gave none */
 	std::vector<std::string>	filters;
+	py_item_params() : action(NULL) {}
 };
 
 /* What a row of this menu hands on when it is picked, and what it is told of a
