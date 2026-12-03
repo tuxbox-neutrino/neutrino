@@ -42,6 +42,8 @@ class CShellWindow : public sigc::trackable
 		int* res;
 		CFrameBuffer *frameBuffer;
 		CTextBox *textBox;
+		// What the text box shows once the command has ended, to paint it again in full.
+		std::string shown_text;
 		void showResult();
 
 	public:

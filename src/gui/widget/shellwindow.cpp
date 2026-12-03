@@ -228,6 +228,7 @@ void CShellWindow::exec()
 		if (mode & VERBOSE) {
 			txt = lines2txt(lines);
 			txt += "\n... ready";
+			shown_text = txt;
 			textBox->setText(&txt, textBox->getWindowsPos().iWidth, false);
 		}
 
@@ -272,15 +273,14 @@ void CShellWindow::showResult()
 		}
 
 		if ((mode & VERBOSE)){
-			if (show_button){
-				int b_width = 150;
-				int b_height = 35;
-				int xpos = frameBuffer->getScreenX() + frameBuffer->getScreenWidth() - OFFSET_INNER_MID - b_width;
-				int ypos = frameBuffer->getScreenY() + frameBuffer->getScreenHeight() - OFFSET_INNER_SMALL - b_height;
-				CComponentsButton btn(xpos, ypos, b_width, b_height, LOCALE_MESSAGEBOX_BACK, NEUTRINO_ICON_BUTTON_OKAY, NULL, true, true);
-				//btn.setColorBody(COL_MENUCONTENT_PLUS_0);
+			int b_width = 150;
+			int b_height = 35;
+			int xpos = frameBuffer->getScreenX() + frameBuffer->getScreenWidth() - OFFSET_INNER_MID - b_width;
+			int ypos = frameBuffer->getScreenY() + frameBuffer->getScreenHeight() - OFFSET_INNER_SMALL - b_height;
+			CComponentsButton btn(xpos, ypos, b_width, b_height, LOCALE_MESSAGEBOX_BACK, NEUTRINO_ICON_BUTTON_OKAY, NULL, true, true);
+			//btn.setColorBody(COL_MENUCONTENT_PLUS_0);
+			if (show_button)
 				btn.paint(false);
-			}
 
 			neutrino_msg_t msg;
 			neutrino_msg_data_t data;
@@ -288,9 +288,42 @@ void CShellWindow::showResult()
 
 			if (!exit)
 			{
-				do
+				/* Everything above the key range belongs to the application: events
+				   and the commands other parts queue for the main loop, which stands
+				   still while a plugin runs. Waiting for the key must not swallow
+				   them, and CNeutrinoApp::handleMsg is the only place that frees the
+				   payload a message carries. Both sentinels are numerically above
+				   RC_MaxRC and are taken out of the way first. */
+				for (;;)
+				{
 					g_RCInput->getMsgAbsoluteTimeout(&msg, &data, &timeoutEnd);
-				while (msg != CRCInput::RC_ok && !CNeutrinoApp::getInstance()->backKey(msg) && msg != CRCInput::RC_timeout);
+					if (msg == CRCInput::RC_ok || CNeutrinoApp::getInstance()->backKey(msg) ||
+					    msg == CRCInput::RC_timeout)
+						break;
+					if (msg == CRCInput::RC_nokey || msg <= CRCInput::RC_MaxRC)
+						continue;
+					const uint64_t t_app = time_monotonic_us();
+					if (CNeutrinoApp::getInstance()->handleMsg(msg, data) & messages_return::cancel_all)
+						break;
+					/* The deadline is the window's: the time a dialog handleMsg
+					   opened held the screen is given back, or the window could
+					   close the moment that dialog does. */
+					timeoutEnd += time_monotonic_us() - t_app;
+					/* A timer tick touches nothing here. Anything else may have
+					   opened a dialog: a menu does not save what lies under it and
+					   erases its area when it hides, so the window and its button
+					   are painted again in full, as the message box does. Text set
+					   anew paints its background too; a button painted once paints
+					   only its label again unless asked for all of it. */
+					if (msg == NeutrinoMessages::EVT_TIMER)
+						continue;
+					textBox->setText(&shown_text, textBox->getWindowsPos().iWidth, true);
+					if (show_button)
+					{
+						btn.forceRePaint();
+						btn.paint(false);
+					}
+				}
 			}
 			textBox->hide();
 		}
