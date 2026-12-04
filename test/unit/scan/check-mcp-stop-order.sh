@@ -67,19 +67,18 @@ inOrder() {
 	done
 	return 0
 }
-# Whether the first line carrying the text stands inside #ifdef ENABLE_MCP.
+# Whether the first line carrying the text stands inside #ifdef ENABLE_MCP,
+# up to its #else or #elif, with that arm the one condition open around it
+# in the file: under a further condition, inside the arm or around it, a
+# build with the MCP server can leave the line out.
 guarded() {
 	awk -v text="$2" '
 		/^[[:blank:]]*#[[:blank:]]*ifdef[[:blank:]]+ENABLE_MCP([[:blank:]]|$)/ { s[++d] = 1; next }
 		/^[[:blank:]]*#[[:blank:]]*if/ { s[++d] = 0; next }
-		/^[[:blank:]]*#[[:blank:]]*else/ { if (d > 0 && s[d] == 1) s[d] = 0; next }
+		/^[[:blank:]]*#[[:blank:]]*el(se|if)/ { if (d > 0 && s[d] == 1) s[d] = 0; next }
 		/^[[:blank:]]*#[[:blank:]]*endif/ { if (d > 0) d--; next }
 		index($0, text) > 0 {
-			inside = 0
-			for (i = 1; i <= d; i++)
-				if (s[i] == 1)
-					inside = 1
-			print inside ? "yes" : "no"
+			print ((d == 1 && s[1] == 1) ? "yes" : "no")
 			found = 1
 			exit
 		}
@@ -122,7 +121,7 @@ else
 	fi
 fi
 [ "`guarded "$tmp/exitrun" "$drain"`" = yes ] ||
-	{ echo "$F: ExitRun drains the calls of AI clients outside ENABLE_MCP" >&2; fail=1; }
+	{ echo "$F: ExitRun drains the calls of AI clients outside ENABLE_MCP or under a further condition" >&2; fail=1; }
 
 # 2a. The handler of SIGTERM and SIGINT: drained once the teardown is its own, before OnShutDown,
 # with a bound that takes no lock.
@@ -131,7 +130,7 @@ body "$tmp/neutrino" 'void sighandler (' > "$tmp/signal"
 inOrder "$tmp/signal" 'shutdown_in_progress = 1;' "$sigdrain" 'OnShutDown();' ||
 	{ echo "$F: sighandler does not drain the calls of AI clients, with defaultLimits(), before OnShutDown()" >&2; fail=1; }
 [ "`guarded "$tmp/signal" "$sigdrain"`" = yes ] ||
-	{ echo "$F: sighandler drains the calls of AI clients outside ENABLE_MCP" >&2; fail=1; }
+	{ echo "$F: sighandler drains the calls of AI clients outside ENABLE_MCP or under a further condition" >&2; fail=1; }
 if grep -q -F 'httpd::mcp::limits()' "$tmp/signal"; then
 	echo "$F: sighandler reads httpd::mcp::limits(), which takes a lock the interrupted thread may hold" >&2
 	fail=1
@@ -151,7 +150,7 @@ else
 	fi
 fi
 [ "`guarded "$tmp/flash" "$drain"`" = yes ] ||
-	{ echo "$F: stopDaemonsForFlash drains the calls of AI clients outside ENABLE_MCP" >&2; fail=1; }
+	{ echo "$F: stopDaemonsForFlash drains the calls of AI clients outside ENABLE_MCP or under a further condition" >&2; fail=1; }
 
 # 2c. The restart: drained once no recording refuses it, before it stops anything.
 region "$tmp/neutrino" 'OnBeforeRestart();' 'execvp(global_argv[0], global_argv);' > "$tmp/restart"
@@ -159,7 +158,7 @@ inOrder "$tmp/restart" 'if (recordingstatus)' "$drain" 'StopLCD4l();' 'StopSubti
 	'carryWaitingSettings();' 'stop_daemons(true);' ||
 	{ echo "$F: the restart does not drain the calls of AI clients after the recording check and before it stops anything" >&2; fail=1; }
 [ "`guarded "$tmp/restart" "$drain"`" = yes ] ||
-	{ echo "$F: the restart drains the calls of AI clients outside ENABLE_MCP" >&2; fail=1; }
+	{ echo "$F: the restart drains the calls of AI clients outside ENABLE_MCP or under a further condition" >&2; fail=1; }
 
 # 3. stopStreams: unwired and closed, then stopped, then waited for.
 body "$tmp/bridge" 'void CApiBridge::stopStreams(' > "$tmp/stop"
@@ -168,7 +167,9 @@ inOrder "$tmp/stop" 'httpd::mcp::uninstall();' 'httpd::mcp::closeCalls(true);' \
 	'httpd::carry::waitIdle(httpd::carry::stopBoundMs());' ||
 	{ echo "$B: stopStreams does not unwire /mcp and close its calls before it stops the rest and waits" >&2; fail=1; }
 [ "`guarded "$tmp/stop" 'httpd::mcp::uninstall();'`" = yes ] ||
-	{ echo "$B: stopStreams unwires /mcp outside ENABLE_MCP" >&2; fail=1; }
+	{ echo "$B: stopStreams unwires /mcp outside ENABLE_MCP or under a further condition" >&2; fail=1; }
+[ "`guarded "$tmp/stop" 'httpd::mcp::closeCalls(true);'`" = yes ] ||
+	{ echo "$B: stopStreams closes the calls of /mcp outside ENABLE_MCP or under a further condition" >&2; fail=1; }
 
 # 5. The gate of the bouquet writers, closed ahead of each drain and in every build.
 closesFirst() {
