@@ -78,6 +78,8 @@ offered the tools of the groups it is given:
 | `bouquets`   | the bouquets: listing, making, renaming, moving, hiding and locking them, setting their channels |
 | `status`     | the box, its storage, reception, tuners, plugins and settings, read only |
 | `removals`   | the tools that end or delete something: a running recording, the time shift, a timer, a finished recording, a bouquet |
+| `settings`   | writing settings (`write_settings`, level System), only where the [allowlists](#allowlists) open them |
+| `plugins`    | starting a plugin (`start_plugin`, level System), only one the [allowlists](#allowlists) open |
 
 - A new connection is given `programme` and `status`, whose tools only
   read, unless it is made with other groups.
@@ -124,6 +126,42 @@ offered the tools of the groups it is given:
 A build lists the groups it offers tools in with `GET /api/v1/ai/groups`:
 their tools, the least level one of them needs, and about how many tokens
 of a model's context they take.
+
+### Allowlists
+
+What a connection given `settings` or `plugins` may touch is up to the
+owner, under **Allowlists** on the page **AI access**, and holds for every
+connection alike. Nothing is open until the owner ticks it and presses
+**Save**:
+
+- **Plugins AI clients may start**, by the plugin's id: a plugin replaced
+  later by one of the same id stays open, and a hidden plugin is opened
+  like any other. A plugin whose id the list cannot hold cannot be ticked.
+  A plugin the box no longer has stays in the list, marked **Not on this
+  box**, and is open again once it is back, until **Remove** takes it out.
+- **Settings sections AI clients may write in**: in an opened section only
+  the settings the page lists as writable for AI clients. `network`,
+  `parental`, `update`, `misc` and `weather`, and any section holding a
+  credential, can never be opened.
+
+A tool call outside them is refused, and nothing is written or started:
+`settings-section-not-allowed` for a section that is not open,
+`settings-section-denied` for a section or a setting no AI client may
+write, `plugin-not-allowed` for a plugin that is not open.
+
+**Remove** takes one entry out at once. What the owner takes out, by
+**Remove** or by saving fewer ticks, counts from the next call of a client
+on, also where the box cannot write its access file. The page then says
+that the file does not hold the lists in effect, and **Write it again**
+writes the lists as they are in effect; ticks not saved yet still need
+**Save**. Until such a write goes through, a restart of the box or of its
+web server gives back what the file still names.
+
+The box's own loop carries a written setting out, before or after the
+answer to `write_settings` is sent. Where it cannot, because the settings
+file could not be written or the daemon that holds the value could not be
+told, a note in this or a later answer to the same client names the
+settings and why.
 
 ## Connecting a client
 
@@ -295,11 +333,12 @@ again.
 ### Restoring settings brings tokens back
 
 `nhttpd-access.conf` is part of a backup of the settings, with the digests
-of the tokens in it. A restore through the box's own menu puts back
-everything the archive holds: the connections as they were at the backup,
-tokens revoked since then among them. After such a restore, look through
-the connections on the page **AI access** and revoke again what should not
-be there. A restore through `POST /api/v1/system/restore` leaves the access
+of the tokens and the allowlists in it. A restore through the box's own
+menu puts back everything the archive holds: the connections as they were
+at the backup, tokens revoked since then among them, and the allowlists as
+they were then. After such a restore, look through the connections and the
+allowlists on the page **AI access** and take out again what should not be
+there. A restore through `POST /api/v1/system/restore` leaves the access
 file as the box has it.
 
 ### What an AI client reads
@@ -329,8 +368,28 @@ opens none of them.
 | `DELETE /api/v1/ai/clients/{id}`   | revokes a connection                                      |
 | `GET /api/v1/ai/groups`            | the tool groups, their tools and what they take of a model's context |
 | `GET /api/v1/ai/guides`            | what a client in the home network is set up with          |
+| `GET /api/v1/ai/allowlists`        | the plugins AI clients may start and the settings sections they may write in, with the revision a change sends back |
+| `PUT /api/v1/ai/allowlists`        | replaces both allowlists, provided nothing changed them since that revision was read |
+| `DELETE /api/v1/ai/allowlists/{kind}/{name}` | takes one plugin or section out, at once and without a revision |
 
 A change that could not be written is refused with `409` (settings put back
 from a backup wait for the restart that reads them) or `500` (the file could
 not be written); what takes access away is in effect all the same, as
 above, and the refusal says so.
+
+A change of the allowlists is also refused with `409 allowlists-changed`,
+for one of two reasons:
+
+- A replacement (`PUT`) sends a revision older than the lists. Nothing
+  was changed: read them again and send the change from what they are now.
+- Their lines in the access file were changed by hand since the box last
+  read or wrote them, or the box's last read of the file did not take them
+  in whole. Nothing was written over them and nothing was added, but what
+  the change takes away counts all the same. Reading the lists again does
+  not bring the hand edit in; a restart of the box or of its web server
+  does. A file that cannot be read in full as the change is made is
+  refused with `500` instead, as above.
+
+A `501 plugin-list-unavailable` after a removal, or after a change that adds
+no plugin, comes after the change was made: read the lists again before
+trying once more.
