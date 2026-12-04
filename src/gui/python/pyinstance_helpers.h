@@ -26,7 +26,10 @@
 #define _PYINSTANCEHELPERS_H
 
 /* Python.h has to be read before the standard headers: it sets the feature
- * macros those are then read under. */
+ * macros those are then read under. PY_SSIZE_T_CLEAN makes the length of a
+ * '#' format a Py_ssize_t; Python 3.10 to 3.12 raise SystemError for such a
+ * format without it. */
+#define PY_SSIZE_T_CLEAN
 #include <Python.h>
 
 #include <string>
