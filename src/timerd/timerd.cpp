@@ -237,6 +237,7 @@ bool timerd_parse_command(CBasicMessage::Header &rmsg, int connfd)
 					CTimerdMsg::commandRecordDir rdir;
 					if (!CBasicServer::receive_data(connfd,&rdir, sizeof(CTimerdMsg::commandRecordDir)))
 						break;
+					rdir.recDir[sizeof(rdir.recDir) - 1] = 0;
 					strcpy(data.recordingDir,rdir.recDir);
 				}
 				int ret=CTimerManager::getInstance()->modifyEvent(msgModifyTimer.eventID,msgModifyTimer.announceTime,msgModifyTimer.alarmTime,
@@ -303,9 +304,10 @@ bool timerd_parse_command(CBasicMessage::Header &rmsg, int connfd)
 					CTimerd::TransferRecordingInfo recInfo;
 					if (!CBasicServer::receive_data(connfd, &recInfo, sizeof(CTimerd::TransferRecordingInfo)))
 						break;
-					// read as a string below: a title that fills the field
-					// ends inside it all the same
+					// read as strings below: a title or a directory that
+					// fills its field ends inside it all the same
 					recInfo.epgTitle[sizeof(recInfo.epgTitle) - 1] = 0;
+					recInfo.recordingDir[sizeof(recInfo.recordingDir) - 1] = 0;
 					if(recInfo.recordingSafety)
 					{
 						int pre = 0,post = 0;
