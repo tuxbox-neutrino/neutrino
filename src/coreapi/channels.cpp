@@ -124,9 +124,10 @@ PinRule pinRule()
 	return rule;
 }
 
-/* The age a web channel's name carries, as the box reads it before it plays one: the
-   first of 18+, 16+, 12+, 6+ and 0+, in that order, at the start of the name or after
-   a character that is not a digit. -1 for none. */
+} // anonymous namespace
+
+/* A find right after a digit is passed over and the search goes on behind it, so
+   "Radio 50+ Film 16+" is 16 and "Radio 50+" none. */
 int nameAge(const std::string &name)
 {
 	static const char *const marks[] = { "18+", "16+", "12+", "6+", "0+" };
@@ -137,6 +138,9 @@ int nameAge(const std::string &name)
 				return ages[i];
 	return -1;
 }
+
+namespace
+{
 
 // The answer and the branch of the rule that gave it, always written together.
 void decide(ChannelInfo &c, PinOnSwitch pin, PinReason reason)

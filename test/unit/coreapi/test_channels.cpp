@@ -79,6 +79,28 @@ TEST_CASE("the payload address checks need a string that is not copy on write", 
 	REQUIRE(a.data() != b.data());
 }
 
+/* The age a web channel's name carries, as the box reads it before it plays one. An
+   age counts at the start of the name or after a character that is not a digit, and a
+   find right after a digit does not end the search for a later one. */
+TEST_CASE("the age in a web channel's name counts only where no digit stands before it", "[channels]")
+{
+	CHECK(channels::nameAge("Film 18+") == 18);
+	CHECK(channels::nameAge("18+ Film") == 18);
+	CHECK(channels::nameAge("1 18+") == 18);
+	CHECK(channels::nameAge("Kids 6+") == 6);
+	CHECK(channels::nameAge("Radio 50+") == -1);
+	CHECK(channels::nameAge("Top 100+") == -1);
+	CHECK(channels::nameAge("Kanal 118+") == -1);
+	CHECK(channels::nameAge("Sender 116+") == -1);
+	CHECK(channels::nameAge("Radio 50+ Film 16+") == 16);
+	CHECK(channels::nameAge("118+ and 18+") == 18);
+	// the marks are tried from the highest age down, wherever each stands
+	CHECK(channels::nameAge("6+ and 18+") == 18);
+	CHECK(channels::nameAge("118+ and 16+") == 16);
+	CHECK(channels::nameAge("0+") == 0);
+	CHECK(channels::nameAge("") == -1);
+}
+
 TEST_CASE("list splits on radio rather than on a single service kind", "[channels]")
 {
 	FakeChannelSource fake;

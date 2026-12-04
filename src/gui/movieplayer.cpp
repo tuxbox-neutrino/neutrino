@@ -67,6 +67,7 @@
 #include <system/helpers.h>
 #include <system/helpers-json.h>
 #include <coreapi/archive.h>
+#include <coreapi/channels.h>
 #include <coreapi/playback.h>
 
 #include <unistd.h>
@@ -2630,16 +2631,7 @@ bool CMoviePlayerGui::PlayBackgroundStart(const std::string &file, const std::st
 		return true;
 
 	if (g_settings.parentallock_prompt != PARENTALLOCK_PROMPT_NEVER) {
-		int age = -1;
-		const char *ages[] = { "18+", "16+", "12+", "6+", "0+", NULL };
-		int agen[] = { 18, 16, 12, 6, 0 };
-		for (int i = 0; ages[i] && age < 0; i++) {
-			const char *n = name.c_str();
-			const char *h = n;
-			while ((age < 0) && (h = strstr(h, ages[i])))
-				if ((h == n) || !isdigit(*(h - 1)))
-					age = agen[i];
-		}
+		const int age = coreapi::channels::nameAge(name);
 		if (age > -1 && age >= g_settings.parentallock_lockage && g_settings.parentallock_prompt != PARENTALLOCK_PROMPT_NEVER) {
 			zp = new CZapProtection(g_settings.parentallock_pincode, age);
 			bool unlocked = zp->check();
