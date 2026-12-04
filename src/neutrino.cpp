@@ -7247,7 +7247,13 @@ int CNeutrinoApp::exec(CMenuTarget* parent, const std::string & actionKey)
 
 			execvp(global_argv[0], global_argv); // no return if successful
 
-			exit(CNeutrinoApp::EXIT_REBOOT); // should never be reached
+			/* Worker threads still run here, and exit() would run the static
+			   destructors next to them, as ExitRun avoids; the settings are
+			   saved and the daemons stopped above. Status 2 asks the starter
+			   for a reboot. */
+			perror("[neutrino] restart: execvp");
+			fflush(NULL);
+			_exit(CNeutrinoApp::EXIT_REBOOT);
 		}
 	}
 	else if (actionKey == "moviedir") {
