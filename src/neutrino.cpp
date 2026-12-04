@@ -7182,18 +7182,9 @@ int CNeutrinoApp::exec(CMenuTarget* parent, const std::string & actionKey)
 		return menu_return::RETURN_EXIT_ALL;
 	}
 	else if (actionKey=="restart") {
-		//usage of slots from any classes
-		OnBeforeRestart();
-
-		//cleanup progress bar cache
-		CProgressBarCache::pbcClear();
-
 		if (recordingstatus)
 			DisplayErrorMessage(g_Locale->getText(LOCALE_SERVICEMENU_RESTART_REFUSED_RECORDING));
 		else {
-			CHint * hint = new CHint(LOCALE_SERVICEMENU_RESTART_HINT);
-			hint->paint();
-
 			// Closed to the bouquet writers as in ExitRun.
 			coreapi::editgate::closing();
 #ifdef ENABLE_MCP
@@ -7203,6 +7194,19 @@ int CNeutrinoApp::exec(CMenuTarget* parent, const std::string & actionKey)
 			if (!httpd::mcp::drain(httpd::mcp::limits().call_timeout_ms))
 				printf("[neutrino] calls of AI clients still running at restart\n");
 #endif
+			/* The slots stop the threads of the component timers and of the
+			   screen saver: not before a recording can no longer refuse the
+			   restart and the drain has waited for running calls, at most for
+			   its bound. The timers paint from the progress bar cache, so it
+			   is cleared once they have stopped, and the hint comes after
+			   both, with neither the timers nor the screen saver left to
+			   paint over it. */
+			OnBeforeRestart();
+			CProgressBarCache::pbcClear();
+
+			CHint * hint = new CHint(LOCALE_SERVICEMENU_RESTART_HINT);
+			hint->paint();
+
 #ifdef ENABLE_LCD4LINUX
 			CLCD4l::getInstance()->StopLCD4l();
 #endif

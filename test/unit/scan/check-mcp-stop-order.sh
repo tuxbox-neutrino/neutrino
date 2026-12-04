@@ -48,10 +48,6 @@ awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/$B" | awk -f "$HERE/bla
 body() {
 	awk -v start="$2" 'index($0, start) == 1 && $0 !~ /;[[:blank:]]*$/ { f = 1 } f { print } f && /^}/ { exit }' "$1"
 }
-# The lines from the first carrying one text to the first after it carrying another.
-region() {
-	awk -v from="$2" -v to="$3" 'index($0, from) > 0 { f = 1 } f { print } f && index($0, to) > 0 { exit }' "$1"
-}
 first() {
 	grep -n -F -- "$2" "$1" | head -1 | cut -d: -f1
 }
@@ -152,13 +148,39 @@ fi
 [ "`guarded "$tmp/flash" "$drain"`" = yes ] ||
 	{ echo "$F: stopDaemonsForFlash drains the calls of AI clients outside ENABLE_MCP or under a further condition" >&2; fail=1; }
 
-# 2c. The restart: drained once no recording refuses it, before it stops anything.
-region "$tmp/neutrino" 'OnBeforeRestart();' 'execvp(global_argv[0], global_argv);' > "$tmp/restart"
-inOrder "$tmp/restart" 'if (recordingstatus)' "$drain" 'StopLCD4l();' 'StopSubtitles();' 'stopPlayBack();' \
-	'carryWaitingSettings();' 'stop_daemons(true);' ||
-	{ echo "$F: the restart does not drain the calls of AI clients after the recording check and before it stops anything" >&2; fail=1; }
-[ "`guarded "$tmp/restart" "$drain"`" = yes ] ||
-	{ echo "$F: the restart drains the calls of AI clients outside ENABLE_MCP or under a further condition" >&2; fail=1; }
+# 2c. The restart: drained once no recording refuses it and before it stops
+# anything, the slots of OnBeforeRestart first, the hint once they have stopped
+# painting; the recording check stands in every build. The branch is found by
+# its action name, which only a copy that keeps the literals reads, line for
+# line the same, and read up to its execvp, ahead of the head of the next
+# branch.
+awk -v keepstrings=1 -f "$HERE/strip-comments.awk" "$SRC/$F" | awk -f "$HERE/blank-if0.awk" > "$tmp/literal"
+head='actionKey[[:blank:]]*==[[:blank:]]*"restart"'
+n=`grep -c -E "$head" "$tmp/literal" || true`
+h=`grep -n -E "$head" "$tmp/literal" | cut -d: -f1`
+if [ "$n" != 1 ]; then
+	echo "$F: $n branches for the action \"restart\", expected one" >&2
+	fail=1
+	: > "$tmp/restart"
+elif ! awk -v h="$h" '
+	NR < h { next }
+	NR > h && /actionKey[[:blank:]]*==/ { exit }
+	{ print }
+	/execvp[[:blank:]]*[(][[:blank:]]*global_argv/ { found = 1; exit }
+	END { if (!found) exit 1 }
+' "$tmp/neutrino" > "$tmp/restart"; then
+	echo "$F: the restart has no execvp() of its own program in its branch" >&2
+	fail=1
+else
+	inOrder "$tmp/restart" 'if (recordingstatus)' "$close" "$drain" 'OnBeforeRestart();' \
+		'CProgressBarCache::pbcClear();' 'hint->paint();' 'StopLCD4l();' 'StopSubtitles();' 'stopPlayBack();' \
+		'carryWaitingSettings();' 'stop_daemons(true);' ||
+		{ echo "$F: the restart does not drain the calls of AI clients after the recording check and before OnBeforeRestart(), the hint and all it stops" >&2; fail=1; }
+	[ "`guarded "$tmp/restart" "$drain"`" = yes ] ||
+		{ echo "$F: the restart drains the calls of AI clients outside ENABLE_MCP or under a further condition" >&2; fail=1; }
+	[ "`unconditional "$tmp/restart" 'if (recordingstatus)'`" = yes ] ||
+		{ echo "$F: the restart checks for a recording under a preprocessor condition" >&2; fail=1; }
+fi
 
 # 3. stopStreams: unwired and closed, then stopped, then waited for.
 body "$tmp/bridge" 'void CApiBridge::stopStreams(' > "$tmp/stop"
