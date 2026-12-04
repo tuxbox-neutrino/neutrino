@@ -8,7 +8,8 @@
 #     bound that takes no lock (defaultLimits and never limits, which locks:
 #     the handler runs on whichever thread the signal interrupted), the flash
 #     as the first thing stopDaemonsForFlash does, and the restart once it is
-#     sure to happen (a recording refuses it) and before it stops anything;
+#     sure to happen (a recording refuses it) and before it stops anything,
+#     with nothing but the gate below ahead of it;
 #  3. a stop of the web server (CApiBridge::stopStreams) unwires /mcp and
 #     closes its calls before it stops the carried answers and the event
 #     streams, and waits for all of them together last;
@@ -19,7 +20,8 @@
 #     it only sets a flag, takes nothing down, and lets a writer that waits
 #     for the channel daemon stop waiting, in every build.
 # The program cannot be linked into the test binary, so it is checked as text,
-# in every build.
+# in every build. The rules read the layout as well: the statements they name
+# stand on lines of their own. Code laid out otherwise fails them.
 set -e
 LC_ALL=C
 export LC_ALL
@@ -35,7 +37,7 @@ B=src/httpd/nhttpd_bridge.cpp
 for f in $F $B; do
 	[ -r "$SRC/$f" ] || { echo "check-mcp-stop-order.sh: cannot read $SRC/$f" >&2; exit 1; }
 done
-for a in strip-comments.awk blank-if0.awk; do
+for a in strip-comments.awk blank-if0.awk block.awk else-block.awk direct.awk; do
 	[ -r "$HERE/$a" ] || { echo "check-mcp-stop-order.sh: cannot read $HERE/$a" >&2; exit 1; }
 done
 
@@ -97,6 +99,18 @@ between() {
 	b=`first "$1" "$3"`
 	sed -n "$((a + 1)),$((b - 1))p" "$1" | grep -v -E '^[[:blank:]]*([#{].*)?$' || true
 }
+# Whether a line of a file begins with the text, past its leading blank space.
+begins() {
+	[ -n "$2" ] && awk -v at="$2" -v text="$3" '
+		NR == at { t = $0; sub(/^[[:blank:]]+/, "", t); ok = index(t, text) == 1; exit }
+		END { exit (ok ? 0 : 1) }
+	' "$1"
+}
+# Whether a line of a block printed line for line is a statement of that block
+# itself, in every build: direct.awk.
+direct() {
+	[ -n "$2" ] && awk -v at="$2" -f "$HERE/direct.awk" "$1"
+}
 
 # 1. ExitRun: taken up, drained, then taken down.
 drain='httpd::mcp::drain(httpd::mcp::limits().call_timeout_ms)'
@@ -148,38 +162,109 @@ fi
 [ "`guarded "$tmp/flash" "$drain"`" = yes ] ||
 	{ echo "$F: stopDaemonsForFlash drains the calls of AI clients outside ENABLE_MCP or under a further condition" >&2; fail=1; }
 
-# 2c. The restart: drained once no recording refuses it and before it stops
-# anything, the slots of OnBeforeRestart first, the hint once they have stopped
-# painting; the recording check stands in every build. The branch is found by
-# its action name, which only a copy that keeps the literals reads, line for
-# line the same, and read up to its execvp, ahead of the head of the next
-# branch.
+# 2c. The restart: drained once no recording refuses it, in the block past the
+# check, and before it stops anything, the slots of OnBeforeRestart first, the
+# hint once they have stopped painting; the gate and the drain are statements
+# of that block itself, neither nested nor under a condition, and the only
+# ones ahead of the slots, with the line the drain writes when it runs out;
+# the recording check stands in every build. The branch is found by its action
+# name, which only a copy that keeps the literals reads, line for line the
+# same, and read from the brace behind its head to the brace that closes it,
+# each arm of a preprocessor condition in it closing the braces it opens and
+# no others, so that every build reads the same blocks; the block past the
+# check is the one of the check's own else.
 awk -v keepstrings=1 -f "$HERE/strip-comments.awk" "$SRC/$F" | awk -f "$HERE/blank-if0.awk" > "$tmp/literal"
 head='actionKey[[:blank:]]*==[[:blank:]]*"restart"'
 n=`grep -c -E "$head" "$tmp/literal" || true`
 h=`grep -n -E "$head" "$tmp/literal" | cut -d: -f1`
+own='^[[:blank:]]*([}][[:blank:]]*)?(else[[:blank:]]+)?if[[:blank:]]*[(][[:blank:]]*'"$head"'[[:blank:]]*[)][[:blank:]]*'
+: > "$tmp/past"
+# The branch read to the brace that closes it, and the exit status of
+# block.awk.
+branch() {
+	bst=0
+	awk -v from="$h" -f "$HERE/block.awk" "$tmp/neutrino" > "$tmp/restart" || bst=$?
+	return $bst
+}
 if [ "$n" != 1 ]; then
 	echo "$F: $n branches for the action \"restart\", expected one" >&2
 	fail=1
 	: > "$tmp/restart"
-elif ! awk -v h="$h" '
+elif ! awk -v h="$h" -v own="$own" '
 	NR < h { next }
-	NR > h && /actionKey[[:blank:]]*==/ { exit }
-	{ print }
-	/execvp[[:blank:]]*[(][[:blank:]]*global_argv/ { found = 1; exit }
-	END { if (!found) exit 1 }
-' "$tmp/neutrino" > "$tmp/restart"; then
+	NR == h {
+		ok = $0 ~ (own "[{][[:blank:]]*$")
+		if (ok || $0 !~ (own "$"))
+			exit
+		next
+	}
+	/^[[:blank:]]*$/ { next }
+	{ ok = $0 ~ /^[[:blank:]]*[{][[:blank:]]*$/; exit }
+	END { exit (ok ? 0 : 1) }
+' "$tmp/literal"; then
+	echo "$F: the branch for the action \"restart\" does not open with the brace behind its head" >&2
+	fail=1
+	: > "$tmp/restart"
+elif ! branch; then
+	if [ $bst -eq 1 ]; then
+		echo "$F: the branch for the action \"restart\" has no closing brace" >&2
+	else
+		echo "$F: an arm of a preprocessor condition in the branch for the action \"restart\" closes a brace it did not open, or leaves one open, so the builds may close its blocks at different braces" >&2
+	fi
+	fail=1
+	: > "$tmp/restart"
+elif [ -z "`grep -n -E 'execvp[[:blank:]]*[(][[:blank:]]*global_argv' "$tmp/restart" || true`" ]; then
 	echo "$F: the restart has no execvp() of its own program in its branch" >&2
 	fail=1
 else
-	inOrder "$tmp/restart" 'if (recordingstatus)' "$close" "$drain" 'OnBeforeRestart();' \
-		'CProgressBarCache::pbcClear();' 'hint->paint();' 'StopLCD4l();' 'StopSubtitles();' 'stopPlayBack();' \
-		'carryWaitingSettings();' 'stop_daemons(true);' ||
-		{ echo "$F: the restart does not drain the calls of AI clients after the recording check and before OnBeforeRestart(), the hint and all it stops" >&2; fail=1; }
-	[ "`guarded "$tmp/restart" "$drain"`" = yes ] ||
+	v=`first "$tmp/restart" 'if (recordingstatus)'`
+	check='(^|[^[:alnum:]_])if[[:blank:]]*[(][[:blank:]]*recordingstatus[[:blank:]]*[)]'
+	lines=
+	if [ -n "$v" ]; then
+		lines=`awk -v v="$v" -v at="$check" -f "$HERE/else-block.awk" "$tmp/restart"`
+		awk -v v="$v" -v at="$check" -v part=block -f "$HERE/else-block.awk" "$tmp/restart" > "$tmp/past" ||
+			: > "$tmp/past"
+	fi
+	inOrder "$tmp/past" "$close" "$drain" 'OnBeforeRestart();' 'CProgressBarCache::pbcClear();' 'hint->paint();' \
+		'StopLCD4l();' 'StopSubtitles();' 'stopPlayBack();' 'carryWaitingSettings();' 'stop_daemons(true);' ||
+		{ echo "$F: the restart does not drain the calls of AI clients in the block past the recording check, before OnBeforeRestart(), the hint and all it stops" >&2; fail=1; }
+	[ -z "`first "$tmp/past" "$drain"`" ] || [ "`guarded "$tmp/past" "$drain"`" = yes ] ||
 		{ echo "$F: the restart drains the calls of AI clients outside ENABLE_MCP or under a further condition" >&2; fail=1; }
+	gateline=`first "$tmp/past" "$close"`
+	[ -z "$gateline" ] || { begins "$tmp/past" "$gateline" "$close" && direct "$tmp/past" "$gateline"; } ||
+		{ echo "$F: the restart closes the gate of the bouquet writers nested or under a condition in the block past the recording check" >&2; fail=1; }
+	drainline=`first "$tmp/past" "$drain"`
+	[ -z "$drainline" ] || { begins "$tmp/past" "$drainline" "if (!$drain)" && direct "$tmp/past" "$drainline"; } ||
+		{ echo "$F: the restart drains the calls of AI clients nested or under a condition in the block past the recording check" >&2; fail=1; }
+	# ahead of the slots the gate, the drain and its line, each on a line of
+	# its own, and nothing else in any build
+	slotsline=`first "$tmp/past" 'OnBeforeRestart();'`
+	if [ -n "$slotsline" ]; then
+		ahead=`sed -n "1,$((slotsline - 1))p" "$tmp/past" | grep -v -E '^[[:blank:]]*(#.*)?$' |
+			sed -e 's/^[[:blank:]]*//' -e 's/[[:blank:]]*$//' || true`
+		want="$close
+if (!$drain)
+printf(0);"
+		if [ "$ahead" != "$want" ]; then
+			echo "$F: the restart runs more than the gate of the bouquet writers and the drain ahead of OnBeforeRestart():" >&2
+			printf '%s\n' "$ahead" | sed 's/^/  /' >&2
+			fail=1
+		fi
+	fi
 	[ "`unconditional "$tmp/restart" 'if (recordingstatus)'`" = yes ] ||
 		{ echo "$F: the restart checks for a recording under a preprocessor condition" >&2; fail=1; }
+	# the else, its opening and its closing brace
+	for at in $lines; do
+		[ "`awk -v at="$at" '
+			NR == at { print d == 0 ? "yes" : "no"; exit }
+			/^[[:blank:]]*#[[:blank:]]*if/ { d++ }
+			/^[[:blank:]]*#[[:blank:]]*endif/ { if (d > 0) d-- }
+		' "$tmp/restart"`" = yes ] || {
+			echo "$F: the way past the recording check stands under a preprocessor condition" >&2
+			fail=1
+			break
+		}
+	done
 fi
 
 # 3. stopStreams: unwired and closed, then stopped, then waited for.

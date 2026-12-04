@@ -419,10 +419,12 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-timer-stop-saved.sh \
 	scan/check-record-shutdown.sh \
 	scan/check-mcp-stop-order.sh \
+	scan/check-restart-order.sh \
 	scan/check-record-readers.sh \
 	scan/strip-comments.awk scan/blank-if0.awk scan/bounds.awk scan/pairs.awk scan/fields.awk \
 	scan/keyvals.awk scan/choices.awk scan/enums.awk scan/labels.awk scan/branches.awk \
 	scan/settingstext.awk scan/channel-holds.awk \
+	scan/block.awk scan/else-block.awk scan/direct.awk \
 	scan/extract-pairs.sh scan/extract-bounds.sh scan/extract-defines.sh \
 	scan/extract-choices.sh scan/extract-constants.sh scan/extract-labels.sh \
 	scan/extract-applied.sh scan/extract-httpcodes.sh \
@@ -611,6 +613,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-timer-stop-saved.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-record-shutdown.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-mcp-stop-order.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-restart-order.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-record-readers.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-python-module-surface.sh $(top_srcdir)
 	@if $(SHELL) $(srcdir)/scan/check-python-module-surface.sh $(top_srcdir) $(srcdir)/scan/fixtures/python-import-unknown.py >/dev/null 2>&1; then \
