@@ -99,6 +99,9 @@ private:
 	   stream server, API) */
 	std::atomic<int>		mode;
 	std::atomic<int>		lastMode;
+	/* the list channelList points to, 1 radio, 0 TV, -1 before the
+	   first one, for threads that must not touch the list objects */
+	std::atomic<int>		activeList;
 	bool 				init_cec_setting;
 	int				lastChannelMode;
 	struct timeval                  standby_pressed_at;
@@ -253,6 +256,9 @@ public:
 	}
 	int getLastMode() {
 		return lastMode;
+	}
+	int getActiveList() {
+		return activeList;
 	}
 	int getVideoFormat() { return g_settings.video_Format; }
 	void switchTvRadioMode(const int prev_mode = NeutrinoModes::mode_unknown);

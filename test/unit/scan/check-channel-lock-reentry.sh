@@ -174,7 +174,7 @@ for f in $HOLDERS; do
 			}
 			if (text ~ /g_Zapit->|Zapit->|(^|[^A-Za-z_0-9]|pthread_)join[ \t]*\(|LogoStop[ \t]*\(|send_data[ \t]*\(|receive_[a-z]+[ \t]*\(/)
 				print "  " file ":" $1 ": waits on another thread under the lock: " text
-			if (text ~ /CRecordManager::|(^|[^A-Za-z_0-9])(applicationCanZap|zapPossible|SameTP)[ \t]*\(/)
+			if (text ~ /CRecordManager::|(^|[^A-Za-z_0-9])(applicationCanZap|zapPossible|SameTP|SameTPWhileRecording)[ \t]*\(/)
 				print "  " file ":" $1 ": asks the recorder under the lock: " text
 		}
 	' "$tmp/marked" >> "$tmp/findings"

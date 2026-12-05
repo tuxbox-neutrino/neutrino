@@ -130,7 +130,7 @@ before "wakeOnto leaves standby before it ends a deferred deep standby" \
 has "cancelDeferredDeepStandby leaves the deferred deep standby in place" "$CANCEL" 'deferred_deepstandby=false'
 has "cancelDeferredDeepStandby leaves the recheck timer running" "$CANCEL" 'killTimer(deferred_recheck_timer)'
 
-has "the rule the arm applies no longer asks about the tuners" "$RULE" 'SameTP(channel_id)'
+has "the rule the arm applies no longer asks about the tuners" "$RULE" 'SameTPWhileRecording(channel_id)'
 has "the rule the web API asks is not the one the arm applies" "$FACADE" '->zapPossible('
 has "the channel source answers canZap without asking the application" "$SOURCE" 'applicationCanZap(id)'
 

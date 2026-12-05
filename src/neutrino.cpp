@@ -316,6 +316,7 @@ CNeutrinoApp::CNeutrinoApp()
 	mode 			= NeutrinoModes::mode_unknown;
 	lastMode		= NeutrinoModes::mode_unknown;
 	channelList		= NULL;
+	activeList		= -1;
 	TVchannelList		= NULL;
 	RADIOchannelList	= NULL;
 	skipShutdownTimer	= false;
@@ -2698,10 +2699,12 @@ void CNeutrinoApp::SetChannelMode(int newmode)
 
 	if (isRadioMode) {
 		channelList = RADIOchannelList;
+		activeList = 1;
 		g_settings.channel_mode_radio = newmode;
 		sortmode = radiosort;
 	} else {
 		channelList = TVchannelList;
+		activeList = 0;
 		g_settings.channel_mode = newmode;
 		sortmode = tvsort;
 	}
@@ -4685,8 +4688,9 @@ void CNeutrinoApp::cancelDeferredDeepStandby(void)
 // Public: the web API refuses a zap by the same rule.
 bool CNeutrinoApp::zapPossible(const t_channel_id channel_id)
 {
-	return (recordingstatus == 0) || CRecordManager::getInstance()->TimeshiftOnly() ||
-		(channelList && channelList->SameTP(channel_id));
+	if (recordingstatus == 0 || CRecordManager::getInstance()->TimeshiftOnly())
+		return true;
+	return activeList >= 0 && CChannelList::SameTPWhileRecording(channel_id);
 }
 
 /* Waking zaps to standby_channel_id, so pointing it at the target makes it one
@@ -4843,10 +4847,7 @@ int coreapi::applicationReturnMode()
 // The same, for the list the remote's number keys use.
 int coreapi::applicationActiveList()
 {
-	CNeutrinoApp *app = CNeutrinoApp::getInstance();
-	if (app->channelList == NULL)
-		return -1;
-	return app->channelList == app->RADIOchannelList ? 1 : 0;
+	return CNeutrinoApp::getInstance()->getActiveList();
 }
 
 // The same, for the zap rule.

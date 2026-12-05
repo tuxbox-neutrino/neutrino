@@ -197,6 +197,7 @@ private:
 	void saveChanges(bool fav = true);
 	bool addChannelToBouquet();
 	void moveChannelToBouquet();
+	static bool SameTPWhileRecording(CZapitChannel * channel);
 
 	friend class CBouquet;
 public:
@@ -256,6 +257,9 @@ public:
 	void SortChNumber(void);
 	bool SameTP(t_channel_id channel_id);
 	bool SameTP(CZapitChannel * channel = NULL);
+	/* the rule of SameTP() while a recording runs, for threads that must
+	   not touch a list object */
+	static bool SameTPWhileRecording(t_channel_id channel_id);
 	CLastChannel & getLastChannels() { return lastChList; }
 	bool showEmptyError();
 	int getSelected() { return selected; }
