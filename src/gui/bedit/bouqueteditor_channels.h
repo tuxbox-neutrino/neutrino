@@ -72,6 +72,9 @@ class CBEChannelWidget : public CBEGlobals, public CMenuTarget, public CListHelp
 		void beginMoveChannel();
 		void finishMoveChannel();
 		void cancelMoveChannel();
+		/* Ends a move, for an editor that closes at once (mustLeave); the
+		   bouquet editor saves. */
+		void leaveNow();
 		void moveChannelToBouquet();
 		void internalMoveChannel(unsigned int fromPosition, unsigned int toPosition);
 

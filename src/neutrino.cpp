@@ -3030,6 +3030,20 @@ bool CNeutrinoApp::takeBouquetEdit(coreapi::editgate::BoxEdit &edit)
 	return false;
 }
 
+CNeutrinoApp::SystemMsgHold::SystemMsgHold()
+{
+	CNeutrinoApp::getInstance()->held_msgs.start();
+}
+
+CNeutrinoApp::SystemMsgHold::~SystemMsgHold()
+{
+	const std::vector<CHeldMessages::Held> back = CNeutrinoApp::getInstance()->held_msgs.stop();
+	for (std::vector<CHeldMessages::Held>::const_iterator it = back.begin(); it != back.end(); ++it)
+		g_RCInput->postMsgFirst(it->msg, it->data);
+	if (!back.empty())
+		printf("[neutrino] %u held message(s) handed back\n", (unsigned) back.size());
+}
+
 bool CNeutrinoApp::beginListEdit()
 {
 	return list_edits.held() || takeBouquetEdit(list_edits);
@@ -5023,6 +5037,12 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 	const bool at_top_level = top_level_msg;
 	top_level_msg = false;
 
+	/* Kept for later while a SystemMsgHold lives: cancel_all closes the window
+	   that read it, and the ones below close before they read again. Ahead of
+	   publishing, which would announce a change of mode that has not run. */
+	if (held_msgs.hold(_msg, data))
+		return messages_return::cancel_all | messages_return::handled;
+
 	/* Ahead of everything below, because the branches that follow return early
 	   and free the payload as they go. */
 	coreapi::publishFromMessage(_msg, data);
@@ -5235,6 +5255,11 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 	if( msg == CRCInput::RC_ok || msg == (neutrino_msg_t) g_settings.key_zaphistory || msg == (neutrino_msg_t) g_settings.key_current_transponder
 			|| (!g_InfoViewer->getSwitchMode() && CNeutrinoApp::getInstance()->listModeKey(msg))) {
 		if( (mode == NeutrinoModes::mode_tv) || (mode == NeutrinoModes::mode_radio) || (mode == NeutrinoModes::mode_ts) || (mode == NeutrinoModes::mode_webtv) || (mode == NeutrinoModes::mode_webradio)) {
+			/* not over the bouquet editors, also for a key a window over them
+			   hands on: the list reads without asking systemMsgWaiting(),
+			   and zaps in the lists they change */
+			if (held_msgs.active())
+				return messages_return::handled;
 			// reset displaymode and descmode of channellist
 			g_settings.channellist_displaymode = DISPLAY_MODE_NOW;
 			g_settings.channellist_descmode = false;
@@ -5381,6 +5406,9 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		return messages_return::handled;
 	}
 	else if( msg == (neutrino_msg_t) g_settings.key_sleep ) {
+		// not over the bouquet editors: its input reads without asking systemMsgWaiting()
+		if (held_msgs.active())
+			return messages_return::handled;
 		CSleepTimerWidget *sleepTimer = new CSleepTimerWidget;
 		sleepTimer->exec(NULL, "");
 		delete sleepTimer;

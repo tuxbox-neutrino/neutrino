@@ -903,6 +903,12 @@ int CMenuWidget::exec(CMenuTarget* parent, const std::string &)
 			bAllowRepeatLR = items[selected]->isMenueOptionChooser();
 		bAllowRepeatLR |= bAllowRepeatLR_override;
 
+		// a message held for the bouquet editors below closes the menu
+		if (CNeutrinoApp::getInstance()->systemMsgWaiting())
+		{
+			retval = menu_return::RETURN_EXIT_ALL;
+			break;
+		}
 		g_RCInput->getMsgAbsoluteTimeout(&msg, &data, &timeoutEnd, bAllowRepeatLR);
 
 		/* The RC layer reports RC_standby on both press (data=0) and release (data=1);
@@ -1154,7 +1160,8 @@ int CMenuWidget::exec(CMenuTarget* parent, const std::string &)
 				}
 		}
 		if(msg == CRCInput::RC_timeout) {
-			if(fade && fader.StartFadeOut()) {
+			// fading out reads on; a menu closing everything does not
+			if(fade && retval != menu_return::RETURN_EXIT_ALL && fader.StartFadeOut()) {
 				timeoutEnd = CRCInput::calcTimeoutEnd(1);
 				msg = 0;
 				continue;

@@ -66,6 +66,17 @@ class CBEGlobals
 		void paintDetails(int pos, int current);
 		void killDetails();
 
+		/* The editor closes at once, with every window over it: one it
+		   opened was closed for everything, or handleMsg answered
+		   cancel_all. */
+		bool leave_all;
+		/* Sets leave_all too while a message is held for the editors
+		   (CNeutrinoApp::systemMsgWaiting), and answers it. */
+		bool mustLeave();
+		/* An error box as DisplayErrorMessage shows it; true when it was
+		   closed for everything. */
+		bool showError(const char * const text);
+
 	public:
 		CBEGlobals();
 		virtual ~CBEGlobals();

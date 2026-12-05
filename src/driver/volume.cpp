@@ -230,6 +230,10 @@ void CVolume::setVolume(const neutrino_msg_t key)
 		CVFD::getInstance()->showVolume(g_settings.current_volume);
 		if (msg != CRCInput::RC_timeout)
 		{
+			/* a message held for the bouquet editors below closes the bar;
+			   asked here, after what was read is handled */
+			if (CNeutrinoApp::getInstance()->systemMsgWaiting())
+				break;
 			g_RCInput->getMsgAbsoluteTimeout(&msg, &data, &timeoutEnd, true);
 		}
 	}

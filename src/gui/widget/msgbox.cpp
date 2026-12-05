@@ -308,6 +308,13 @@ int CMsgBox::exec()
 	bool loop = true;
 	while (loop)
 	{
+		// a message held for the bouquet editors below closes the box
+		if (CNeutrinoApp::getInstance()->systemMsgWaiting())
+		{
+			result = getBackResult();
+			res = menu_return::RETURN_EXIT_ALL;
+			break;
+		}
 		g_RCInput->getMsgAbsoluteTimeout( &msg, &data, &timeoutEnd );
 
 		//***timeout result***

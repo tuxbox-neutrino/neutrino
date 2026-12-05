@@ -85,8 +85,13 @@ class CBEBouquetWidget : public CBEGlobals, public CMenuTarget, public CListHelp
 		void switchHideBouquet();
 		void switchLockBouquet();
 
-		void saveChanges();
+		/* show_error false: a failure goes to the log only, for an editor
+		   closing for a held message */
+		void saveChanges(bool show_error = true);
 		void discardChanges();
+		/* Ends a move and saves what changed, for an editor that closes at
+		   once (mustLeave). */
+		void leaveNow();
 
 		std::string inputName(const char* const defaultName, const neutrino_locale_t caption);
 		std::string getInfoText(int /*index*/) { return ""; };

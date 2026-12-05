@@ -251,6 +251,9 @@ int CBEChannelSelectWidget::exec(CMenuTarget* parent, const std::string & /*acti
 	bool loop = true;
 	while (loop)
 	{
+		// a choice is in the bouquet at once; the bouquet editor saves it
+		if (mustLeave())
+			break;
 		g_RCInput->getMsgAbsoluteTimeout(&msg, &data, &timeoutEnd);
 
 		if (msg <= CRCInput::RC_MaxRC)
@@ -290,10 +293,13 @@ int CBEChannelSelectWidget::exec(CMenuTarget* parent, const std::string & /*acti
 		}
 		else
 		{
-			CNeutrinoApp::getInstance()->handleMsg(msg, data);
+			if (CNeutrinoApp::getInstance()->handleMsg(msg, data) & messages_return::cancel_all)
+				leave_all = true;
 		}
 	}
 
+	if (mustLeave())
+		res = menu_return::RETURN_EXIT_ALL;
 	hide();
 	return res;
 }

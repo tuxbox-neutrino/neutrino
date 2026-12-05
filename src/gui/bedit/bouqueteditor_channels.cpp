@@ -251,6 +251,11 @@ int CBEChannelWidget::exec(CMenuTarget* parent, const std::string & /*actionKey*
 	bool loop = true;
 	while (loop)
 	{
+		if (mustLeave())
+		{
+			leaveNow();
+			break;
+		}
 		g_RCInput->getMsgAbsoluteTimeout(&msg, &data, &timeoutEnd);
 
 		if (msg <= CRCInput::RC_MaxRC)
@@ -411,9 +416,13 @@ int CBEChannelWidget::exec(CMenuTarget* parent, const std::string & /*actionKey*
 		}
 		else
 		{
-			CNeutrinoApp::getInstance()->handleMsg(msg, data);
+			if (CNeutrinoApp::getInstance()->handleMsg(msg, data) & messages_return::cancel_all)
+				leave_all = true;
 		}
 	}
+	// also for a message held while the editor closed the ordinary way
+	if (mustLeave())
+		res = menu_return::RETURN_EXIT_ALL;
 	CBEGlobals::hide();
 	return res;
 }
@@ -473,7 +482,8 @@ void CBEChannelWidget::addChannel()
 {
 	CBEChannelSelectWidget* channelSelectWidget = new CBEChannelSelectWidget(caption, g_bouquetManager->Bouquets[bouquet], mode);
 
-	channelSelectWidget->exec(this, "");
+	if (channelSelectWidget->exec(this, "") == menu_return::RETURN_EXIT_ALL)
+		leave_all = true;
 	if (channelSelectWidget->hasChanged())
 	{
 		channelsChanged = true;
@@ -505,6 +515,14 @@ void CBEChannelWidget::cancelMoveChannel()
 	state = beDefault;
 	internalMoveChannel(newPosition, origPosition);
 	channelsChanged = channelsChanged | false;
+}
+
+void CBEChannelWidget::leaveNow()
+{
+	/* ended, not cancelled: left or right may have shown another bouquet
+	   since the move began, which a cancel would move in */
+	if (state == beMoving)
+		finishMoveChannel();
 }
 /* TODO upgrade (taken from channellist.cpp)
 void CBEChannelWidget::moveChannelToBouquet()
@@ -539,7 +557,9 @@ std::string CBEChannelWidget::inputName(const char * const defaultName, const ne
 	std::string Name = defaultName;
 
 	CKeyboardInput * nameInput = new CKeyboardInput(_caption, &Name);
-	nameInput->exec(this, "");
+	// closed unsaved, the input hands the old name back
+	if (nameInput->exec(this, "") == menu_return::RETURN_EXIT_ALL)
+		leave_all = true;
 
 	delete nameInput;
 

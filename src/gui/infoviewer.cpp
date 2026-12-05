@@ -1393,7 +1393,9 @@ void CInfoViewer::showFailure(t_channel_id failed_channel_id)
 		   failure_info.reason == CZapFailureInfo::REASON_NO_ACTIVE_TUNER
 		|| failure_info.reason == CZapFailureInfo::REASON_NO_DELIVERY;
 
-	if (!configuration_fault) {
+	/* Over the bouquet editors a hint as well: the way to the tuner setup
+	   opens windows that read without asking systemMsgWaiting(). */
+	if (!configuration_fault || CNeutrinoApp::getInstance()->holdingSystemMsgs()) {
 		ShowHint(LOCALE_MESSAGEBOX_ERROR, text.c_str(), getFailureHintWidth(text));
 		return;
 	}

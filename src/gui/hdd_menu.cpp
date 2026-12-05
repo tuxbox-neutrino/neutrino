@@ -419,6 +419,9 @@ void CHDDMenuHandler::showHint(std::string &message)
         neutrino_msg_data_t data;
 
 	while(true) {
+		// a message held for the bouquet editors below closes the hint
+		if (CNeutrinoApp::getInstance()->systemMsgWaiting())
+			break;
 		g_RCInput->getMsgAbsoluteTimeout(&msg, &data, &timeoutEnd);
 
 		if ((msg == CRCInput::RC_timeout) || (msg < CRCInput::RC_MaxRC))

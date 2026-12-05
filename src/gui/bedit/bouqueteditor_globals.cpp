@@ -27,6 +27,7 @@
 #include <neutrino.h>
 
 #include <driver/screen_max.h>
+#include <gui/widget/msgbox.h>
 
 #include "bouqueteditor_globals.h"
 
@@ -35,6 +36,7 @@ CBEGlobals::CBEGlobals()
 {
 	frameBuffer = CFrameBuffer::getInstance();
 	timeout_ptr = &g_settings.timing[SNeutrinoSettings::TIMING_MENU];
+	leave_all = false;
 
 	header 	= NULL;
 	footer 	= NULL;
@@ -146,6 +148,28 @@ void CBEGlobals::hide()
 	frameBuffer->paintBackgroundBoxRel(x, y, width + OFFSET_SHADOW, height + OFFSET_SHADOW);
 
 	killDetails();
+}
+
+bool CBEGlobals::mustLeave()
+{
+	if (CNeutrinoApp::getInstance()->systemMsgWaiting())
+		leave_all = true;
+	return leave_all;
+}
+
+bool CBEGlobals::showError(const char * const text)
+{
+	CMsgBox msgBox(text, g_Locale->getText(LOCALE_MESSAGEBOX_ERROR), NEUTRINO_ICON_ERROR, NULL, 500,
+		       MSGBOX_MIN_HEIGHT, CMsgBox::mbBack, CMsgBox::mbrCancel, DEFAULT_MSGBOX_TEXT_MODE, COL_RED);
+	msgBox.enableDefaultResultOnTimeOut(false);
+	msgBox.setTimeOut(NO_TIMEOUT);
+	msgBox.paint();
+	/* closed for a held message, for cancel_all, or for the power key it
+	   put back */
+	const bool leave = msgBox.exec() == menu_return::RETURN_EXIT_ALL;
+	// the destructor does not restore the screen
+	msgBox.hide();
+	return leave;
 }
 
 void CBEGlobals::killDetails()

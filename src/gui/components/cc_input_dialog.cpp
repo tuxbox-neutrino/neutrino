@@ -1013,6 +1013,13 @@ int CCTextInputDialog::exec(CMenuTarget *parent, const std::string & /*actionKey
 	bool loop = true;
 	while (loop)
 	{
+		/* a message held for the bouquet editors below closes the input
+		   unsaved, without asking */
+		if (CNeutrinoApp::getInstance()->systemMsgWaiting())
+		{
+			res = menu_return::RETURN_EXIT_ALL;
+			break;
+		}
 		g_RCInput->getMsgAbsoluteTimeout(&msg, &data, &timeoutEnd, true);
 
 		if (msg <= CRCInput::RC_MaxRC)

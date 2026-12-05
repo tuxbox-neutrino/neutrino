@@ -264,6 +264,12 @@ int CHintBox::exec()
 
 	while ( ! ( res & ( messages_return::cancel_info | messages_return::cancel_all ) ) )
 	{
+		// a message held for the bouquet editors below closes the hint
+		if (CNeutrinoApp::getInstance()->systemMsgWaiting())
+		{
+			res = messages_return::cancel_all;
+			break;
+		}
 		g_RCInput->getMsgAbsoluteTimeout( &msg, &data, &timeoutEnd );
 
 		if ((msg == CRCInput::RC_timeout) || (msg == CRCInput::RC_ok))

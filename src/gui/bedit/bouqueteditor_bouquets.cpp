@@ -195,6 +195,11 @@ int CBEBouquetWidget::exec(CMenuTarget* parent, const std::string & /*actionKey*
 
 	int res = menu_return::RETURN_REPAINT;
 
+	/* open already, below the window this was reached from: a second one
+	   would hold and save the same lists */
+	if (CNeutrinoApp::getInstance()->holdingSystemMsgs())
+		return res;
+
 	if (parent)
 		parent->hide();
 
@@ -204,6 +209,11 @@ int CBEBouquetWidget::exec(CMenuTarget* parent, const std::string & /*actionKey*
 	coreapi::editgate::BoxEdit edit;
 	if (!CNeutrinoApp::getInstance()->takeBouquetEdit(edit))
 		return res;
+	/* Standby, shutdown, a restart and the like wait from here on until the
+	   editors are closed and their changes saved, and run after exec. */
+	CNeutrinoApp::SystemMsgHold hold;
+	state = beDefault;
+	leave_all = false;
 	unsettled = 0;
 
 	bool loop = true;
@@ -229,7 +239,8 @@ int CBEBouquetWidget::exec(CMenuTarget* parent, const std::string & /*actionKey*
 	else
 	{
 		loop = false;
-		DisplayErrorMessage("No channels available");
+		if (showError("No channels available"))
+			leave_all = true;
 	}
 
 	bouquetsChanged = false;
@@ -238,6 +249,11 @@ int CBEBouquetWidget::exec(CMenuTarget* parent, const std::string & /*actionKey*
 
 	while (loop)
 	{
+		if (mustLeave())
+		{
+			leaveNow();
+			break;
+		}
 		g_RCInput->getMsgAbsoluteTimeout(&msg, &data, &timeoutEnd);
 
 		if (msg <= CRCInput::RC_MaxRC)
@@ -366,7 +382,8 @@ int CBEBouquetWidget::exec(CMenuTarget* parent, const std::string & /*actionKey*
 #endif
 
 					CBEChannelWidget* channelWidget = new CBEChannelWidget(ChannelWidgetCaption, selected);
-					channelWidget->exec(this, "");
+					if (channelWidget->exec(this, "") == menu_return::RETURN_EXIT_ALL)
+						leave_all = true;
 					selected = channelWidget->getBouquet();
 					if (channelWidget->hasChanged())
 						bouquetsChanged = true;
@@ -404,9 +421,13 @@ int CBEBouquetWidget::exec(CMenuTarget* parent, const std::string & /*actionKey*
 		}
 		else
 		{
-			CNeutrinoApp::getInstance()->handleMsg(msg, data);
+			if (CNeutrinoApp::getInstance()->handleMsg(msg, data) & messages_return::cancel_all)
+				leave_all = true;
 		}
 	}
+	// also for a message held while the editor closed the ordinary way
+	if (mustLeave())
+		res = menu_return::RETURN_EXIT_ALL;
 	hide();
 	ResetModules();
 	// A save or discard the daemon did not confirm keeps the gate until it does.
@@ -554,13 +575,15 @@ std::string CBEBouquetWidget::inputName(const char * const defaultName, const ne
 	std::string Name = defaultName;
 
 	CKeyboardInput * nameInput = new CKeyboardInput(caption, &Name);
-	nameInput->exec(this, "");
+	// closed unsaved, the input hands the old name back
+	if (nameInput->exec(this, "") == menu_return::RETURN_EXIT_ALL)
+		leave_all = true;
 	delete nameInput;
 
 	return std::string(Name);
 }
 
-void CBEBouquetWidget::saveChanges()
+void CBEBouquetWidget::saveChanges(bool show_error)
 {
 	CHintBox hintBox(LOCALE_BOUQUETEDITOR_NAME, g_Locale->getText(LOCALE_BOUQUETEDITOR_SAVINGCHANGES), 480); // UTF-8
 	hintBox.paint();
@@ -585,7 +608,18 @@ void CBEBouquetWidget::saveChanges()
 	// nowhere: what was moved or renamed is in the running list, and the files
 	// may not hold it, or not safely.
 	if (!saved)
-		DisplayErrorMessage(g_Locale->getText(LOCALE_BOUQUETEDITOR_SAVEFAILED));
+	{
+		if (show_error && showError(g_Locale->getText(LOCALE_BOUQUETEDITOR_SAVEFAILED)))
+			leave_all = true;
+	}
+}
+
+void CBEBouquetWidget::leaveNow()
+{
+	if (state == beMoving)
+		finishMoveBouquet();
+	if (bouquetsChanged)
+		saveChanges(false);
 }
 
 void CBEBouquetWidget::discardChanges()

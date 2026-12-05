@@ -46,6 +46,7 @@
 #include <vector>
 
 #include <coreapi/base/editgate.h>
+#include <system/heldmessages.h>
 
 #define ANNOUNCETIME (1 * 60)
 
@@ -114,6 +115,8 @@ private:
 	bool                            plugins_reload_pending;
 	// A shift asked for over the wire while a screen was open.
 	bool                            timeshift_pending;
+	// What handleMsg holds back while a SystemMsgHold lives.
+	CHeldMessages                   held_msgs;
 	/* The hold of the channel list and the bouquet list on the gate between
 	   the box's bouquet edits and the interfaces (coreapi::editgate): taken by
 	   their menus before those read what they change, given back at the top
@@ -270,6 +273,24 @@ public:
 	   lists, a short notice says so without handling any message, and the
 	   answer is false: the screen then reads and changes nothing. */
 	bool takeBouquetEdit(coreapi::editgate::BoxEdit &edit);
+	/* While one lives, handleMsg holds back standby, shutdown, a reboot or
+	   restart and the other messages CHeldMessages names, instead of running
+	   them under windows that keep unsaved changes; the windows close first,
+	   asking systemMsgWaiting() before they read. As it ends, it puts what was
+	   held ahead of everything else, in the order it came. */
+	class SystemMsgHold
+	{
+		public:
+			SystemMsgHold();
+			~SystemMsgHold();
+		private:
+			SystemMsgHold(const SystemMsgHold &);
+			SystemMsgHold &operator=(const SystemMsgHold &);
+	};
+	// A message is held, and the windows open on screen are to close.
+	bool systemMsgWaiting() const { return held_msgs.waiting(); }
+	// A SystemMsgHold lives.
+	bool holdingSystemMsgs() const { return held_msgs.active(); }
 	// The hold of the channel list and the bouquet list, taken first by their menus.
 	bool beginListEdit();
 	// The favourites bouquet, created where it is missing, under the gate.
