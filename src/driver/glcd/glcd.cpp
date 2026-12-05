@@ -787,68 +787,48 @@ void cGLCD::updateFonts()
 	fonts_initialized = true;
 }
 
+/* A pixel of a picture counts by its alpha, not by its value as a whole: a PNG
+   may keep a colour in pixels it marks fully transparent, and graphlcd's
+   cColor::AlignAlpha() would make every such pixel but transparent white
+   opaque. Pictures without an alpha channel get full alpha from the picture
+   viewer, apart from black under the default frame buffer mode, which was zero
+   as a whole before as well. */
+static inline bool pixelShows(uint32_t pix)
+{
+	return (pix & 0xFF000000) != 0;
+}
+
 bool cGLCD::getBoundingBox(uint32_t *buffer, int width, int height, int &bb_x, int &bb_y, int &bb_w, int &bb_h)
 {
-	if (!width || !height)
-	{
-		bb_x = bb_y = bb_w = bb_h = 0;
+	bb_x = bb_y = bb_w = bb_h = 0;
+	if (!buffer || width <= 0 || height <= 0)
 		return false;
-	}
 
-	int y_min = height;
+	int x_min = width, y_min = height, x_max = -1, y_max = -1;
 	uint32_t *b = buffer;
 	for (int y = 0; y < height; y++)
+	{
 		for (int x = 0; x < width; x++, b++)
-			if (*b)
-			{
-				y_min = y;
-				goto out1;
-			}
-out1:
-	int y_max = y_min;
-	b = buffer + height * width - 1;
-	for (int y = height - 1; y_min < y; y--)
-		for (int x = 0; x < width; x++, b--)
-			if (*b)
-			{
-				y_max = y;
-				goto out2;
-			}
-out2:
-	int x_min = width;
-	for (int x = 0; x < width; x++)
-	{
-		b = buffer + x + y_min * width;
-		for (int y = y_min; y < y_max; y++, b += width)
-			if (*b)
-			{
+		{
+			if (!pixelShows(*b))
+				continue;
+			if (x < x_min)
 				x_min = x;
-				goto out3;
-			}
-	}
-out3:
-	int x_max = x_min;
-	for (int x = width - 1; x_min < x; x--)
-	{
-		b = buffer + x + y_min * width;
-		for (int y = y_min; y < y_max; y++, b += width)
-			if (*b)
-			{
+			if (x > x_max)
 				x_max = x;
-				goto out4;
-			}
+			if (y < y_min)
+				y_min = y;
+			y_max = y;
+		}
 	}
-out4:
+	// nothing shows: no box, rather than one outside the picture
+	if (x_max < 0)
+		return false;
+
 	bb_x = x_min;
 	bb_y = y_min;
 	bb_w = 1 + x_max - x_min;
 	bb_h = 1 + y_max - y_min;
-
-	if (bb_x < 0)
-		bb_x = 0;
-	if (bb_y < 0)
-		bb_y = 0;
-
 	return true;
 }
 
@@ -1783,7 +1763,7 @@ bool cGLCD::showImage(fb_pixel_t *s, uint32_t sw, uint32_t sh, uint32_t dx, uint
 			for (u_int x = 0; x < dw; x++)
 			{
 				uint32_t pix = *(s + (y * bb_h / dh + bb_y) * sw + x * bb_w / dw + bb_x);
-				if (!transp || pix)
+				if (!transp || pixelShows(pix))
 					cglcd->bitmap->DrawPixel(x + dx, y + dy, pix);
 			}
 		}
