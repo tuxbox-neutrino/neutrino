@@ -537,6 +537,12 @@ function buildTimerModalHtml() {
 	const stopDate = webuiFormatDateInput(stop);
 	const stopTime = webuiFormatTime(stop);
 	const type = n => escapeHtml(TIMER_TYPE_LABELS[n] || '');
+	// the kinds a timer can be made as, by their names in the page's
+	// language; a new one records unless another kind is chosen
+	const lang = document.documentElement.lang || undefined;
+	const types = [5, 3, 4, 6, 7, 8, 1]
+		.sort((a, b) => (TIMER_TYPE_LABELS[a] || '').localeCompare(TIMER_TYPE_LABELS[b] || '', lang))
+		.map(n => `<option value="${n}"${n === 5 ? ' selected' : ''}>${type(n)}</option>`).join('');
 	const days = weekdayNames().map(d => `<label><input type="checkbox" name="tmWd" value="${d[0]}"><span>${escapeHtml(d[1])}</span></label>`).join('');
 
 	return `
@@ -550,15 +556,7 @@ function buildTimerModalHtml() {
 		<div class="webui-form-section">
 			<div class="webui-form-row">
 				<label for="tmType">${webuiLH('tm.type', 'Type')}</label>
-				<select id="tmType" onchange="onTimerTypeChange()" data-fixed>
-					<option value="5">${type(5)}</option>
-					<option value="3">${type(3)}</option>
-					<option value="4">${type(4)}</option>
-					<option value="6">${type(6)}</option>
-					<option value="7">${type(7)}</option>
-					<option value="8">${type(8)}</option>
-					<option value="1">${type(1)}</option>
-				</select>
+				<select id="tmType" onchange="onTimerTypeChange()" data-fixed>${types}</select>
 			</div>
 		</div>
 
@@ -631,8 +629,9 @@ function buildTimerModalHtml() {
 				</select>
 			</div>
 			<div class="webui-form-check">
-				<input type="checkbox" id="tmRecSafety" checked data-fixed>
+				<input type="checkbox" id="tmRecSafety" checked data-fixed aria-describedby="tmRecSafetyVals">
 				<label for="tmRecSafety">${webuiLH('tm.safety', 'Recording margin (before/after)')}</label>
+				<span class="webui-text-muted" id="tmRecSafetyVals" hidden></span>
 			</div>
 			<div class="webui-form-check">
 				<input type="checkbox" id="tmAutoAdjust" data-fixed>
@@ -690,7 +689,9 @@ function openTimerModal(editTimer) {
 	document.body.appendChild(backdrop);
 
 	loadBouquets();
-	loadRecordDirs();
+	const recSettings = loadRecordSettings();
+	loadRecordDirs(recSettings);
+	showRecordMargins(recSettings);
 	onTimerTypeChange();
 
 	if (editTimer) {
@@ -778,16 +779,23 @@ async function onBouquetChange() {
 // folder can be typed in.
 const REC_DIR_OTHER = ':other';	// never a path: those start with /
 let cachedRecPartial = false;
-async function loadRecordDirs() {
+async function loadRecordDirs(settings) {
 	const sel = document.getElementById('tmRecDir');
 	if (!sel) return;
+	// A timer without a folder of its own records into the one the box is
+	// set to when the recording starts; the default option names it.
+	const dir = (await settings).network_nfs_recordingdir;
+	// a function, so a "$" in the path is not read as a replacement pattern
+	const defaultLabel = dir ? webuiL('tm.dir_default_at', 'Default ({dir})').replace('{dir}', () => dir)
+		: webuiL('tm.dir_default', 'Default');
+	if (sel.options[0] && sel.options[0].value === '') sel.options[0].textContent = defaultLabel;
 	try {
 		if (!cachedRecDirs) {
 			const data = await webuiV1('GET', '/recordings/folders');
 			cachedRecDirs = ((data && data.items) || []).filter(f => f.present).map(f => f.path);
 			cachedRecPartial = !!(data && data.partial);
 		}
-		const items = [webuiEl('option', {value: ''}, webuiL('tm.dir_default', 'Default'))]
+		const items = [webuiEl('option', {value: ''}, defaultLabel)]
 			.concat(cachedRecDirs.map(dir => webuiEl('option', {value: dir}, dir)));
 		if (cachedRecPartial)
 			items.push(webuiEl('option', {value: '', disabled: true}, '… ' + webuiL('tm.dir_cut', 'the box shortened this list')));
@@ -798,6 +806,30 @@ async function loadRecordDirs() {
 		// keep the default option
 	}
 	sel.dataset.last = sel.value;
+}
+
+// The box's recording settings by key, from GET /api/v1/settings/recording;
+// empty when the box does not answer, so the form keeps its plain wording
+async function loadRecordSettings() {
+	const values = {};
+	try {
+		const data = await _webuiV1Read('/settings/recording');
+		((data && data.items) || []).forEach(i => { values[i.id] = i.value; });
+	} catch (e) {
+		// no values: nothing is added to the form
+	}
+	return values;
+}
+
+// The minutes the recording margin adds before and after, beside its box
+async function showRecordMargins(settings) {
+	const values = await settings;
+	const before = values.record_safety_time_before, after = values.record_safety_time_after;
+	const el = document.getElementById('tmRecSafetyVals');
+	if (!el || !before || !after) return;
+	el.textContent = webuiL('tm.safety_minutes', '{before} / {after} min')
+		.replace('{before}', before).replace('{after}', after);
+	el.hidden = false;
 }
 
 // "Other folder": asks for a path on the box and offers it in the list
