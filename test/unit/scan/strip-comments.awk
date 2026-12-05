@@ -8,6 +8,10 @@
 # parenthesis inside a literal out of an argument scan without joining the
 # tokens on either side of it.
 #
+# blockspace=1 leaves one blank where a block comment opened, so that the
+# tokens on either side of it stay apart: return/**/x reads as return x, as the
+# compiler reads it. Without it the comment leaves nothing.
+#
 # mark is what a scan reading a whole tree in one pass needs: the name of each
 # file ahead of it, on a line of its own behind that prefix. Thousands of files
 # read by one process rather than by several apiece halves what such a scan
@@ -34,7 +38,7 @@ FNR == 1 { inblock = 0; instr = 0; if (mark != "") print mark FILENAME }
 			continue
 		}
 		if (d == "//") break
-		if (d == "/*") { inblock = 1; i += 2; continue }
+		if (d == "/*") { inblock = 1; i += 2; if (blockspace) out = out " "; continue }
 		if (c == "\"" || c == sq) { instr = 1; q = c; if (keepstrings) out = out c; i++; continue }
 		out = out c
 		i++

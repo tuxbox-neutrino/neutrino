@@ -373,6 +373,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-choices.sh \
 	scan/check-sections.sh \
 	scan/check-channellist-invalidation.sh \
+	scan/check-web-channel-lists.sh \
 	scan/check-reload-forgets-first.sh \
 	scan/check-lock-counts-rebuilt.sh \
 	scan/check-bouquet-rename.sh scan/check-zapit-write-checked.sh \
@@ -571,6 +572,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-sections.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-locale-catalog.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-channellist-invalidation.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-web-channel-lists.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-reload-forgets-first.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-lock-counts-rebuilt.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-bouquet-rename.sh $(top_srcdir)
