@@ -2976,7 +2976,6 @@ void CControlAPI::SendFoundEvents(CyhookHandler *hh, bool xml_format)
 
 	std::string result ="";
 	std::string item = "";
-	t_channel_id channel_id;
 	CChannelEventList evtlist;
 
 	bool search_epginfo = (hh->ParamList["epginfo"] != "false");
@@ -2997,17 +2996,10 @@ void CControlAPI::SendFoundEvents(CyhookHandler *hh, bool xml_format)
 		hh->ParamList["bouquet"]
 	*/
 
-	std::vector<t_channel_id> v;
-	CChannelList * channelList = CNeutrinoApp::getInstance()->channelList; //unique channelList TV or Radio
-	int channel_nr = channelList ? channelList->getSize() : 0;
-	for (int channel = 0; channel < channel_nr; channel++)
-	{
-		CZapitChannel * channel_ptr = channelList->getChannelFromIndex(channel);
-		if (!channel_ptr)
-			continue;
-		channel_id = channel_ptr->getChannelID();
-		v.push_back(channel_id);
-	}
+	/* The list objects belong to the main thread, which deletes and
+	   creates them again while this runs on a connection thread; the ids
+	   are a copy channelsInit() makes when it builds the lists. */
+	std::vector<t_channel_id> v = CNeutrinoApp::getInstance()->getActiveListChannelIds();
 	std::map<t_channel_id, t_channel_id> ch_id_map;
 	std::vector<t_channel_id>::iterator it;
 	for (it = v.begin(); it != v.end(); ++it)
@@ -3058,9 +3050,13 @@ void CControlAPI::SendFoundEvents(CyhookHandler *hh, bool xml_format)
 
 			t_channel_id chan_id = eventIterator->channelID;
 			t_channel_id epg_id = chan_id;
-			CZapitChannel * ch = CServiceManager::getInstance()->FindChannel(chan_id);
-			if (ch)
-				epg_id = ch->getEpgID();
+			{
+				/* zapit changes the channel map under this lock */
+				CServiceManager::ChannelGuard guard;
+				CZapitChannel * ch = CServiceManager::getInstance()->FindChannel(chan_id);
+				if (ch)
+					epg_id = ch->getEpgID();
+			}
 
 			struct tm *tmStartZeit = localtime(&eventIterator->startTime);
 			item.clear();

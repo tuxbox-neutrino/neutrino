@@ -2439,8 +2439,23 @@ void CNeutrinoApp::invalidateChannelLists(bool lock_held)
 	clearBouquetChannels(RADIOwebList);
 	clearBouquetChannels(AllFavBouquetList);
 
+	{
+		OpenThreads::ScopedLock<OpenThreads::Mutex> ids_lock(listChannelIdsMutex);
+		listChannelIds[0].clear();
+		listChannelIds[1].clear();
+	}
+
 	if (!lock_held)
 		CServiceManager::getInstance()->UnlockChannels();
+}
+
+std::vector<t_channel_id> CNeutrinoApp::getActiveListChannelIds()
+{
+	const int list = activeList;
+	if (list < 0)
+		return std::vector<t_channel_id>();
+	OpenThreads::ScopedLock<OpenThreads::Mutex> ids_lock(listChannelIdsMutex);
+	return listChannelIds[list];
 }
 
 void CNeutrinoApp::channelsInit(bool bOnly)
@@ -2480,17 +2495,29 @@ void CNeutrinoApp::channelsInit(bool bOnly)
 	int tvi = 0, ri = 0;
 
 	ZapitChannelList zapitList, webtvList, webradioList;
+	std::vector<t_channel_id> ids[2];
 
 	/* all TV channels */
 	CServiceManager::getInstance()->GetAllTvChannels(zapitList);
 	tvi = zapitList.size();
 	TVchannelList->SetChannelList(&zapitList);
+	for (ZapitChannelList::iterator it = zapitList.begin(); it != zapitList.end(); ++it)
+		ids[0].push_back((*it)->getChannelID());
 
 	/* all RADIO channels */
 	CServiceManager::getInstance()->GetAllRadioChannels(zapitList);
 	ri = zapitList.size();
 
 	RADIOchannelList->SetChannelList(&zapitList);
+	for (ZapitChannelList::iterator it = zapitList.begin(); it != zapitList.end(); ++it)
+		ids[1].push_back((*it)->getChannelID());
+
+	/* swapped, so the old ids are freed with ids[] outside the lock */
+	{
+		OpenThreads::ScopedLock<OpenThreads::Mutex> ids_lock(listChannelIdsMutex);
+		listChannelIds[0].swap(ids[0]);
+		listChannelIds[1].swap(ids[1]);
+	}
 
 	printf("[neutrino] got %d TV and %d RADIO channels\n", tvi, ri); fflush(stdout);
 	TIMER_STOP("[neutrino] all channels took");

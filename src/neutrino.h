@@ -40,6 +40,7 @@
 #include "gui/user_menue.h"
 #include <timerdclient/timerdtypes.h>
 #include <sigc++/signal.h>
+#include <OpenThreads/Mutex>
 #include <atomic>
 #include <functional>
 #include <string>
@@ -102,6 +103,11 @@ private:
 	/* the list channelList points to, 1 radio, 0 TV, -1 before the
 	   first one, for threads that must not touch the list objects */
 	std::atomic<int>		activeList;
+	/* the ids of both lists, 0 TV, 1 radio, as channelsInit() built
+	   them and in their order, for threads that must not touch the list
+	   objects */
+	std::vector<t_channel_id>	listChannelIds[2];
+	OpenThreads::Mutex		listChannelIdsMutex;
 	bool 				init_cec_setting;
 	int				lastChannelMode;
 	struct timeval                  standby_pressed_at;
@@ -260,6 +266,8 @@ public:
 	int getActiveList() {
 		return activeList;
 	}
+	/* a copy of the ids of the active list, empty before the first one */
+	std::vector<t_channel_id> getActiveListChannelIds();
 	int getVideoFormat() { return g_settings.video_Format; }
 	void switchTvRadioMode(const int prev_mode = NeutrinoModes::mode_unknown);
 
