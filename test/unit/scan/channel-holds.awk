@@ -4,10 +4,12 @@
 #
 # A line is held when a guard of the channel lock was declared before it in a
 # block that is still open - CServiceManager::ChannelGuard, or a ScopedLock or
-# a lock() on channels_mutex -, when it lies between a LockChannels() and the
-# UnlockChannels() after it, or when it lies in a function whose name ends in
-# Locked, whose caller holds the lock by the rule those functions are named
-# after.
+# a lock() on channels_mutex, also with blanks before its parenthesis -, when
+# it lies between a LockChannels() and the UnlockChannels() after it, or when
+# it lies in a function whose name ends in Locked, whose caller holds the lock
+# by the rule those functions are named after. With otherlocked set to 1, for a
+# file whose functions so named belong to other locks, such a name makes no
+# hold.
 #
 # A function is told by its definition, which starts in the first column, does
 # not end in a semicolon and names the function before its first parenthesis:
@@ -18,7 +20,7 @@
 # is in (empty outside one), and the line itself, separated by tabs.
 function guard_at(s,    k) {
 	k = index(s, "CServiceManager::ChannelGuard")
-	if (k == 0 && index(s, "channels_mutex") > 0 && (index(s, "ScopedLock") > 0 || index(s, ".lock(") > 0))
+	if (k == 0 && index(s, "channels_mutex") > 0 && (index(s, "ScopedLock") > 0 || s ~ /\.[ \t]*lock[ \t]*\(/))
 		k = index(s, "channels_mutex")
 	return k
 }
@@ -54,7 +56,7 @@ BEGIN { depth = 0; sp = 0; manual = 0; fn = ""; fn_depth = -1 }
 
 	locks = (line ~ /(^|[^A-Za-z_0-9])LockChannels[ \t]*\(/)
 	unlocks = (line ~ /(^|[^A-Za-z_0-9])UnlockChannels[ \t]*\(/)
-	before = (sp > 0 || manual > 0 || (fn != "" && fn ~ /Locked$/)) ? 1 : 0
+	before = (sp > 0 || manual > 0 || (otherlocked != 1 && fn != "" && fn ~ /Locked$/)) ? 1 : 0
 	held = before
 	g = guard_at(line)
 	if (g > 0 || locks)
