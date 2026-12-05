@@ -3290,7 +3290,7 @@ void CNeutrinoApp::InitZapper()
 	int tvmode = CZapit::getInstance()->getMode() & CZapitClient::MODE_TV;
 	lastChannelMode = tvmode ? g_settings.channel_mode : g_settings.channel_mode_radio;
 	mode = tvmode ? NeutrinoModes::mode_tv : NeutrinoModes::mode_radio;
-	lastMode = mode;
+	lastMode = mode.load();
 
 	SDTreloadChannels = false;
 	channelsInit();
@@ -5935,25 +5935,25 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 				standbyMode( true );
 		}
 		if((data & NeutrinoModes::mode_mask)== NeutrinoModes::mode_upnp) {
-			lastMode=mode;
+			lastMode=mode.load();
 			mode=NeutrinoModes::mode_upnp;
 		}
 		if((data & NeutrinoModes::mode_mask)== NeutrinoModes::mode_audio) {
-			lastMode=mode;
+			lastMode=mode.load();
 			mode=NeutrinoModes::mode_audio;
 		}
 		if((data & NeutrinoModes::mode_mask)== NeutrinoModes::mode_pic) {
-			lastMode=mode;
+			lastMode=mode.load();
 			mode=NeutrinoModes::mode_pic;
 		}
 		if((data & NeutrinoModes::mode_mask)== NeutrinoModes::mode_ts) {
 			if(mode == NeutrinoModes::mode_radio)
 				frameBuffer->stopFrame();
-			lastMode=mode;
+			lastMode=mode.load();
 			mode=NeutrinoModes::mode_ts;
 		}
 		if((data & NeutrinoModes::mode_mask)== NeutrinoModes::mode_webtv || (data & NeutrinoModes::mode_mask)== NeutrinoModes::mode_webradio) {
-			lastMode=mode;
+			lastMode=mode.load();
 			if ((data & NeutrinoModes::mode_mask) == NeutrinoModes::mode_webtv)
 				mode=NeutrinoModes::mode_webtv;
 			else
@@ -6590,7 +6590,7 @@ void CNeutrinoApp::AVInputMode(bool bOnOff)
 		frameBuffer->paintBackground();
 
 		CVFD::getInstance()->setMode(CVFD::MODE_AVINPUT);
-		lastMode = mode;
+		lastMode = mode.load();
 		mode = NeutrinoModes::mode_avinput;
 
 		videoDecoder->setAVInput(1);
@@ -6699,7 +6699,7 @@ void CNeutrinoApp::standbyMode(bool bOnOff, bool fromDeepStandby)
 		g_Sectionsd->setServiceChanged(0, false);
 		g_Sectionsd->setPauseScanning(!fromDeepStandby);
 
-		lastMode = mode;
+		lastMode = mode.load();
 		mode = NeutrinoModes::mode_standby;
 
 		if(!CRecordManager::getInstance()->RecordingStatus() ) {

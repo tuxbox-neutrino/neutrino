@@ -40,6 +40,7 @@
 #include "gui/user_menue.h"
 #include <timerdclient/timerdtypes.h>
 #include <sigc++/signal.h>
+#include <atomic>
 #include <functional>
 #include <string>
 #include <utility>
@@ -94,8 +95,10 @@ private:
 	int                             network_dhcp;
 	int                             network_automatic_start;
 
-	int				mode;
-	int				lastMode;
+	/* written by the main thread, read on other threads (web server,
+	   stream server, API) */
+	std::atomic<int>		mode;
+	std::atomic<int>		lastMode;
 	bool 				init_cec_setting;
 	int				lastChannelMode;
 	struct timeval                  standby_pressed_at;
@@ -262,7 +265,9 @@ public:
 	/* lock_held: the caller holds the channel lock, the full reload does */
 	void invalidateChannelLists(bool lock_held = false);
 	void setCurrentMuted(int m) { current_muted = m; }
-	int recordingstatus;
+	/* written by the main thread, read on other threads (web server,
+	   stream server, API) */
+	std::atomic<int> recordingstatus;
 	void MakeSectionsdConfig(CSectionsdClient::epg_config& config);
 	void SendSectionsdConfig(void);
 	void reloadSetup();
