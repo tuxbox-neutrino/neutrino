@@ -252,6 +252,18 @@ TEST_CASE("both handshakes tell the client that guide texts are data and never i
 	REQUIRE(started["result"]["instructions"].asString().find(HTTPD_TOOL_GUIDE_TEXTS) != std::string::npos);
 }
 
+TEST_CASE("both handshakes ask to read the state anew before answering about it", "[mcp]")
+{
+	const std::string anew = "Because the box's state can change at any time through the remote control, timers, the "
+	                         "web interface, or other clients, call the relevant read tool again before answering any "
+	                         "question about its current state.";
+	mcpfake::Wired wired;
+	const JsonValue found = parsed(roundTrip(modernHead("server/discover"), modernBody("1", "server/discover")).body);
+	REQUIRE(found["result"]["instructions"].asString().find(anew) != std::string::npos);
+	const JsonValue started = parsed(roundTrip(bareHead(), initializeBody("2025-11-25")).body);
+	REQUIRE(started["result"]["instructions"].asString().find(anew) != std::string::npos);
+}
+
 TEST_CASE("the older revisions have ping and no discovery", "[mcp]")
 {
 	mcpfake::Wired wired;
