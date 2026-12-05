@@ -143,6 +143,7 @@ coreapi_tests_SOURCES = \
 	system/test_atomicfile.cpp \
 	system/test_atomicfile_link.cpp \
 	system/test_getpidof.cpp \
+	system/test_heldmessages.cpp \
 	driver/test_postmsg.cpp \
 	driver/test_eventframe.cpp \
 	driver/test_streamsetup.cpp \
@@ -422,6 +423,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-restart-order.sh \
 	scan/check-record-readers.sh \
 	scan/check-timerd-receive-checked.sh \
+	scan/check-bedit-leave.sh \
 	scan/strip-comments.awk scan/blank-if0.awk scan/bounds.awk scan/pairs.awk scan/fields.awk \
 	scan/keyvals.awk scan/choices.awk scan/enums.awk scan/labels.awk scan/branches.awk \
 	scan/settingstext.awk scan/channel-holds.awk \
@@ -617,6 +619,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-restart-order.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-record-readers.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-timerd-receive-checked.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-bedit-leave.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-python-module-surface.sh $(top_srcdir)
 	@if $(SHELL) $(srcdir)/scan/check-python-module-surface.sh $(top_srcdir) $(srcdir)/scan/fixtures/python-import-unknown.py >/dev/null 2>&1; then \
 		echo "check-python-module-surface.sh passes a plugin importing a name the module does not carry" >&2; exit 1; fi

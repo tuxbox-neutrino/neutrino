@@ -2,6 +2,7 @@
  * test_postmsg.cpp - tests for posting a message to the GUI
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (tests)
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -231,4 +232,137 @@ TEST_CASE("the queue releases a refused payload at the edges of its own range", 
 		REQUIRE_FALSE(taken);
 		REQUIRE(released == edges[i].released);
 	}
+}
+
+TEST_CASE("a message put first comes before the high priority queue", "[rcinput]")
+{
+	requireFreeEventSocket();
+
+	CRCInput rc;
+
+	REQUIRE(rc.postMsg(NeutrinoMessages::EVT_ZAP_FAILED, 0, true));
+	rc.postMsgFirst(NeutrinoMessages::STANDBY_ON, 0);
+
+	neutrino_msg_t got = 0;
+	neutrino_msg_data_t gotdata = 1;
+	rc.getMsg_ms(&got, &gotdata, 0);
+	REQUIRE(got == NeutrinoMessages::STANDBY_ON);
+	REQUIRE(gotdata == 0);
+
+	rc.getMsg_ms(&got, &gotdata, 0);
+	REQUIRE(got == NeutrinoMessages::EVT_ZAP_FAILED);
+}
+
+TEST_CASE("messages put first come in the order they were put", "[rcinput]")
+{
+	requireFreeEventSocket();
+
+	CRCInput rc;
+
+	rc.postMsgFirst(NeutrinoMessages::STANDBY_ON, 1);
+	rc.postMsgFirst(NeutrinoMessages::SHUTDOWN, 2);
+	rc.postMsgFirst(NeutrinoMessages::STANDBY_ON, 3);
+
+	const struct { neutrino_msg_t msg; neutrino_msg_data_t data; } want[] = {
+		{ NeutrinoMessages::STANDBY_ON, 1 }, { NeutrinoMessages::SHUTDOWN, 2 }, { NeutrinoMessages::STANDBY_ON, 3 }
+	};
+	for (size_t i = 0; i < sizeof(want) / sizeof(want[0]); i++)
+	{
+		neutrino_msg_t got = 0;
+		neutrino_msg_data_t gotdata = 0;
+		rc.getMsg_ms(&got, &gotdata, 0);
+		INFO("message " << i);
+		REQUIRE(got == want[i].msg);
+		REQUIRE(gotdata == want[i].data);
+	}
+
+	neutrino_msg_t got = 0;
+	neutrino_msg_data_t gotdata = 0;
+	rc.getMsg_ms(&got, &gotdata, 0);
+	REQUIRE(got == CRCInput::RC_timeout);
+}
+
+TEST_CASE("a message put first arrives while both queues are full", "[rcinput]")
+{
+	requireFreeEventSocket();
+
+	CRCInput rc;
+
+	REQUIRE(fillQueue(rc, true) > 0);
+	REQUIRE(fillQueue(rc, false) > 0);
+	rc.postMsgFirst(NeutrinoMessages::SHUTDOWN, 0);
+
+	neutrino_msg_t got = 0;
+	neutrino_msg_data_t gotdata = 0;
+	rc.getMsg_ms(&got, &gotdata, 0);
+	REQUIRE(got == NeutrinoMessages::SHUTDOWN);
+}
+
+TEST_CASE("a message put first hands its payload over unchanged", "[rcinput]")
+{
+	requireFreeEventSocket();
+
+	CRCInput rc;
+
+	unsigned char *payload = new unsigned char[8];
+	const long before = test_array_deletes;
+	rc.postMsgFirst(NeutrinoMessages::EVT_START_PLUGIN, (neutrino_msg_data_t) payload);
+
+	neutrino_msg_t got = 0;
+	neutrino_msg_data_t gotdata = 0;
+	rc.getMsg_ms(&got, &gotdata, 0);
+	REQUIRE(got == NeutrinoMessages::EVT_START_PLUGIN);
+	REQUIRE(gotdata == (neutrino_msg_data_t) payload);
+	REQUIRE(test_array_deletes == before);
+
+	delete[] payload;
+}
+
+TEST_CASE("a message put first comes before a timer that ran out", "[rcinput]")
+{
+	requireFreeEventSocket();
+
+	CRCInput rc;
+
+	const int timer = rc.addTimer(1000, true);
+	REQUIRE(timer > 0);
+	usleep(20 * 1000);
+	rc.postMsgFirst(NeutrinoMessages::STANDBY_ON, 0);
+
+	neutrino_msg_t got = 0;
+	neutrino_msg_data_t gotdata = 0;
+	rc.getMsg_ms(&got, &gotdata, 0);
+	REQUIRE(got == NeutrinoMessages::STANDBY_ON);
+
+	rc.getMsg_ms(&got, &gotdata, 0);
+	REQUIRE(got == NeutrinoMessages::EVT_TIMER);
+	REQUIRE(gotdata == (neutrino_msg_data_t) timer);
+}
+
+TEST_CASE("an unread payload put first is released with the queue", "[rcinput]")
+{
+	requireFreeEventSocket();
+
+	unsigned char *payload = new unsigned char[8];
+	const long before = test_array_deletes;
+	{
+		CRCInput rc;
+		rc.postMsgFirst(NeutrinoMessages::EVT_START_PLUGIN, (neutrino_msg_data_t) payload);
+	}
+	REQUIRE(test_array_deletes - before == 1);
+}
+
+TEST_CASE("the data of an unread message without a payload stays with its owner", "[rcinput]")
+{
+	requireFreeEventSocket();
+
+	/* STANDBY_ON carries a pointer to a static string when the TV set sent it,
+	   which nothing may release. */
+	static char cec[] = "cec";
+	const long before = test_array_deletes;
+	{
+		CRCInput rc;
+		rc.postMsgFirst(NeutrinoMessages::STANDBY_ON, (neutrino_msg_data_t) cec);
+	}
+	REQUIRE(test_array_deletes == before);
 }
