@@ -2535,22 +2535,40 @@ bool CChannelList::SameTP(t_channel_id channel_id)
 		if (IS_WEBCHAN(channel_id))
 			return true;
 
-		/* A copy, taken under the channel lock and read without it: the web
-		   API asks this on a thread of its own, where a reload may free the
-		   channel, and the rule asks the recorder, whose lock a recording
-		   that starts holds while zapit reads its PMT under the channel
-		   lock. */
-		CZapitChannel copy(std::string(), channel_id, 0, 0, 0);
+		/* The fields the rule reads, taken under the channel lock and
+		   checked without it: the web API asks this on a thread of its own,
+		   where a reload may free the channel, and the rule asks the
+		   recorder, whose lock a recording that starts holds while zapit
+		   reads its PMT under the channel lock. No string is copied: the
+		   GUI writes names without the lock. The fields are what
+		   CFEManager::getFrontend, loopCanTune, fbcLinksCanTune and
+		   findFBCRoot read of a channel, and the CI rule below. */
+		t_channel_id id = 0;
+		t_satellite_position pos = 0;
+		freq_id_t freq = 0;
+		delivery_system_t delsys = DVB_S;
+		uint8_t polarization = 0;
+		bool use_ci = false;
 		bool found = false;
 		{
 			CServiceManager::ChannelGuard guard;
 			CZapitChannel *channel = CServiceManager::getInstance()->FindChannel(channel_id);
 			if (channel) {
-				copy = *channel;
+				id = channel->getChannelID();
+				pos = channel->getSatellitePosition();
+				freq = channel->getFreqId();
+				delsys = channel->delsys;
+				polarization = channel->polarization;
+				use_ci = channel->bUseCI;
 				found = true;
 			}
 		}
-		iscurrent = found && SameTP(&copy);
+		/* the constructor derives onid, tsid and sid from the id */
+		CZapitChannel keys(std::string(), id, ST_RESERVED, pos, freq);
+		keys.delsys = delsys;
+		keys.polarization = polarization;
+		keys.bUseCI = use_ci;
+		iscurrent = found && SameTP(&keys);
 	}
 	return iscurrent;
 }
