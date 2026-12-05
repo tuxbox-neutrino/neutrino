@@ -66,6 +66,7 @@
 #include <eitd/edvbstring.h>
 #include <system/helpers.h>
 #include <system/helpers-json.h>
+#include <system/heldmessages.h>
 #include <coreapi/archive.h>
 #include <coreapi/channels.h>
 #include <coreapi/playback.h>
@@ -3267,6 +3268,10 @@ void CMoviePlayerGui::PlayFileLoop(void)
 		neutrino_msg_t msg = 0;
 		neutrino_msg_data_t data = 0;
 		g_RCInput->getMsg(&msg, &data, 10);	// 1 secs..
+		/* set when the file ends in this pass: the message read above is
+		   handled only if it is one the bouquet editors hold, and the loop
+		   ends after it */
+		bool file_ended = false;
 
 		// handle CRCInput::RC_playpause key
 		bool handle_key_play = true;
@@ -3350,7 +3355,7 @@ void CMoviePlayerGui::PlayFileLoop(void)
 					}else{
 						if (++eof2 > 12) {
 							at_eof = true;
-							break;
+							file_ended = true;
 						}
 					}
 				}
@@ -3363,7 +3368,7 @@ void CMoviePlayerGui::PlayFileLoop(void)
 					int delay = (filelist_it != filelist.end() || repeat_mode != REPEAT_OFF) ? 5 : 10;
 					if (++eof > delay) {
 						at_eof = true;
-						break;
+						file_ended = true;
 					}
 				}
 				else
@@ -3374,14 +3379,28 @@ void CMoviePlayerGui::PlayFileLoop(void)
 			else
 			{
 				at_eof = true;
-				break;
+				file_ended = true;
 			}
 #endif
-			handleMovieBrowser(0, position);
-			if (playstate == CMoviePlayerGui::STOPPED)
-				at_eof = true;
+			if (!file_ended) {
+				handleMovieBrowser(0, position);
+				if (playstate == CMoviePlayerGui::STOPPED)
+					at_eof = true;
 
-			FileTimeOSD->update(position, duration);
+				FileTimeOSD->update(position, duration);
+			}
+		}
+		/* Once the file has ended, only a message that ends what the box
+		   shows or runs something in its place is still handled, as the
+		   bouquet editors hold such messages and hand them back when they
+		   close. Any other is dropped, a payload from RC_WithData up to
+		   RC_WithDataEnd released with it: keys were meant for the
+		   playback, and what the rest would start here, a screen saver or
+		   a question, would outlast it. */
+		if (file_ended && !CHeldMessages::toHold(msg, data)) {
+			if (msg >= CRCInput::RC_WithData && msg < CRCInput::RC_WithDataEnd)
+				delete[] (unsigned char *) data;
+			break;
 		}
 		showSubtitle(0);
 
@@ -3745,6 +3764,14 @@ void CMoviePlayerGui::PlayFileLoop(void)
 		if (msg < CRCInput::RC_MaxRC)
 			lastmsg = msg;
 #endif
+		/* A file that has ended has no position left to report. The play
+		   list and repeat end with the message handled above, so that what
+		   it posts, a choice in the power menu for instance, is read after
+		   the playback and not while the next file starts. */
+		if (file_ended) {
+			ClearQueue();
+			break;
+		}
 
 		coreapi::playback::Sample sample;
 		if (this == instance_mp && playbackStateOf(playstate, sample.state)) {

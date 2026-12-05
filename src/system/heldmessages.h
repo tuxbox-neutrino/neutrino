@@ -94,7 +94,7 @@ class CHeldMessages
 			return back;
 		}
 
-	private:
+		/* whether the message is one of those held while holding is on */
 		static bool toHold(const neutrino_msg_t msg, const neutrino_msg_data_t data)
 		{
 			switch (msg)
@@ -116,6 +116,7 @@ class CHeldMessages
 			}
 		}
 
+	private:
 		mutable OpenThreads::Mutex mutex;
 		bool holding;
 		std::vector<Held> msgs;
