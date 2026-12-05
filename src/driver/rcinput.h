@@ -150,6 +150,10 @@ class CRCInput
 		__u16 rc_last_key;
 		OpenThreads::Mutex mutex;
 		OpenThreads::Mutex timer_mutex;
+		/* what postMsgFirst() put ahead; a lock of its own, as getMsg is
+		   called from more than one thread */
+		std::deque<event> first_msgs;
+		OpenThreads::Mutex first_mutex;
 
 		void open(bool recheck = false);
 		bool checkpath(in_dev id);
@@ -351,6 +355,15 @@ class CRCInput
 		void getMsg_ms(neutrino_msg_t *msg, neutrino_msg_data_t *data, int Timeout, bool bAllowRepeatLR = false);      // get message, timeout in msecs
 		void getMsg_us(neutrino_msg_t *msg, neutrino_msg_data_t *data, uint64_t Timeout, bool bAllowRepeatLR = false); // get message, timeout in µsecs
 		bool postMsg(const neutrino_msg_t msg, const neutrino_msg_data_t data, const bool Priority = true);            // push message back into buffer, false if the queue would not take it
+		/* Puts a message ahead of everything the next call of getMsg hands
+		   out: expired timers, keys, both pipes and the event socket; a call
+		   that is already waiting does not see it. Several come out in the
+		   order they were put, and nothing refuses one. The data go along
+		   unchanged: whoever reads the message releases a payload as one sent
+		   with postMsg. A message nobody read has its data released with this
+		   object if it lies from RC_WithData up to RC_WithDataEnd, as postMsg
+		   does with one its pipe refused. */
+		void postMsgFirst(const neutrino_msg_t msg, const neutrino_msg_data_t data);
 		void clearRCMsg();
 
 		int messageLoop(bool anyKeyCancels = false, int timeout = -1);

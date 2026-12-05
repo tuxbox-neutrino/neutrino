@@ -462,6 +462,12 @@ void CRCInput::calculateMaxFd()
 **************************************************************************/
 CRCInput::~CRCInput()
 {
+	/* a payload put ahead that nobody read, by the rule postMsg() applies
+	   to one the pipe refused */
+	for (std::deque<event>::iterator it = first_msgs.begin(); it != first_msgs.end(); ++it)
+		if (it->msg >= RC_WithData && it->msg < RC_WithDataEnd)
+			delete[] (unsigned char *) it->data;
+
 	close();
 
 	if(fd_pipe_high_priority[0])
@@ -753,6 +759,17 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 
 	*data = 0;
 	last_key_repeated = false;
+
+	{
+		OpenThreads::ScopedLock<OpenThreads::Mutex> lock(first_mutex);
+		if (!first_msgs.empty())
+		{
+			*msg = first_msgs.front().msg;
+			*data = first_msgs.front().data;
+			first_msgs.pop_front();
+			return;
+		}
+	}
 
 	/* reopen a missing input device
 	 * TODO: real hot-plugging, e.g. of keyboards and triggering this loop...
@@ -1765,6 +1782,16 @@ bool CRCInput::postMsg(const neutrino_msg_t msg, const neutrino_msg_data_t data,
 		delete[] (unsigned char *) data;
 
 	return false;
+}
+
+void CRCInput::postMsgFirst(const neutrino_msg_t msg, const neutrino_msg_data_t data)
+{
+	struct event buf;
+	buf.msg  = msg;
+	buf.data = data;
+
+	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(first_mutex);
+	first_msgs.push_back(buf);
 }
 
 
