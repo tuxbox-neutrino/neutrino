@@ -37,6 +37,7 @@
 #include "parentallock_setup.h"
 
 #include <gui/widget/icons.h>
+#include <gui/widget/msgbox.h>
 #include <gui/widget/stringinput.h>
 
 
@@ -96,6 +97,25 @@ const CMenuOptionChooser::keyval PARENTALLOCK_DEFAULTLOCKED_OPTIONS[PARENTALLOCK
 	{ true,  LOCALE_PARENTALLOCK_DEFAULTLOCKED }
 };
 
+bool CParentalSetup::changeNotify(const neutrino_locale_t OptionName, void * /*data*/)
+{
+	if (!ARE_LOCALES_EQUAL(OptionName, LOCALE_PARENTALLOCK_BOUQUETMODE))
+		return false;
+
+	// Set from elsewhere while the menu was open, to what the row was turned
+	// to: nothing changes, so nothing is asked.
+	if (default_locked == g_settings.parentallock_defaultlocked)
+		return true;
+
+	// The switch reverses what every lock does, and other threads read the
+	// setting: it is written only on a yes, and the row shows it again.
+	if (ShowMsg(LOCALE_PARENTALLOCK_PARENTALLOCK, g_Locale->getText(LOCALE_PARENTALLOCK_BOUQUETMODE_CONFIRM), CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo) == CMsgBox::mbrYes)
+		g_settings.parentallock_defaultlocked = default_locked;
+	else
+		default_locked = g_settings.parentallock_defaultlocked;
+	return true;
+}
+
 extern bool parentallocked;
 int CParentalSetup::showParentalSetup()
 {
@@ -116,7 +136,13 @@ int CParentalSetup::showParentalSetup()
 	mc->setHint("", LOCALE_MENU_HINT_PARENTALLOCK_LOCKAGE);
 	plock->addItem(mc);
 
-	mc = new CMenuOptionChooser(LOCALE_PARENTALLOCK_BOUQUETMODE, &g_settings.parentallock_defaultlocked, PARENTALLOCK_DEFAULTLOCKED_OPTIONS, PARENTALLOCK_DEFAULTLOCKED_OPTION_COUNT, !parentallocked);
+	// The chooser turns a copy, and changeNotify asks before the setting
+	// follows. A stored value that is neither choice counts as the first, as
+	// the chooser shows it.
+	if (g_settings.parentallock_defaultlocked != 0 && g_settings.parentallock_defaultlocked != 1)
+		g_settings.parentallock_defaultlocked = 0;
+	default_locked = g_settings.parentallock_defaultlocked;
+	mc = new CMenuOptionChooser(LOCALE_PARENTALLOCK_BOUQUETMODE, &default_locked, PARENTALLOCK_DEFAULTLOCKED_OPTIONS, PARENTALLOCK_DEFAULTLOCKED_OPTION_COUNT, !parentallocked, this);
 	mc->setHint("", LOCALE_MENU_HINT_PARENTALLOCK_BOUQUETMODE);
 	plock->addItem(mc);
 

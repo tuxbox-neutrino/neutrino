@@ -2405,6 +2405,7 @@ options.stop stop
 osd.preset_screen_a Screen 1
 osd.preset_screen_b Screen 2
 parentallock.bouquetmode Bouquets are default
+parentallock.bouquetmode_confirm Switching reverses the effect of every lock: locked channels and bouquets become free, free ones locked.\nReally switch the default?
 parentallock.changepin change PIN code
 parentallock.changepin_hint1 Enter your new parental lock pin code here!
 parentallock.changetolocked On locked channels and bouquets

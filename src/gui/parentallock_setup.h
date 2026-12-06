@@ -40,10 +40,13 @@
 #include <driver/screen_max.h>
 #include <string>
 
-class CParentalSetup : public CMenuTarget, public CPINProtection
+class CParentalSetup : public CMenuTarget, public CPINProtection, public CChangeObserver
 {
 	private:
 		int width;
+		/* what the chooser of the bouquet default shows; the setting follows
+		   it in changeNotify */
+		int default_locked;
 		int showParentalSetup();
 		
 	protected:
@@ -54,11 +57,13 @@ class CParentalSetup : public CMenuTarget, public CPINProtection
 		CParentalSetup() : CPINProtection(g_settings.parentallock_pincode)
 		{ 
 			width = 60;
+			default_locked = 0;
 			title = LOCALE_PARENTALLOCK_HEAD;
 			hint = LOCALE_PARENTALLOCK_MENU_PIN_HINT;
 		};
 		~CParentalSetup();
 		int exec(CMenuTarget* parent, const std::string & actionKey);
+		bool changeNotify(const neutrino_locale_t OptionName, void * data);
 		bool checkPin() { return check(); }
 };
 

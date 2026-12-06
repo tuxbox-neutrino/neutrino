@@ -2405,6 +2405,7 @@ options.stop stoppen
 osd.preset_screen_a Bildschirm 1
 osd.preset_screen_b Bildschirm 2
 parentallock.bouquetmode Bouquets sind standardmässig
+parentallock.bouquetmode_confirm Das Umstellen kehrt die Wirkung aller Sperren um: Gesperrte Sender und Bouquets werden frei, freie gesperrt.\nVorgabe wirklich umstellen?
 parentallock.changepin PIN-Code festlegen
 parentallock.changepin_hint1 Geben Sie hier Ihren neuen PIN-Code ein!
 parentallock.changetolocked Bei vorgesperrten Sendern und Bouquets
