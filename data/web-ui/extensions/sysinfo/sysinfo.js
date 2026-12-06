@@ -14,15 +14,16 @@ function bar(label, percent, text) {
 		'</span>';
 }
 
-// what a bar fills, the part used, in words: with the total, or with what is free of it
-function usedOf(percent, used, total) {
-	return webuiLH('si.used_of', '{pct} used: {used} of {total}').replace('{pct}', webuiNumber(percent) + ' %')
-		.replace('{used}', webuiFormatKB(used)).replace('{total}', webuiFormatKB(total));
-}
-
-function usedFree(percent, free, total) {
-	return webuiLH('si.used_free', '{pct} used, {free} free of {total}').replace('{pct}', webuiNumber(percent) + ' %')
-		.replace('{free}', webuiFormatKB(free)).replace('{total}', webuiFormatKB(total));
+// What a bar fills, in words: the part used, what is free and the whole
+// (sizes in KB). Each part is a box of its own, so a line too long for its
+// column breaks between two parts and not inside one.
+function usage(percent, used, free, total) {
+	var parts = webuiLH('si.usage', '{pct} used: {used} · free: {free} · total: {total}').replace('{pct}', webuiNumber(percent) + ' %')
+		.replace('{used}', webuiFormatKB(used)).replace('{free}', webuiFormatKB(free)).replace('{total}', webuiFormatKB(total))
+		.split(' · ');
+	return parts.map(function(part, i) {
+		return '<span class="sysinfo-part">' + part + (i < parts.length - 1 ? ' ·' : '') + '</span>';
+	}).join(' ');
 }
 
 /* The cards stand once the box has answered; until then, and when it does
@@ -61,7 +62,8 @@ async function loadSysInfo() {
 		// Speicher
 		var mem = '';
 		if (sys.memory)
-			mem += bar('RAM', sys.memory.percent, usedOf(sys.memory.percent, sys.memory.used, sys.memory.total));
+			mem += bar('RAM', sys.memory.percent, usage(sys.memory.percent, sys.memory.used,
+				sys.memory.total - sys.memory.used, sys.memory.total));
 		// One bar per mounted storage filesystem; older backends only
 		// deliver the single root-fs "disk" object
 		if (sys.disks && sys.disks.length) {
@@ -73,10 +75,10 @@ async function loadSysInfo() {
 					mem += '<span class="sysinfo-label">' + dlabel + '</span><span class="sysinfo-value webui-text-muted">' +
 						webuiLH('si.no_answer', 'not answering') + '</span>';
 				else
-					mem += bar(dlabel, dsk.percent, usedFree(dsk.percent, dsk.free, dsk.total));
+					mem += bar(dlabel, dsk.percent, usage(dsk.percent, dsk.used, dsk.free, dsk.total));
 			}
 		} else if (sys.disk)
-			mem += bar(webuiLH('si.root', 'System (/)'), sys.disk.percent, usedFree(sys.disk.percent, sys.disk.free, sys.disk.total));
+			mem += bar(webuiLH('si.root', 'System (/)'), sys.disk.percent, usage(sys.disk.percent, sys.disk.used, sys.disk.free, sys.disk.total));
 		document.getElementById('sysinfo-mem').innerHTML = mem;
 
 		// System
