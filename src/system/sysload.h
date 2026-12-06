@@ -26,6 +26,7 @@
 #include <config.h>
 #endif
 
+#include <atomic>
 #include <string>
 #include <vector>
 #include <pthread.h>
@@ -46,6 +47,11 @@ class cSysLoad
 		sem_t sem;
 		~cSysLoad(void);
 		static cSysLoad *getInstance(void);
-		int data_last;
+		// data_last of the instance, -1 while there is none: for a reader on
+		// another thread, which must not be the one to create the instance
+		static int lastLoad(void);
+		// the busy share of the last period in tenths of a percent, -1 before
+		// the first reading; written by the measuring thread, read by others
+		std::atomic<int> data_last;
 };
 #endif

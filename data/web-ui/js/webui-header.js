@@ -2042,8 +2042,8 @@ async function webuiVersions(sys) {
 	return out;
 }
 
-// One reading per page for the header's name and the footer: each reading
-// measures the processor for a tenth of a second.
+// One reading per page for the header's name and the footer, which want the
+// same answer.
 var _webuiSystemInfoOnce = null;
 function webuiSystemInfoOnce() {
 	if (!_webuiSystemInfoOnce) _webuiSystemInfoOnce = webuiSystemInfo(false);

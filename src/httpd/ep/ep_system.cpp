@@ -80,8 +80,9 @@ const FieldDesc kCpuFields[] = {
 	HTTPD_MEMBER("model", FieldType::String, "the processor as the kernel names it"),
 	HTTPD_MEMBER("cores", FieldType::UInt, "how many cores it has"),
 	HTTPD_MEMBER("load_percent", FieldType::Int,
-		"how busy it was in percent: since the previous reading where that was 0.2 to 10 seconds ago, "
-		"otherwise over the tenth of a second this was read in; -1 where that could not be read"),
+		"how busy it was in percent over five seconds, measured in the background and no more than about "
+		"five seconds old, so answering this is not in it; shortly after the start, before the first such "
+		"reading, over the moment of asking; -1 where that could not be read"),
 };
 
 const Schema kCpuSchema = { "cpu", HTTPD_FIELDS(kCpuFields) };

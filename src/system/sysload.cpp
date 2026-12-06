@@ -39,13 +39,19 @@
 #include <system/set_threadname.h>
 #include <system/sysload.h>
 
-static cSysLoad *instance = NULL;
+static std::atomic<cSysLoad *> instance(NULL);
 
 cSysLoad *cSysLoad::getInstance(void)
 {
 	if (!instance)
 		instance = new cSysLoad;
 	return instance;
+}
+
+int cSysLoad::lastLoad(void)
+{
+	cSysLoad *held = instance;
+	return held ? (int) held->data_last : -1;
 }
 
 void *cSysLoad::Run(void *arg)

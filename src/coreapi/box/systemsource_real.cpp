@@ -44,6 +44,7 @@
 #include <hardware_caps.h>
 #include <system/helpers.h>
 #include <system/supportinfo.h>
+#include <system/sysload.h>
 #include <zapit/capmt.h>
 #include <zapit/femanager.h>
 #include <zapit/zapit.h>
@@ -104,6 +105,20 @@ bool pipBootModeOk()
 		return bootModeAllowsPip(has_modes, readable, line);
 	}();
 	return held;
+}
+
+/* How busy the processors were over the five seconds the program last
+   measured in the background, the reading its own information screen draws:
+   answering a request is not part of that time and waits for nothing. Before
+   the first such reading, shortly after the start, the load over the moment
+   of asking. */
+int loadPercent()
+{
+	const int per_mille = cSysLoad::lastLoad();
+	if (per_mille < 0)
+		return system::internal::cpuLoadPercent();
+	const int percent = (per_mille + 5) / 10;
+	return percent > 100 ? 100 : percent;
 }
 
 class RealSystemSource : public SystemSource
@@ -188,7 +203,7 @@ class RealSystemSource : public SystemSource
 
 			// the readers of the process list's module, which a case can point at a tree
 			system::internal::readCpu(out.cpu_model, out.cpu_cores);
-			out.cpu_load_percent = system::internal::cpuLoadPercent();
+			out.cpu_load_percent = loadPercent();
 			system::internal::readLoad(out.load_average, out.processes_running, out.processes_total);
 			out.temperature_known = system::internal::readTemperature(out.temperature);
 			out.os_name = osName();

@@ -3891,6 +3891,12 @@ TIMER_START();
 	   before that server's thread can ask. */
 	CStreamManager::getInstance();
 
+	/* The load is read every five seconds from here on. The web server
+	   answers with that reading and measures by itself while there is
+	   none: started before that server, the first one is no more than
+	   five seconds away when it takes its first request. */
+	cSysLoad::getInstance();
+
 	pthread_t nhttpd_thread;
 	if (!pthread_create (&nhttpd_thread, NULL, nhttpd_main_thread, (void *) NULL))
 		pthread_detach (nhttpd_thread);
@@ -4031,7 +4037,6 @@ TIMER_START();
 
 	CZapit::getInstance()->SetScanSDT(g_settings.enable_sdt);
 
-	cSysLoad::getInstance();
 	cHddStat::getInstance();
 
 #if 0 //create userdirs

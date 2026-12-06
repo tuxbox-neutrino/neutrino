@@ -535,8 +535,7 @@ struct BoxInfo
 	unsigned long long root_free;
 
 	/* The processor as the kernel names it and its cores, and how busy it was
-	   over the tenth of a second this was read in, in percent; -1 for a load
-	   that could not be read. */
+	   lately, in percent; -1 for a load that could not be read. */
 	std::string cpu_model;
 	unsigned    cpu_cores;
 	int         cpu_load_percent;
