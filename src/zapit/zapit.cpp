@@ -2759,9 +2759,8 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
         case CZapitMessages::CMD_SET_VIDEO_SYSTEM: {
 		CZapitMessages::commandInt msg;
 		CBasicServer::receive_data(connfd, &msg, sizeof(msg));
-		COsdHelpers::getInstance()->setVideoSystem(msg.val);
-		COsdHelpers::getInstance()->changeOsdResolution(0, true);
-		CNeutrinoApp::getInstance()->g_settings_video_Mode(msg.val);
+		/* the switch makes the OSD and the fonts anew: the GUI's work */
+		CNeutrinoApp::postToScreens(NeutrinoMessages::EVT_SET_VIDEO_SYSTEM, (neutrino_msg_data_t) msg.val);
                 break;
         }
 #if 0
@@ -2858,7 +2857,8 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
 		CZapitMessages::commandInt msg;
 		CBasicServer::receive_data(connfd, &msg, sizeof(msg));
 		mosd=(int) msg.val;
-		COsdHelpers::getInstance()->changeOsdResolution(mosd);
+		/* the switch makes the OSD and the fonts anew: the GUI's work */
+		CNeutrinoApp::postToScreens(NeutrinoMessages::EVT_SET_OSD_RES, (neutrino_msg_data_t) mosd);
 		break;
 	}
 

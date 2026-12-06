@@ -3390,6 +3390,12 @@ void CMoviePlayerGui::PlayFileLoop(void)
 				FileTimeOSD->update(position, duration);
 			}
 		}
+		/* pzapit's switch of the video system or of the OSD comes only once:
+		   it goes back to the queue for whoever reads after the playback */
+		if (file_ended && (msg == NeutrinoMessages::EVT_SET_VIDEO_SYSTEM || msg == NeutrinoMessages::EVT_SET_OSD_RES)) {
+			g_RCInput->postMsg(msg, data);
+			msg = CRCInput::RC_timeout;
+		}
 		/* Once the file has ended, only a message that ends what the box
 		   shows or runs something in its place is still handled, as the
 		   bouquet editors hold such messages and hand them back when they

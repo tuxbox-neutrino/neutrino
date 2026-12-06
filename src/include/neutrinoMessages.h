@@ -149,6 +149,13 @@ struct NeutrinoMessages
 		EVT_START_TIMESHIFT			= CRCInput::RC_Events + 65,
 		EVT_STOP_TIMESHIFT			= CRCInput::RC_Events + 66,
 
+		/* from zapit's command thread for the GUI, as the switch makes the
+		   OSD and the fonts anew; handled by whoever reads the GUI's input,
+		   which is the main loop unless another thread reads it in its
+		   place; data: the value */
+		EVT_SET_VIDEO_SYSTEM			= CRCInput::RC_Events + 67,
+		EVT_SET_OSD_RES				= CRCInput::RC_Events + 68,
+
 		/* END of CRCInput::RC_Events */
 
 		EVT_CURRENTEPG				= CRCInput::RC_WithData +  1,

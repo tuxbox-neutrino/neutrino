@@ -3197,10 +3197,11 @@ struct BoxSettle
 	unsigned after;
 };
 
-/* Held while a thread that keeps a bouquet hold posts to the input the screens
-   read, and taken before that input is deleted: a post under way is waited for,
-   and one asked for afterwards finds the program closing. Never taken down, as
-   such a thread may still ask for it while the program exits. */
+/* Held while a thread beside the main loop posts to the input the screens read
+   (postRebuild, postToScreens), while that input is published at the start, and
+   taken before it is deleted: a post under way is waited for, and one asked for
+   afterwards finds the program closing. Never taken down, as such a thread may
+   still ask for it while the program exits. */
 OpenThreads::Mutex &inputPostLock()
 {
 	static OpenThreads::Mutex *lock = new OpenThreads::Mutex();
@@ -3248,6 +3249,17 @@ void *settleInBackground(void *arg)
 }
 
 } // namespace
+
+bool CNeutrinoApp::postToScreens(neutrino_msg_t msg, neutrino_msg_data_t data)
+{
+	{
+		OpenThreads::ScopedLock<OpenThreads::Mutex> hold(inputPostLock());
+		if (g_RCInput && g_RCInput->postMsg(msg, data))
+			return true;
+	}
+	printf("[neutrino] message 0x%lx for the screens was dropped\n", (unsigned long) msg);
+	return false;
+}
 
 /* Takes over edit, which holds the gate, and gives it back once the daemon
    has confirmed what was sent under it, after saying what after names. Until
@@ -3716,7 +3728,12 @@ TIMER_START();
 	if (startlogo)
 		startlogo = frameBuffer->showFrame("start.jpg");
 
-	g_RCInput = new CRCInput();
+	{
+		CRCInput *input = new CRCInput();
+		// zapit's command thread runs already and may post to it (postToScreens)
+		OpenThreads::ScopedLock<OpenThreads::Mutex> hold(inputPostLock());
+		g_RCInput = input;
+	}
 
 	InitZapitClient();
 	g_Zapit->setStandby(false);
@@ -5572,6 +5589,16 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		channelsInit();
 		t_channel_id live_channel_id = CZapit::getInstance()->GetCurrentChannelID();
 		adjustToChannelID(live_channel_id);//FIXME what if deleted ?
+		return messages_return::handled;
+	}
+	else if (msg == NeutrinoMessages::EVT_SET_VIDEO_SYSTEM) {
+		COsdHelpers::getInstance()->setVideoSystem((int) data);
+		COsdHelpers::getInstance()->changeOsdResolution(0, true);
+		g_settings_video_Mode((int) data);
+		return messages_return::handled;
+	}
+	else if (msg == NeutrinoMessages::EVT_SET_OSD_RES) {
+		COsdHelpers::getInstance()->changeOsdResolution((uint32_t) data);
 		return messages_return::handled;
 	}
 	else if( msg == NeutrinoMessages::EVT_RECORDMODE ) {

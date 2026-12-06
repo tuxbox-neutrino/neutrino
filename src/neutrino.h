@@ -231,6 +231,10 @@ public:
 	CChannelList			*channelList;
 
 	static CNeutrinoApp* getInstance();
+	/* A message for the screens from a thread beside the main loop, offered
+	   once under inputPostLock(): false, with a line in the log, where the
+	   input is not there or its queue is full. */
+	static bool postToScreens(neutrino_msg_t msg, neutrino_msg_data_t data);
 
 	void channelsInit(bool bOnly = false);
 	int run(int argc, char **argv);
