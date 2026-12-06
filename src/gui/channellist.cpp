@@ -79,6 +79,7 @@ static bool simulate_fe_enabled()
 #include <system/helpers.h>
 #include <system/settings.h>
 #include <system/set_threadname.h>
+#include <coreapi/channels.h>
 
 #include "bouquetlist.h"
 #include <daemonc/remotecontrol.h>
@@ -110,6 +111,22 @@ extern CBouquetManager *g_bouquetManager;
 extern int old_b_id;
 static CComponentsHeader *header = NULL;
 extern bool timeset;
+
+// Whether a switch to the channel asks for the PIN by what is set: the
+// channel's lock or that of a bouquet it is in, read against the default,
+// and for a web channel an age in its name. Neither the zap time after a PIN
+// nor the age rating of the programme on air is looked at.
+static bool asksPin(CZapitChannel *chan)
+{
+	if (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_NEVER)
+		return false;
+	if (chan->Locked() != g_settings.parentallock_defaultlocked)
+		return true;
+	if (chan->getUrl().empty())
+		return false;
+	const int age = coreapi::channels::nameAge(chan->getName());
+	return age > -1 && age >= g_settings.parentallock_lockage;
+}
 
 CChannelList::CChannelList(const char * const pName, bool phistoryMode, bool _vlist)
 {
@@ -2170,9 +2187,9 @@ void CChannelList::paintItem(int pos, const bool firstpaint)
 		if (!chan->getUrl().empty())
 			webtv_icon = NEUTRINO_ICON_MARKER_STREAMING;
 
-		//set lock icon
+		//set lock icon: in edit mode by what the lock key sets, else where a switch asks the PIN
 		const char *lock_icon = NULL;
-		if (chan->bLocked)
+		if (edit_state ? chan->bLocked != g_settings.parentallock_defaultlocked : asksPin(chan))
 			lock_icon = NEUTRINO_ICON_MARKER_LOCK;
 
 		//set scramble icon
