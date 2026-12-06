@@ -30,16 +30,28 @@
 #include <system/localize.h>
 #include <string>
 #include <semaphore.h>
+#include <pthread.h>
+#include <driver/neutrino_msg_t.h>
+#include <OpenThreads/Mutex>
 
 class CAdZapMenu: public CMenuTarget, CChangeObserver
 {
 	private:
+		/* what the worker asks the GUI to do, posted as EVT_ADZAP */
+		enum { DUE_NONE = 0, DUE_ANNOUNCE = 1, DUE_ZAPBACK = 2 };
 		CFrameBuffer * frameBuffer;
 		int width;
+		/* guards what the worker shares with the GUI: armed, alerted,
+		   monitor, due, stopping, zapBackTime, monitorLifeTime, channelId
+		   and channelName */
+		OpenThreads::Mutex mutex;
 		bool armed;
 		bool alerted;
 		bool monitor;
-		struct timespec ts;
+		/* the action posted to the GUI and not yet taken; posted again
+		   each second until the GUI takes it */
+		int due;
+		bool stopping;
 		struct timespec zapBackTime;
 		std::string channelName;
 		CMenuForwarder *forwarders[9];
@@ -48,20 +60,29 @@ class CAdZapMenu: public CMenuTarget, CChangeObserver
 		struct timespec monitorLifeTime;
 		t_channel_id channelId;
 		sem_t sem;
+		pthread_t thread;
+		bool thread_started;
 		CAdZapMenu();
 		void Init();
 		time_t getMonitorLifeTime();
 		void ShowMenu();
+		/* with the mutex held */
 		void Update();
 		void Run(void);
-		void WriteData(void);
+		/* with the mutex held */
+		void WriteData(const struct timespec &now);
 		void RemoveData(void);
+		void TakeDue(int what);
 		static void *Run(void *arg);
 	public:
 		static CAdZapMenu *getInstance();
 		int exec(CMenuTarget * parent, const std::string & actionKey);
 		bool changeNotify(const neutrino_locale_t, void * data);
-		bool isActive() { return (armed || monitor); };
+		bool isActive();
 		void Zap_On_Activation(t_channel_id channel_id);
+		/* takes EVT_ADZAP: shows the announcement or zaps back */
+		static int handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data);
+		/* ends the worker; at exit, before the channel lists go */
+		static void Stop();
 };
 #endif // __adzap__

@@ -39,6 +39,7 @@
 #include <driver/screen_max.h>
 #include <system/helpers.h>
 #include <system/set_threadname.h>
+#include <OpenThreads/ScopedLock>
 
 #define ZAPBACK_ALERT_PERIOD 15 // seconds
 #define ADZAP_DATA "/tmp/adzap.data"
@@ -70,12 +71,16 @@ CAdZapMenu::CAdZapMenu()
 	armed = false;
 	monitor = false;
 	alerted = false;
+	due = DUE_NONE;
+	stopping = false;
+	zapBackTime.tv_sec = 0;
+	zapBackTime.tv_nsec = 0;
+	monitorLifeTime.tv_sec = 0;
+	monitorLifeTime.tv_nsec = 0;
 
-	pthread_t thr;
-	if (pthread_create(&thr, 0, CAdZapMenu::Run, this))
+	thread_started = (pthread_create(&thread, 0, CAdZapMenu::Run, this) == 0);
+	if (!thread_started)
 		fprintf(stderr, "ERROR: pthread_create(CAdZapMenu::CAdZapMenu)\n");
-	else
-		pthread_detach(thr);
 }
 
 static bool sortByDateTime(const CChannelEvent & a, const CChannelEvent & b)
@@ -86,18 +91,25 @@ static bool sortByDateTime(const CChannelEvent & a, const CChannelEvent & b)
 void CAdZapMenu::Init()
 {
 	CChannelList *channelList = CNeutrinoApp::getInstance()->channelList;
-	channelId = channelList ? channelList->getActiveChannel_ChannelID() : -1;
+	t_channel_id id = channelList ? channelList->getActiveChannel_ChannelID() : -1;
+	std::string name;
 	if(channelList)
-		channelName = channelList->getActiveChannelName();
+		name = channelList->getActiveChannelName();
 	evtlist.clear();
-	CEitManager::getInstance()->getEventsServiceKey(channelId & 0xFFFFFFFFFFFFULL, evtlist);
-	monitorLifeTime.tv_sec = 0;
+	CEitManager::getInstance()->getEventsServiceKey(id & 0xFFFFFFFFFFFFULL, evtlist);
+	time_t lifeTime = 0;
 	if (!evtlist.empty())
 	{
 		sort(evtlist.begin(), evtlist.end(), sortByDateTime);
-		monitorLifeTime.tv_sec = getMonitorLifeTime();
-		Update();
+		lifeTime = getMonitorLifeTime();
 	}
+	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(mutex);
+	channelId = id;
+	if(channelList)
+		channelName = name;
+	monitorLifeTime.tv_sec = lifeTime;
+	if (!evtlist.empty())
+		Update();
 	printf("CAdZapMenu::%s: monitorLifeTime.tv_sec: %d\n", __func__, (uint) monitorLifeTime.tv_sec);
 }
 
@@ -107,6 +119,7 @@ time_t CAdZapMenu::getMonitorLifeTime()
 		return 0;
 
 	CChannelEventList::iterator eli;
+	struct timespec ts;
 	clock_gettime(CLOCK_REALTIME, &ts);
 	for (eli = evtlist.begin(); eli != evtlist.end(); ++eli)
 	{
@@ -118,6 +131,8 @@ time_t CAdZapMenu::getMonitorLifeTime()
 
 void CAdZapMenu::Update()
 {
+	/* the user's action drops what was posted and not yet taken */
+	due = DUE_NONE;
 	clock_gettime(CLOCK_REALTIME, &zapBackTime);
 	zapBackTime.tv_sec += g_settings.adzap_zapBackPeriod - ZAPBACK_ALERT_PERIOD;
 	sem_post(&sem);
@@ -127,106 +142,148 @@ void *CAdZapMenu::Run(void *arg)
 {
 	CAdZapMenu *me = (CAdZapMenu *) arg;
 	me->Run();
-	pthread_exit(NULL);
+	return NULL;
 }
 
+/* The worker keeps the time, the monitor and the data file. The
+   announcement and the zap back read keys and the channel list: it posts
+   them to the GUI as EVT_ADZAP. */
 void CAdZapMenu::Run()
 {
 	set_threadname("CAdZapMenu::Run");
+	/* whether a pass compares the running channel: while the monitor
+	   runs; without the monitor, once the time of an armed zap back has
+	   come (mutex held) */
+	auto compares = [this](const struct timespec &now)
+	{
+		return monitor ? monitorLifeTime.tv_sec > now.tv_sec
+			: (armed && now.tv_sec >= zapBackTime.tv_sec);
+	};
+	/* a pass that finds only late that it compares starts over at once */
+	bool again = false;
 	while (true)
 	{
-		CChannelList *channelList = NULL;
-		t_channel_id curChannelId = -1;
-
-		if (monitor)
+		struct timespec ts;
+		struct timespec until;
+		bool poll;
+		bool timed;
+		{
+			OpenThreads::ScopedLock<OpenThreads::Mutex> lock(mutex);
+			if (stopping)
+				break;
+			/* each second while monitoring, while the data file counts down
+			   and while a posted action waits for the GUI */
+			poll = monitor || due != DUE_NONE || (armed && g_settings.adzap_writeData);
+			timed = armed;
+			until = zapBackTime;
+		}
+		if (again)
+			again = false;
+		else if (poll)
 		{
 			clock_gettime(CLOCK_REALTIME, &ts);
 			ts.tv_sec += 1;
-
 			sem_timedwait(&sem, &ts);
-
-			if (monitor && (monitorLifeTime.tv_sec > ts.tv_sec))
-			{
-				channelList = CNeutrinoApp::getInstance()->channelList;
-				curChannelId = channelList ? channelList->getActiveChannel_ChannelID() : -1;
-				if (!armed && (channelId != curChannelId))
-				{
-					armed = true;
-					clock_gettime(CLOCK_REALTIME, &zapBackTime);
-					zapBackTime.tv_sec += g_settings.adzap_zapBackPeriod - ZAPBACK_ALERT_PERIOD;
-					alerted = false;
-				}
-				else if (channelId == curChannelId)
-				{
-					armed = false;
-					alerted = false;
-				}
-			}
-			else
-			{
-				monitor = false;
-				armed = false;
-				alerted = false;
-			}
 		}
-		else if (armed)
-		{
-			if (g_settings.adzap_writeData)
-			{
-				clock_gettime(CLOCK_REALTIME, &ts);
-				ts.tv_sec += 1;
-
-				sem_timedwait(&sem, &ts);
-			}
-			else
-				sem_timedwait(&sem, &zapBackTime);
-		}
+		else if (timed)
+			sem_timedwait(&sem, &until);
 		else
 			sem_wait(&sem);
 
-		if (armed)
+		/* The running channel is read only when this look says that the
+		   pass compares it: under the channel lock, not under AdZap's
+		   own. The look after the read decides whether the pass uses it. */
+		bool compare;
 		{
+			OpenThreads::ScopedLock<OpenThreads::Mutex> lock(mutex);
+			if (stopping)
+				break;
 			clock_gettime(CLOCK_REALTIME, &ts);
-			if (ts.tv_sec >= zapBackTime.tv_sec)
+			compare = compares(ts);
+		}
+		t_channel_id curChannelId = 0;
+		t_channel_id epgId = 0;
+		int number = 0;
+		if (compare && !CNeutrinoApp::getInstance()->copyActiveChannel(curChannelId, epgId, number))
+			curChannelId = 0;
+
+		int post = DUE_NONE;
+		{
+			OpenThreads::ScopedLock<OpenThreads::Mutex> lock(mutex);
+			if (stopping)
+				break;
+			/* the time after the read, which may have waited for the
+			   channel lock */
+			clock_gettime(CLOCK_REALTIME, &ts);
+			if (!compare && compares(ts))
 			{
-				if (!channelList)
+				/* set to monitor, armed anew or come due since the
+				   look above */
+				again = true;
+				continue;
+			}
+			if (monitor)
+			{
+				if (monitorLifeTime.tv_sec > ts.tv_sec)
 				{
-					channelList = CNeutrinoApp::getInstance()->channelList;
-					curChannelId = channelList ? channelList->getActiveChannel_ChannelID() : -1;
+					if (!armed && (channelId != curChannelId))
+					{
+						armed = true;
+						zapBackTime = ts;
+						zapBackTime.tv_sec += g_settings.adzap_zapBackPeriod - ZAPBACK_ALERT_PERIOD;
+						alerted = false;
+					}
+					else if (channelId == curChannelId)
+					{
+						armed = false;
+						alerted = false;
+						due = DUE_NONE;
+					}
 				}
+				else
+				{
+					monitor = false;
+					armed = false;
+					alerted = false;
+					due = DUE_NONE;
+				}
+			}
+
+			if (armed && ts.tv_sec >= zapBackTime.tv_sec)
+			{
 				if (!alerted)
 				{
 					if (channelId != curChannelId)
-					{
-						char name[1024];
-						snprintf(name, sizeof(name)-1, g_Locale->getText(LOCALE_ADZAP_ANNOUNCE), ZAPBACK_ALERT_PERIOD, channelName.c_str());
-						ShowHint(LOCALE_ADZAP, name);
-					}
+						due = DUE_ANNOUNCE;
 					alerted = true;
+					/* from this moment, as the announcement names the
+					   time that is left */
+					zapBackTime = ts;
 					zapBackTime.tv_sec += ZAPBACK_ALERT_PERIOD;
 				}
 				else
 				{
 					alerted = false;
-					if ((channelId != curChannelId) && channelList)
-						channelList->zapTo_ChannelID(channelId);
 					armed = false;
+					due = (channelId != curChannelId) ? DUE_ZAPBACK : DUE_NONE;
 				}
 			}
-		}
+			post = due;
 
-		if (g_settings.adzap_writeData && (monitor || armed))
-			WriteData();
-		else
-			RemoveData();
+			if (g_settings.adzap_writeData && (monitor || armed))
+				WriteData(ts);
+			else
+				RemoveData();
+		}
+		if (post != DUE_NONE)
+			CNeutrinoApp::postToScreens(NeutrinoMessages::EVT_ADZAP, post);
 	}
 }
 
-void CAdZapMenu::WriteData()
+void CAdZapMenu::WriteData(const struct timespec &now)
 {
 	int zp = g_settings.adzap_zapBackPeriod;
-	clock_gettime(CLOCK_REALTIME, &ts);
-	long int zb = armed ? zapBackTime.tv_sec + ZAPBACK_ALERT_PERIOD - ts.tv_sec : 0;
+	long int zb = armed ? zapBackTime.tv_sec + ZAPBACK_ALERT_PERIOD - now.tv_sec : 0;
 
 	if (FILE *f = fopen(ADZAP_DATA, "w"))
 	{
@@ -248,6 +305,72 @@ void CAdZapMenu::RemoveData()
 	if (access(ADZAP_DATA, F_OK) == 0)
 		unlink(ADZAP_DATA);
 }
+
+bool CAdZapMenu::isActive()
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(mutex);
+	return armed || monitor;
+}
+
+int CAdZapMenu::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data)
+{
+	if (msg != NeutrinoMessages::EVT_ADZAP)
+		return messages_return::unhandled;
+	if (azm)
+		azm->TakeDue((int) data);
+	return messages_return::handled;
+}
+
+void CAdZapMenu::TakeDue(int what)
+{
+	t_channel_id id;
+	std::string name;
+	long left;
+	{
+		OpenThreads::ScopedLock<OpenThreads::Mutex> lock(mutex);
+		/* a copy posted again, or an action the user dropped since */
+		if (what == DUE_NONE || due != what)
+			return;
+		due = DUE_NONE;
+		id = channelId;
+		name = channelName;
+		/* the seconds up to the zap back, rounded: fewer than the alert
+		   period when the GUI takes the announcement late */
+		struct timespec now;
+		clock_gettime(CLOCK_REALTIME, &now);
+		left = (long) (zapBackTime.tv_sec - now.tv_sec + (zapBackTime.tv_nsec - now.tv_nsec) / 1e9 + 0.5);
+		if (left > ZAPBACK_ALERT_PERIOD)
+			left = ZAPBACK_ALERT_PERIOD;
+	}
+	CChannelList *channelList = CNeutrinoApp::getInstance()->channelList;
+	if (!channelList || channelList->getActiveChannel_ChannelID() == id)
+		return;
+	if (what == DUE_ANNOUNCE)
+	{
+		if (left <= 0)
+			return;
+		char text[1024];
+		snprintf(text, sizeof(text)-1, g_Locale->getText(LOCALE_ADZAP_ANNOUNCE), (int) left, name.c_str());
+		ShowHint(LOCALE_ADZAP, text);
+	}
+	else
+		channelList->zapTo_ChannelID(id);
+}
+
+void CAdZapMenu::Stop()
+{
+	if (!azm || !azm->thread_started)
+		return;
+	{
+		OpenThreads::ScopedLock<OpenThreads::Mutex> lock(azm->mutex);
+		azm->stopping = true;
+		azm->due = DUE_NONE;
+	}
+	sem_post(&azm->sem);
+	pthread_join(azm->thread, NULL);
+	azm->thread_started = false;
+}
+
 int CAdZapMenu::exec(CMenuTarget *parent, const std::string & actionKey)
 {
 	Init();
@@ -257,10 +380,13 @@ int CAdZapMenu::exec(CMenuTarget *parent, const std::string & actionKey)
 
 	if (actionKey == "enable" || marked_ok)
 	{
-		if (!monitor)
-			armed = true;
-		alerted = false;
-		Update();
+		{
+			OpenThreads::ScopedLock<OpenThreads::Mutex> lock(mutex);
+			if (!monitor)
+				armed = true;
+			alerted = false;
+			Update();
+		}
 		if (g_settings.adzap_zapOnActivation != SNeutrinoSettings::ADZAP_ZAP_OFF && CNeutrinoApp::getInstance()->channelList)
 			Zap_On_Activation(CNeutrinoApp::getInstance()->channelList->getActiveChannel_ChannelID());
 
@@ -268,6 +394,7 @@ int CAdZapMenu::exec(CMenuTarget *parent, const std::string & actionKey)
 	}
 	if (actionKey == "disable")
 	{
+		OpenThreads::ScopedLock<OpenThreads::Mutex> lock(mutex);
 		armed = false;
 		monitor = false;
 		alerted = false;
@@ -276,24 +403,34 @@ int CAdZapMenu::exec(CMenuTarget *parent, const std::string & actionKey)
 	}
 	if (actionKey == "monitor")
 	{
-		armed = false;
-		monitor = true;
-		alerted = false;
-		if (!evtlist.empty())
-			monitorLifeTime.tv_sec = getMonitorLifeTime();
-		printf("CAdZapMenu::%s: monitorLifeTime.tv_sec: %d\n", __func__, (uint) monitorLifeTime.tv_sec);
-		Update();
+		{
+			OpenThreads::ScopedLock<OpenThreads::Mutex> lock(mutex);
+			armed = false;
+			monitor = true;
+			alerted = false;
+			if (!evtlist.empty())
+				monitorLifeTime.tv_sec = getMonitorLifeTime();
+			printf("CAdZapMenu::%s: monitorLifeTime.tv_sec: %d\n", __func__, (uint) monitorLifeTime.tv_sec);
+			Update();
+		}
 		if (g_settings.adzap_zapOnActivation != SNeutrinoSettings::ADZAP_ZAP_OFF && CNeutrinoApp::getInstance()->channelList)
 			Zap_On_Activation(CNeutrinoApp::getInstance()->channelList->getActiveChannel_ChannelID());
 		return res;
 	}
 	if (actionKey == "adzap")
 	{
-		if (armed || monitor) {
-			armed = false;
-			monitor = false;
-			alerted = false;
-			Update();
+		bool active;
+		{
+			OpenThreads::ScopedLock<OpenThreads::Mutex> lock(mutex);
+			active = armed || monitor;
+			if (active) {
+				armed = false;
+				monitor = false;
+				alerted = false;
+				Update();
+			}
+		}
+		if (active) {
 			ShowHint(LOCALE_ADZAP, LOCALE_ADZAP_CANCEL, 450, 1);
 			return res;
 		}
@@ -315,7 +452,10 @@ int CAdZapMenu::exec(CMenuTarget *parent, const std::string & actionKey)
 	if (parent)
 		parent->hide();
 
-	monitor = false;
+	{
+		OpenThreads::ScopedLock<OpenThreads::Mutex> lock(mutex);
+		monitor = false;
+	}
 	ShowMenu();
 
 	return res;
@@ -375,6 +515,7 @@ void CAdZapMenu::ShowMenu()
 	menu->exec(NULL, "");
 	menu->hide();
 	delete menu;
+	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(mutex);
 	Update();
 }
 

@@ -156,6 +156,10 @@ struct NeutrinoMessages
 		EVT_SET_VIDEO_SYSTEM			= CRCInput::RC_Events + 67,
 		EVT_SET_OSD_RES				= CRCInput::RC_Events + 68,
 
+		/* from AdZap's worker: the announcement or the zap back is due;
+		   posted again each second until taken; data: what is due */
+		EVT_ADZAP				= CRCInput::RC_Events + 69,
+
 		/* END of CRCInput::RC_Events */
 
 		EVT_CURRENTEPG				= CRCInput::RC_WithData +  1,

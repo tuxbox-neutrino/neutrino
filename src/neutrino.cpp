@@ -5601,6 +5601,9 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		COsdHelpers::getInstance()->changeOsdResolution((uint32_t) data);
 		return messages_return::handled;
 	}
+	else if (msg == NeutrinoMessages::EVT_ADZAP) {
+		return CAdZapMenu::handleMsg(msg, data);
+	}
 	else if( msg == NeutrinoMessages::EVT_RECORDMODE ) {
 		/* sent by rcinput, when got msg from zapit about record activated/deactivated */
 		/* should be sent when no record running */
@@ -6393,6 +6396,10 @@ void CNeutrinoApp::ExitRun(int exit_code)
 
 	printf("[neutrino] %s(int %d)\n", __func__, exit_code);
 	printf("[neutrino] hw_caps->can_shutdown: %d\n", g_info.hw_caps->can_shutdown);
+
+	/* AdZap's worker reads the running channel and posts to the GUI; it
+	   ends before the lists are reloaded and deleted below */
+	CAdZapMenu::Stop();
 
 #ifdef ENABLE_LCD4LINUX
 	CLCD4l::getInstance()->StopLCD4l();
@@ -7374,6 +7381,10 @@ int CNeutrinoApp::exec(CMenuTarget* parent, const std::string & actionKey)
 			CHint * hint = new CHint(LOCALE_SERVICEMENU_RESTART_HINT);
 			hint->paint();
 
+			/* AdZap's worker takes the channel lock, which goes with the
+			   service manager when stop_daemons ends zapit (EXIT_CLEANUP) */
+			CAdZapMenu::Stop();
+
 #ifdef ENABLE_LCD4LINUX
 			CLCD4l::getInstance()->StopLCD4l();
 #endif
@@ -7485,6 +7496,8 @@ void CNeutrinoApp::stopDaemonsForFlash()
 	if (!httpd::mcp::drain(httpd::mcp::limits().call_timeout_ms))
 		printf("[neutrino] calls of AI clients still running before the flash\n");
 #endif
+	// as at a restart: AdZap's worker ends ahead of zapit
+	CAdZapMenu::Stop();
 	stop_daemons(false, true);
 }
 
