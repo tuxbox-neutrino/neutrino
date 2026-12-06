@@ -1,9 +1,10 @@
 #!/bin/sh
-# The channel lists of the GUI belong to the main loop. channelsInit() deletes
-# TVchannelList, RADIOchannelList and the bouquet lists and creates them anew
-# without a lock, and channelList and bouquetList stay aliases of the deleted
-# objects until SetChannelMode() points them at the new ones. A reader on any
-# other thread that reaches one of them in that window reads freed memory.
+# The channel lists of the GUI belong to the main loop. channelsInit()
+# replaces TVchannelList, RADIOchannelList and the bouquet lists under the
+# channel lock, points channelList and bouquetList at the new ones there and
+# deletes the old ones after it, and the main loop walks and changes them
+# without any lock. A reader on any other thread that reaches one of them can
+# meet a list while it changes, or one already deleted.
 #
 # The web servers and the API layer answer on threads of their own, so none of
 # their code may name one of these lists, and the application's functions that
@@ -12,7 +13,7 @@
 #
 # Three rules:
 #   R1  no source file under src/nhttpd, src/httpd or src/coreapi names a list
-#       channelsInit() deletes, channelList or bouquetList;
+#       channelsInit() replaces, channelList or bouquetList;
 #   R2  no body of a coreapi::application... function in src/neutrino.cpp and
 #       none of CNeutrinoApp::zapPossible names one of them, and coreapi is
 #       neither opened there as a namespace block nor given an alias, which
@@ -27,10 +28,11 @@
 # of it. That is on purpose, so that no reader of the lists can hide behind a
 # name of its own.
 #
-# The set of lists is read out of channelsInit's own deletes, also where one
-# names its list through this-> or (this)->, so a list added there and named
-# like the others, TV, RADIO or All in front and List at the end, is covered
-# here without an edit; one deleted through another expression is not.
+# The set of lists is read out of the assignments in channelsInit whose target
+# is the list itself, written X =, ::X =, this->X = or (this)->X = (read by
+# assigned-lists.awk), so a list added there and named like the others, TV,
+# RADIO or All in front and List at the end, is covered here without an edit;
+# one assigned through another expression is not.
 # A carriage return at the end of a line is dropped, as the compiler takes CR LF
 # for a line end. Comments, string literals and #if 0 blocks are then blanked,
 # so the scan reads what the compiler reads, line for line; a block comment
@@ -73,7 +75,8 @@ NEUTRINO="$SRC/src/neutrino.cpp"
 HEADER="$SRC/src/neutrino.h"
 STRIP="$HERE/strip-comments.awk"
 BLANK="$HERE/blank-if0.awk"
-for f in "$NEUTRINO" "$HEADER" "$STRIP" "$BLANK"; do
+ASSIGNED="$HERE/assigned-lists.awk"
+for f in "$NEUTRINO" "$HEADER" "$STRIP" "$BLANK" "$ASSIGNED"; do
 	[ -r "$f" ] || { echo "$ME: cannot read $f" >&2; exit 1; }
 done
 
@@ -96,7 +99,7 @@ count() {
 }
 
 # Below this the scan is not reading what it was written for any more: the
-# lists channelsInit deleted when this was written.
+# lists channelsInit replaced when this was written.
 LIST_FLOOR=13
 # Files each scanned directory must still hold, and the definitions R2 must
 # still find, each exactly once.
@@ -140,30 +143,14 @@ body_of "$tmp/neutrino" '^void CNeutrinoApp::channelsInit[(]' > "$tmp/channelsin
 	fail "cannot read the body of channelsInit, the scan has stopped matching"
 [ -s "$tmp/channelsinit" ] || fail "no CNeutrinoApp::channelsInit definition in $NEUTRINO, the scan has stopped matching"
 
-# Every name a delete in channelsInit names, read from the body joined onto one
-# line, so that a delete split over two lines or written as delete (x), as
-# delete[] x, as delete this->x or as delete (this)->x reads the same as one on
-# a single line. At
-# least one blank, a parenthesis or the brackets of delete[] follow the keyword
-# (a comment there has left a blank), so that an identifier such as
-# deleteTVfooList names no list.
-tr '\n' ' ' < "$tmp/channelsinit" > "$tmp/flat" || fail "cannot join the body of channelsInit"
-$AWK '
-	{
-		line = $0
-		while (match(line, /(^|[^A-Za-z0-9_])delete([ \t]*[[][ \t]*[]][ \t(]*|[ \t(]+)(this[ \t]*([)][ \t]*)?->[ \t]*)?(TV|RADIO|All)[A-Za-z0-9_]*List([^A-Za-z0-9_]|$)/)) {
-			name = substr(line, RSTART, RLENGTH)
-			sub(/^.*delete([ \t]*[[][ \t]*[]][ \t(]*|[ \t(]+)(this[ \t]*([)][ \t]*)?->[ \t]*)?/, "", name)
-			sub(/[^A-Za-z0-9_]$/, "", name)
-			print name
-			line = substr(line, RSTART + RLENGTH)
-		}
-	}
-' "$tmp/flat" > "$tmp/deletes" || fail "cannot read the deletes of channelsInit"
-sort -u "$tmp/deletes" > "$tmp/lists" || fail "cannot sort the deletes of channelsInit"
-lists=`$AWK 'END { print NR }' "$tmp/lists"` || fail "cannot count the deletes of channelsInit"
+# Every list channelsInit assigns, read from the whole body as one text, so
+# that an assignment split over two lines reads the same as one on a single
+# line.
+$AWK -f "$ASSIGNED" "$tmp/channelsinit" > "$tmp/assigned" || fail "cannot read the assignments of channelsInit"
+sort -u "$tmp/assigned" > "$tmp/lists" || fail "cannot sort the assignments of channelsInit"
+lists=`$AWK 'END { print NR }' "$tmp/lists"` || fail "cannot count the assignments of channelsInit"
 [ "$lists" -ge "$LIST_FLOOR" ] || fail "$lists lists read out of channelsInit, the scan has stopped matching"
-names=`$AWK '{ printf "%s%s", (NR > 1 ? "|" : ""), $0 }' "$tmp/lists"` || fail "cannot read the deletes of channelsInit"
+names=`$AWK '{ printf "%s%s", (NR > 1 ? "|" : ""), $0 }' "$tmp/lists"` || fail "cannot read the assignments of channelsInit"
 
 # channelList, a member of the application, and bouquetList, a global of
 # neutrino.cpp, are aliases of two of these lists.

@@ -958,10 +958,13 @@ bool CServiceManager::LoadServices(bool only_current, void (*forget_borrowed)())
 
 	TIMER_START();
 
-	/* Outside the lock: the scan lists write only the satellite positions,
-	 * their transponders, their own parser handle and the fake position
-	 * counters, and no method that takes the lock reads any of those.
-	 * Readers keep seeing the whole old map for as long as this takes. */
+	/* Under the load lock alone: the scan lists write only the satellite
+	 * positions, their transponders, their own parser handle and the fake
+	 * position counters. The GUI's channelsInit() reads the satellite
+	 * positions under both locks and so never runs alongside this part;
+	 * other readers of the satellite map, such as SaveServices() under the
+	 * channel lock, are not kept apart from it. Readers of the channel
+	 * maps keep seeing the whole old map for as long as this takes. */
 	if(!only_current) {
 		fake_tid = fake_nid = 0;
 		fake_t_pos = 0xE11;

@@ -2403,16 +2403,19 @@ static void clearBouquetChannels(CBouquetList *list)
    lists again everything they hold would name a freed object. Emptying them
    costs a reader that arrives in the window nothing it would not also see on
    a box whose bouquets are empty, which is a state every one of these lists
-   reaches anyway. The set is the one channelsInit() deletes and creates
-   again, so a list added there belongs here too. */
+   reaches anyway. The set is the one channelsInit() replaces, so a list
+   added there belongs here too. */
 void CNeutrinoApp::invalidateChannelLists(bool lock_held)
 {
 	/* Under the channel manager's own lock, although nothing here touches the
 	   channel map: what is emptied are the lists whose readers hold that lock
 	   while they walk them, and a walk and this running at once is a reader
-	   asking a list its length and then indexing a list that has none. Taken
-	   here rather than around the call in PrepareChannels, so that call stays
-	   the single statement check-channellist-invalidation.sh reads.
+	   asking a list its length and then indexing a list that has none.
+	   channelsInit() holds it as well while it builds and publishes the
+	   lists and runs SetChannelMode() on them; the walks of the main loop
+	   do not. Taken here rather than around the call in
+	   PrepareChannels, so that call stays the single statement
+	   check-channellist-invalidation.sh reads.
 
 	   Safe to take from the thread that calls this: the read of the services
 	   above it has already given the lock back, and nothing below reaches into
@@ -2458,245 +2461,316 @@ std::vector<t_channel_id> CNeutrinoApp::getActiveListChannelIds()
 	return listChannelIds[list];
 }
 
+/* Milliseconds of the monotonic clock for the log lines of channelsInit(),
+   0 if the clock cannot be read. Silent, unlike time_monotonic_ms(), which
+   reports a failure on stderr: this one runs under the channel lock. */
+static unsigned int channels_clock_ms(void)
+{
+	struct timespec ts;
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+		return 0;
+	return (unsigned int)ts.tv_sec * 1000u + (unsigned int)(ts.tv_nsec / 1000000);
+}
+
 void CNeutrinoApp::channelsInit(bool bOnly)
 {
 	CBouquet* tmp;
 
 	printf("[neutrino] Creating channels lists...\n");
-	TIMER_START();
-
-	memset(tvsort, -1, sizeof(tvsort));
-	memset(radiosort, -1, sizeof(tvsort));
+	const unsigned int start_ms = channels_clock_ms();
 
 	ensureFavoritesBouquet();
 
-	if(TVbouquetList) delete TVbouquetList;
-	if(RADIObouquetList) delete RADIObouquetList;
-
-	if(TVfavList) delete TVfavList;
-	if(RADIOfavList) delete RADIOfavList;
-
-	if(TVchannelList) delete TVchannelList;
-	if(RADIOchannelList) delete RADIOchannelList;
-
-	if(TVwebList) delete TVwebList;
-	if(RADIOwebList) delete RADIOwebList;
-
-	TVchannelList = new CChannelList(g_Locale->getText(LOCALE_CHANNELLIST_HEAD), false, true);
-	TVbouquetList = new CBouquetList(g_Locale->getText(LOCALE_CHANNELLIST_PROVS));
-	TVfavList = new CBouquetList(g_Locale->getText(LOCALE_CHANNELLIST_FAVS));
-	TVwebList = new CBouquetList(g_Locale->getText(LOCALE_BOUQUETNAME_WEBTV));
-
-	RADIOchannelList = new CChannelList(g_Locale->getText(LOCALE_CHANNELLIST_HEAD), false, true);
-	RADIObouquetList = new CBouquetList(g_Locale->getText(LOCALE_CHANNELLIST_PROVS));
-	RADIOfavList = new CBouquetList(g_Locale->getText(LOCALE_CHANNELLIST_FAVS));
-	RADIOwebList = new CBouquetList(g_Locale->getText(LOCALE_BOUQUETNAME_WEBRADIO));
+	/* The lists replaced below, deleted after the hold: deleting a
+	   CChannelList also tears down the header and the mini TV that all
+	   lists share. */
+	std::vector<CChannelList *> old_channel_lists;
+	std::vector<CBouquetList *> old_bouquet_lists;
+	/* The lines of the build, printed after the hold: a write to stdout
+	   can wait for the stream lock or for room in the pipe. The lines of
+	   SetChannelMode() and of the lists' adjustToChannelID() still go out
+	   in the hold. */
+	std::string log;
+	char line[256];
+	/* set by SetChannelMode() when the display has to follow the list */
+	bool mirror = false;
 
 	int tvi = 0, ri = 0;
 
 	ZapitChannelList zapitList, webtvList, webradioList;
 	std::vector<t_channel_id> ids[2];
 
-	/* all TV channels */
-	CServiceManager::getInstance()->GetAllTvChannels(zapitList);
-	tvi = zapitList.size();
-	TVchannelList->SetChannelList(&zapitList);
-	for (ZapitChannelList::iterator it = zapitList.begin(); it != zapitList.end(); ++it)
-		ids[0].push_back((*it)->getChannelID());
+	const unsigned int wait_start = channels_clock_ms();
+	unsigned int hold_start;
 
-	/* all RADIO channels */
-	CServiceManager::getInstance()->GetAllRadioChannels(zapitList);
-	ri = zapitList.size();
-
-	RADIOchannelList->SetChannelList(&zapitList);
-	for (ZapitChannelList::iterator it = zapitList.begin(); it != zapitList.end(); ++it)
-		ids[1].push_back((*it)->getChannelID());
-
-	/* swapped, so the old ids are freed with ids[] outside the lock */
+	/* One hold of the load lock and then the channel lock, the order
+	   LoadServices() takes them in: the services, the bouquets and the
+	   satellite map are read, the lists built and published, and
+	   SetChannelMode() run on the new ones, while no reload can free a
+	   channel they point to and no reader that holds the channel lock can
+	   meet a list half built. */
 	{
-		OpenThreads::ScopedLock<OpenThreads::Mutex> ids_lock(listChannelIdsMutex);
-		listChannelIds[0].swap(ids[0]);
-		listChannelIds[1].swap(ids[1]);
-	}
+		CServiceManager::LoadGuard load_guard;
+		CServiceManager::ChannelGuard guard;
+		hold_start = channels_clock_ms();
 
-	printf("[neutrino] got %d TV and %d RADIO channels\n", tvi, ri); fflush(stdout);
-	TIMER_STOP("[neutrino] all channels took");
+		memset(tvsort, -1, sizeof(tvsort));
+		memset(radiosort, -1, sizeof(tvsort));
 
-	/* unless we will do real channel delete from allchans, needed once ? */
-	if(!bOnly) {
-		if(TVallList) delete TVallList;
-		if(RADIOallList) delete RADIOallList;
+		old_channel_lists.push_back(TVchannelList);
+		TVchannelList = new CChannelList(g_Locale->getText(LOCALE_CHANNELLIST_HEAD), false, true);
+		old_bouquet_lists.push_back(TVbouquetList);
+		TVbouquetList = new CBouquetList(g_Locale->getText(LOCALE_CHANNELLIST_PROVS));
+		old_bouquet_lists.push_back(TVfavList);
+		TVfavList = new CBouquetList(g_Locale->getText(LOCALE_CHANNELLIST_FAVS));
+		old_bouquet_lists.push_back(TVwebList);
+		TVwebList = new CBouquetList(g_Locale->getText(LOCALE_BOUQUETNAME_WEBTV));
 
-		TVallList = new CBouquetList(g_Locale->getText(LOCALE_CHANNELLIST_HEAD));
-		tmp = TVallList->addBouquet(g_Locale->getText(LOCALE_CHANNELLIST_HEAD));
-		tmp->channelList->SetChannelList(&TVchannelList->getChannels());
+		old_channel_lists.push_back(RADIOchannelList);
+		RADIOchannelList = new CChannelList(g_Locale->getText(LOCALE_CHANNELLIST_HEAD), false, true);
+		old_bouquet_lists.push_back(RADIObouquetList);
+		RADIObouquetList = new CBouquetList(g_Locale->getText(LOCALE_CHANNELLIST_PROVS));
+		old_bouquet_lists.push_back(RADIOfavList);
+		RADIOfavList = new CBouquetList(g_Locale->getText(LOCALE_CHANNELLIST_FAVS));
+		old_bouquet_lists.push_back(RADIOwebList);
+		RADIOwebList = new CBouquetList(g_Locale->getText(LOCALE_BOUQUETNAME_WEBRADIO));
 
-		RADIOallList = new CBouquetList(g_Locale->getText(LOCALE_CHANNELLIST_HEAD));
-		tmp = RADIOallList->addBouquet(g_Locale->getText(LOCALE_CHANNELLIST_HEAD));
-		tmp->channelList->SetChannelList(&RADIOchannelList->getChannels());
+		/* all TV channels */
+		CServiceManager::getInstance()->GetAllTvChannels(zapitList);
+		tvi = zapitList.size();
+		TVchannelList->SetChannelList(&zapitList);
+		for (ZapitChannelList::iterator it = zapitList.begin(); it != zapitList.end(); ++it)
+			ids[0].push_back((*it)->getChannelID());
 
-		if(TVsatList) delete TVsatList;
-		TVsatList = new CBouquetList(g_Locale->getText(LOCALE_CHANNELLIST_SATS));
-		if(RADIOsatList) delete RADIOsatList;
-		RADIOsatList = new CBouquetList(g_Locale->getText(LOCALE_CHANNELLIST_SATS));
+		/* all RADIO channels */
+		CServiceManager::getInstance()->GetAllRadioChannels(zapitList);
+		ri = zapitList.size();
 
-		/* all TV / RADIO channels per satellite */
-		sat_iterator_t sit;
-		satellite_map_t satlist = CServiceManager::getInstance()->SatelliteList();
-		for(sit = satlist.begin(); sit != satlist.end(); sit++) {
-			if (!CServiceManager::getInstance()->GetAllSatelliteChannels(zapitList, sit->first))
-				continue;
+		RADIOchannelList->SetChannelList(&zapitList);
+		for (ZapitChannelList::iterator it = zapitList.begin(); it != zapitList.end(); ++it)
+			ids[1].push_back((*it)->getChannelID());
 
-			tvi = 0, ri = 0;
-			CBouquet* tmp1 = TVsatList->addBouquet(sit->second.name.c_str());
-			CBouquet* tmp2 = RADIOsatList->addBouquet(sit->second.name.c_str());
-			tmp1->satellitePosition = tmp2->satellitePosition = sit->first;
+		/* swapped, so the old ids are freed with ids[] after the hold */
+		{
+			OpenThreads::ScopedLock<OpenThreads::Mutex> ids_lock(listChannelIdsMutex);
+			listChannelIds[0].swap(ids[0]);
+			listChannelIds[1].swap(ids[1]);
+		}
 
-			for(zapit_list_it_t it = zapitList.begin(); it != zapitList.end(); it++) {
-				if ((*it)->getServiceType() == ST_DIGITAL_TELEVISION_SERVICE) {
-					tmp1->channelList->addChannel(*it);
-					tvi++;
+		snprintf(line, sizeof(line), "[neutrino] got %d TV and %d RADIO channels\n", tvi, ri);
+		log += line;
+		snprintf(line, sizeof(line), "[neutrino] all channels took: %u msec\n", channels_clock_ms() - start_ms);
+		log += line;
+
+		/* unless we will do real channel delete from allchans, needed once ? */
+		if(!bOnly) {
+			old_bouquet_lists.push_back(TVallList);
+			TVallList = new CBouquetList(g_Locale->getText(LOCALE_CHANNELLIST_HEAD));
+			tmp = TVallList->addBouquet(g_Locale->getText(LOCALE_CHANNELLIST_HEAD));
+			tmp->channelList->SetChannelList(&TVchannelList->getChannels());
+
+			old_bouquet_lists.push_back(RADIOallList);
+			RADIOallList = new CBouquetList(g_Locale->getText(LOCALE_CHANNELLIST_HEAD));
+			tmp = RADIOallList->addBouquet(g_Locale->getText(LOCALE_CHANNELLIST_HEAD));
+			tmp->channelList->SetChannelList(&RADIOchannelList->getChannels());
+
+			old_bouquet_lists.push_back(TVsatList);
+			TVsatList = new CBouquetList(g_Locale->getText(LOCALE_CHANNELLIST_SATS));
+			old_bouquet_lists.push_back(RADIOsatList);
+			RADIOsatList = new CBouquetList(g_Locale->getText(LOCALE_CHANNELLIST_SATS));
+
+			/* all TV / RADIO channels per satellite */
+			sat_iterator_t sit;
+			satellite_map_t satlist = CServiceManager::getInstance()->SatelliteList();
+			for(sit = satlist.begin(); sit != satlist.end(); sit++) {
+				if (!CServiceManager::getInstance()->GetAllSatelliteChannels(zapitList, sit->first))
+					continue;
+
+				/* sorted first, so that a bouquet is only made for channels
+				   it gets: deleting an empty one would delete its
+				   CChannelList under the lock */
+				ZapitChannelList sat_tv, sat_radio;
+				for(zapit_list_it_t it = zapitList.begin(); it != zapitList.end(); it++) {
+					if ((*it)->getServiceType() == ST_DIGITAL_TELEVISION_SERVICE)
+						sat_tv.push_back(*it);
+					else if ((*it)->getServiceType() == ST_DIGITAL_RADIO_SOUND_SERVICE)
+						sat_radio.push_back(*it);
 				}
-				else if ((*it)->getServiceType() == ST_DIGITAL_RADIO_SOUND_SERVICE) {
-					tmp2->channelList->addChannel(*it);
-					ri++;
+				tvi = sat_tv.size();
+				ri = sat_radio.size();
+				if (tvi) {
+					CBouquet* tmp1 = TVsatList->addBouquet(sit->second.name.c_str());
+					tmp1->satellitePosition = sit->first;
+					for(zapit_list_it_t it = sat_tv.begin(); it != sat_tv.end(); it++)
+						tmp1->channelList->addChannel(*it);
+				}
+				if (ri) {
+					CBouquet* tmp2 = RADIOsatList->addBouquet(sit->second.name.c_str());
+					tmp2->satellitePosition = sit->first;
+					for(zapit_list_it_t it = sat_radio.begin(); it != sat_radio.end(); it++)
+						tmp2->channelList->addChannel(*it);
+				}
+				log += "[neutrino] created ";
+				log += sit->second.name;
+				snprintf(line, sizeof(line), " (%d) bouquet with %d TV and %d RADIO channels\n", sit->first, tvi, ri);
+				log += line;
+				snprintf(line, sizeof(line), "[neutrino] sat took: %u msec\n", channels_clock_ms() - start_ms);
+				log += line;
+			}
+			/* all WebTV channels */
+			if (g_settings.make_webtv_list) {
+				if (CServiceManager::getInstance()->GetAllWebTVChannels(webtvList)) {
+					/* all channels */
+					CBouquet* webtvBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_WEBTV), false, true);
+					webtvBouquet->channelList->SetChannelList(&webtvList);
+					TVallList->Bouquets.push_back(webtvBouquet);
+#if 0
+					/* "satellite" */
+					webtvBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_WEBTV), false, true);
+					webtvBouquet->channelList->SetChannelList(&webtvList);
+					TVsatList->Bouquets.push_back(webtvBouquet);
+#endif
+					snprintf(line, sizeof(line), "[neutrino] got %d WebTV channels\n", (int)webtvList.size());
+					log += line;
 				}
 			}
-			printf("[neutrino] created %s (%d) bouquet with %d TV and %d RADIO channels\n", sit->second.name.c_str(), sit->first, tvi, ri);
-			if(!tvi)
-				TVsatList->deleteBouquet(tmp1);
-			if(!ri)
-				RADIOsatList->deleteBouquet(tmp2);
-
-			TIMER_STOP("[neutrino] sat took");
-		}
-		/* all WebTV channels */
-		if (g_settings.make_webtv_list) {
-			if (CServiceManager::getInstance()->GetAllWebTVChannels(webtvList)) {
-				/* all channels */
-				CBouquet* webtvBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_WEBTV), false, true);
-				webtvBouquet->channelList->SetChannelList(&webtvList);
-				TVallList->Bouquets.push_back(webtvBouquet);
+			/* all WebRadio channels */
+			if (g_settings.make_webradio_list) {
+				if (CServiceManager::getInstance()->GetAllWebRadioChannels(webradioList)) {
+					/* all channels */
+					CBouquet* webradioBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_WEBRADIO), false, true);
+					webradioBouquet->channelList->SetChannelList(&webradioList);
+					RADIOallList->Bouquets.push_back(webradioBouquet);
 #if 0
-				/* "satellite" */
-				webtvBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_WEBTV), false, true);
-				webtvBouquet->channelList->SetChannelList(&webtvList);
-				TVsatList->Bouquets.push_back(webtvBouquet);
+					/* "satellite" */
+					webradioBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_WEBRADIO), false, true);
+					webradioBouquet->channelList->SetChannelList(&webradioList);
+					RADIOsatList->Bouquets.push_back(webradioBouquet);
 #endif
-				printf("[neutrino] got %d WebTV channels\n", (int)webtvList.size()); fflush(stdout);
+					snprintf(line, sizeof(line), "[neutrino] got %d WebRadio channels\n", (int)webradioList.size());
+					log += line;
+				}
 			}
+			/* all HD channels */
+			if (g_settings.make_hd_list) {
+				if (CServiceManager::getInstance()->GetAllHDChannels(zapitList)) {
+					CBouquet* hdBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_HDTV), false, true);
+					hdBouquet->channelList->SetChannelList(&zapitList);
+					TVallList->Bouquets.push_back(hdBouquet);
+					snprintf(line, sizeof(line), "[neutrino] got %d HD channels\n", (int)zapitList.size());
+					log += line;
+				}
+				if (CServiceManager::getInstance()->GetAllUHDChannels(zapitList)) {
+					CBouquet* uhdBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_UHDTV), false, true);
+					uhdBouquet->channelList->SetChannelList(&zapitList);
+					TVallList->Bouquets.push_back(uhdBouquet);
+					snprintf(line, sizeof(line), "[neutrino] got %d UHD channels\n", (int)zapitList.size());
+					log += line;
+				}
+			}
+			/* new channels */
+			if (g_settings.make_new_list) {
+				if (CServiceManager::getInstance()->GetAllTvChannels(zapitList, CZapitChannel::NEW)) {
+					CBouquet* newBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_NEW), false, true);
+					newBouquet->channelList->SetChannelList(&zapitList);
+					TVallList->Bouquets.push_back(newBouquet);
+					snprintf(line, sizeof(line), "[neutrino] got %d new TV channels\n", (int)zapitList.size());
+					log += line;
+				}
+				if (CServiceManager::getInstance()->GetAllRadioChannels(zapitList, CZapitChannel::NEW)) {
+					CBouquet* newBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_NEW), false, true);
+					newBouquet->channelList->SetChannelList(&zapitList);
+					RADIOallList->Bouquets.push_back(newBouquet);
+					snprintf(line, sizeof(line), "[neutrino] got %d new RADIO channels\n", (int)zapitList.size());
+					log += line;
+				}
+			}
+			/* removed channels */
+			if (g_settings.make_removed_list) {
+				if (CServiceManager::getInstance()->GetAllTvChannels(zapitList, CZapitChannel::REMOVED)) {
+					CBouquet* newBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_REMOVED), false, true);
+					newBouquet->channelList->SetChannelList(&zapitList);
+					TVallList->Bouquets.push_back(newBouquet);
+					snprintf(line, sizeof(line), "[neutrino] got %d removed TV channels\n", (int)zapitList.size());
+					log += line;
+				}
+				if (CServiceManager::getInstance()->GetAllRadioChannels(zapitList, CZapitChannel::REMOVED)) {
+					CBouquet* newBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_REMOVED), false, true);
+					newBouquet->channelList->SetChannelList(&zapitList);
+					RADIOallList->Bouquets.push_back(newBouquet);
+					snprintf(line, sizeof(line), "[neutrino] got %d removed RADIO channels\n", (int)zapitList.size());
+					log += line;
+				}
+			}
+			snprintf(line, sizeof(line), "[neutrino] sats took: %u msec\n", channels_clock_ms() - start_ms);
+			log += line;
 		}
-		/* all WebRadio channels */
-		if (g_settings.make_webradio_list) {
-			if (CServiceManager::getInstance()->GetAllWebRadioChannels(webradioList)) {
-				/* all channels */
-				CBouquet* webradioBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_WEBRADIO), false, true);
-				webradioBouquet->channelList->SetChannelList(&webradioList);
-				RADIOallList->Bouquets.push_back(webradioBouquet);
-#if 0
-				/* "satellite" */
-				webradioBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_WEBRADIO), false, true);
-				webradioBouquet->channelList->SetChannelList(&webradioList);
-				RADIOsatList->Bouquets.push_back(webradioBouquet);
-#endif
-				printf("[neutrino] got %d WebRadio channels\n", (int)webradioList.size()); fflush(stdout);
-			}
-		}
-		/* all HD channels */
-		if (g_settings.make_hd_list) {
-			if (CServiceManager::getInstance()->GetAllHDChannels(zapitList)) {
-				CBouquet* hdBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_HDTV), false, true);
-				hdBouquet->channelList->SetChannelList(&zapitList);
-				TVallList->Bouquets.push_back(hdBouquet);
-				printf("[neutrino] got %d HD channels\n", (int)zapitList.size()); fflush(stdout);
-			}
-			if (CServiceManager::getInstance()->GetAllUHDChannels(zapitList)) {
-				CBouquet* uhdBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_UHDTV), false, true);
-				uhdBouquet->channelList->SetChannelList(&zapitList);
-				TVallList->Bouquets.push_back(uhdBouquet);
-				printf("[neutrino] got %d UHD channels\n", (int)zapitList.size()); fflush(stdout);
-			}
-		}
-		/* new channels */
-		if (g_settings.make_new_list) {
-			if (CServiceManager::getInstance()->GetAllTvChannels(zapitList, CZapitChannel::NEW)) {
-				CBouquet* newBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_NEW), false, true);
-				newBouquet->channelList->SetChannelList(&zapitList);
-				TVallList->Bouquets.push_back(newBouquet);
-				printf("[neutrino] got %d new TV channels\n", (int)zapitList.size()); fflush(stdout);
-			}
-			if (CServiceManager::getInstance()->GetAllRadioChannels(zapitList, CZapitChannel::NEW)) {
-				CBouquet* newBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_NEW), false, true);
-				newBouquet->channelList->SetChannelList(&zapitList);
-				RADIOallList->Bouquets.push_back(newBouquet);
-				printf("[neutrino] got %d new RADIO channels\n", (int)zapitList.size()); fflush(stdout);
-			}
-		}
-		/* removed channels */
-		if (g_settings.make_removed_list) {
-			if (CServiceManager::getInstance()->GetAllTvChannels(zapitList, CZapitChannel::REMOVED)) {
-				CBouquet* newBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_REMOVED), false, true);
-				newBouquet->channelList->SetChannelList(&zapitList);
-				TVallList->Bouquets.push_back(newBouquet);
-				printf("[neutrino] got %d removed TV channels\n", (int)zapitList.size()); fflush(stdout);
-			}
-			if (CServiceManager::getInstance()->GetAllRadioChannels(zapitList, CZapitChannel::REMOVED)) {
-				CBouquet* newBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_REMOVED), false, true);
-				newBouquet->channelList->SetChannelList(&zapitList);
-				RADIOallList->Bouquets.push_back(newBouquet);
-				printf("[neutrino] got %d removed RADIO channels\n", (int)zapitList.size()); fflush(stdout);
-			}
-		}
-		TIMER_STOP("[neutrino] sats took");
-	}
 
-	delete AllFavBouquetList;
-	AllFavBouquetList = new CBouquetList(g_Locale->getText(LOCALE_CHANNELLIST_FAVS));
-	/* Favorites and providers bouquets */
-	tvi = ri = 0;
-	if(g_bouquetManager){
-		for (uint32_t i = 0; i < g_bouquetManager->Bouquets.size(); i++) {
-			CZapitBouquet *b = g_bouquetManager->Bouquets[i];
-			if (!b->bHidden) {
-				if (b->getTvChannels(zapitList) || (g_settings.show_empty_favorites && b->bUser)) {
+		old_bouquet_lists.push_back(AllFavBouquetList);
+		AllFavBouquetList = new CBouquetList(g_Locale->getText(LOCALE_CHANNELLIST_FAVS));
+		/* Favorites and providers bouquets */
+		tvi = ri = 0;
+		if(g_bouquetManager){
+			for (uint32_t i = 0; i < g_bouquetManager->Bouquets.size(); i++) {
+				CZapitBouquet *b = g_bouquetManager->Bouquets[i];
+				if (!b->bHidden) {
+					if (b->getTvChannels(zapitList) || (g_settings.show_empty_favorites && b->bUser)) {
+						if(b->bUser)
+							tmp = TVfavList->addBouquet(b);
+						else if(b->bWebtv)
+							tmp = TVwebList->addBouquet(b);
+						else
+							tmp = TVbouquetList->addBouquet(b);
+
+						tmp->channelList->SetChannelList(&zapitList);
+						tvi++;
+					}
+					if (b->getRadioChannels(zapitList) || (g_settings.show_empty_favorites && b->bUser)) {
+						if(b->bUser)
+							tmp = RADIOfavList->addBouquet(b);
+						else if(b->bWebradio)
+							tmp = RADIOwebList->addBouquet(b);
+						else
+							tmp = RADIObouquetList->addBouquet(b);
+
+						tmp->channelList->SetChannelList(&zapitList);
+						ri++;
+					}
 					if(b->bUser)
-						tmp = TVfavList->addBouquet(b);
-					else if(b->bWebtv)
-						tmp = TVwebList->addBouquet(b);
-					else
-						tmp = TVbouquetList->addBouquet(b);
-
-					tmp->channelList->SetChannelList(&zapitList);
-					tvi++;
+						AllFavBouquetList->addBouquet(b);
 				}
-				if (b->getRadioChannels(zapitList) || (g_settings.show_empty_favorites && b->bUser)) {
-					if(b->bUser)
-						tmp = RADIOfavList->addBouquet(b);
-					else if(b->bWebradio)
-						tmp = RADIOwebList->addBouquet(b);
-					else
-						tmp = RADIObouquetList->addBouquet(b);
-
-					tmp->channelList->SetChannelList(&zapitList);
-					ri++;
-				}
-				if(b->bUser)
-					AllFavBouquetList->addBouquet(b);
 			}
 		}
-	}
 #if 0
-	if (!webtvList.empty()) {
-		/* provider */
-		CBouquet* webtvBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_WEBTV), false, true);
-		webtvBouquet->channelList->SetChannelList(&webtvList);
-		TVbouquetList->Bouquets.push_back(webtvBouquet);
-	}
+		if (!webtvList.empty()) {
+			/* provider */
+			CBouquet* webtvBouquet = new CBouquet(0, g_Locale->getText(LOCALE_BOUQUETNAME_WEBTV), false, true);
+			webtvBouquet->channelList->SetChannelList(&webtvList);
+			TVbouquetList->Bouquets.push_back(webtvBouquet);
+		}
 #endif
-	printf("[neutrino] got %d TV and %d RADIO bouquets\n", tvi, ri); fflush(stdout);
-	TIMER_STOP("[neutrino] took");
+		snprintf(line, sizeof(line), "[neutrino] got %d TV and %d RADIO bouquets\n", tvi, ri);
+		log += line;
+		snprintf(line, sizeof(line), "[neutrino] took: %u msec\n", channels_clock_ms() - start_ms);
+		log += line;
 
-	SetChannelMode(lastChannelMode);
+		SetChannelMode(lastChannelMode, &mirror);
+	}
+	const unsigned int hold_end = channels_clock_ms();
+
+	fputs(log.c_str(), stdout);
+	printf("[neutrino] channelsInit: lock wait %u msec, hold %u msec\n", hold_start - wait_start, hold_end - hold_start);
+	fflush(stdout);
+
+	for (std::vector<CBouquetList *>::iterator it = old_bouquet_lists.begin(); it != old_bouquet_lists.end(); ++it)
+		delete *it;
+	for (std::vector<CChannelList *>::iterator it = old_channel_lists.begin(); it != old_channel_lists.end(); ++it)
+		delete *it;
+
+#ifdef ENABLE_GRAPHLCD
+	if (mirror)
+		cGLCD::MirrorOSD(false);
+#endif
 	CEpgScan::getInstance()->ConfigureEIT();
 
 	/* one-shot retry when remote webchannel sources failed during boot,
@@ -2717,7 +2791,11 @@ void CNeutrinoApp::channelsInit(bool bOnly)
 	dprintf(DEBUG_DEBUG, "\nAll bouquets-channels received\n");
 }
 
-void CNeutrinoApp::SetChannelMode(int newmode)
+/* mirror_deferred: where given, the display update of the radio mode is
+   left to the caller, which gets true there and calls cGLCD::MirrorOSD()
+   itself once it holds no lock; channelsInit() gives it under the channel
+   lock. */
+void CNeutrinoApp::SetChannelMode(int newmode, bool *mirror_deferred)
 {
 	bool isRadioMode = (mode == NeutrinoModes::mode_radio || mode == NeutrinoModes::mode_webradio);
 
@@ -2729,6 +2807,12 @@ void CNeutrinoApp::SetChannelMode(int newmode)
 		activeList = 1;
 		g_settings.channel_mode_radio = newmode;
 		sortmode = radiosort;
+		if (mirror_deferred)
+			*mirror_deferred = true;
+#ifdef ENABLE_GRAPHLCD
+		else
+			cGLCD::MirrorOSD(false);
+#endif
 	} else {
 		channelList = TVchannelList;
 		activeList = 0;
@@ -2738,51 +2822,36 @@ void CNeutrinoApp::SetChannelMode(int newmode)
 
 	switch(newmode) {
 		case LIST_MODE_FAV:
-			if (isRadioMode) {
-#ifdef ENABLE_GRAPHLCD
-				cGLCD::MirrorOSD(false);
-#endif
+			if (isRadioMode)
 				bouquetList = RADIOfavList;
-			} else
+			else
 				bouquetList = TVfavList;
 			break;
 		case LIST_MODE_SAT:
-			if (isRadioMode) {
-#ifdef ENABLE_GRAPHLCD
-				cGLCD::MirrorOSD(false);
-#endif
+			if (isRadioMode)
 				bouquetList = RADIOsatList;
-			} else
+			else
 				bouquetList = TVsatList;
 			break;
 		case LIST_MODE_WEB:
-			if (isRadioMode) {
-#ifdef ENABLE_GRAPHLCD
-				cGLCD::MirrorOSD(false);
-#endif
+			if (isRadioMode)
 				bouquetList = RADIOwebList;
-			} else
+			else
 				bouquetList = TVwebList;
 			break;
 		case LIST_MODE_ALL:
-			if (isRadioMode) {
-#ifdef ENABLE_GRAPHLCD
-				cGLCD::MirrorOSD(false);
-#endif
+			if (isRadioMode)
 				bouquetList = RADIOallList;
-			} else
+			else
 				bouquetList = TVallList;
 			break;
 		default:
 			newmode = LIST_MODE_PROV;
 			/* fall through */
 		case LIST_MODE_PROV:
-			if (isRadioMode) {
-#ifdef ENABLE_GRAPHLCD
-				cGLCD::MirrorOSD(false);
-#endif
+			if (isRadioMode)
 				bouquetList = RADIObouquetList;
-			} else
+			else
 				bouquetList = TVbouquetList;
 			break;
 	}
@@ -2800,7 +2869,7 @@ void CNeutrinoApp::SetChannelMode(int newmode)
 			if(g_settings.channellist_sort_mode == CChannelList::SORT_CH_NUMBER)
 				bouquetList->Bouquets[i]->channelList->SortChNumber();
 		}
-		adjustToChannelID(CZapit::getInstance()->GetCurrentChannelID());
+		adjustToChannelID(CZapit::getInstance()->GetCurrentChannelID(), mirror_deferred);
 	}
 	lastChannelMode = newmode;
 }
@@ -8185,7 +8254,8 @@ void CNeutrinoApp::CheckFastScan(bool, bool)
 }
 #endif
 
-bool CNeutrinoApp::adjustToChannelID(const t_channel_id channel_id)
+/* mirror_deferred: handed on to SetChannelMode(), see there */
+bool CNeutrinoApp::adjustToChannelID(const t_channel_id channel_id, bool *mirror_deferred)
 {
 	int old_mode = lastChannelMode;
 	int new_mode = old_mode;
@@ -8263,7 +8333,7 @@ bool CNeutrinoApp::adjustToChannelID(const t_channel_id channel_id)
 	if (!found_in_old_mode && first_mode_found >= 0)
 		new_mode = first_mode_found;
 	if(old_mode != new_mode)
-		CNeutrinoApp::getInstance()->SetChannelMode(new_mode);
+		CNeutrinoApp::getInstance()->SetChannelMode(new_mode, mirror_deferred);
 
 	return true;
 }

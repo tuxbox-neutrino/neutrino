@@ -330,7 +330,9 @@ public:
 	int GetChannelMode(void) {
 		return lastChannelMode;
 	};
-	void SetChannelMode(int mode);
+	/* mirror_deferred: where given, gets true instead of the display update
+	   of the radio mode, which the caller then makes itself */
+	void SetChannelMode(int mode, bool *mirror_deferred = NULL);
 	void MarkChannelsChanged(void) { channels_changed = true; };
 	void MarkFavoritesChanged(void) { favorites_changed = true; };
 	void MarkBouquetsChanged(void) { bouquets_changed = true; };
@@ -360,7 +362,8 @@ public:
 	void tryDeferredDeepStandby(void);
 	void lockPlayBack(bool blank = true);
 	void stopPlayBack(bool lock = false);
-	bool adjustToChannelID(const t_channel_id channel_id);
+	/* mirror_deferred: handed on to SetChannelMode() */
+	bool adjustToChannelID(const t_channel_id channel_id, bool *mirror_deferred = NULL);
 	//signal/event handler before restart of neutrino gui
 	sigc::signal<void> OnBeforeRestart;
 	sigc::signal<void> OnShutDown;

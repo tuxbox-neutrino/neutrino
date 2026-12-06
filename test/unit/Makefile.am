@@ -427,7 +427,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-bedit-leave.sh \
 	scan/strip-comments.awk scan/blank-if0.awk scan/bounds.awk scan/pairs.awk scan/fields.awk \
 	scan/keyvals.awk scan/choices.awk scan/enums.awk scan/labels.awk scan/branches.awk \
-	scan/settingstext.awk scan/channel-holds.awk \
+	scan/settingstext.awk scan/channel-holds.awk scan/assigned-lists.awk \
 	scan/block.awk scan/else-block.awk scan/direct.awk \
 	scan/extract-pairs.sh scan/extract-bounds.sh scan/extract-defines.sh \
 	scan/extract-choices.sh scan/extract-constants.sh scan/extract-labels.sh \

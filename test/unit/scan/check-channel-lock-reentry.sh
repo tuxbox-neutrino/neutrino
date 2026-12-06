@@ -39,6 +39,19 @@
 # them takes the lock as well, and so on, so a hold calling it is found too.
 # Calls through another file than those, or through a pointer, are not seen.
 #
+# The bouquet lists of the GUI have an addBouquet of their own, which takes no
+# lock, beside the bouquet manager's, which takes it, and the names alone do
+# not tell the two apart. In src/neutrino.cpp the addBouquet of a call
+# X->addBouquet( or ::X->addBouquet( is therefore not counted when X is one of
+# the lists channelsInit() replaces (read from its assignments, as
+# check-channellist-invalidation.sh reads them) and is declared at file level
+# as CBouquetList *. Only that token is exempt, not the line: another call on
+# it, in the arguments too, is checked as before. Before X or ::X there is,
+# blanks aside, the start of the line, =, (, ,, ;, {, ! or the word return; at
+# the start of a line, the last line before it that is not blank does not end
+# in ., -> or ::, and before ::X not in a name or >. No local variable and no
+# parameter in that file may carry the name of such a list.
+#
 # None of this can be linked into the test binary, so it is checked as text.
 set -e
 LC_ALL=C
@@ -51,7 +64,7 @@ SRC="$1"
 }
 
 HERE=`dirname "$0"`
-for f in "$HERE/strip-comments.awk" "$HERE/blank-if0.awk" "$HERE/channel-holds.awk"; do
+for f in "$HERE/strip-comments.awk" "$HERE/blank-if0.awk" "$HERE/channel-holds.awk" "$HERE/assigned-lists.awk"; do
 	[ -r "$f" ] || { echo "check-channel-lock-reentry.sh: cannot read $f" >&2; exit 1; }
 done
 
@@ -147,6 +160,140 @@ for want in addService removeService addBouquet deleteBouquet ResetChannelNumber
 	}
 done
 
+# The bouquet lists whose addBouquet is exempt (see the top): replaced by
+# channelsInit and declared at file level of src/neutrino.cpp as
+# CBouquetList *, one declaration per line.
+awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/src/neutrino.cpp" | awk -f "$HERE/blank-if0.awk" > "$tmp/neutrino" ||
+	fail "cannot read src/neutrino.cpp"
+awk '
+	found == 0 && /^void CNeutrinoApp::channelsInit[ \t]*\(/ { found = 1 }
+	found == 1 {
+		print
+		n = length($0)
+		for (i = 1; i <= n; i++) {
+			c = substr($0, i, 1)
+			if (c == "{") { depth++; opened = 1 }
+			else if (c == "}") { depth--; if (opened && depth == 0) exit }
+		}
+	}
+' "$tmp/neutrino" > "$tmp/channelsinit" || fail "cannot read the body of channelsInit"
+awk -f "$HERE/assigned-lists.awk" "$tmp/channelsinit" > "$tmp/replaced.all" || fail "cannot read the lists channelsInit replaces"
+sort -u "$tmp/replaced.all" > "$tmp/replaced" || fail "cannot read the lists channelsInit replaces"
+awk '
+	depth == 0 && match($0, /^CBouquetList[ \t]*\*[ \t]*[A-Za-z_][A-Za-z_0-9]*[ \t]*;/) {
+		s = substr($0, RSTART, RLENGTH)
+		sub(/^CBouquetList[ \t]*\*[ \t]*/, "", s)
+		sub(/[ \t]*;$/, "", s)
+		print s
+	}
+	{
+		n = length($0)
+		for (i = 1; i <= n; i++) {
+			c = substr($0, i, 1)
+			if (c == "{") depth++
+			else if (c == "}") depth--
+		}
+	}
+' "$tmp/neutrino" > "$tmp/declared.all" || fail "cannot read the bouquet lists of src/neutrino.cpp"
+sort -u "$tmp/declared.all" > "$tmp/declared" || fail "cannot read the bouquet lists of src/neutrino.cpp"
+bouquetlists=`comm -12 "$tmp/replaced" "$tmp/declared" | tr '\n' ' '`
+
+# The receiver of an exempt call has to be the list itself, so no local
+# variable and no parameter in src/neutrino.cpp carries the name of one: a
+# name inside braces or parentheses whose token before it is a type (a name
+# other than a keyword, or a > that closes a template argument list), also
+# behind * or &, or the comma of a declaration whose type and first name
+# start the line, after its last ;, { or } and after a for, if, while or
+# switch with its parenthesis. The token before a name at the start of a line,
+# or behind nothing but * and & there, is the end of the last line before it
+# that is not blank.
+awk -v names="$bouquetlists" '
+	function isid(c) {
+		return c ~ /[A-Za-z0-9_]/
+	}
+	# whether the text before a name ends in a type, or in the comma of a
+	# declaration that starts on the line; prev is the last line before it
+	# that is not blank, read when nothing but * and & stand before the name
+	function typed(t, prev,    w, d) {
+		sub(/[ \t]*$/, "", t)
+		if (t ~ /(->|\.|::)$/)
+			return 0
+		while (t ~ /[*&]$/ || t ~ /(^|[^A-Za-z0-9_])const$/) {
+			if (t ~ /[*&]$/)
+				t = substr(t, 1, length(t) - 1)
+			else
+				t = substr(t, 1, length(t) - 5)
+			sub(/[ \t]*$/, "", t)
+			if (t ~ /(->|\.|::)$/)
+				return 0
+		}
+		if (t ~ /^[ \t]*$/)
+			return (prev == "") ? 0 : typed(prev, "")
+		if (t ~ /,$/) {
+			d = t
+			sub(/^.*[;{}]/, "", d)
+			sub(/^[ \t]*(for|if|while|switch)[ \t]*\(/, "", d)
+			if (!match(d, /^[ \t]*((const|static|volatile|unsigned|signed|struct|class|register)[ \t]+)*(::[ \t]*)?[A-Za-z_][A-Za-z0-9_]*([ \t]*::[ \t]*[A-Za-z_][A-Za-z0-9_]*)*([ \t]*<[^;]*>)?[ \t*&]+(const[ \t]+)?[A-Za-z_][A-Za-z0-9_]*/))
+				return 0
+			match(d, /[A-Za-z_][A-Za-z0-9_]*/)
+			return !(substr(d, RSTART, RLENGTH) in keyword)
+		}
+		if (t ~ />$/)
+			return t !~ /->$/
+		if (!match(t, /[A-Za-z_][A-Za-z0-9_]*$/))
+			return 0
+		w = substr(t, RSTART)
+		return !(w in keyword)
+	}
+	BEGIN {
+		n = split(names, a, " ")
+		for (i = 1; i <= n; i++)
+			list[a[i]] = 1
+		n = split("return delete case else do throw sizeof new goto", a, " ")
+		for (i = 1; i <= n; i++)
+			keyword[a[i]] = 1
+	}
+	$0 !~ /^[ \t]*#/ {
+		line = $0
+		rest = line
+		off = 0
+		while (match(rest, /[A-Za-z_][A-Za-z0-9_]*/)) {
+			w = substr(rest, RSTART, RLENGTH)
+			pos = off + RSTART
+			off += RSTART + RLENGTH - 1
+			rest = substr(rest, RSTART + RLENGTH)
+			if (!(w in list))
+				continue
+			head = substr(line, 1, pos - 1)
+			b = braces; q = parens
+			n = length(head)
+			for (i = 1; i <= n; i++) {
+				c = substr(head, i, 1)
+				if (c == "{") b++
+				else if (c == "}") b--
+				else if (c == "(") q++
+				else if (c == ")") q--
+			}
+			if (b <= 0 && q <= 0)
+				continue
+			if (typed(head, lastnb))
+				print "  src/neutrino.cpp:" NR ": declares " w " inside a function or a parameter list, the name of a bouquet list whose addBouquet is exempt: " line
+		}
+	}
+	{
+		n = length($0)
+		for (i = 1; i <= n; i++) {
+			c = substr($0, i, 1)
+			if (c == "{") braces++
+			else if (c == "}") braces--
+			else if (c == "(") parens++
+			else if (c == ")") parens--
+		}
+		if ($0 ~ /[^ \t]/)
+			lastnb = $0
+	}
+' "$tmp/neutrino" > "$tmp/findings" || fail "cannot read the declarations of src/neutrino.cpp"
+
 bad=0
 for f in $HOLDERS $OTHER_LOCKED; do
 	case " $OTHER_LOCKED " in
@@ -202,13 +349,62 @@ for f in $HOLDERS $OTHER_LOCKED; do
 		END { for (m in seen) printf "%s ", m }
 	' "$tmp/clients.src"` || fail "cannot read the client objects of $f"
 	awk -F '\t' -v file="$f" -v takers="$tmp/taking" -v context="$CONTEXT_HELD" -v ownlocked="$ownlocked" \
-			-v clientnames="$clients" '
+			-v clientnames="$clients" -v bouquetlists="$bouquetlists" '
+		# whether the text before an addBouquet in src/neutrino.cpp ends in
+		# X-> or ::X-> with X a bouquet list whose addBouquet is exempt, and
+		# X or ::X stands where a whole expression starts (see the top)
+		function listcall(head,    h, x, scoped, c) {
+			if (file != "src/neutrino.cpp")
+				return 0
+			h = head
+			sub(/[ \t]*$/, "", h)
+			if (h !~ /->$/)
+				return 0
+			h = substr(h, 1, length(h) - 2)
+			sub(/[ \t]*$/, "", h)
+			if (!match(h, /[A-Za-z_][A-Za-z_0-9]*$/))
+				return 0
+			x = substr(h, RSTART)
+			if (!(x in exempt))
+				return 0
+			h = substr(h, 1, RSTART - 1)
+			sub(/[ \t]*$/, "", h)
+			scoped = 0
+			if (h ~ /::$/) {
+				scoped = 1
+				h = substr(h, 1, length(h) - 2)
+				sub(/[ \t]*$/, "", h)
+			}
+			if (h == "") {
+				h = lastnb
+				sub(/[ \t]*$/, "", h)
+				if (h ~ /(\.|->|::)$/)
+					return 0
+				if (scoped && h ~ /[A-Za-z_0-9>]$/)
+					return 0
+				return 1
+			}
+			c = substr(h, length(h), 1)
+			if (index("=(,;{!", c) > 0)
+				return 1
+			return h ~ /(^|[^A-Za-z_0-9])return$/
+		}
 		BEGIN {
 			while ((getline name < takers) > 0) taking[name] = 1
 			n = split(context, c, " ")
 			for (i = 1; i <= n; i++) held_by_caller[c[i]] = 1
 			n = split(clientnames, c, " ")
 			for (i = 1; i <= n; i++) client[c[i]] = 1
+			n = split(bouquetlists, c, " ")
+			for (i = 1; i <= n; i++) exempt[c[i]] = 1
+		}
+		# the last line before this one that is not blank, for listcall
+		{
+			lastnb = nb
+			t = $0
+			sub(/^[^\t]*\t[^\t]*\t[^\t]*\t[^\t]*\t/, "", t)
+			if (t ~ /[^ \t]/)
+				nb = t
 		}
 		$3 == 1 && (index($0, "CServiceManager::ChannelGuard") > 0 || $0 ~ /(^|[^A-Za-z_0-9])LockChannels[ \t]*\(/ ||
 		            (index($0, "channels_mutex") > 0 && (index($0, "ScopedLock") > 0 || $0 ~ /\.[ \t]*lock[ \t]*\(/))) {
@@ -271,12 +467,17 @@ for f in $HOLDERS $OTHER_LOCKED; do
 			if (text ~ /^[A-Za-z_~]/ && text !~ /;[ \t]*$/)
 				next
 			rest = text
+			off = 0
 			while (match(rest, /[A-Za-z_][A-Za-z_0-9]*[ \t]*\(/)) {
 				name = substr(rest, RSTART, RLENGTH)
 				before = (RSTART > 1) ? substr(rest, RSTART - 1, 1) : ""
+				head = substr(text, 1, off + RSTART - 1)
+				off += RSTART + RLENGTH - 1
 				rest = substr(rest, RSTART + RLENGTH)
 				sub(/[ \t]*\($/, "", name)
 				if (before ~ /[A-Za-z_0-9]/)
+					continue
+				if (name == "addBouquet" && listcall(head))
 					continue
 				if (name in taking)
 					print "  " file ":" $1 ": calls " name " under the lock: " text
