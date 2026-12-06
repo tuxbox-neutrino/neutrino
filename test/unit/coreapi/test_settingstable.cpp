@@ -662,6 +662,36 @@ TEST_CASE("every shipped row names a section, and a row with a hint names a labe
 	CHECK(rows > 0);
 }
 
+/* The parental screen explains each of its choices in the hint of the row, and
+   the hint is what the web UI and a model read with the row: one left without
+   shows there as a bare name, and these are the choices that reverse or switch
+   off what a lock does. */
+TEST_CASE("every parental row a screen shows carries its hint", "[settingstable][parental]")
+{
+	static const struct { const char *key; const char *hint; } kExpected[] = {
+		{ "parentallock_prompt", "menu.hint_parentallock_prompt" },
+		{ "parentallock_lockage", "menu.hint_parentallock_lockage" },
+		{ "parentallock_defaultlocked", "menu.hint_parentallock_bouquetmode" },
+		{ "parentallock_zaptime", "menu.hint_parentallock_zaptime" },
+		{ "parentallock_pincode", "menu.hint_parentallock_changepin" },
+	};
+	size_t found = 0;
+	for (size_t i = 0; i < settingsTableCount(); ++i)
+	{
+		const Descriptor &d = settingsTable()[i];
+		for (size_t e = 0; e < sizeof(kExpected) / sizeof(kExpected[0]); ++e)
+		{
+			if (std::string(d.key) != kExpected[e].key)
+				continue;
+			INFO("row " << d.key);
+			++found;
+			REQUIRE(d.hint_key != NULL);
+			CHECK(std::string(d.hint_key) == kExpected[e].hint);
+		}
+	}
+	CHECK(found == sizeof(kExpected) / sizeof(kExpected[0]));
+}
+
 /* The unit a number is shown with is part of what the row says, as its bounds
    are. Only a whole number has one, and a row names a unit or a format and never
    both. The names are held to the catalog by check-locale-catalog.sh; what is held
