@@ -225,6 +225,16 @@ int CBEBouquetWidget::exec(CMenuTarget* parent, const std::string & /*actionKey*
 	if (parent)
 		parent->hide();
 
+	/* The parental PIN first, where it is asked for locked channels and
+	   bouquets: the editor sets and lifts their locks. Asked on every
+	   opening, with nothing of the editor held yet. */
+	if (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_CHANGETOLOCKED)
+	{
+		const int pin = askParentalPin();
+		if (pin != menu_return::RETURN_NONE)
+			return pin;
+	}
+
 	/* Held until this returns, past the save or the discard: until then the
 	   bouquets carry changes of this editor that no file holds yet, and the
 	   editor points into them. */

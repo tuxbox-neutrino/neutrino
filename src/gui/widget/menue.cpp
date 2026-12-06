@@ -2738,6 +2738,17 @@ bool CPINProtection::check()
 }
 
 
+int askParentalPin()
+{
+	std::string pin;
+	CPINInput input(LOCALE_PARENTALLOCK_HEAD, &pin, 4);
+	input.setExpectedPin(&g_settings.parentallock_pincode);
+	const int res = input.exec(NULL, "");
+	if (res == menu_return::RETURN_EXIT_ALL)
+		return res;
+	return (pin == g_settings.parentallock_pincode) ? menu_return::RETURN_NONE : menu_return::RETURN_REPAINT;
+}
+
 bool CZapProtection::check()
 {
 	hint = NONEXISTANT_LOCALE;
