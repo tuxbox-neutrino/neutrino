@@ -230,6 +230,8 @@ bouqueteditor.delete_question Soll der Kanal aus diesem Bouquet gelöscht werden
 bouqueteditor.discardingchanges Änderungen werden verworfen. Bitte warten ...
 bouqueteditor.hide Verstecken
 bouqueteditor.lock Sperren
+bouqueteditor.lock_bouquet Bouquet sperren
+bouqueteditor.lock_channel Sender sperren
 bouqueteditor.move Bewegen
 bouqueteditor.move_to Bewegen zu
 bouqueteditor.name Bouquet-Verwaltung
@@ -240,8 +242,11 @@ bouqueteditor.return Fertig
 bouqueteditor.savechanges? Sollen die Änderungen gespeichert werden?
 bouqueteditor.savefailed Die Änderungen konnten nicht gespeichert werden.
 bouqueteditor.savingchanges Änderungen werden gespeichert. Bitte warten ...
+bouqueteditor.show Anzeigen
 bouqueteditor.switch Kanal aufnehmen/entfernen
 bouqueteditor.switchmode TV/Radio
+bouqueteditor.unlock_bouquet Bouquet entsperren
+bouqueteditor.unlock_channel Sender entsperren
 bouquetlist.head Bouquets
 bouquetname.hdtv HD-Kanäle
 bouquetname.new Neue Kanäle

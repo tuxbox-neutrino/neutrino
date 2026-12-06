@@ -230,6 +230,8 @@ bouqueteditor.delete_question Delete channel from bouquet?
 bouqueteditor.discardingchanges Discarding changes. Please be patient.
 bouqueteditor.hide Hide
 bouqueteditor.lock Lock
+bouqueteditor.lock_bouquet Lock bouquet
+bouqueteditor.lock_channel Lock channel
 bouqueteditor.move Move
 bouqueteditor.move_to Move to
 bouqueteditor.name Bouquet editor
@@ -240,8 +242,11 @@ bouqueteditor.return ready
 bouqueteditor.savechanges? Do you want to save the changes?
 bouqueteditor.savefailed The changes could not be saved.
 bouqueteditor.savingchanges Saving changes. Please wait ...
+bouqueteditor.show Show
 bouqueteditor.switch add/remove
 bouqueteditor.switchmode TV/Radio
+bouqueteditor.unlock_bouquet Unlock bouquet
+bouqueteditor.unlock_channel Unlock channel
 bouquetlist.head Bouquets
 bouquetname.hdtv HD channels
 bouquetname.new New channels

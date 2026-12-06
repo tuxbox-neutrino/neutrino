@@ -49,6 +49,9 @@ class CBEChannelWidget : public CBEGlobals, public CMenuTarget, public CListHelp
 		unsigned int newPosition;
 		unsigned int liststart;
 
+		/* what the lock key reads on the screen */
+		neutrino_locale_t foot_lock;
+
 		bool channelsChanged;
 		std::string caption;
 
@@ -60,7 +63,9 @@ class CBEChannelWidget : public CBEGlobals, public CMenuTarget, public CListHelp
 
 		void paintItem(int pos);
 		void paintItems();
-		void paintFoot();
+		/* changed_only: painted only when the lock key reads differently
+		   than on the screen */
+		void paintFoot(bool changed_only = false);
 
 
 		void updateSelection(unsigned int newpos);

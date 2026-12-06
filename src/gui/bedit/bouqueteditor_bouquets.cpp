@@ -54,6 +54,8 @@ CBEBouquetWidget::CBEBouquetWidget()
 	liststart = 0;
 	state = beDefault;
 	Bouquets = NULL;
+	foot_hide = NONEXISTANT_LOCALE;
+	foot_lock = NONEXISTANT_LOCALE;
 
 	int iw, ih;
 	action_icon_width = 0;
@@ -136,6 +138,8 @@ void CBEBouquetWidget::paintItems()
 	int current_page;
 	getScrollBarData(&total_pages, &current_page, Bouquets->size(), items_count, selected);
 	paintScrollBar(x + width - SCROLLBAR_WIDTH, y + header_height, SCROLLBAR_WIDTH, body_height, total_pages, current_page);
+
+	paintFoot(true);
 }
 
 void CBEBouquetWidget::paintHead()
@@ -143,21 +147,38 @@ void CBEBouquetWidget::paintHead()
 	CBEGlobals::paintHead(g_Locale->getText(LOCALE_BOUQUETLIST_HEAD), NEUTRINO_ICON_EDIT);
 }
 
-const struct button_label CBEBouquetWidgetButtons[] =
+void CBEBouquetWidget::paintFoot(bool changed_only)
 {
-	{ NEUTRINO_ICON_BUTTON_RED,	LOCALE_BOUQUETEDITOR_DELETE	},
-	{ NEUTRINO_ICON_BUTTON_GREEN,	LOCALE_BOUQUETEDITOR_ADD	},
-	{ NEUTRINO_ICON_BUTTON_YELLOW,	LOCALE_BOUQUETEDITOR_MOVE	},
-	{ NEUTRINO_ICON_BUTTON_BLUE,	LOCALE_BOUQUETEDITOR_RENAME	},
-	{ NEUTRINO_ICON_BUTTON_PAUSE,	LOCALE_BOUQUETEDITOR_HIDE	},
-	{ NEUTRINO_ICON_BUTTON_STOP,	LOCALE_BOUQUETEDITOR_LOCK	}
-};
+	// The hide and the lock key say what they do to the bouquet under the
+	// cursor. The lock is read against the default, as the icon of the row.
+	neutrino_locale_t hide = LOCALE_BOUQUETEDITOR_HIDE;
+	neutrino_locale_t lock = LOCALE_BOUQUETEDITOR_LOCK;
+	if (Bouquets && selected < Bouquets->size())
+	{
+		if ((*Bouquets)[selected]->bHidden)
+			hide = LOCALE_BOUQUETEDITOR_SHOW;
+		if ((*Bouquets)[selected]->bLocked != g_settings.parentallock_defaultlocked)
+			lock = LOCALE_BOUQUETEDITOR_UNLOCK_BOUQUET;
+		else
+			lock = LOCALE_BOUQUETEDITOR_LOCK_BOUQUET;
+	}
+	if (changed_only && hide == foot_hide && lock == foot_lock)
+		return;
+	foot_hide = hide;
+	foot_lock = lock;
 
-void CBEBouquetWidget::paintFoot()
-{
-	size_t numbuttons = sizeof(CBEBouquetWidgetButtons)/sizeof(CBEBouquetWidgetButtons[0]);
+	const struct button_label buttons[] =
+	{
+		{ NEUTRINO_ICON_BUTTON_RED,	LOCALE_BOUQUETEDITOR_DELETE	},
+		{ NEUTRINO_ICON_BUTTON_GREEN,	LOCALE_BOUQUETEDITOR_ADD	},
+		{ NEUTRINO_ICON_BUTTON_YELLOW,	LOCALE_BOUQUETEDITOR_MOVE	},
+		{ NEUTRINO_ICON_BUTTON_BLUE,	LOCALE_BOUQUETEDITOR_RENAME	},
+		{ NEUTRINO_ICON_BUTTON_PAUSE,	hide				},
+		{ NEUTRINO_ICON_BUTTON_STOP,	lock				}
+	};
+	size_t numbuttons = sizeof(buttons)/sizeof(buttons[0]);
 
-	CBEGlobals::paintFoot(numbuttons, CBEBouquetWidgetButtons);
+	CBEGlobals::paintFoot(numbuttons, buttons);
 }
 
 void CBEBouquetWidget::updateSelection(unsigned int newpos)
@@ -180,6 +201,7 @@ void CBEBouquetWidget::updateSelection(unsigned int newpos)
 		{
 			paintItem(prev_selected - liststart);
 			paintItem(selected - liststart);
+			paintFoot(true);
 		}
 	}
 	else

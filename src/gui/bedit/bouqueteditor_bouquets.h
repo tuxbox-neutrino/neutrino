@@ -59,6 +59,10 @@ class CBEBouquetWidget : public CBEGlobals, public CMenuTarget, public CListHelp
 
 		unsigned int liststart;
 
+		/* what the hide and the lock key read on the screen */
+		neutrino_locale_t foot_hide;
+		neutrino_locale_t foot_lock;
+
 		int iconoffset;
 
 		bool bouquetsChanged;
@@ -71,7 +75,9 @@ class CBEBouquetWidget : public CBEGlobals, public CMenuTarget, public CListHelp
 
 		void paintItem(int pos);
 		void paintItems();
-		void paintFoot();
+		/* changed_only: painted only when the hide or the lock key reads
+		   differently than on the screen */
+		void paintFoot(bool changed_only = false);
 
 		void updateSelection(unsigned int newpos);
 

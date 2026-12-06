@@ -55,6 +55,7 @@ CBEChannelWidget::CBEChannelWidget(const std::string & Caption, unsigned int Bou
 	caption = Caption;
 	bouquet = Bouquet;
 	mode = CZapitClient::MODE_TV;
+	foot_lock = NONEXISTANT_LOCALE;
 
 	Channels = NULL;
 
@@ -121,7 +122,7 @@ void CBEChannelWidget::paintItem(int pos)
 		else if (!(*Channels)[current]->getUrl().empty())
 			frameBuffer->paintIcon(NEUTRINO_ICON_MARKER_STREAMING, x + width - SCROLLBAR_WIDTH - OFFSET_INNER_MID - status_icon_width, ypos, item_height);
 
-		if ((*Channels)[current]->bLocked)
+		if ((*Channels)[current]->bLocked != g_settings.parentallock_defaultlocked)
 			frameBuffer->paintIcon(NEUTRINO_ICON_MARKER_LOCK, x + width - SCROLLBAR_WIDTH - 2*OFFSET_INNER_MID - 2*status_icon_width, ypos, item_height);
 	}
 }
@@ -137,6 +138,8 @@ void CBEChannelWidget::paintItems()
 	int current_page;
 	getScrollBarData(&total_pages, &current_page, Channels->size(), items_count, selected);
 	paintScrollBar(x + width - SCROLLBAR_WIDTH, y + header_height, SCROLLBAR_WIDTH, body_height, total_pages, current_page);
+
+	paintFoot(true);
 }
 
 void CBEChannelWidget::paintHead()
@@ -147,22 +150,35 @@ void CBEChannelWidget::paintHead()
 					mode == CZapitClient::MODE_TV ? NEUTRINO_ICON_VIDEO : NEUTRINO_ICON_AUDIO);
 }
 
-const struct button_label CBEChannelWidgetButtons[] =
+void CBEChannelWidget::paintFoot(bool changed_only)
 {
-	{ NEUTRINO_ICON_BUTTON_RED,	LOCALE_BOUQUETEDITOR_DELETE	},
-	{ NEUTRINO_ICON_BUTTON_GREEN,	LOCALE_BOUQUETEDITOR_ADD	},
-	{ NEUTRINO_ICON_BUTTON_YELLOW,	LOCALE_BOUQUETEDITOR_MOVE	},
-	{ NEUTRINO_ICON_BUTTON_BLUE,	LOCALE_BOUQUETEDITOR_RENAME	},
-	{ NEUTRINO_ICON_BUTTON_DUMMY_SMALL, LOCALE_BOUQUETEDITOR_SWITCHMODE },
-//	{ NEUTRINO_ICON_BUTTON_FORWARD,	LOCALE_BOUQUETEDITOR_MOVE_TO	}, // TODO upgrade
-	{ NEUTRINO_ICON_BUTTON_STOP,	LOCALE_BOUQUETEDITOR_LOCK	}
-};
+	// The lock key says what it does to the channel under the cursor. The
+	// lock is read against the default, as the icon of the row.
+	neutrino_locale_t lock = LOCALE_BOUQUETEDITOR_LOCK;
+	if (Channels && selected < Channels->size())
+	{
+		if ((*Channels)[selected]->bLocked != g_settings.parentallock_defaultlocked)
+			lock = LOCALE_BOUQUETEDITOR_UNLOCK_CHANNEL;
+		else
+			lock = LOCALE_BOUQUETEDITOR_LOCK_CHANNEL;
+	}
+	if (changed_only && lock == foot_lock)
+		return;
+	foot_lock = lock;
 
-void CBEChannelWidget::paintFoot()
-{
-	size_t numbuttons = sizeof(CBEChannelWidgetButtons)/sizeof(CBEChannelWidgetButtons[0]);
+	const struct button_label buttons[] =
+	{
+		{ NEUTRINO_ICON_BUTTON_RED,	LOCALE_BOUQUETEDITOR_DELETE	},
+		{ NEUTRINO_ICON_BUTTON_GREEN,	LOCALE_BOUQUETEDITOR_ADD	},
+		{ NEUTRINO_ICON_BUTTON_YELLOW,	LOCALE_BOUQUETEDITOR_MOVE	},
+		{ NEUTRINO_ICON_BUTTON_BLUE,	LOCALE_BOUQUETEDITOR_RENAME	},
+		{ NEUTRINO_ICON_BUTTON_DUMMY_SMALL, LOCALE_BOUQUETEDITOR_SWITCHMODE },
+//		{ NEUTRINO_ICON_BUTTON_FORWARD,	LOCALE_BOUQUETEDITOR_MOVE_TO	}, // TODO upgrade
+		{ NEUTRINO_ICON_BUTTON_STOP,	lock				}
+	};
+	size_t numbuttons = sizeof(buttons)/sizeof(buttons[0]);
 
-	CBEGlobals::paintFoot(numbuttons, CBEChannelWidgetButtons);
+	CBEGlobals::paintFoot(numbuttons, buttons);
 }
 
 std::string CBEChannelWidget::getInfoText(int index)
@@ -213,6 +229,7 @@ void CBEChannelWidget::updateSelection(unsigned int newpos)
 		{
 			paintItem(prev_selected - liststart);
 			paintItem(selected - liststart);
+			paintFoot(true);
 		}
 	}
 	else
@@ -474,8 +491,11 @@ void CBEChannelWidget::switchLockChannel()
 	channelsChanged = true;
 	paintItem(selected - liststart);
 
+	// the cursor moves on, and the key follows the row it reaches
 	if (selected + 1 < (*Channels).size())
 		g_RCInput->postMsg((neutrino_msg_t) CRCInput::RC_down, 0);
+	else
+		paintFoot(true);
 }
 
 void CBEChannelWidget::addChannel()

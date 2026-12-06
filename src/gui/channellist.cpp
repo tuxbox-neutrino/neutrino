@@ -1932,7 +1932,17 @@ void CChannelList::paintButtonBar(bool is_current)
 
 	int y_foot = y + (height - footerHeight);
 	if (edit_state) {
-		::paintButtons(x, y_foot, full_width, NUM_LIST_BUTTONS_EDIT, SChannelListButtons_Edit, full_width, footerHeight);
+		// the lock key says what it does to the channel under the cursor
+		struct button_label Button[NUM_LIST_BUTTONS_EDIT];
+		for (int i = 0; i < NUM_LIST_BUTTONS_EDIT; i++)
+			Button[i] = SChannelListButtons_Edit[i];
+		if (selected < (*chanlist).size()) {
+			if ((*chanlist)[selected]->bLocked != g_settings.parentallock_defaultlocked)
+				Button[NUM_LIST_BUTTONS_EDIT - 1].locale = LOCALE_BOUQUETEDITOR_UNLOCK_CHANNEL;
+			else
+				Button[NUM_LIST_BUTTONS_EDIT - 1].locale = LOCALE_BOUQUETEDITOR_LOCK_CHANNEL;
+		}
+		::paintButtons(x, y_foot, full_width, NUM_LIST_BUTTONS_EDIT, Button, full_width, footerHeight);
 		return;
 	}
 	t_channel_id channel_id = 0;
