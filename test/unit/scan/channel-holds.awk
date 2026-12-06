@@ -3,13 +3,13 @@
 # scans that hold the channel stack's writers and holders to that lock.
 #
 # A line is held when a guard of the channel lock was declared before it in a
-# block that is still open - CServiceManager::ChannelGuard, or a ScopedLock or
-# a lock() on channels_mutex, also with blanks before its parenthesis -, when
-# it lies between a LockChannels() and the UnlockChannels() after it, or when
-# it lies in a function whose name ends in Locked, whose caller holds the lock
-# by the rule those functions are named after. With otherlocked set to 1, for a
-# file whose functions so named belong to other locks, such a name makes no
-# hold.
+# block that is still open - a ChannelGuard, written with CServiceManager:: or
+# without it and read as a whole word, or a ScopedLock or a lock() on
+# channels_mutex, also with blanks before its parenthesis -, when it lies
+# between a LockChannels() and the UnlockChannels() after it, or when it lies
+# in a function whose name ends in Locked, whose caller holds the lock by the
+# rule those functions are named after. With otherlocked set to 1, for a file
+# whose functions so named belong to other locks, such a name makes no hold.
 #
 # A function is told by its definition, which starts in the first column, does
 # not end in a semicolon and names the function before its first parenthesis:
@@ -19,7 +19,9 @@
 # before the line (a guard declared on it not counted), the function the line
 # is in (empty outside one), and the line itself, separated by tabs.
 function guard_at(s,    k) {
-	k = index(s, "CServiceManager::ChannelGuard")
+	k = 0
+	if (match(s, /(^|[^A-Za-z_0-9])ChannelGuard([^A-Za-z_0-9]|$)/))
+		k = (substr(s, RSTART, 12) == "ChannelGuard") ? RSTART : RSTART + 1
 	if (k == 0 && index(s, "channels_mutex") > 0 && (index(s, "ScopedLock") > 0 || s ~ /\.[ \t]*lock[ \t]*\(/))
 		k = index(s, "channels_mutex")
 	return k

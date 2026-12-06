@@ -407,6 +407,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-storage-write-link.sh \
 	scan/check-channel-writer-lock.sh \
 	scan/check-channel-lock-reentry.sh \
+	scan/check-channelsinit-hold.sh \
 	scan/check-pip-source-order.sh \
 	scan/check-stream-keeps-picture.sh \
 	scan/check-record-tuner.sh \
@@ -604,6 +605,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-storage-write-link.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-channel-writer-lock.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-channel-lock-reentry.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-channelsinit-hold.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-pip-source-order.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-stream-keeps-picture.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-record-tuner.sh $(top_srcdir)
