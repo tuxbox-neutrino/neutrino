@@ -2413,6 +2413,7 @@ parentallock.lockage18 from 18 years up
 parentallock.lockedchannel Locked sender
 parentallock.lockedprogram Locked program (from %d years up)
 parentallock.menu Menu Security
+parentallock.menu_pin_hint The parental lock menu opens afterwards
 parentallock.never never
 parentallock.onsignal On broadcasted lock
 parentallock.parentallock Parental lock

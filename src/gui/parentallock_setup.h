@@ -55,6 +55,7 @@ class CParentalSetup : public CMenuTarget, public CPINProtection
 		{ 
 			width = 60;
 			title = LOCALE_PARENTALLOCK_HEAD;
+			hint = LOCALE_PARENTALLOCK_MENU_PIN_HINT;
 		};
 		~CParentalSetup();
 		int exec(CMenuTarget* parent, const std::string & actionKey);

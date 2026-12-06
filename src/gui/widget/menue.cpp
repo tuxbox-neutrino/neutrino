@@ -2722,16 +2722,17 @@ int CMenuSeparator::paint(bool selected)
 
 bool CPINProtection::check()
 {
-	hint = NONEXISTANT_LOCALE;
+	// the sentence set for this window first, the retry text in a round after it
+	neutrino_locale_t shown = hint;
 	std::string cPIN;
 	do
 	{
 		cPIN = "";
-		CPINInput* PINInput = new CPINInput(title, &cPIN, 4, hint);
+		CPINInput* PINInput = new CPINInput(title, &cPIN, 4, shown);
 		PINInput->setExpectedPin(validPIN);
 		PINInput->exec( getParent(), "");
 		delete PINInput; PINInput = NULL;
-		hint = LOCALE_PINPROTECTION_WRONGCODE;
+		shown = LOCALE_PINPROTECTION_WRONGCODE;
 	} while ((cPIN != *validPIN) && !cPIN.empty());
 	return (cPIN == *validPIN);
 }

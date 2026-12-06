@@ -2440,6 +2440,7 @@ const char * locale_real_names[] =
 	"parentallock.lockedchannel",
 	"parentallock.lockedprogram",
 	"parentallock.menu",
+	"parentallock.menu_pin_hint",
 	"parentallock.never",
 	"parentallock.onsignal",
 	"parentallock.parentallock",
