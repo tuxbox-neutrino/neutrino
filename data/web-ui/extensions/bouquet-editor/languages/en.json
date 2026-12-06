@@ -58,6 +58,9 @@
 	"bqe.help": "Help",
 	"bqe.help_title": "How the editor works",
 	"bqe.hint_rows": "Choose a bouquet: its row then shows its buttons, and its channels come up beside it, on a phone under \"Channels\".",
+	"bqe.hint_lock": "The lock of a bouquet is the parental lock: the box asks for the PIN when it switches to a channel the bouquet locks, depending on its setting \"PIN prompt\" (Settings → Parental lock). The lock marks the bouquets the box treats as locked.",
+	"bqe.lock_never": "The box's PIN prompt is set to \"never\" (Settings → Parental lock): locked bouquets do not ask for the PIN at present.",
+	"bqe.lock_start": "The box locks bouquets by default (Settings → Parental lock): every bouquet is locked until it is unlocked, and a channel is free once it or one of its bouquets is unlocked.",
 	"bqe.tip_mode": "Edit the TV or the radio bouquets",
 	"bqe.tip_new": "Make a new, empty bouquet"
 }

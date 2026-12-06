@@ -17,6 +17,10 @@ var bqeAllOf = null;       // the mode bqeAllChan was read for
 var bqeAllWhy = null;      // why the last read of every channel failed, else null
 var bqeChanWhy = null;     // why the last read of the chosen bouquet's failed, else null
 var bqeBouquetsRead = false;	// the bouquets were read once
+// How the box reads a bouquet's lock flag: {never, start}, the PIN prompt
+// set to "never" and bouquets locked by default. null while the settings
+// are not read or not understood: the flag is then shown as it is.
+var bqeRule = null;
 var bqeBouquetsWhy = null;	// why the last read of them failed, else null
 var bqeChanDirty = false;
 var bqeApplying = false;
@@ -235,13 +239,63 @@ async function bqeReloadAll(discard, ownOnly) {
 		bqeRenderAll();
 	}
 	if (!bqeChanDirty) bqeShowStale(false);
-	await Promise.all([bqeLoadBouquets(), bqeLoadAllChannels()]);
+	// the rule first: the bouquets are drawn by it
+	await Promise.all([bqeLoadRule().then(bqeLoadBouquets), bqeLoadAllChannels()]);
 	if (!bqeSel) bqeChanClear();
 	else if (!bqeChanDirty && !(ownOnly && bqeChanReady())) await bqeLoadChannels();
 	bqeRenderBouquets();
 	bqeRenderChannels();
 	bqeRenderAll();
 	if (!bqeChanDirty) bqeShowStale(false);
+}
+
+// The parental settings the lock of a bouquet is read by, quietly: a box
+// that does not hand them out, or values not known here, leave the flag
+// shown as it is. The note above the list says what surprises: locks that
+// do nothing while the prompt is off, and a default that locks everything.
+// A read that got no answer changes nothing: the rule read before stays.
+async function bqeLoadRule() {
+	var rule = await bqeReadRule();
+	if (rule !== undefined) bqeSetRule(rule);
+}
+
+// The rule, null where the box's values are not known here, undefined where
+// the box did not hand the settings out.
+async function bqeReadRule() {
+	var d = null;
+	try {
+		d = await _webuiV1Read('/settings/parental');
+	} catch (e) {}
+	if (!d) return undefined;
+	var v = {};
+	(d.items || []).forEach(function(it) { v[it.id] = String(it.value); });
+	var prompt = v.parentallock_prompt, start = v.parentallock_defaultlocked;
+	if ((prompt === '0' || prompt === '2' || prompt === '3') && (start === '0' || start === '1'))
+		return {never: prompt === '0', start: start === '1'};
+	return null;
+}
+
+function bqeSetRule(rule) {
+	bqeRule = rule;
+	var note = document.getElementById('bqeLockNote');
+	var text = !rule ? '' :
+		rule.never ? webuiL('bqe.lock_never', 'The box\'s PIN prompt is set to "never" (Settings → Parental lock): locked bouquets do not ask for the PIN at present.') :
+		rule.start ? webuiL('bqe.lock_start', 'The box locks bouquets by default (Settings → Parental lock): every bouquet is locked until it is unlocked, and a channel is free once it or one of its bouquets is unlocked.') : '';
+	note.textContent = text;
+	note.hidden = !text;
+}
+
+// The box announces written settings, and the prompt or the default may be
+// among them: the rule is read again and the bouquets are drawn by it.
+async function bqeRuleChanged() {
+	await bqeLoadRule();
+	bqeRenderBouquets();
+}
+
+// Whether the box treats the bouquet as locked: its flag against the
+// default, where that is known.
+function bqeLocked(b) {
+	return bqeRule ? b.locked !== bqeRule.start : b.locked;
 }
 
 // A read that fails leaves the list as it was: an empty one would drop
@@ -369,20 +423,21 @@ function bqeRenderBouquets() {
 			return '<span role="img"' + (kind ? ' data-flag="' + kind + '"' : '') + ' title="' + escapeHtml(text) + '" aria-label="' + escapeHtml(text) + '">' + icon + '</span>';
 		}
 		var sel = bqeSel && b.id === bqeSel.id;
+		var locked = bqeLocked(b);
 		html += '<li tabindex="0" data-id="' + esc(b.id) + '"' + (sel ? ' class="sel" aria-current="true"' : '') + '>' +
 			'<span class="nm">' + esc(b.id) + ' ' + esc(b.name) + '</span>' +
 			'<span class="flags">' +
 				(shared ? flag(webuiL('bqe.shared', 'More than one bouquet carries this name - rename one of them on the box first'), I_TWIN) : '') +
 				(fixed ? flag(bqeFixedText(), I_AUTO, 'fixed') : '') +
 				(b.hidden ? flag(webuiL('bqe.hidden', 'hidden'), I_EYEOFF) : '') +
-				(b.locked ? flag(webuiL('bqe.locked', 'locked'), I_KEY) : '') +
+				(locked ? flag(webuiL('bqe.locked', 'locked'), I_KEY, 'locked') : '') +
 				' ' + n + '</span>' +
 			btn('up', '', webuiL('bqe.t_up', 'up'), I_UP) +
 			btn('down', '', webuiL('bqe.t_down', 'down'), I_DOWN) +
 			btn('rename', '', webuiL('bqe.t_rename', 'rename'), I_EDIT) +
 			btn('hidden', b.hidden ? ' on' : '', b.hidden ? webuiL('bqe.t_show', 'show') : webuiL('bqe.t_hide', 'hide'), b.hidden ? I_EYEOFF : I_EYE, b.hidden ? 'true' : 'false',
 				webuiL('bqe.hidden', 'hidden')) +
-			btn('locked', b.locked ? ' on' : '', b.locked ? webuiL('bqe.t_unlock', 'unlock') : webuiL('bqe.t_lock_on', 'lock (parental control)'), I_KEY, b.locked ? 'true' : 'false',
+			btn('locked', locked ? ' on' : '', locked ? webuiL('bqe.t_unlock', 'unlock') : webuiL('bqe.t_lock_on', 'lock (parental control)'), I_KEY, locked ? 'true' : 'false',
 				webuiL('bqe.locked', 'locked')) +
 			btn('del', '', webuiL('bqe.t_del', 'delete'), I_X) +
 			'</li>';
@@ -419,7 +474,9 @@ function bqeBouquetEvent(e) {
 	var act = btn.dataset.act;
 	if (act === 'up' || act === 'down') bqeMove(b, act);
 	else if (act === 'rename') bqeRename(b);
-	else if (act === 'hidden' || act === 'locked') bqeToggle(b, act);
+	else if (act === 'hidden') bqeToggle(b, act);
+	// what the button says at the click: the rule may have moved on since the row was drawn
+	else if (act === 'locked') bqeToggle(b, act, btn.getAttribute('aria-pressed') !== 'true');
 	else if (act === 'del') bqeDelete(b);
 }
 
@@ -780,8 +837,23 @@ async function bqeMove(b, dir) {
 		await bqeLoadBouquets();
 }
 
-async function bqeToggle(b, flag) {
-	if (await bqeChange('PUT', bqePath(b.name, flag), {on: !b[flag]}))
+// Hiding turns its flag. The lock button says what it does by the default the
+// row was drawn with, so the click hands in what the button said (want: lock
+// or unlock) and the default is read again before the flag is set: the click
+// then does what the button said also where the default was switched
+// meanwhile, at the box or in another tab, and sends nothing where the switch
+// has done it already. Without a rule from that read the flag is turned, which
+// is what the button said by the rule the row was drawn with.
+async function bqeToggle(b, flag, want) {
+	var on = !b[flag];
+	if (flag === 'locked') {
+		var rule = await bqeReadRule();
+		if (rule) {
+			bqeSetRule(rule);
+			on = want !== rule.start;
+		}
+	}
+	if (on === b[flag] || await bqeChange('PUT', bqePath(b.name, flag), {on: on}))
 		await bqeLoadBouquets();
 }
 
@@ -826,6 +898,8 @@ function bqeBouquetsChanged() {
    from the list the edits started from, as "Apply" would overwrite them;
    unchanged, nothing is said. */
 async function bqeStreamBack() {
+	// the default may have been switched meanwhile: the rows follow it
+	await bqeLoadRule();
 	if (!bqeChanDirty) {
 		await bqeLoadBouquets();
 		if (!bqeSel) bqeChanClear();
@@ -836,6 +910,7 @@ async function bqeStreamBack() {
 		if (!bqeChanDirty) bqeShowStale(false);
 		return;
 	}
+	bqeRenderBouquets();
 	if (bqeApplying || !bqeChanReady() || !bqeChanBase)
 		return;
 	var sel = bqeSel, mode = bqeMode(), base = bqeChanBase;
@@ -881,7 +956,7 @@ document.getElementById('bqeAll').addEventListener('dragstart', bqeAllEvent);
 // once the texts are in, which the lists are drawn with; the header builds
 // itself from its wrapper
 webuiExtTexts('bouquet-editor').then(function() {
-	webuiV1Events({'bouquets-changed': bqeBouquetsChanged});
+	webuiV1Events({'bouquets-changed': bqeBouquetsChanged, 'settings-changed': bqeRuleChanged});
 	webuiFollow({reread: bqeStreamBack, first: false});
 	bqeReloadAll(true);
 });

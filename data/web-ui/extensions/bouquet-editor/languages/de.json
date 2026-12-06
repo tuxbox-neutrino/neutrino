@@ -58,6 +58,9 @@
 	"bqe.help": "Hilfe",
 	"bqe.help_title": "So funktioniert der Editor",
 	"bqe.hint_rows": "Ein Bouquet wählen: Seine Zeile zeigt dann ihre Knöpfe, und seine Kanäle erscheinen daneben, am Handy unter \"Kanäle\".",
+	"bqe.hint_lock": "Das Schloss eines Bouquets ist die Jugendschutz-Sperre: Die Box fragt nach der PIN, wenn sie auf einen Kanal umschaltet, den das Bouquet sperrt, je nach ihrer Einstellung \"PIN-Eingabe\" (Einstellungen → Jugendschutz). Das Schloss kennzeichnet die Bouquets, die die Box als gesperrt behandelt.",
+	"bqe.lock_never": "Die PIN-Eingabe der Box steht auf \"Nie\" (Einstellungen → Jugendschutz): Gesperrte Bouquets fragen zurzeit nicht nach der PIN.",
+	"bqe.lock_start": "Die Box sperrt Bouquets standardmäßig (Einstellungen → Jugendschutz): Jedes Bouquet ist gesperrt, bis es entsperrt wird, und ein Kanal ist frei, sobald er selbst oder eines seiner Bouquets entsperrt ist.",
 	"bqe.tip_mode": "TV- oder Radio-Bouquets bearbeiten",
 	"bqe.tip_new": "Ein neues, leeres Bouquet anlegen"
 }
