@@ -227,6 +227,9 @@ public:
 	t_satellite_position getActiveSatellitePosition(void) const;
 	int                  getActiveChannelNumber    (void) const;
 	t_channel_id         getActiveChannel_ChannelID(void) const;
+	/* The selected entry, or NULL: the list alias and the selection are read
+	   once each, so the size check and the access see the same list. */
+	CZapitChannel *      activeEntry(void) const;
 	CZapitChannel*	     getActiveChannel	       (void) const;
 
 	void zapTo(int pos, bool force = false);

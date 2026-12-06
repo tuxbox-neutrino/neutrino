@@ -3143,6 +3143,21 @@ CNeutrinoApp::SystemMsgHold::~SystemMsgHold()
 		printf("[neutrino] %u held message(s) handed back\n", (unsigned) back.size());
 }
 
+bool CNeutrinoApp::copyActiveChannel(t_channel_id &id, t_channel_id &epg_id, int &number, std::string *name)
+{
+	CServiceManager::ChannelGuard guard;
+	CChannelList *list = channelList;
+	CZapitChannel *channel = list ? list->activeEntry() : NULL;
+	if (!channel)
+		return false;
+	id = channel->getChannelID();
+	epg_id = channel->getEpgID();
+	number = channel->number;
+	if (name)
+		*name = channel->getName();
+	return true;
+}
+
 bool CNeutrinoApp::beginListEdit()
 {
 	return list_edits.held() || takeBouquetEdit(list_edits);

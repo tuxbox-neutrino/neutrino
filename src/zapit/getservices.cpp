@@ -1622,3 +1622,13 @@ bool CServiceManager::GetLogoKeys(const t_channel_id channel_id, unsigned char &
 	alternate_logo = it->second.getAlternateLogo();
 	return true;
 }
+
+bool CServiceManager::GetEpgId(const t_channel_id channel_id, t_channel_id &epg_id)
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(channels_mutex);
+	CZapitChannel *channel = FindChannel(channel_id);
+	if (!channel)
+		return false;
+	epg_id = channel->getEpgID();
+	return true;
+}

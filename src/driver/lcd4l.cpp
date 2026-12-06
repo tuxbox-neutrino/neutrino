@@ -781,7 +781,9 @@ void CLCD4l::ParseInfo(uint64_t parseID, bool newID, bool firstRun)
 			else
 				g_PicViewer->GetLogoName(parseID, Service, Logo, &dummy, &dummy, CPictureViewer::LCD4LINUX, true);
 
-			ChannelNr = CNeutrinoApp::getInstance()->channelList->getActiveChannelNumber();
+			t_channel_id id, epg_id;
+			int number;
+			ChannelNr = CNeutrinoApp::getInstance()->copyActiveChannel(id, epg_id, number) ? number : 0;
 		}
 		else if (parseID == NeutrinoModes::mode_audio)
 		{
@@ -1048,9 +1050,9 @@ void CLCD4l::ParseInfo(uint64_t parseID, bool newID, bool firstRun)
 
 		t_channel_id channel_id = parseID & 0xFFFFFFFFFFFFULL;
 
-		CZapitChannel *channel = CZapit::getInstance()->GetCurrentChannel();
-		if (channel)
-			channel_id = channel->getEpgID();
+		t_channel_id epg_id;
+		if (CServiceManager::getInstance()->GetEpgId(CZapit::getInstance()->GetCurrentChannelID(), epg_id))
+			channel_id = epg_id;
 
 		CSectionsdClient::CurrentNextInfo CurrentNext;
 		CEitManager::getInstance()->getCurrentNextServiceKey(channel_id, CurrentNext);

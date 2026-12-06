@@ -314,6 +314,15 @@ int CChannelList::getActiveChannelNumber(void) const
 	return 0;
 }
 
+CZapitChannel * CChannelList::activeEntry(void) const
+{
+	const ZapitChannelList *list = chanlist;
+	unsigned int sel = selected;
+	if (sel < list->size())
+		return (*list)[sel];
+	return NULL;
+}
+
 CZapitChannel * CChannelList::getActiveChannel(void) const
 {
 	static CZapitChannel channel("Channel not found", 0, 0, 0, 0);

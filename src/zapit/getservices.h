@@ -173,8 +173,9 @@ class CServiceManager
 		/* Every accessor that hands out a pointer into a channel map stays
 		 * unlocked, because the whole GUI holds such pointers across calls.
 		 * Whoever keeps one has to hold this for as long as it is used.
-		 * GetServiceName, CopyChannel and GetLogoKeys hand back values and
-		 * take it themselves, so none of them may be called under it. */
+		 * GetServiceName, CopyChannel, GetLogoKeys and GetEpgId hand back
+		 * values and take it themselves, so none of them may be called
+		 * under it. */
 		void LockChannels() { channels_mutex.lock(); }
 		void UnlockChannels() { channels_mutex.unlock(); }
 
@@ -218,6 +219,9 @@ class CServiceManager
 		 * position is only set when a channel is made. */
 		bool GetLogoKeys(const t_channel_id channel_id, unsigned char &service_type,
 				 t_satellite_position &position, std::string &alternate_logo);
+		/* The EPG id of a channel, NVOD channels included, read under the
+		 * lock: false where neither map knows the channel. */
+		bool GetEpgId(const t_channel_id channel_id, t_channel_id &epg_id);
 
 		tallchans* GetAllChannels(){ return &allchans; };
 		bool GetAllRadioChannels(ZapitChannelList &list, int flags = CZapitChannel::PRESENT);

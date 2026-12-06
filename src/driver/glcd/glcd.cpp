@@ -1254,18 +1254,23 @@ void cGLCD::Run(void)
 			}
 			else
 			{
-				CChannelList *channelList = CNeutrinoApp::getInstance()->channelList;
-				if (!channelList)
+				t_channel_id new_channel_id, new_epg_id;
+				int number;
+				if (!CNeutrinoApp::getInstance()->copyActiveChannel(new_channel_id, new_epg_id, number))
 					continue;
-				t_channel_id new_channel_id = channelList->getActiveChannel_ChannelID();
 				if (!new_channel_id)
 					continue;
 
 				if ((new_channel_id != channel_id))
 				{
-					Channel = channelList->getActiveChannelName();
+					/* the name only for a new channel, as the list editors
+					   rename a channel without the lock */
+					std::string name;
+					if (!CNeutrinoApp::getInstance()->copyActiveChannel(new_channel_id, new_epg_id, number, &name) || !new_channel_id)
+						continue;
+					Channel = name;
 					ChannelWidth = font_channel.Width(Channel);
-					epg_id = channelList->getActiveChannel()->getEpgID();
+					epg_id = new_epg_id;
 					Epg = "";
 					EpgWidth = 0;
 					Scale = 0;

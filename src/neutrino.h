@@ -306,6 +306,11 @@ public:
 			SystemMsgHold(const SystemMsgHold &);
 			SystemMsgHold &operator=(const SystemMsgHold &);
 	};
+	/* The selected channel of the GUI's channel list, copied under the
+	   channel lock for a thread beside the main loop: the lists are swapped
+	   and the channels freed under that lock. False while there is no list
+	   or no selected entry. */
+	bool copyActiveChannel(t_channel_id &id, t_channel_id &epg_id, int &number, std::string *name = NULL);
 	// A message is held, and the windows open on screen are to close.
 	bool systemMsgWaiting() const { return held_msgs.waiting(); }
 	// A SystemMsgHold lives.
