@@ -85,14 +85,16 @@ constexpr Descriptor kSettings[] =
 	enumRow("parentallock_defaultlocked")
 		.section("parental")
 		.label("parentallock.bouquetmode")
+		.hint("menu.hint_parentallock_bouquetmode")
 		.defaultValue(0)
 		.values(kDefaultLocked)
 		.field(COREAPI_NUMBER_FIELD(parentallock_defaultlocked)),
-	// Seconds a locked channel stays watchable after the pin was given.
+	// Minutes a locked channel stays watchable after the pin was given.
 	// src/neutrino.cpp:1139 src/gui/parentallock_setup.cpp:121
 	intRow("parentallock_zaptime")
 		.section("parental")
 		.label("parentallock.zaptime")
+		.hint("menu.hint_parentallock_zaptime")
 		.range(0, 10000)
 		.defaultValue(60)
 		.field(COREAPI_NUMBER_FIELD(parentallock_zaptime)),

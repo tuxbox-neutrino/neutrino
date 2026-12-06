@@ -53,7 +53,7 @@ class CParentalSetup : public CMenuTarget, public CPINProtection
 		
 		CParentalSetup() : CPINProtection(g_settings.parentallock_pincode)
 		{ 
-			width = 40;
+			width = 60;
 			title = LOCALE_PARENTALLOCK_HEAD;
 		};
 		~CParentalSetup();

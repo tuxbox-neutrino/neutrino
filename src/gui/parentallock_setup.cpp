@@ -117,8 +117,12 @@ int CParentalSetup::showParentalSetup()
 	plock->addItem(mc);
 
 	mc = new CMenuOptionChooser(LOCALE_PARENTALLOCK_BOUQUETMODE, &g_settings.parentallock_defaultlocked, PARENTALLOCK_DEFAULTLOCKED_OPTIONS, PARENTALLOCK_DEFAULTLOCKED_OPTION_COUNT, !parentallocked);
+	mc->setHint("", LOCALE_MENU_HINT_PARENTALLOCK_BOUQUETMODE);
 	plock->addItem(mc);
-	plock->addItem(new CMenuOptionNumberChooser(LOCALE_PARENTALLOCK_ZAPTIME, (int *)&g_settings.parentallock_zaptime, !parentallocked, 0, 10000));
+
+	CMenuOptionNumberChooser * nc = new CMenuOptionNumberChooser(LOCALE_PARENTALLOCK_ZAPTIME, (int *)&g_settings.parentallock_zaptime, !parentallocked, 0, 10000);
+	nc->setHint("", LOCALE_MENU_HINT_PARENTALLOCK_ZAPTIME);
+	plock->addItem(nc);
 
 	CPINChangeWidget pinChangeWidget(LOCALE_PARENTALLOCK_CHANGEPIN, &g_settings.parentallock_pincode, 4, LOCALE_PARENTALLOCK_CHANGEPIN_HINT1);
 	/* No option text: the row shows the widget's stars, not the PIN */
