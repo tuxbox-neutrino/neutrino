@@ -135,7 +135,14 @@ private:
 	int			infozone_height;
 	int			previous_channellist_additional;
 
+	/* the request to the EPG painter: the index and the EPG id of the entry,
+	 * set by the list and taken by the painter under
+	 * paint_events_mutex; the painter sets -1 once it has the events, -2
+	 * ends it */
 	int			paint_events_index;
+	t_channel_id		paint_events_epgid;
+	// whether the painter runs; the painter itself does not touch it
+	bool			paint_events_running;
 	/* set by the EPG thread when it skipped a paint because something was
 	 * covering the infozone, read by the list loop to make up for it. Both
 	 * sides hold CFrameBuffer::overlay_paint_mutex while touching it. */
@@ -175,6 +182,7 @@ private:
 	void paint_events(int index);
 	void paint_events(CChannelEventList &evtlist);
 	static void *paint_events(void *arg);
+	void stopEventPainter();
 	void readEvents(const t_channel_id channel_id, CChannelEventList &evtlist);
 	void showdescription(int index);
 	typedef std::pair<std::string,int> epg_pair;

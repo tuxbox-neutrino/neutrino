@@ -149,13 +149,17 @@ CChannelList::CChannelList(const char * const pName, bool phistoryMode, bool _vl
 	descMode = false; // always start with event list
 
 	paint_events_index = -2;
+	paint_events_epgid = 0;
+	paint_events_running = false;
 	paint_events_deferred = false;
 	CFrameBuffer::getInstance()->OnAfterSetPallette.connect(sigc::mem_fun(this, &CChannelList::ResetModules));
 	CNeutrinoApp::getInstance()->OnAfterSetupFonts.connect(sigc::mem_fun(this, &CChannelList::ResetModules));
+	CNeutrinoApp::getInstance()->OnBeforeSetupFonts.connect(sigc::mem_fun(this, &CChannelList::stopEventPainter));
 }
 
 CChannelList::~CChannelList()
 {
+	paint_events(-2);
 	ResetModules();
 }
 
@@ -2655,34 +2659,59 @@ void CChannelList::paintPig(int _x, int _y, int w, int h)
 
 void CChannelList::paint_events(int index)
 {
-	if (index == -2 && paint_events_index > -2) {
+	if (index == -2) {
+		if (!paint_events_running)
+			return;
 		pthread_mutex_lock(&paint_events_mutex);
-		paint_events_index = index;
+		paint_events_index = -2;
+		pthread_mutex_unlock(&paint_events_mutex);
+		// released first: the painter takes the mutex again before it ends
 		sem_post(&paint_events_sem);
 		pthread_join(paint_events_thr, NULL);
 		sem_destroy(&paint_events_sem);
-		pthread_mutex_unlock(&paint_events_mutex);
-	} else if (paint_events_index == -2) {
-		if (index == -2)
+		pthread_mutex_destroy(&paint_events_mutex);
+		paint_events_running = false;
+		return;
+	}
+
+	// the painter gets the EPG id: it does not read the list
+	t_channel_id epgid = 0;
+	if (index >= 0 && index < (int) (*chanlist).size())
+		epgid = (*chanlist)[index]->getEpgID();
+	else
+		index = -1;
+
+	if (!paint_events_running) {
+		if (index < 0)
 			return;
-		// First paint_event. No need to lock.
 		pthread_mutexattr_t attr;
 		pthread_mutexattr_init(&attr);
 		pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_ERRORCHECK_NP);
 		pthread_mutex_init(&paint_events_mutex, &attr);
-
+		pthread_mutexattr_destroy(&attr);
 		sem_init(&paint_events_sem, 0, 0);
-		paint_events_index = index;
-		if (!pthread_create(&paint_events_thr, NULL, paint_events, (void *) this))
-			sem_post(&paint_events_sem);
-		else
-			paint_events_index = -2;
-	} else {
-		pthread_mutex_lock(&paint_events_mutex);
-		paint_events_index = index;
-		pthread_mutex_unlock(&paint_events_mutex);
-		sem_post(&paint_events_sem);
 	}
+	pthread_mutex_lock(&paint_events_mutex);
+	paint_events_index = index;
+	paint_events_epgid = epgid;
+	pthread_mutex_unlock(&paint_events_mutex);
+	if (!paint_events_running) {
+		if (pthread_create(&paint_events_thr, NULL, paint_events, (void *) this)) {
+			sem_destroy(&paint_events_sem);
+			pthread_mutex_destroy(&paint_events_mutex);
+			paint_events_index = -2;
+			return;
+		}
+		paint_events_running = true;
+	}
+	sem_post(&paint_events_sem);
+}
+
+/* SetupFonts frees the fonts the painter uses: it ends first, and the next
+   request starts it again. */
+void CChannelList::stopEventPainter()
+{
+	paint_events(-2);
 }
 
 void *CChannelList::paint_events(void *arg)
@@ -2696,22 +2725,29 @@ void CChannelList::paint_events()
 {
 	set_threadname(__func__);
 
-	while (paint_events_index != -2) {
+	while (true) {
 		sem_wait(&paint_events_sem);
-		if (paint_events_index < 0)
-			continue;
 		while(!sem_trywait(&paint_events_sem));
+		/* read after the wakeups are taken: a stop among them has set -2
+		   before it posted */
+		pthread_mutex_lock(&paint_events_mutex);
 		int current_index = paint_events_index;
+		t_channel_id epgid = paint_events_epgid;
+		pthread_mutex_unlock(&paint_events_mutex);
+		if (current_index == -2)
+			break;
+		if (current_index < 0)
+			continue;
 
 		CChannelEventList evtlist;
-		readEvents((*chanlist)[current_index]->getEpgID(), evtlist);
-		if (current_index == paint_events_index) {
-			pthread_mutex_lock(&paint_events_mutex);
-			if (current_index == paint_events_index)
-				paint_events_index = -1;
-			pthread_mutex_unlock(&paint_events_mutex);
+		readEvents(epgid, evtlist);
+		pthread_mutex_lock(&paint_events_mutex);
+		bool current = (current_index == paint_events_index && epgid == paint_events_epgid);
+		if (current)
+			paint_events_index = -1;
+		pthread_mutex_unlock(&paint_events_mutex);
+		if (current)
 			paint_events(evtlist);
-		}
 	}
 }
 
