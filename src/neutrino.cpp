@@ -332,6 +332,7 @@ CNeutrinoApp::CNeutrinoApp()
 	webchannels_retry_timer	= 0;
 	current_muted		= 0;
 	recordingstatus		= 0;
+	list_views_open		= 0;
 	channels_changed	= false;
 	favorites_changed	= false;
 	bouquets_changed	= false;
@@ -6800,7 +6801,9 @@ void CNeutrinoApp::standbyMode(bool bOnOff, bool fromDeepStandby)
 		}
 		g_InfoViewer->setUpdateTimer(0); // delete timer
 		StopSubtitles();
-		if(SDTreloadChannels && !CRecordManager::getInstance()->RecordingStatus()){
+		/* the reload deletes the lists: not while a list view holds one, the
+		   flag stays set for the next standby or the exit */
+		if(SDTreloadChannels && !CRecordManager::getInstance()->RecordingStatus() && list_views_open == 0){
 			SDT_ReloadChannels();
 			//SDTreloadChannels = false;
 		}

@@ -911,6 +911,7 @@ void EpgPlus::free()
 
 int EpgPlus::exec(CChannelList *pchannelList, int selectedChannelIndex, CBouquetList *pbouquetList)
 {
+	CNeutrinoApp::ListViewOpen view;
 	this->channelList = pchannelList;
 	this->channelListStartIndex = int (selectedChannelIndex / maxNumberOfDisplayableEntries) * maxNumberOfDisplayableEntries;
 	this->bouquetList = pbouquetList;

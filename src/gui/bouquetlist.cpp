@@ -447,6 +447,7 @@ void CBouquetList::updateSelection(int newpos)
 // bShowChannelList default to true, returns new bouquet or -1/-2
 int CBouquetList::show(bool bShowChannelList)
 {
+	CNeutrinoApp::ListViewOpen view;
 	neutrino_msg_t msg;
 	neutrino_msg_data_t data;
 	int res = CHANLIST_CANCEL;

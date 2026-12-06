@@ -647,6 +647,7 @@ int CChannelList::getPrevNextBouquet(bool next)
 /* return: >= 0 to zap, -1 on cancel, -3 on list mode change, -4 list edited, -2 zap but no restore old list/chan ?? */
 int CChannelList::show()
 {
+	CNeutrinoApp::ListViewOpen view;
 	int res = CHANLIST_CANCEL;
 
 	neutrino_msg_t      msg;
@@ -1278,6 +1279,7 @@ bool CChannelList::showEmptyError()
 /* TODO make this private to call only from "current" list, where selected/pos not means channel number */
 void CChannelList::zapTo(int pos, bool force)
 {
+	CNeutrinoApp::ListViewOpen view;
 	if(showEmptyError())
 		return;
 
@@ -1297,6 +1299,7 @@ void CChannelList::zapTo(int pos, bool force)
 /* to replace zapTo_ChannelID and zapTo from "whole" list ? */
 void CChannelList::zapToChannel(CZapitChannel *channel, bool force)
 {
+	CNeutrinoApp::ListViewOpen view;
 	if(showEmptyError())
 		return;
 
@@ -1425,6 +1428,7 @@ int CChannelList::showLiveBouquet(int key)
 /* Called only from "all" channel list */
 int CChannelList::numericZap(int key)
 {
+	CNeutrinoApp::ListViewOpen view;
 	int res = -1;
 	if (showEmptyError())
 		return res;
@@ -1608,6 +1612,7 @@ CZapitChannel* CChannelList::getPrevNextChannel(int key, unsigned int &sl)
 
 void CChannelList::virtual_zap_mode(bool up)
 {
+	CNeutrinoApp::ListViewOpen view;
 	if(showEmptyError())
 		return;
 
