@@ -1529,6 +1529,13 @@ int CChannelList::numericZap(int key)
 			showEPG = true;
 			break;
 		}
+		else if (msg == NeutrinoMessages::EVT_SERVICESCHANGED || msg == NeutrinoMessages::EVT_BOUQUETSCHANGED) {
+			/* channelsInit would delete the list this loop reads: the
+			   message goes back to the queue, and the zap ends without
+			   zapping */
+			g_RCInput->postMsg(msg, data);
+			break;
+		}
 		else if (CNeutrinoApp::getInstance()->handleMsg( msg, data ) & messages_return::cancel_all) {
 			break;
 		}
@@ -1653,6 +1660,13 @@ void CChannelList::virtual_zap_mode(bool up)
 		}
 		else if (msg == CRCInput::RC_red) {
 			showEPG = true;
+			break;
+		}
+		else if (msg == NeutrinoMessages::EVT_SERVICESCHANGED || msg == NeutrinoMessages::EVT_BOUQUETSCHANGED) {
+			/* channelsInit would delete the lists this loop reads: the
+			   message goes back to the queue, and the zap ends without
+			   zapping */
+			g_RCInput->postMsg(msg, data);
 			break;
 		}
 		else if (CNeutrinoApp::getInstance()->handleMsg(msg, data) & messages_return::cancel_all) {

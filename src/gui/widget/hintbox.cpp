@@ -299,6 +299,15 @@ int CHintBox::exec()
 			res = messages_return::cancel_all;
 			g_RCInput->postMsg(msg, data);
 		}
+		else if ((msg == NeutrinoMessages::EVT_SERVICESCHANGED || msg == NeutrinoMessages::EVT_BOUQUETSCHANGED)
+			 && CNeutrinoApp::getInstance()->list_views_open > 0)
+		{
+			/* channelsInit would delete the list of a view or a zap below:
+			   the message goes back to the queue for it, and the hint
+			   closes */
+			g_RCInput->postMsg(msg, data);
+			res = messages_return::cancel_all;
+		}
 		else
 		{
 			res = CNeutrinoApp::getInstance()->handleMsg(msg, data);
