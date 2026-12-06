@@ -1962,7 +1962,14 @@ async function webuiSystemInfo(full) {
 	var rootTotal = kb(info.root_total), rootFree = kb(info.root_free);
 	// storage the way the old page chose it: devices, flash, network shares and /
 	var disks = [], seen = {};
-	((all[1] && all[1].items) || []).forEach(function(m) {
+	var mounts = (all[1] && all[1].items) || [];
+	// Of the mounts stacked at one place only the one mounted last is in use
+	// there, and the sizes the box answers for the place are that one's: a
+	// kernel that keeps its first root in the list has two at /.
+	var top = {};
+	mounts.forEach(function(m, i) { top[m.id] = i; });
+	mounts.forEach(function(m, i) {
+		if (top[m.id] !== i) return;
 		var flash = ['ubifs', 'jffs2', 'yaffs2'].indexOf(m.fstype) >= 0;
 		var net = ['nfs', 'nfs4', 'cifs', 'smb3'].indexOf(m.fstype) >= 0;
 		if (!(String(m.device).indexOf('/dev/') === 0 || flash || net || m.id === '/')) return;
