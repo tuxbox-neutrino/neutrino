@@ -77,6 +77,10 @@
 #define OPKG_CONFIG_OPTIONS ""
 #endif
 
+/* removes the packages installed as dependencies that nothing needs any
+   more, round by round; an image may bring it along with opkg */
+#define OPKG_AUTOREMOVE "/usr/bin/opkg-autoremove"
+
 #define OPKG_BAD_PATTERN_LIST_FILE CONFIGDIR "/bad_package_pattern.list"
 #define OPKG_GOOD_PATTERN_LIST_FILE CONFIGDIR "/good_package_pattern.list"
 
@@ -117,7 +121,7 @@ static string pm_cmd[CMD_MAX] =
 	OPKG " list-upgradable ",
 	OPKG " -A update ",
 	OPKG OPKG_CONFIG_OPTIONS " upgrade ",
-	OPKG OPKG_CONFIG_OPTIONS " remove ",
+	OPKG OPKG_CONFIG_OPTIONS " remove --autoremove ",
 	OPKG " info ",
 	OPKG OPKG_CONFIG_OPTIONS " install ",
 	OPKG " status ",
@@ -403,7 +407,13 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 
 					// opkg takes a recommendation for a dependency and removes the package only when told to ignore it
 					std::string opts = recommending.empty() ? "" : "--force-depends ";
-					execCmd(pm_cmd[CMD_REMOVE] + opts + pkg_name, CShellWindow::VERBOSE | CShellWindow::ACKNOWLEDGE_EVENT);
+					/* --autoremove takes along what the package alone needed,
+					   but only one step deep; the image's opkg-autoremove
+					   goes on until nothing unneeded is left. */
+					std::string cmd = pm_cmd[CMD_REMOVE] + opts + pkg_name;
+					if (access(OPKG_AUTOREMOVE, X_OK) == 0)
+						cmd += " && " OPKG_AUTOREMOVE;
+					execCmd(cmd, CShellWindow::VERBOSE | CShellWindow::ACKNOWLEDGE_EVENT);
 				}
 			}
 
