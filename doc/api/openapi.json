@@ -9419,7 +9419,7 @@
 					"root_free": {
 						"type": "integer",
 						"minimum": 0,
-						"description": "how much of the root filesystem is unwritten, in bytes; under a root_total of 0 this is a reading that failed"
+						"description": "how much of the root filesystem is available, in bytes: the blocks the filesystem reports as available to a program without privileges, which can be fewer than it has unallocated, counted the same way as free of the mount at / in the mount list; under a root_total of 0 this is a reading that failed"
 					},
 					"api_doc": {
 						"type": "boolean",

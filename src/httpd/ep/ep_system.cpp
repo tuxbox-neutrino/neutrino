@@ -116,7 +116,7 @@ const FieldDesc kBoxFields[] = {
 	HTTPD_MEMBER("root_total", FieldType::UInt,
 		"how large the root filesystem is in bytes, which on the smallest box is the whole of what an image has to fit in"),
 	HTTPD_MEMBER("root_free", FieldType::UInt,
-		"how much of the root filesystem is unwritten, in bytes; under a root_total of 0 this is a reading that failed"),
+		"how much of the root filesystem is available, in bytes: the blocks the filesystem reports as available to a program without privileges, which can be fewer than it has unallocated, counted the same way as free of the mount at / in the mount list; under a root_total of 0 this is a reading that failed"),
 	HTTPD_MEMBER("api_doc", FieldType::Bool,
 		"whether this build carries the API documentation, which is the prose in the document this server writes about itself"),
 	HTTPD_MEMBER("ai_access", FieldType::Bool,

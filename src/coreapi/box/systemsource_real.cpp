@@ -32,6 +32,7 @@
 #include <string>
 #include <vector>
 
+#include <sys/statfs.h>
 #include <sys/sysinfo.h>
 #include <sys/utsname.h>
 #include <unistd.h>
@@ -173,14 +174,11 @@ class RealSystemSource : public SystemSource
 			if (::sysinfo(&si) == 0)
 				out.uptime = (time_t) si.uptime;
 
-			/* Both read through the program's own two readers rather than
-			   through a second pair written here, so the numbers this answers
-			   are the numbers the television's own box screen shows. Free
-			   memory there counts what the buffers and the cache are holding,
-			   which is memory a program asking for some would get.
-
-			   Multiplied out into bytes here. The units are the readers' own,
-			   kilobytes for the one and filesystem blocks for the other. */
+			/* Read through the program's own reader rather than through a
+			   second one written here. Free memory there counts what the
+			   buffers and the cache are holding, which is memory a program
+			   asking for some would get. The reader's unit is kilobytes,
+			   multiplied out into bytes here. */
 			unsigned long ram_total = 0;
 			unsigned long ram_free = 0;
 			if (get_mem_usage(ram_total, ram_free))
@@ -191,14 +189,15 @@ class RealSystemSource : public SystemSource
 
 			/* The root filesystem, which on the smallest box is the whole of
 			   what an image has to fit in and is the first thing an image runs
-			   out of. */
-			uint64_t blocks = 0;
-			uint64_t used = 0;
-			long block_size = 0;
-			if (get_fs_usage("/", blocks, used, &block_size) && block_size > 0)
+			   out of. Free is the blocks the filesystem reports as available
+			   rather than all it has unallocated, which is how the mount list
+			   counts (coreapi/storage.cpp), so the two count one filesystem
+			   the same way. */
+			struct statfs root;
+			if (::statfs("/", &root) == 0 && root.f_blocks > 0 && root.f_bsize > 0)
 			{
-				out.root_total = (unsigned long long) blocks * (unsigned long long) block_size;
-				out.root_free = (unsigned long long)(blocks - used) * (unsigned long long) block_size;
+				out.root_total = (unsigned long long) root.f_blocks * (unsigned long long) root.f_bsize;
+				out.root_free = (unsigned long long) root.f_bavail * (unsigned long long) root.f_bsize;
 			}
 
 			// the readers of the process list's module, which a case can point at a tree
