@@ -173,6 +173,24 @@ bool CMovieBrowser::gotMovie(const char *rec_title)
 	return found;
 }
 
+// A name with its ASCII letters in lower case: the form in which the
+// names of a directory are compared where the file system ignores case.
+static std::string lowerName(std::string name)
+{
+	for (size_t i = 0; i < name.length(); i++) {
+		if (name[i] >= 'A' && name[i] <= 'Z')
+			name[i] += 'a' - 'A';
+	}
+	return name;
+}
+
+// true for a name that ends in .xml, in any spelling
+static bool isXmlName(const char *name)
+{
+	size_t len = strlen(name);
+	return len > 4 && strcasecmp(name + len - 4, ".xml") == 0;
+}
+
 static const char * const ext_list[] =
 {
 	"avi", "mkv", "mp4", "flv", "mov", "mpg", "mpeg", "m2ts", "iso"
@@ -198,7 +216,7 @@ bool CMovieBrowser::supportedExtension(CFile &file)
 	return result;
 }
 
-bool CMovieBrowser::addFile(CFile &file, int dirItNr)
+bool CMovieBrowser::addFile(CFile &file, int dirItNr, bool hasXml)
 {
 	if (!S_ISDIR(file.Mode) && !supportedExtension(file)) {
 		return false;
@@ -207,7 +225,8 @@ bool CMovieBrowser::addFile(CFile &file, int dirItNr)
 	std::unique_ptr<MI_MOVIE_INFO> mi(new MI_MOVIE_INFO());
 
 	mi->file = file;
-	if (!m_movieInfo.loadMovieInfo(mi.get())) {
+	// hasXml == false: readDir() saw no matching .xml, skip the failing open()
+	if (!hasXml || !m_movieInfo.loadMovieInfo(mi.get())) {
 		mi->channelName = std::string(g_Locale->getText(LOCALE_MOVIEPLAYER_HEAD));
 		mi->epgTitle = file.getFileName();
 	}
@@ -250,7 +269,8 @@ bool CMovieBrowser::loadTsFileNamesFromDir(const std::string & dirname)
 	recursive_counter++;
 
 	CFileList flist;
-	if (readDir(dirname, &flist) == true)
+	std::set<std::string> xmlNames;
+	if (readDir(dirname, &flist, &xmlNames) == true)
 	{
 		size_t count = flist.size();
 		for (size_t i = 0; i < count; i++)
@@ -262,7 +282,12 @@ bool CMovieBrowser::loadTsFileNamesFromDir(const std::string & dirname)
 				} else
 					result |= addFile(flist[i], dirItNr);
 			} else {
-				result |= addFile(flist[i], dirItNr);
+				// the name CMovieInfo::loadMovieInfo() opens
+				std::string xml = flist[i].Name;
+				bool hasXml = true;
+				if (m_movieInfo.convertTs2XmlName(xml))
+					hasXml = xmlNames.count(lowerName(xml)) > 0;
+				result |= addFile(flist[i], dirItNr, hasXml);
 			}
 			if (result)
 				OnProgress(i, count, dirname );
@@ -276,7 +301,7 @@ bool CMovieBrowser::loadTsFileNamesFromDir(const std::string & dirname)
 	return (result);
 }
 
-bool CMovieBrowser::readDir(const std::string & dirname, CFileList* flist)
+bool CMovieBrowser::readDir(const std::string & dirname, CFileList* flist, std::set<std::string> *xmlNames)
 {
 	bool result = true;
 	stat_struct statbuf;
@@ -290,6 +315,24 @@ bool CMovieBrowser::readDir(const std::string & dirname, CFileList* flist)
 		return false;
 	}
 	CFile file;
+
+	/* An .xml that d_type reports neither as a regular file nor as a
+	   directory (DT_UNKNOWN, a link) may be a directory. The .xml a
+	   movie of this directory maps to is its info file, though, and
+	   needs no stat(): collect these names, in lower case, if needed. */
+	std::set<std::string> infoNames;
+	bool untypedXml = false;
+	for (int i = 0; i < n && !untypedXml; i++)
+		untypedXml = namelist[i]->d_type != DT_REG && namelist[i]->d_type != DT_DIR
+				&& isXmlName(namelist[i]->d_name);
+	for (int i = 0; untypedXml && i < n; i++)
+	{
+		file.Name = dirname;
+		file.Name += namelist[i]->d_name;
+		if (supportedExtension(file) && m_movieInfo.convertTs2XmlName(file.Name))
+			infoNames.insert(lowerName(file.Name));
+	}
+
 	for (int i = 0; i < n;i++)
 	{
 		if (namelist[i]->d_name[0] != '.')
@@ -297,9 +340,31 @@ bool CMovieBrowser::readDir(const std::string & dirname, CFileList* flist)
 			file.Name = dirname;
 			file.Name += namelist[i]->d_name;
 
+			/* Remember every .xml for addFile() by its name, whatever
+			   d_type says and in lower case: a file system that
+			   ignores case opens it under any spelling. */
+			std::string xml;
+			if (isXmlName(namelist[i]->d_name)) {
+				xml = lowerName(file.Name);
+				if (xmlNames)
+					xmlNames->insert(xml);
+			}
+			/* Only movies and directories go into the list. No stat()
+			   for what is neither: a regular file with an unsupported
+			   extension, the .xml among them, and an .xml that is the
+			   info file of a movie here (see above). Everything else
+			   is stat()ed as before. */
+			bool movie = supportedExtension(file);
+			unsigned char type = namelist[i]->d_type;
+			if (!movie && (type == DT_REG
+					|| (type != DT_DIR && !xml.empty() && infoNames.count(xml) > 0))) {
+				free(namelist[i]);
+				continue;
+			}
+
 			if (my_stat((file.Name).c_str(),&statbuf) != 0)
 				fprintf(stderr, "stat '%s' error: %m\n", file.Name.c_str());
-			else
+			else if (movie || S_ISDIR(statbuf.st_mode))
 			{
 				file.Mode = statbuf.st_mode;
 				file.Time = statbuf.st_mtime;

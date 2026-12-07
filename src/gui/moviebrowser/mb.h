@@ -50,6 +50,7 @@
 //#include <string>
 #include <vector>
 #include <list>
+#include <set>
 #include <memory>
 
 #include <gui/widget/textbox.h>
@@ -246,7 +247,7 @@ class CMovieBrowser : public CMenuTarget, public CProgressSignals
 		MI_MOVIE_INFO* getCurrentMovieInfo(void){return(m_movieSelectionHandler);}; //P1 return start position in [s]
 		void fileInfoStale(void); // call this function to force the Moviebrowser to reload all movie information from HD
 
-		bool readDir(const std::string & dirname, CFileList* flist);
+		bool readDir(const std::string & dirname, CFileList* flist, std::set<std::string> *xmlNames = NULL);
 
 		bool delFile(CFile& file);
 		int  getMenuRet() { return menu_ret; }
@@ -360,7 +361,7 @@ class CMovieBrowser : public CMenuTarget, public CProgressSignals
 		void clearListLines();
 		void clearSelection();
 		bool supportedExtension(CFile &file);
-		bool addFile(CFile &file, int dirItNr);
+		bool addFile(CFile &file, int dirItNr, bool hasXml = true);
 
 		void changeBrowserHeight(CMenuForwarder* fw1, CMenuForwarder* fw2);
 };

@@ -1054,6 +1054,10 @@ const char *cstr_replace(const char *search, const char *replace, const char *te
 
 std::string &htmlEntityDecode(std::string &text)
 {
+	// every entity below starts with '&'
+	if (text.find('&') == std::string::npos)
+		return text;
+
 	struct decode_table
 	{
 		const char *code;
