@@ -284,6 +284,17 @@ void CImageInfo::InitBuildInfos()
 	}
 }
 
+static bool isDigitString(const string &s)
+{
+	if (s.empty())
+		return false;
+	for (size_t i = 0; i < s.size(); i++){
+		if (!isdigit((unsigned char)s[i]))
+			return false;
+	}
+	return true;
+}
+
 //collect required data from environment
 void CImageInfo::InitInfoData()
 {
@@ -302,7 +313,8 @@ void CImageInfo::InitInfoData()
 		config.loadConfig(OE_IMAGE_VERSION_FILE);
 		oe_image_version = config.getString("imageversion", "");
 		string desc = config.getString("imagedescription", "");
-		if (!desc.empty())
+		// a description that holds the version, as the name of the image file does, would only repeat it
+		if (!oe_image_version.empty() && !desc.empty() && desc.find(oe_image_version) == string::npos)
 			oe_image_version += " - " + desc;
 		desc = config.getString("describe", "");
 		if (!pretty_name.info_text.empty()) {
@@ -315,30 +327,36 @@ void CImageInfo::InitInfoData()
 	}
 
 	config.loadConfig(IMAGE_VERSION_FILE);
+	// The legacy version file may be a link to os-release, which has none of the keys read from here on.
+	// What it lacks is then taken from the version file of the image, what it holds stays.
+	if (config.getString("version", "").empty() && file_exists(OE_IMAGE_VERSION_FILE)){
+		CConfigFile image_config('\t');
+		image_config.loadConfig(OE_IMAGE_VERSION_FILE);
+		const ConfigDataMap image_data = image_config.getConfigDataMap();
+		const ConfigDataMap legacy_data = config.getConfigDataMap();
+		for (ConfigDataMap::const_iterator it = image_data.begin(); it != image_data.end(); ++it){
+			ConfigDataMap::const_iterator legacy = legacy_data.find(it->first);
+			if (legacy == legacy_data.end() || legacy->second.empty())
+				config.setString(it->first, it->second);
+		}
+	}
 
 	string version_string = config.getString("version", "");
 
 #ifdef IMAGE_VERSION
 	version_string = IMAGE_VERSION;
 #else
-	bool is_version_code = true;
-	for (size_t i=0; i<version_string.size(); i++){
-		if (!isdigit(version_string[i])){
-			is_version_code = false;
-			break;
-		}
-	}
-	if (is_version_code && version_string.size() == 16){
+	if (!oe_image_version.empty()){
+		// the image names its version itself, whatever the version code holds
+		version_string = oe_image_version;
+	}else if (isDigitString(version_string) && version_string.size() == 16){
 		static CFlashVersionInfo versionInfo(version_string.c_str());
-		if (oe_image_version.empty()){
-			version_string = versionInfo.getVersionString();
-			version_string += " ";
-			version_string += versionInfo.getType();
-			version_string += " (";
-			version_string += versionInfo.getDate();
-			version_string += ")";
-		}else
-			version_string = oe_image_version;
+		version_string = versionInfo.getVersionString();
+		version_string += " ";
+		version_string += versionInfo.getType();
+		version_string += " (";
+		version_string += versionInfo.getDate();
+		version_string += ")";
 	}else
 		printf("[CImageInfo]\t[%s - %d], WARNING! %s contains possible wrong version format, content = [%s]\n", __func__, __LINE__, IMAGE_VERSION_FILE, version_string.c_str());
 #endif
@@ -389,6 +407,11 @@ void CImageInfo::initBuildDateInfo()
 #endif
 	if (builddate.empty())
 		builddate = PACKAGE_VERSION_DATE;
+	else if (isDigitString(builddate) && (builddate.size() == 12 || builddate.size() == 14)){
+		// a bare time stamp YYYYMMDDHHMM[SS] is shown as date and time
+		CFlashVersionInfo stamp(builddate);
+		builddate = string(stamp.getDate()) + " " + stamp.getTime();
+	}
 	v_info.push_back({g_Locale->getText(LOCALE_IMAGEINFO_DATE),	builddate});
 }
 
