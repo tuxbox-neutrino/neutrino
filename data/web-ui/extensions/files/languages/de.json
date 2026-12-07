@@ -18,7 +18,7 @@
 	"fm.folder_created": "Ordner erstellt",
 	"fm.folder_name": "Ordnername...",
 	"fm.folder_name_label": "Ordnername",
-	"fm.used_free": "{pct} belegt, {free} frei von {total}",
+	"fm.usage": "{pct} belegt: {used} · frei: {free} · gesamt: {total}",
 	"fm.new_folder": "Neuer Ordner",
 	"fm.not_replaced": "Nicht hochgeladen, die vorhandene Datei bleibt",
 	"fm.rename": "Umbenennen",

@@ -315,10 +315,20 @@ async function loadDiskInfo(mine) {
 				best = m;
 		});
 		if (best && best.total > 0) {
-			// the part used with its word, beside what is left free of the whole
-			const pct = webuiNumber(Math.round((best.total - best.free) * 100 / best.total)) + ' %';
-			el.textContent = webuiL('fm.used_free', '{pct} used, {free} free of {total}').replace('{pct}', pct)
-				.replace('{free}', formatFileSize(best.free)).replace('{total}', formatFileSize(best.total));
+			// The part used, what is free and the whole, each with its word.
+			// Each part is a box of its own, so a line too long for the
+			// toolbar breaks between two parts and not inside one.
+			const used = best.total - best.free;
+			const parts = webuiL('fm.usage', '{pct} used: {used} · free: {free} · total: {total}')
+				.replace('{pct}', webuiNumber(Math.round(used * 100 / best.total)) + ' %')
+				.replace('{used}', formatFileSize(used)).replace('{free}', formatFileSize(best.free))
+				.replace('{total}', formatFileSize(best.total)).split(' · ');
+			const line = [];
+			parts.forEach((part, i) => {
+				if (i) line.push(' ');
+				line.push(webuiEl('span', {className: 'webui-disk-part'}, part + (i < parts.length - 1 ? ' ·' : '')));
+			});
+			el.replaceChildren(...line);
 		} else {
 			el.textContent = '';
 		}
