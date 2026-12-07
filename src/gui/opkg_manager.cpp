@@ -414,7 +414,7 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 					std::string cmd = pm_cmd[CMD_REMOVE] + opts + pkg_name;
 					if (access(OPKG_AUTOREMOVE, X_OK) == 0)
 						cmd += " && " OPKG_AUTOREMOVE;
-					execCmd(cmd, CShellWindow::VERBOSE | CShellWindow::ACKNOWLEDGE_EVENT);
+					execCmd(cmd, CShellWindow::VERBOSE | CShellWindow::ACKNOWLEDGE_EVENT | CShellWindow::ACKNOWLEDGE);
 				}
 			}
 
