@@ -2413,6 +2413,7 @@ parentallock.changetolocked Bei vorgesperrten Sendern und Bouquets
 parentallock.defaultlocked gesperrt
 parentallock.defaultunlocked nicht gesperrt
 parentallock.head Jugendschutz PIN
+parentallock.listedit_pin_hint Danach lässt sich die Kanalliste bearbeiten
 parentallock.lockage Sendungen
 parentallock.lockage12 ab 12 Jahren sperren
 parentallock.lockage16 ab 16 Jahren sperren

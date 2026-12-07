@@ -2413,6 +2413,7 @@ parentallock.changetolocked On locked channels and bouquets
 parentallock.defaultlocked locked
 parentallock.defaultunlocked unlocked
 parentallock.head Enter Parental Lock PIN code
+parentallock.listedit_pin_hint The channel list can be edited afterwards
 parentallock.lockage lock program
 parentallock.lockage12 from 12 years up
 parentallock.lockage16 from 16 years up

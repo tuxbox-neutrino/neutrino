@@ -2440,6 +2440,7 @@ const char * locale_real_names[] =
 	"parentallock.defaultlocked",
 	"parentallock.defaultunlocked",
 	"parentallock.head",
+	"parentallock.listedit_pin_hint",
 	"parentallock.lockage",
 	"parentallock.lockage12",
 	"parentallock.lockage16",

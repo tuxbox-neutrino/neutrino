@@ -430,35 +430,16 @@ int CChannelList::doChannelMenu(void)
 		bool fav_found = true;
 		switch(select) {
 			case 0: // edit mode
-				{
-					bool unlocked = true;
-					if (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_CHANGETOLOCKED) {
-						int pl_z = g_settings.parentallock_zaptime * 60;
+				/* The parental PIN first, where it is asked for locked
+				   channels and bouquets: the edit mode sets and lifts
+				   the locks of channels. Asked on every entry, whatever
+				   the list holds. */
+				if (g_settings.parentallock_prompt != PARENTALLOCK_PROMPT_CHANGETOLOCKED
+						|| askParentalPin(LOCALE_PARENTALLOCK_LISTEDIT_PIN_HINT) == menu_return::RETURN_NONE)
+					editMode(true);
 
-						if (g_settings.personalize[SNeutrinoSettings::P_MSER_BOUQUET_EDIT] == CPersonalizeGui::PERSONALIZE_MODE_PIN) {
-							unlocked = false;
-						} else if (bouquet && bouquet->zapitBouquet && bouquet->zapitBouquet->bLocked) {
-							/* on locked bouquet, enough to check any channel */
-							unlocked = ((*chanlist)[selected]->last_unlocked_time + pl_z > time_monotonic());
-						} else {
-							/* check all locked channels for last_unlocked_time, overwrite only if already unlocked */
-							for (unsigned int j = 0 ; j < (*chanlist).size(); j++) {
-								if ((*chanlist)[j]->bLocked)
-									unlocked = unlocked && ((*chanlist)[j]->last_unlocked_time + pl_z > time_monotonic());
-							}
-						}
-						if (!unlocked) {
-							CZapProtection *zp = new CZapProtection(g_settings.parentallock_pincode, 0x100);
-							unlocked = zp->check();
-							delete zp;
-						}
-					}
-					if (unlocked)
-						editMode(true);
-
-					ret = -1;
-					break;
-				}
+				ret = -1;
+				break;
 			case 1: // add to
 				if (!addChannelToBouquet())
 					return -1;
