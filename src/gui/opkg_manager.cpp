@@ -55,6 +55,7 @@
 #include <algorithm>
 #include <set>
 #include <alloca.h>
+#include <cstring>
 #include <errno.h>
 #include <fcntl.h>
 #include <fstream>
@@ -1014,8 +1015,11 @@ void COPKGManager::pullPkgData()
 		if (line.empty())
 			continue;
 
+		/* a field starts the line: "Size: " is also in "Installed-Size: " */
+		auto field = [&line](const char *key) { return line.compare(0, strlen(key), key) == 0; };
+
 		// If the line begins with "Package: ", save the package name
-		if (line.find("Package:") != npos)
+		if (field("Package:"))
 		{
 			name = line.substr(9);
 			// Add a new package to the map
@@ -1024,7 +1028,7 @@ void COPKGManager::pullPkgData()
 			pkg_map[name].upgradable = false;
 		}
 		// Add details to pkg_map
-		else if (line.find("Version: ") != npos)
+		else if (field("Version: "))
 		{
 			pkg_map[name].version = line.substr(9);
 			// Save version info for neutrino into file, for usage in other classes
@@ -1035,39 +1039,40 @@ void COPKGManager::pullPkgData()
 				outfile.close();
 			}
 		}
-		else if (line.find("Description: ") != npos)
+		else if (field("Description: "))
 			pkg_map[name].desc = line.substr(13);
-		else if (line.find("Section: ") != npos)
+		else if (field("Section: "))
 			pkg_map[name].section = line.substr(9);
-		else if (line.find("Priority: ") != npos)
+		else if (field("Priority: "))
 			pkg_map[name].priority = line.substr(10);
-		else if (line.find("Recommends: ") != npos)
+		else if (field("Recommends: "))
 			pkg_map[name].recommends = line.substr(12);
-		else if (line.find("Status: ") != npos)
+		else if (field("Status: "))
 			pkg_map[name].status = line.substr(8);
-		else if (line.find("Architecture: ") != npos)
+		else if (field("Architecture: "))
 			pkg_map[name].architecture = line.substr(14);
-		else if (line.find("Maintainer: ") != npos)
+		else if (field("Maintainer: "))
 			pkg_map[name].maintainer = line.substr(12);
-		else if (line.find("MD5Sum: ") != npos)
-			pkg_map[name].md5sum = line.substr(9);
-		else if (line.find("Size: ") != npos)
+		else if (field("MD5Sum: "))
+			pkg_map[name].md5sum = line.substr(8);
+		else if (field("Size: "))
 			pkg_map[name].size = line.substr(6);
-		else if (line.find("Filename: ") != npos)
+		else if (field("Filename: "))
 			pkg_map[name].filename = line.substr(10);
-		else if (line.find("Source: ") != npos)
+		else if (field("Source: "))
 			pkg_map[name].source = line.substr(8);
-		else if (line.find("Homepage: ") != npos)
+		else if (field("Homepage: "))
 			pkg_map[name].homepage = line.substr(10);
-		else if (line.find("License: ") != npos)
+		else if (field("License: "))
 			pkg_map[name].license = line.substr(9);
-		else if (line.find("Installed-Size:") != npos || line.find("Installed-Time:") != npos)
+		else if (field("Installed-Size: "))
+			pkg_map[name].installed_size = line.substr(16);
+		/* only an installed package has an Installed-Time; a feed has
+		   the Installed-Size of each package, installed or not */
+		else if (field("Installed-Time: "))
 		{
 			pkg_map[name].installed = true;
-			if (line.find("Installed-Size: ") != npos)
-				pkg_map[name].installed_size = line.substr(16);
-			if (line.find("Installed-Time: ") != npos)
-				pkg_map[name].installed_time = line.substr(16);
+			pkg_map[name].installed_time = line.substr(16);
 		}
 
 	}
@@ -1208,8 +1213,12 @@ string COPKGManager::getPkgInfo(const string &pkg_name, const std::string &pkg_k
 			ret += "Checksum (md5): " + p.md5sum + '\n';
 
 	if (!p.size.empty())
-		if (pkg_key.empty() || pkg_key == "Installed-Size")
+		if (pkg_key.empty() || pkg_key == "Size")
 			ret += "Size: " + p.size + '\n';
+
+	if (!p.installed_size.empty())
+		if (pkg_key.empty() || pkg_key == "Installed-Size")
+			ret += "Installed-Size: " + p.installed_size + '\n';
 
 	if (!p.filename.empty())
 		if (pkg_key.empty() || pkg_key == "Filename")
