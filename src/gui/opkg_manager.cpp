@@ -896,6 +896,8 @@ int COPKGManager::initMenu()
 		updateMenu();
 		menu->setSelected(1); //back-item in wizard mode next-item
 	}
+	else
+		updateMenu(); // the package list was read again above
 
 	loadBox->hide();
 
@@ -974,6 +976,13 @@ bool COPKGManager::hasOpkgSupport()
 void COPKGManager::pullPkgData()
 {
 	dprintf(DEBUG_NORMAL, "[COPKGManager] [%s - %d] current package entries = [%zu]\n", __func__, __LINE__, pkg_map.size());
+
+	/* Start from what opkg tells now: a package removed meanwhile, e.g.
+	   with opkg on the console, must not stay in the list, and the
+	   pattern lists may have changed too. The menu items hold copies of
+	   names and versions, so nothing points into the old map. */
+	pkg_map.clear();
+	initPackagePatternLists();
 
 	// for better readability, we "mask" std::string::npos here
 	static const size_t npos = -1;
