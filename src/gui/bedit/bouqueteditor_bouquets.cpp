@@ -230,7 +230,7 @@ int CBEBouquetWidget::exec(CMenuTarget* parent, const std::string & /*actionKey*
 	   opening, with nothing of the editor held yet. */
 	if (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_CHANGETOLOCKED)
 	{
-		const int pin = askParentalPin();
+		const int pin = askParentalPin(LOCALE_PARENTALLOCK_BEDIT_PIN_HINT);
 		if (pin != menu_return::RETURN_NONE)
 			return pin;
 	}

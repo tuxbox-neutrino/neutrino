@@ -2738,10 +2738,10 @@ bool CPINProtection::check()
 }
 
 
-int askParentalPin()
+int askParentalPin(const neutrino_locale_t hint)
 {
 	std::string pin;
-	CPINInput input(LOCALE_PARENTALLOCK_HEAD, &pin, 4);
+	CPINInput input(LOCALE_PARENTALLOCK_HEAD, &pin, 4, hint);
 	input.setExpectedPin(&g_settings.parentallock_pincode);
 	const int res = input.exec(NULL, "");
 	if (res == menu_return::RETURN_EXIT_ALL)

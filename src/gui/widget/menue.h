@@ -708,11 +708,12 @@ class CPINProtection
 		virtual void setHint(neutrino_locale_t Hint){ hint = Hint;};
 };
 
-/* Asks the parental PIN for a window that guards itself when it opens.
+/* Asks the parental PIN for a view that guards itself when it opens; hint
+   is the sentence the PIN window shows, saying what follows the PIN.
    RETURN_NONE when the PIN was given, else what the caller hands back:
    RETURN_EXIT_ALL when the PIN window was closed to leave every menu,
    RETURN_REPAINT when it was given up. */
-int askParentalPin();
+int askParentalPin(const neutrino_locale_t hint);
 
 class CZapProtection : public CPINProtection
 {

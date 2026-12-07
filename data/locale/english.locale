@@ -2404,6 +2404,7 @@ options.start start
 options.stop stop
 osd.preset_screen_a Screen 1
 osd.preset_screen_b Screen 2
+parentallock.bedit_pin_hint The bouquet editor opens afterwards
 parentallock.bouquetmode Bouquets are default
 parentallock.bouquetmode_confirm Switching reverses the effect of every lock: locked channels and bouquets become free, free ones locked.\nReally switch the default?
 parentallock.changepin change PIN code
