@@ -52,6 +52,8 @@
 
 #include <driver/screen_max.h>
 
+#include <algorithm>
+#include <set>
 #include <alloca.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -357,17 +359,51 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 			// User has chosen 'no' (alias: uninstall)
 			if (msg_result == CMsgBox::mbrNo)
 			{
-				std::string info = g_Locale->getText(LOCALE_OPKG_MESSAGEBOX_REMOVE);
-				size_t max_size = info.size() + pkg_name.size() + 1;
-				char loc[max_size];
-				snprintf(loc, max_size, info.c_str(), pkg_name.c_str());
+				// reading the dependents takes several opkg runs
+				loadBox->setMsgText(LOCALE_OPKG_MESSAGEBOX_PLEASE_WAIT);
+				loadBox->paint();
+				std::string required, recommending;
+				getRemovalDependents(pkg_name, required, recommending);
+				loadBox->hide();
 
-				if (ShowMsg(LOCALE_OPKG_TITLE, loc, CMsgBox::mbrCancel, CMsgBox::mbYes | CMsgBox::mbCancel) != CMsgBox::mbrCancel)
+				bool confirmed = false;
+				if (required.empty())
+				{
+					// the question names the packages that recommend this one
+					std::string info = g_Locale->getText(recommending.empty() ? LOCALE_OPKG_MESSAGEBOX_REMOVE : LOCALE_OPKG_MESSAGEBOX_REMOVE_RECOMMENDED);
+					size_t max_size = info.size() + pkg_name.size() + recommending.size() + 1;
+					char loc[max_size];
+					snprintf(loc, max_size, info.c_str(), pkg_name.c_str(), recommending.c_str());
+
+					confirmed = ShowMsg(LOCALE_OPKG_TITLE, loc, CMsgBox::mbrCancel, CMsgBox::mbYes | CMsgBox::mbCancel) != CMsgBox::mbrCancel;
+
+					if (confirmed && !recommending.empty())
+					{
+						// a package that needs this one may have been installed while the question was open
+						loadBox->paint();
+						getRemovalDependents(pkg_name, required, recommending);
+						loadBox->hide();
+					}
+				}
+
+				if (!required.empty())
+				{
+					// opkg would refuse, so name the packages that need this one
+					std::string info = g_Locale->getText(LOCALE_OPKG_MESSAGEBOX_REMOVE_REQUIRED);
+					size_t max_size = info.size() + pkg_name.size() + required.size() + 1;
+					char loc[max_size];
+					snprintf(loc, max_size, info.c_str(), pkg_name.c_str(), required.c_str());
+
+					ShowMsg(LOCALE_OPKG_TITLE, loc, CMsgBox::mbrBack, CMsgBox::mbBack, NEUTRINO_ICON_INFO);
+				}
+				else if (confirmed)
 				{
 					if (parent)
 						parent->hide();
 
-					execCmd(pm_cmd[CMD_REMOVE] + pkg_name, CShellWindow::VERBOSE | CShellWindow::ACKNOWLEDGE_EVENT);
+					// opkg takes a recommendation for a dependency and removes the package only when told to ignore it
+					std::string opts = recommending.empty() ? "" : "--force-depends ";
+					execCmd(pm_cmd[CMD_REMOVE] + opts + pkg_name, CShellWindow::VERBOSE | CShellWindow::ACKNOWLEDGE_EVENT);
 				}
 			}
 
@@ -1177,6 +1213,250 @@ string COPKGManager::getPkgInfo(const string &pkg_name, const std::string &pkg_k
 			ret += "\nNote: \n" + p.hint + '\n';
 
 	return ret;
+}
+
+// Returns the value of a field in a package record as 'opkg status' prints it, with its continuation lines.
+static string getControlField(const string &record, const string &field)
+{
+	const string key = field + ":";
+	string value;
+	bool found = false;
+	istringstream ss(record);
+	string line;
+
+	while (getline(ss, line))
+	{
+		if (!found)
+		{
+			if (line.compare(0, key.size(), key) == 0)
+			{
+				value = line.substr(key.size());
+				found = true;
+			}
+		}
+		else if (!line.empty() && (line[0] == ' ' || line[0] == '\t'))
+			value += line;
+		else
+			break;
+	}
+	return value;
+}
+
+// Adds the package names of a dependency list like "a (>= 1), b | c" to names.
+static void addPkgNames(const string &list, vector<string> &names)
+{
+	string name;
+	bool in_version = false;
+
+	for (size_t i = 0; i <= list.size(); i++)
+	{
+		const char c = i < list.size() ? list[i] : ',';
+		if (c == ',' || c == '|')
+		{
+			if (!name.empty())
+				names.push_back(name);
+			name.clear();
+			in_version = false;
+		}
+		else if (c == '(')
+			in_version = true;
+		else if (c == ')')
+			in_version = false;
+		else if (!in_version && !isspace((unsigned char)c))
+			name += c;
+	}
+}
+
+// Tells whether a list holds a name.
+static bool hasName(const vector<string> &list, const string &name)
+{
+	return find(list.begin(), list.end(), name) != list.end();
+}
+
+// Adds a name to a list that does not hold it yet.
+static void addName(vector<string> &list, const string &name)
+{
+	if (!hasName(list, name))
+		list.push_back(name);
+}
+
+// Returns a field of a package record without the blanks around its value.
+static string getRecordValue(const string &record, const string &field)
+{
+	string value = getControlField(record, field);
+	return trim(value);
+}
+
+// Returns the state of the package in a record, the last word of its status line.
+static string getRecordState(const string &record)
+{
+	const string status = getRecordValue(record, "Status");
+	return status.substr(status.rfind(' ') + 1);
+}
+
+// Splits the output of 'opkg status' into the records of the packages.
+static void splitRecords(const string &output, vector<string> &records)
+{
+	istringstream ss(output);
+	string line;
+
+	while (getline(ss, line))
+	{
+		if (line.compare(0, 8, "Package:") == 0)
+			records.push_back(string());
+		if (!records.empty())
+			records.back() += line + '\n';
+	}
+}
+
+// Runs a command and hands back all it wrote to its standard output. Returns its exit status, or -1 if it
+// did not run to its end or its output could not be read.
+static int readCommand(const string &cmd, string &output)
+{
+	output.clear();
+
+	pid_t pid = 0;
+	FILE *p = my_popen(pid, cmd.c_str(), "r");
+	if (!p)
+		return -1;
+
+	char *buf = NULL;
+	size_t n = 0;
+	while (::getline(&buf, &n, p) >= 0)
+		output += buf;
+	free(buf);
+	const bool read_error = ferror(p);
+	fclose(p);
+
+	int status = 0;
+	if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || read_error)
+		return -1;
+	return WEXITSTATUS(status);
+}
+
+// Collects the packages opkg lists as dependents when it refuses to remove a package. Tells whether the
+// refusal is complete: it is about this package, and the sentence that closes the list has arrived.
+static bool getDependentsFromOutput(const string &output, const string &pkg_name, vector<string> &dependents)
+{
+	const string marker = "print_dependents_warning:";
+	const string head = "Package " + pkg_name + " is depended upon by packages:";
+	const string tail = "These might cease to work if package " + pkg_name + " is removed.";
+	bool listing = false;
+	bool complete = false;
+	istringstream ss(output);
+	string line;
+
+	while (getline(ss, line))
+	{
+		size_t pos = line.find(marker);
+		if (pos != string::npos)
+			line.erase(0, pos + marker.size());
+		line = trim(line);
+
+		if (line == head)
+			listing = true;
+		else if (listing && !line.empty())
+		{
+			// one name per line, then the closing sentence
+			if (line.find(' ') != string::npos)
+			{
+				complete = complete || line == tail;
+				listing = false;
+			}
+			else
+				addName(dependents, line);
+		}
+	}
+	return complete;
+}
+
+void COPKGManager::getRemovalDependents(const string &pkg_name, string &required, string &recommending)
+{
+	required.clear();
+	recommending.clear();
+
+	// The answers of opkg are read through a pipe: the lines arrive as opkg wrote them, and what the
+	// last command in the window left as output and error state of this object stays as it is.
+	string output;
+
+	// A dry run makes opkg name the installed packages it takes for dependents. Only a complete refusal
+	// counts, ended with the status opkg gives a failed command: after anything else opkg removes the
+	// package as it is or says itself why it does not.
+	vector<string> dependents;
+	const int refused = readCommand(pm_cmd[CMD_REMOVE] + "--noaction " + pkg_name + " 2>&1", output);
+	if (!getDependentsFromOutput(output, pkg_name, dependents) || refused != 255)
+		return;
+
+	// The records of all packages tell which of them need the package and which only recommend it. They
+	// include the packages opkg counts as dependents without naming them: unpacked, but not yet configured.
+	vector<string> records;
+	bool complete = readCommand(pm_cmd[CMD_STATUS], output) == 0;
+	splitRecords(output, records);
+
+	// a dependent may name the package by something it provides
+	vector<string> names;
+	names.push_back(pkg_name);
+
+	// The records can be relied on if each has a name and its status line, which follows the dependency
+	// fields, and the package itself has one record that says it is installed.
+	set<string> seen, ambiguous;
+	int own_records = 0;
+	for (size_t i = 0; i < records.size(); i++)
+	{
+		const string name = getRecordValue(records[i], "Package");
+		const string state = getRecordState(records[i]);
+		complete = complete && !name.empty() && !state.empty();
+		if (!seen.insert(name).second)
+			ambiguous.insert(name);
+		if (name == pkg_name)
+		{
+			own_records++;
+			complete = complete && state == "installed";
+			addPkgNames(getControlField(records[i], "Provides"), names);
+		}
+	}
+	complete = complete && own_records == 1;
+
+	vector<string> needing, recommenders;
+	for (size_t i = 0; complete && i < records.size(); i++)
+	{
+		// opkg counts a package as a dependent while it is installed or unpacked
+		const string name = getRecordValue(records[i], "Package");
+		const string state = getRecordState(records[i]);
+		if (name == pkg_name || (state != "installed" && state != "unpacked"))
+			continue;
+
+		vector<string> needed, recommended;
+		addPkgNames(getControlField(records[i], "Depends"), needed);
+		addPkgNames(getControlField(records[i], "Recommends"), recommended);
+		for (size_t n = 0; n < names.size(); n++)
+		{
+			if (hasName(needed, names[n]))
+				addName(needing, name);
+			if (hasName(recommended, names[n]))
+				addName(recommenders, name);
+		}
+	}
+
+	// first the dependents in the order opkg names them, then those it only counts
+	for (size_t i = 0; i < needing.size(); i++)
+		addName(dependents, needing[i]);
+	for (size_t i = 0; i < recommenders.size(); i++)
+		addName(dependents, recommenders[i]);
+
+	for (size_t i = 0; i < dependents.size(); i++)
+	{
+		// A dependent only recommends the package if its one record says so and does not say it needs the
+		// package. A dependent with several records counts as needing it, and so does one opkg names without
+		// such a record, as with a pre-dependency, which the records do not show. For the same reason a
+		// package that names this one under both Pre-Depends and Recommends passes as recommending it.
+		const bool recommends = hasName(recommenders, dependents[i]) && !hasName(needing, dependents[i])
+			&& ambiguous.find(dependents[i]) == ambiguous.end();
+		string &list = recommends ? recommending : required;
+		if (!list.empty())
+			list += ", ";
+		list += dependents[i];
+	}
 }
 
 int COPKGManager::execCmd(const char *cmdstr, int verbose_mode)

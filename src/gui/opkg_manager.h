@@ -221,6 +221,14 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		int getNumUpdates();
 		void setUpdateCheckResult(bool enable_message = true);
 		bool installPackage(const std::string &pkg_name, std::string options = std::string(), bool force_configure = false);
+
+		/*!
+		* Sorts the packages that keep opkg from removing a package:
+		* 'recommending' lists those whose record names it under Recommends and not under Depends,
+		* 'required' all others. Both are comma separated and stay empty unless opkg refuses the removal
+		* because of dependents.
+		*/
+		void getRemovalDependents(const std::string &pkg_name, std::string &required, std::string &recommending);
 };
 
 #endif

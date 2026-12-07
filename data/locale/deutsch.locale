@@ -2370,6 +2370,8 @@ opkg.install.local.package Installiere lokales Paket
 opkg.messagebox.please.wait Bitte warten...!
 opkg.messagebox.reinstall %s erneut installieren?
 opkg.messagebox.remove %s entfernen?
+opkg.messagebox.remove.recommended %s wird nur empfohlen von: %s\nKein installiertes Paket benötigt es. Entfernen?
+opkg.messagebox.remove.required %s lässt sich nicht entfernen, es wird benötigt von: %s
 opkg.messagebox.size.error Nicht genügend freier Speicher für Paketinstallation verfügbar!
 opkg.messagebox.updates.available Paket-Aktualisierung(en) verfügbar!
 opkg.separator.packages.available verfügbare Pakete
