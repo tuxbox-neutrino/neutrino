@@ -28,6 +28,9 @@
 #include <ca_hal.h>
 
 #include "cam_text.h"
+#ifdef ENABLE_TESTING
+#include "cam_sim.h"
+#endif
 
 namespace
 {
@@ -47,7 +50,13 @@ CCamPort *CCamPort::getInstance()
 {
 	static CCamPort *port = NULL;
 	if (!port)
-		port = new CCamPort();
+	{
+#ifdef ENABLE_TESTING
+		port = createCamSim();
+#endif
+		if (!port)
+			port = new CCamPort();
+	}
 	return port;
 }
 

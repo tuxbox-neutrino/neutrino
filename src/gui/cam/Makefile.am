@@ -29,5 +29,6 @@ libneutrino_gui_cam_a_SOURCES = \
 	cam_menu.cpp \
 	cam_mmi.cpp \
 	cam_port.cpp \
+	cam_sim.cpp \
 	cam_text.cpp \
 	cam_window.cpp
