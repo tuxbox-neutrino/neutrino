@@ -125,6 +125,7 @@ coreapi_tests_SOURCES = \
 	lib/connection/test_basicclient.cpp \
 	lib/libconfigfile/test_configfile.cpp \
 	lib/libeventserver/test_eventserver_outbox.cpp \
+	lib/libmd5sum/test_md5.cpp \
 	lib/sectionsdclient/test_channelevent.cpp \
 	coreapi/test_channelsource.cpp \
 	zapit/test_zapitchannel_copy.cpp \
