@@ -818,12 +818,13 @@ TEST_CASE("the channel logo route sends no file that holds who may reach the box
 	char store[] = "/tmp/test_bridge_XXXXXX";
 	int made = mkstemp(store);
 	REQUIRE(made >= 0);
-	REQUIRE(write(made, "hash", 4) == 4);
+	// the store begins as a picture does, so it is the bridge that holds it back
+	REQUIRE(write(made, "\x89PNG\r\n\x1a\nhash", 12) == 12);
 	close(made);
 	char picture[] = "/tmp/test_bridge_XXXXXX";
 	made = mkstemp(picture);
 	REQUIRE(made >= 0);
-	REQUIRE(write(made, "PNG", 3) == 3);
+	REQUIRE(write(made, "\x89PNG\r\n\x1a\n", 8) == 8);
 	close(made);
 	yprotect::setFiles(std::vector<std::string>(1, store));
 
@@ -843,7 +844,7 @@ TEST_CASE("the channel logo route sends no file that holds who may reach the box
 	CHECK(sent.hh.httpStatus == HTTP_OK);
 	CHECK(sent.hh.status == HANDLED_SENDFD);
 	REQUIRE(sent.hh.SendFd >= 0);
-	CHECK(sent.hh.SendFdLength == 3);
+	CHECK(sent.hh.SendFdLength == 8);
 	close(sent.hh.SendFd);
 	sent.hh.SendFd = -1;
 	unlink(store);

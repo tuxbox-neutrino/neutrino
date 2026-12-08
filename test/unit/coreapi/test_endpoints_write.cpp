@@ -6555,24 +6555,28 @@ TEST_CASE("a channel's picture goes out as the type its name ends in", "[write]"
 	{
 		const char *name;
 		const char *type;
+		std::string bytes;
 	};
+	const std::string png("\x89PNG\r\n\x1A\n", 8);
+	const std::string webp("RIFF\x10\x00\x00\x00WEBP", 12);
 	/* every ending the box's search looks for, one in capitals as a logo
 	   downloaded for a channel can carry it, and one the search does not
-	   know */
+	   know. Each file begins as a picture of the kind its name says, the
+	   last one as a PNG: the type follows the name all the same. */
 	const Ending endings[] = {
-		{ "logo.svg",  "image/svg+xml" },
-		{ "logo.png",  "image/png" },
-		{ "logo.jpg",  "image/jpeg" },
-		{ "logo.gif",  "image/gif" },
-		{ "logo.webp", "image/webp" },
-		{ "logo.WEBP", "image/webp" },
-		{ "logo.tif",  "application/octet-stream" },
+		{ "logo.svg",  "image/svg+xml", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>" },
+		{ "logo.png",  "image/png", png },
+		{ "logo.jpg",  "image/jpeg", std::string("\xFF\xD8\xFF\xE0", 4) },
+		{ "logo.gif",  "image/gif", "GIF89a" },
+		{ "logo.webp", "image/webp", webp },
+		{ "logo.WEBP", "image/webp", webp },
+		{ "logo.tif",  "application/octet-stream", png },
 	};
 	for (size_t i = 0; i < sizeof(endings) / sizeof(endings[0]); ++i)
 	{
 		INFO(endings[i].name);
 		const std::string path = pictures.at(endings[i].name);
-		REQUIRE(writeText(path, "picture"));
+		REQUIRE(writeText(path, endings[i].bytes));
 		logos.put(0x2b66, path);
 
 		const Reply r = authedGet("/api/v1/channels/2b66/logo");

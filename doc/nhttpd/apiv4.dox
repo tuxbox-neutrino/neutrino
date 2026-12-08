@@ -106,6 +106,9 @@ Short-ID, E2-Picon-Namen). Clients brauchen deshalb keine eigene Pfadlogik.
 
 - **404** bedeutet "kein Logo aufloesbar", NICHT "Sender unbekannt": es findet
   kein Sender-Lookup statt. Der Body ist das uebliche Fehler-JSON.
+- **404** kommt auch, wenn die gefundene Datei nicht als PNG, JPEG, GIF, WebP
+  oder SVG beginnt. Eine Senderliste kann jede Datei als Logo nennen; gesendet
+  wird sie nur, wenn ihr Anfang der eines Bildes ist.
 - **Ranges** werden unterstuetzt (206 mit `Content-Range`, 416 bei
   unerfuellbarer Range).
 - **HEAD** wird vom v4-Dispatcher vor dem Handler beendet und liefert daher

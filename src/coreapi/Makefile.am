@@ -111,7 +111,8 @@ libcoreapi_a_SOURCES = \
 	daemons.cpp \
 	base/eventbus.cpp \
 	base/messagebridge.cpp \
-	base/accessfiles.cpp
+	base/accessfiles.cpp \
+	base/picturestart.cpp
 
 noinst_HEADERS = \
 	base/errors.h \
@@ -166,7 +167,8 @@ noinst_HEADERS = \
 	daemons.h \
 	base/eventbus.h \
 	base/messagebridge.h \
-	base/accessfiles.h
+	base/accessfiles.h \
+	base/picturestart.h
 
 EXTRA_DIST = check-layering.sh
 

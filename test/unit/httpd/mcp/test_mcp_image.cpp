@@ -48,6 +48,7 @@
 
 #include <dirent.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <jpeglib.h>
@@ -267,10 +268,13 @@ std::string png()
 	return std::string(kPng, sizeof(kPng) - 1);
 }
 
-/* A directory of channel pictures beside an access file that is held back by its name:
-   channel 1 has a plain picture, and the pictures of channels 2 to 4 lead out of the
-   directory, by a symbolic and a hard link to the access file and by a symbolic link
-   into /proc. Removed however a case ends. */
+/* A directory of channel pictures. In it lie an access file that is held back by its
+   name and a folder that is held back as a place, the way /proc is: channel 1 has a plain
+   picture, and the pictures of channels 2 to 4 are links to what is held back, a symbolic
+   and a hard link to the access file and a symbolic link into that folder. The access
+   file and the file in the folder begin as a picture does, so it is the gate that has to
+   hold them back. Removed however a case ends; a REQUIRE that fails in fill() leaves
+   nothing behind either. */
 struct LogoDir
 {
 	std::string dir;
@@ -278,7 +282,9 @@ struct LogoDir
 	std::string plain;
 	std::string linked;
 	std::string hard;
-	std::string kernel;
+	std::string place;
+	std::string placed;
+	std::string into_place;
 
 	explicit LogoDir(FakeLogoSource &logos)
 	{
@@ -289,23 +295,53 @@ struct LogoDir
 		plain = dir + "/1.png";
 		linked = dir + "/2.png";
 		hard = dir + "/3.png";
-		kernel = dir + "/4.png";
-		putBytes(store, "api_tokens=SECRET-TOKEN\n");
-		putBytes(plain, png());
-		REQUIRE(::symlink(store.c_str(), linked.c_str()) == 0);
-		REQUIRE(::link(store.c_str(), hard.c_str()) == 0);
-		REQUIRE(::symlink("/proc/self/status", kernel.c_str()) == 0);
-		yprotect::setFiles(std::vector<std::string>(1, store));
-		logos.put(1, plain);
-		logos.put(2, linked);
-		logos.put(3, hard);
-		logos.put(4, kernel);
+		place = dir + "/kept";
+		placed = place + "/status.png";
+		into_place = dir + "/4.png";
+		try
+		{
+			fill(logos);
+		}
+		catch (...)
+		{
+			clear();
+			throw;
+		}
 	}
 
 	~LogoDir()
 	{
+		clear();
+	}
+
+	void fill(FakeLogoSource &logos)
+	{
+		putBytes(store, png() + "\napi_tokens=SECRET-TOKEN\n");
+		putBytes(plain, png());
+		REQUIRE(::mkdir(place.c_str(), 0700) == 0);
+		putBytes(placed, png());
+		REQUIRE(::symlink(store.c_str(), linked.c_str()) == 0);
+		REQUIRE(::link(store.c_str(), hard.c_str()) == 0);
+		REQUIRE(::symlink(placed.c_str(), into_place.c_str()) == 0);
+		yprotect::setFiles(std::vector<std::string>(1, store));
+		// the first place is the configuration directory's, which this gate lets through
+		std::vector<std::string> places;
+		places.push_back(dir + "/config");
+		places.push_back(place);
+		yprotect::setKeptPlacesForTest(places);
+		logos.put(1, plain);
+		logos.put(2, linked);
+		logos.put(3, hard);
+		logos.put(4, into_place);
+	}
+
+	void clear()
+	{
+		yprotect::setKeptPlacesForTest(std::vector<std::string>());
 		yprotect::setFiles(std::vector<std::string>());
-		::unlink(kernel.c_str());
+		::unlink(into_place.c_str());
+		::unlink(placed.c_str());
+		::rmdir(place.c_str());
 		::unlink(hard.c_str());
 		::unlink(linked.c_str());
 		::unlink(plain.c_str());

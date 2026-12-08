@@ -32,6 +32,7 @@
 #include "coreapi/channels.h"
 #include "coreapi/websources.h"
 #include "coreapi/base/errors.h"
+#include "coreapi/base/picturestart.h"
 #include "coreapi/base/result.h"
 #include "coreapi/base/types.h"
 
@@ -46,6 +47,7 @@
 #include <fcntl.h>
 #include <stdint.h>
 #include <strings.h>
+#include <unistd.h>
 
 namespace httpd
 {
@@ -1015,13 +1017,23 @@ const char *pictureTypeFor(const std::string &path)
    search that found this name and this open somebody can put another file there.
 
    A name that will not open is answered as a channel with no picture and
-   deliberately not as a fault of its own: the search found it a moment ago. */
+   deliberately not as a fault of its own: the search found it a moment ago.
+
+   A channel list can name any file as a channel's picture. The file that was
+   opened is therefore asked for its first bytes, and one that does not begin
+   as a picture is answered like a name that will not open. */
 Response logoAt(const std::string &path)
 {
 	const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
 	if (fd < 0)
 		return problemResponse(StatusNotFound, coreapi::ErrorCode::NoSuchLogo,
 		                       "the picture the box named could not be read");
+	if (!coreapi::picturestart::beginsAsPicture(fd))
+	{
+		::close(fd);
+		return problemResponse(StatusNotFound, coreapi::ErrorCode::NoSuchLogo,
+		                       "the picture the box named could not be read");
+	}
 
 	Response out;
 	out.code = StatusOk;
@@ -1897,7 +1909,7 @@ const Endpoint kChannelEndpoints[] = {
 	  "**Preconditions:** this server is set to hand channel pictures out (`channel_logos` of `GET /api/v1/system/webserver`).\n\n"
 	  "**Refusals:**\n"
 	  "- `404 logos-not-offered`: the server is set not to hand channel pictures out; treat it like a channel without a picture.\n"
-	  "- `404 no-such-logo`: the box has no picture for that channel, or the file could not be read; show the channel name instead.\n\n"
+	  "- `404 no-such-logo`: the box has no picture for that channel, the file could not be read, or it does not begin as a picture (PNG, JPEG, GIF, WebP or SVG); show the channel name instead.\n\n"
 	  "**Related:** `GET /api/v1/channels/logos`.",
 	  HTTPD_PARAMS(kLogoParams), NULL, &getLogo, false,
 	  Answers200 | Answers206, HTTPD_REFUSALS(kGetLogoRefusals) },

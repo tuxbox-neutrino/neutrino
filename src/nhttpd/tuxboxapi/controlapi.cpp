@@ -53,6 +53,7 @@
 #include <coreapi/backup.h>
 #include <coreapi/channels.h>
 #include <coreapi/base/accessfiles.h>
+#include <coreapi/base/picturestart.h>
 #include <coreapi/websources.h>
 #include <coreapi/webui.h>
 #include <mod_auth.h>
@@ -5220,7 +5221,8 @@ static std::string config_key_of(const std::string &param)
  * @endcode
  *
  * Without id the current channel is used. 404 means "no logo resolvable" — the
- * channel itself is not looked up.
+ * channel itself is not looked up. A file that does not begin as a PNG, JPEG,
+ * GIF or WebP picture or as an SVG drawing is no logo and gets the 404 as well.
  *
  * @par output
  * @code
@@ -5238,9 +5240,16 @@ void CControlAPI::LogoCGI(CyhookHandler *hh)
 	std::string logo = NeutrinoAPI->getLogoFile(channel_id);
 	/* Opened once, checked on what was opened and sent from that descriptor:
 	   a channel list can name any file as a channel's picture, and none of
-	   the files that hold who may reach the box goes out (yprotect). */
+	   the files that hold who may reach the box goes out (yprotect). A file
+	   that does not begin as a picture is no logo either and is answered
+	   like a channel without one. */
 	struct stat statbuf;
-	const int fd = ystatic::openToSend(logo, statbuf);
+	int fd = ystatic::openToSend(logo, statbuf);
+	if (fd >= 0 && !coreapi::picturestart::beginsAsPicture(fd))
+	{
+		close(fd);
+		fd = -1;
+	}
 	if (fd < 0)
 	{
 		hh->SetHeader(HTTP_NOT_FOUND, "application/json; charset=UTF-8", HANDLED_READY);
