@@ -1021,14 +1021,24 @@ const char *pictureTypeFor(const std::string &path)
 
    A channel list can name any file as a channel's picture. The file that was
    opened is therefore asked for its first bytes, and one that does not begin
-   as a picture is answered like a name that will not open. */
+   as a picture is answered like a name that will not open. The open does not
+   wait, so a pipe nobody writes to cannot hold the request: a pipe is no
+   regular file and so no picture. The file that is sent is read as any other,
+   with the flag taken off again. */
 Response logoAt(const std::string &path)
 {
-	const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+	const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
 	if (fd < 0)
 		return problemResponse(StatusNotFound, coreapi::ErrorCode::NoSuchLogo,
 		                       "the picture the box named could not be read");
 	if (!coreapi::picturestart::beginsAsPicture(fd))
+	{
+		::close(fd);
+		return problemResponse(StatusNotFound, coreapi::ErrorCode::NoSuchLogo,
+		                       "the picture the box named could not be read");
+	}
+	const int flags = ::fcntl(fd, F_GETFL);
+	if (flags == -1 || ::fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) == -1)
 	{
 		::close(fd);
 		return problemResponse(StatusNotFound, coreapi::ErrorCode::NoSuchLogo,
