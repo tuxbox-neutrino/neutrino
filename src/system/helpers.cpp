@@ -2089,14 +2089,19 @@ std::string randomString(unsigned int length)
 std::string randomFile(std::string suffix, std::string directory, unsigned int length)
 {
 	mkdir(directory.c_str(), 0755);
-	return directory + "/" + randomString(length) + "." + suffix;
+	std::string file = directory + "/" + randomString(length);
+	if (!suffix.empty())
+		file += "." + suffix;
+	return file;
 }
 
 std::string downloadUrlToRandomFile(std::string url, std::string directory, unsigned int length, unsigned int timeout)
 {
 	if (strstr(url.c_str(), "://"))
 	{
-		std::string file = randomFile(url.substr(url.find_last_of(".") + 1), directory, length);
+		// an address without a dot gives a name without an ending
+		const std::string::size_type dot = url.find_last_of(".");
+		std::string file = randomFile(dot == std::string::npos ? std::string() : url.substr(dot + 1), directory, length);
 		if (downloadUrl(url, file, " ", timeout))
 			return file;
 	}
@@ -2116,7 +2121,11 @@ std::string downloadUrlToLogo(std::string url, std::string directory, t_channel_
 		snprintf(strChnId, 16, "%llx", channel_id & 0xFFFFFFFFFFFFULL);
 		strChnId[15] = '\0';
 
-		std::string file = directory + "/" + strChnId + url.substr(url.find_last_of("."));
+		// an address without a dot gives a name without an ending
+		std::string file = directory + "/" + strChnId;
+		const std::string::size_type dot = url.find_last_of(".");
+		if (dot != std::string::npos)
+			file += url.substr(dot);
 		if (file_exists(file))
 			return file;
 		if (downloadUrl(url, file, " ", timeout))
