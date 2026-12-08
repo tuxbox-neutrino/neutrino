@@ -1232,7 +1232,9 @@ Beispiel (JSON):<br>
 <b>Parameter:</b> version<br>
 <b>R&uuml;ckgabe:</b><br>
 <br>
-Es wird der Inhalt der Datei /.version zur&uuml;ckgegeben. <br>
+Es wird der Inhalt der Versionsdatei des Images zur&uuml;ckgegeben: /etc/image-version, wenn es sie gibt,
+sonst /.version. Zeilen, deren Name einen geheimen Wert anzeigt (etwa image_service_key), werden
+ausgelassen; alle anderen Zeilen bleiben unver&auml;ndert. Ohne Datei lautet die Antwort 404.<br>
 <div class="example">
 Beispiel:<br>
 <br>
@@ -2320,7 +2322,9 @@ Videooutputs und Videoformats.<br>
 <div class="URL">Handler: http://box_ip/control/version</div>
 <br>
 <b>Parameter:</b> keine<br>
-<b>R&uuml;ckgabe:</b> Die Datei /.version wird ausgegeben.<br>
+<b>R&uuml;ckgabe:</b> Die Versionsdatei des Images als Text: /etc/image-version, wenn es sie gibt, sonst
+/.version. Zeilen, deren Name einen geheimen Wert anzeigt (etwa image_service_key), werden ausgelassen;
+alle anderen Zeilen bleiben unver&auml;ndert. Ohne Datei lautet die Antwort 404.<br>
 <br>
 Die gleiche Funktionalit&auml;t bietet http://box_ip/control/info?version.<br>
 <br>

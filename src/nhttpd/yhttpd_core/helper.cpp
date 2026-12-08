@@ -317,6 +317,47 @@ bool write_to_file(std::string filename, std::string content, bool append) {
 }
 
 //-----------------------------------------------------------------------------
+// read a descriptor to its end, up to limit bytes
+//-----------------------------------------------------------------------------
+bool readWhole(int fd, size_t limit, std::string &out)
+{
+	out.clear();
+	char buf[4096];
+	for (;;) {
+		const ssize_t n = read(fd, buf, sizeof(buf));
+		if (n == 0)
+			return true;
+		if (n < 0 && errno == EINTR)
+			continue;
+		// out never holds more than limit, so the difference is what still fits
+		if (n < 0 || (size_t) n > limit - out.size()) {
+			out.clear();
+			return false;
+		}
+		out.append(buf, (size_t) n);
+	}
+}
+
+//-----------------------------------------------------------------------------
+// name=value lines without those whose name marks the value as a secret
+//-----------------------------------------------------------------------------
+std::string withoutSecretLines(const std::string &text)
+{
+	std::string out;
+	size_t start = 0;
+	while (start < text.size()) {
+		size_t end = text.find('\n', start);
+		end = (end == std::string::npos) ? text.size() : end + 1;	// the line with its end
+		const size_t sign = text.find('=', start);
+		if (sign == std::string::npos || sign >= end
+				|| !ylog::secretParam(text.substr(start, sign - start)))
+			out.append(text, start, end - start);
+		start = end;
+	}
+	return out;
+}
+
+//-----------------------------------------------------------------------------
 // JSON: create pair string "<_key>". "<_value>"
 // Handle wrong quotes
 //-----------------------------------------------------------------------------

@@ -42,6 +42,17 @@ std::string mergeMimeTypes(const std::string &configured, const std::string &def
 bool nocase_compare (char c1, char c2);
 std::string timeString(time_t time);
 bool write_to_file(std::string filename, std::string content, bool append=false);
+// Reads fd to its end into out. False on a read error and as soon as more
+// than limit bytes have come; a file of exactly limit bytes is read. The
+// limit holds while reading, whatever size the file had when it was opened.
+// out is empty when the call fails.
+bool readWhole(int fd, size_t limit, std::string &out);
+// text without the lines that hold a value not to be shown: a line with a
+// '=' is left out when the name before the first one is a secret by
+// ylog::secretParam. Every other line stays as it is, a line without '='
+// and a last line without its line end among them. A line ends at '\n'; a
+// '\r' before it is part of the line.
+std::string withoutSecretLines(const std::string &text);
 
 //-----------------------------------------------------------------------------
 // JSON Helpers
