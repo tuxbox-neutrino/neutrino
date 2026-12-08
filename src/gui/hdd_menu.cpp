@@ -646,7 +646,6 @@ int CHDDMenuHandler::showDeviceMenu(std::string dev)
 		fsoptions[0].valname = devtools[0].fmt.c_str();
 		opcount++;
 	}
-	int cnt = 0;
 	bool found = false;
 	for (std::vector<hdd_s>::iterator it = hdd_list.begin(); it != hdd_list.end(); ++it) {
 		std::string mdev = it->devname.substr(0, dev.size());
@@ -663,7 +662,6 @@ int CHDDMenuHandler::showDeviceMenu(std::string dev)
 			mf->setHint("", LOCALE_MENU_HINT_HDD_CHECK);
 			hddmenu->addItem(mf);
 			found = true;
-			cnt++;
 		}
 	}
 
