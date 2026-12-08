@@ -32,6 +32,12 @@
 #define __STDC_LIMIT_MACROS
 #endif
 
+#ifdef ENABLE_PYTHON
+/* Python.h before every standard header: it sets the feature macros those
+   are read under (see pyinstance_helpers.h). */
+#include <gui/python/pyinstance_helpers.h>
+#endif
+
 #include <stdint.h>
 #include <global.h>
 #include <neutrino.h>

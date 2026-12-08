@@ -26,6 +26,12 @@
 #include <config.h>
 #endif
 
+#ifdef ENABLE_PYTHON
+/* Python.h before every standard header: it sets the feature macros those
+   are read under (see pyinstance_helpers.h). */
+#include <gui/python/pyinstance_helpers.h>
+#endif
+
 #include <sstream>
 #include <fstream>
 #include <iostream>
