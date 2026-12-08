@@ -12,8 +12,8 @@
 # who may reach the box may go out either way, whatever the name is: a fixed
 # name can be a link or a second name of one of them. The transport and the
 # control API's handlers need the whole program and cannot all be linked into
-# the test binary, so the rule is held here, read as text with comments,
-# literals and #if 0 blocks out:
+# the test binary, so the rule is held here, read as text with comments and
+# #if 0 blocks out, and with literals out wherever a rule does not read one:
 #
 #  - the transport opens a file a hook named through ystatic::openToSend,
 #    before the answer's header, and sends that descriptor; it opens no file
@@ -21,7 +21,13 @@
 #  - LogoCGI, whose file a channel list names, opens it through
 #    ystatic::openToSend and sends that descriptor with SendOpenedFile;
 #  - the server reads each of its three web folders through
-#    ystatic::rootRefused before it serves anything from them.
+#    ystatic::rootRefused before it serves anything from them;
+#  - the image's version file, one line of which can hold a key, is never
+#    answered with by name, as a macro or as a literal: VersionCGI and
+#    InfoCGI go through sendVersionInfo, which opens the file through
+#    ystatic::openToSend and passes what it read through
+#    withoutSecretLines. This part reads the names of calls; it does not
+#    follow the bytes from the file to the answer.
 #
 # usage: check-file-answers.sh <top_srcdir>
 set -e
@@ -105,6 +111,47 @@ awk -v keepstrings=0 -f "$STRIP" "$CONTROL" | awk -f "$IF0" | awk '
 		if (opens != 1) { print "check-file-answers.sh: LogoCGI does not open its file through ystatic::openToSend" > "/dev/stderr"; exit 1 }
 		if (sends != 1) { print "check-file-answers.sh: LogoCGI does not send the descriptor it opened (SendOpenedFile)" > "/dev/stderr"; exit 1 }
 		if (byname) { print "check-file-answers.sh: LogoCGI looks at or opens its file by name besides ystatic::openToSend" > "/dev/stderr"; exit 1 }
+	}
+' || fail=1
+
+# The image's version file: no SendFile names it, both handlers that answer
+# with it call sendVersionInfo, and that function opens it once, checked, and
+# filters what it read.
+awk -v keepstrings=0 -f "$STRIP" "$CONTROL" | awk -f "$IF0" | awk '
+	/SendFile[ \t]*\(/ && /getVersionInfoPath|IMAGE_VERSION_FILE|IMAGE_METADATA_FILE/ { byfile++ }
+	!inside && /^static[ \t]+void[ \t]+sendVersionInfo[ \t]*\(/ { inside = 1; which = "send" }
+	!inside && /^void[ \t]+CControlAPI::VersionCGI[ \t]*\(/ { inside = 1; which = "version" }
+	!inside && /^void[ \t]+CControlAPI::InfoCGI[ \t]*\(/ { inside = 1; which = "info" }
+	inside {
+		if (which == "send") {
+			if ($0 ~ /ystatic::openToSend[ \t]*\(/) opens++
+			if ($0 ~ /(^|[^A-Za-z0-9_])withoutSecretLines[ \t]*\(/) filters++
+			if ($0 ~ /(^|[^A-Za-z0-9_])(open|openat|fopen|stat|lstat|access)[ \t]*\(/ || $0 ~ /fstream/) byname++
+		} else if ($0 ~ /(^|[^A-Za-z0-9_])sendVersionInfo[ \t]*\(/)
+			calls[which]++
+		o = gsub(/\{/, "{")
+		c = gsub(/\}/, "}")
+		depth += o - c
+		if (o > 0) body = 1
+		if (body && depth == 0) { inside = 0; body = 0; found[which] = 1 }
+	}
+	END {
+		if (byfile) { print "check-file-answers.sh: the version file is answered with by name (SendFile), with every line it holds" > "/dev/stderr"; exit 1 }
+		if (!found["version"] || !found["info"]) { print "check-file-answers.sh: VersionCGI or InfoCGI was not found, so the scan has stopped matching" > "/dev/stderr"; exit 1 }
+		if (!found["send"]) { print "check-file-answers.sh: there is no sendVersionInfo for the version file to go out through" > "/dev/stderr"; exit 1 }
+		if (calls["version"] != 1 || calls["info"] != 1) { print "check-file-answers.sh: VersionCGI and InfoCGI do not each call sendVersionInfo once" > "/dev/stderr"; exit 1 }
+		if (opens != 1) { print "check-file-answers.sh: sendVersionInfo does not open the version file through ystatic::openToSend" > "/dev/stderr"; exit 1 }
+		if (filters != 1) { print "check-file-answers.sh: sendVersionInfo does not pass the file through withoutSecretLines" > "/dev/stderr"; exit 1 }
+		if (byname) { print "check-file-answers.sh: sendVersionInfo looks at or opens the version file by name besides ystatic::openToSend" > "/dev/stderr"; exit 1 }
+	}
+' || fail=1
+
+# The same with the literals left in: no SendFile is given one of the two
+# names as text either.
+awk -v keepstrings=1 -f "$STRIP" "$CONTROL" | awk -f "$IF0" | awk '
+	/SendFile[ \t]*\(/ && /image-version|\/\.version/ { literal++ }
+	END {
+		if (literal) { print "check-file-answers.sh: the version file is answered with by its literal name (SendFile)" > "/dev/stderr"; exit 1 }
 	}
 ' || fail=1
 

@@ -196,6 +196,7 @@ coreapi_tests_SOURCES = \
 	nhttpd/test_yhttpd_config.cpp \
 	nhttpd/test_yhttpd_static.cpp \
 	nhttpd/test_weblog.cpp \
+	nhttpd/test_versionfile.cpp \
 	httpd/test_openapi.cpp \
 	httpd/test_openapi_basic.cpp \
 	httpd/test_router.cpp \
