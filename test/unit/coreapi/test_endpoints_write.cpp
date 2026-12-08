@@ -6681,6 +6681,64 @@ TEST_CASE("a file that begins as no picture is no channel's logo", "[write][refu
 	}
 }
 
+TEST_CASE("a pipe named as a channel's logo is answered without waiting for a writer", "[write][refusals]")
+{
+	ShippedRoutes shipped;
+	BoxFixture box;
+	FakeLogoSource logos;
+	InstalledLogoSource installed_logos(&logos);
+	WebConfigKept kept;
+	Sandbox pictures;
+	REQUIRE_FALSE(pictures.dir.empty());
+
+	WebConfig c = config();
+	c.channel_logos = true;
+	setConfigForTest(c);
+
+	const std::string path = pictures.at("logo.png");
+	REQUIRE(mkfifo(path.c_str(), 0600) == 0);
+	logos.put(0x2b66, path);
+
+	/* The other end of the pipe. It opens it for writing without waiting,
+	   which succeeds only while somebody has the pipe open for reading or
+	   waits to. Once the answer is there, that says whether the route still
+	   holds the pipe. After three seconds without an answer it tries until
+	   it finds a reader, which lets a route that waits for a writer go on,
+	   so the case ends either way. */
+	std::atomic<bool> answered(false);
+	std::atomic<int> reader_found(-1);
+	std::thread writer([&]() {
+		for (int i = 0; i < 300 && !answered.load(); i++)
+			usleep(10000);
+		for (;;)
+		{
+			const bool had_answer = answered.load();
+			const int fd = ::open(path.c_str(), O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+			if (fd >= 0)
+			{
+				::close(fd);
+				reader_found.store(1);
+				return;
+			}
+			if (had_answer)
+			{
+				reader_found.store(0);
+				return;
+			}
+			usleep(10000);
+		}
+	});
+
+	const Reply r = authedGet("/api/v1/channels/2b66/logo");
+	answered.store(true);
+	writer.join();
+
+	CHECK(r.code == 404);
+	CHECK(r.body.find("no-such-logo") != std::string::npos);
+	// nobody was waiting on the pipe, and the route kept no descriptor on it
+	CHECK(reader_found.load() == 0);
+}
+
 TEST_CASE("the guide as XMLTV says when the bouquet list cannot be read", "[write][refusals]")
 {
 	ShippedRoutes shipped;
