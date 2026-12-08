@@ -6585,6 +6585,102 @@ TEST_CASE("a channel's picture goes out as the type its name ends in", "[write]"
 	}
 }
 
+TEST_CASE("a channel's logo goes out when its file begins as a picture", "[write]")
+{
+	ShippedRoutes shipped;
+	BoxFixture box;
+	FakeLogoSource logos;
+	InstalledLogoSource installed_logos(&logos);
+	WebConfigKept kept;
+	Sandbox pictures;
+	REQUIRE_FALSE(pictures.dir.empty());
+
+	WebConfig c = config();
+	c.channel_logos = true;
+	setConfigForTest(c);
+
+	struct Kind
+	{
+		const char *name;
+		std::string bytes;
+	};
+	const Kind kinds[] = {
+		{ "logo.png",  std::string("\x89PNG\r\n\x1A\n", 8) + "the rest" },
+		{ "logo.jpg",  std::string("\xFF\xD8\xFF\xE0", 4) + "the rest" },
+		{ "logo.gif",  "GIF89a the rest" },
+		{ "logo.webp", std::string("RIFF\x10\x00\x00\x00WEBP", 12) + "the rest" },
+		{ "logo.svg",  "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n" },
+	};
+	for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); ++i)
+	{
+		INFO(kinds[i].name);
+		const std::string path = pictures.at(kinds[i].name);
+		REQUIRE(writeText(path, kinds[i].bytes));
+		logos.put(0x2b66, path);
+
+		// the answer itself, for the file it carries
+		Response r = dispatch(Get, "/api/v1/channels/2b66/logo", "", "", "127.0.0.1", AuthLevel::System);
+		CHECK(r.code == 200);
+		REQUIRE(r.fd >= 0);
+		// the whole file, and the descriptor still at its first byte
+		CHECK(r.length == kinds[i].bytes.size());
+		CHECK(lseek(r.fd, 0, SEEK_CUR) == 0);
+		std::string sent(kinds[i].bytes.size() + 1, '\0');
+		const ssize_t n = read(r.fd, &sent[0], sent.size());
+		CHECK(n == (ssize_t) kinds[i].bytes.size());
+		sent.resize(n > 0 ? (size_t) n : 0);
+		CHECK(sent == kinds[i].bytes);
+		close(r.fd);
+	}
+}
+
+TEST_CASE("a file that begins as no picture is no channel's logo", "[write][refusals]")
+{
+	ShippedRoutes shipped;
+	BoxFixture box;
+	FakeLogoSource logos;
+	InstalledLogoSource installed_logos(&logos);
+	WebConfigKept kept;
+	Sandbox pictures;
+	REQUIRE_FALSE(pictures.dir.empty());
+
+	WebConfig c = config();
+	c.channel_logos = true;
+	setConfigForTest(c);
+
+	struct Named
+	{
+		const char *name;
+		const char *bytes;
+	};
+	/* a text under a picture's name, the same under a name of its own, a
+	   list of channels under a drawing's name, and a file that holds
+	   nothing */
+	const Named named[] = {
+		{ "logo.png",  "password=made-up\n" },
+		{ "made-up.conf", "password=made-up\n" },
+		{ "logo.svg",  "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<zapit>\n<Bouquet name=\"made-up\"/>\n</zapit>\n" },
+		{ "logo.jpg",  "" },
+	};
+	for (size_t i = 0; i < sizeof(named) / sizeof(named[0]); ++i)
+	{
+		INFO(named[i].name);
+		const std::string path = pictures.at(named[i].name);
+		REQUIRE(writeText(path, named[i].bytes));
+		logos.put(0x2b66, path);
+
+		// the answer itself: a descriptor in it would go out as a file answer
+		const Response out = dispatch(Get, "/api/v1/channels/2b66/logo", "", "", "127.0.0.1", AuthLevel::System);
+		CHECK(out.fd < 0);
+		const Reply r = replyOf(out);
+		CHECK(r.code == 404);
+		CHECK(r.body.find("no-such-logo") != std::string::npos);
+		CHECK(r.body.find("the picture the box named could not be read") != std::string::npos);
+		// nothing of the file: each of them but the empty one holds this word
+		CHECK(r.body.find("made-up") == std::string::npos);
+	}
+}
+
 TEST_CASE("the guide as XMLTV says when the bouquet list cannot be read", "[write][refusals]")
 {
 	ShippedRoutes shipped;

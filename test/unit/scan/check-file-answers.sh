@@ -19,7 +19,10 @@
 #    before the answer's header, and sends that descriptor; it opens no file
 #    by name anywhere else;
 #  - LogoCGI, whose file a channel list names, opens it through
-#    ystatic::openToSend and sends that descriptor with SendOpenedFile;
+#    ystatic::openToSend and sends that descriptor with SendOpenedFile, and
+#    in between asks once whether the file begins as a picture
+#    (picturestart::beginsAsPicture). This part sees that the call is there
+#    and where, not what is done with its answer;
 #  - the server reads each of its three web folders through
 #    ystatic::rootRefused before it serves anything from them;
 #  - the image's version file, one line of which can hold a key, is never
@@ -97,8 +100,11 @@ rm -f "${TMPDIR:-/tmp}/check-file-answers.$$"
 awk -v keepstrings=0 -f "$STRIP" "$CONTROL" | awk -f "$IF0" | awk '
 	!inside && !done && /^void[ \t]+CControlAPI::LogoCGI[ \t]*\(/ { inside = 1 }
 	inside {
-		if ($0 ~ /ystatic::openToSend[ \t]*\(/) opens++
-		if ($0 ~ /->SendOpenedFile[ \t]*\(/) sends++
+		if ($0 ~ /ystatic::openToSend[ \t]*\(/) { opens++; opened = NR }
+		line = $0
+		n = gsub(/picturestart::beginsAsPicture[ \t]*\(/, "", line)
+		if (n > 0) { asks += n; asked = NR }
+		if ($0 ~ /->SendOpenedFile[ \t]*\(/) { sends++; sent = NR }
 		if ($0 ~ /(^|[^A-Za-z0-9_:])(open|fopen|stat)[ \t]*\(/) byname++
 		o = gsub(/\{/, "{")
 		c = gsub(/\}/, "}")
@@ -111,6 +117,7 @@ awk -v keepstrings=0 -f "$STRIP" "$CONTROL" | awk -f "$IF0" | awk '
 		if (opens != 1) { print "check-file-answers.sh: LogoCGI does not open its file through ystatic::openToSend" > "/dev/stderr"; exit 1 }
 		if (sends != 1) { print "check-file-answers.sh: LogoCGI does not send the descriptor it opened (SendOpenedFile)" > "/dev/stderr"; exit 1 }
 		if (byname) { print "check-file-answers.sh: LogoCGI looks at or opens its file by name besides ystatic::openToSend" > "/dev/stderr"; exit 1 }
+		if (asks != 1 || asked <= opened || asked >= sent) { print "check-file-answers.sh: LogoCGI does not ask once, between opening its file and sending it, whether it begins as a picture" > "/dev/stderr"; exit 1 }
 	}
 ' || fail=1
 

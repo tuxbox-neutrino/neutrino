@@ -388,6 +388,39 @@ TEST_CASE("channel_logo hands out no file that a file answer holds back", "[imag
 	refusedLogo("4");
 }
 
+TEST_CASE("channel_logo hands out no file that begins as no picture", "[image]")
+{
+	InstalledDependencies box;
+	GateInstalled gate;
+	char made[] = "/tmp/test_mcp_image_XXXXXX";
+	REQUIRE(::mkdtemp(made) != NULL);
+	const std::string dir = made;
+	const std::string file = dir + "/6.png";
+	putBytes(file, "password=made-up\n");
+	box.logos.put(6, file);
+
+	const size_t before = openDescriptors();
+	const coreapi::Result<mcp::JsonText> r = logoOf("6");
+	CHECK_FALSE(r.ok());
+	if (!r.ok())
+	{
+		CHECK(r.error().code == coreapi::ErrorCode::NoSuchLogo);
+		CHECK(r.error().status == coreapi::Status::NotFound);
+		CHECK(r.error().message == "the picture the box named could not be read");
+	}
+	CHECK(openDescriptors() == before);
+
+	{
+		mcpfake::BoxWired wired(AuthLevel::Read, mcp::kAllGroups);
+		const mcp::JsonValue c = mcpfake::calledTool("channel_logo", "{\"id\":\"6\"}");
+		CHECK(c["result"]["isError"].asBool());
+		CHECK(c["result"]["content"][0]["type"].asString() == "text");
+		CHECK(c["result"]["content"][0]["text"].asString().find("made-up") == std::string::npos);
+	}
+	::unlink(file.c_str());
+	::rmdir(dir.c_str());
+}
+
 namespace
 {
 

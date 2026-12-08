@@ -188,6 +188,7 @@ coreapi_tests_SOURCES = \
 	coreapi/test_settingsfields.cpp \
 	coreapi/test_endpoints_read.cpp \
 	coreapi/test_endpoints_write.cpp \
+	coreapi/test_picturestart.cpp \
 	system/test_mysystem_local.cpp \
 	gui/test_yaftreap.cpp \
 	nhttpd/test_yhttpd_api.cpp \
