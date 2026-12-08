@@ -1743,53 +1743,55 @@ void *CMoviePlayerGui::ShowStartHint(void *arg)
 {
 	set_threadname(__func__);
 	CMoviePlayerGui *caller = (CMoviePlayerGui *)arg;
-	CHintBox *hintbox = NULL;
-	if (!caller->pretty_name.empty()) {
-		hintbox = new CHintBox(LOCALE_MOVIEPLAYER_STARTING, caller->pretty_name.c_str(), 450, NEUTRINO_ICON_MOVIEPLAYER);
-		hintbox->paint();
-	}
-	while (caller->showStartingHint) {
-		neutrino_msg_t msg = 0;
-		neutrino_msg_data_t data = 0;
-		g_RCInput->getMsg(&msg, &data, 1);
-		const bool back_key = CNeutrinoApp::getInstance()->backKey(msg);
-		if (back_key || msg == CRCInput::RC_stop) {
-			if (back_key) {
-				// Home/Back is often bound to zaphistory; suppress the next list-open side effect.
-				CNeutrinoApp::getInstance()->allowChannelList(false);
-				g_RCInput->clearRCMsg();
+	auto waitWhileStarting = [caller]() {
+		while (caller->showStartingHint) {
+			neutrino_msg_t msg = 0;
+			neutrino_msg_data_t data = 0;
+			g_RCInput->getMsg(&msg, &data, 1);
+			const bool back_key = CNeutrinoApp::getInstance()->backKey(msg);
+			if (back_key || msg == CRCInput::RC_stop) {
+				if (back_key) {
+					// Home/Back is often bound to zaphistory; suppress the next list-open side effect.
+					CNeutrinoApp::getInstance()->allowChannelList(false);
+					g_RCInput->clearRCMsg();
+				}
+				mutex.lock();
+				if (caller->isWebChannel)
+					markWebtvAbortLocked(WEBTV_ABORT_USER_BACK_STOP);
+				if (caller->playback)
+					caller->playback->RequestAbort();
+				mutex.unlock();
 			}
-			mutex.lock();
-			if (caller->isWebChannel)
-				markWebtvAbortLocked(WEBTV_ABORT_USER_BACK_STOP);
-			if (caller->playback)
-				caller->playback->RequestAbort();
-			mutex.unlock();
-		}
 #if 0
-		else if (caller->isWebChannel) {
-			CNeutrinoApp::getInstance()->handleMsg(msg, data);
-		}
+			else if (caller->isWebChannel) {
+				CNeutrinoApp::getInstance()->handleMsg(msg, data);
+			}
 #endif
-		else if (caller->isWebChannel && ((msg == (neutrino_msg_t) g_settings.key_quickzap_up ) || (msg == (neutrino_msg_t) g_settings.key_quickzap_down))) {
-			mutex.lock();
-			markWebtvAbortLocked(WEBTV_ABORT_USER_QUICKZAP);
-			if (caller->playback)
-				caller->playback->RequestAbort();
-			mutex.unlock();
-			g_RCInput->postMsg(msg, data);
+			else if (caller->isWebChannel && ((msg == (neutrino_msg_t) g_settings.key_quickzap_up ) || (msg == (neutrino_msg_t) g_settings.key_quickzap_down))) {
+				mutex.lock();
+				markWebtvAbortLocked(WEBTV_ABORT_USER_QUICKZAP);
+				if (caller->playback)
+					caller->playback->RequestAbort();
+				mutex.unlock();
+				g_RCInput->postMsg(msg, data);
+			}
+			else if (msg != NeutrinoMessages::EVT_WEBTV_ZAP_COMPLETE && msg != CRCInput::RC_timeout && msg > CRCInput::RC_MaxRC) {
+				CNeutrinoApp::getInstance()->handleMsg(msg, data);
+			}
+			else if ((msg>= CRCInput::RC_WithData) && (msg< CRCInput::RC_WithData+ 0x10000000))
+				delete[] (unsigned char*) data;
 		}
-		else if (msg != NeutrinoMessages::EVT_WEBTV_ZAP_COMPLETE && msg != CRCInput::RC_timeout && msg > CRCInput::RC_MaxRC) {
-			CNeutrinoApp::getInstance()->handleMsg(msg, data);
-		}
-		else if ((msg>= CRCInput::RC_WithData) && (msg< CRCInput::RC_WithData+ 0x10000000))
-            delete[] (unsigned char*) data;
-
-	}
-	if (hintbox != NULL) {
-		hintbox->hide();
-		delete hintbox;
-	}
+	};
+	/* The hint lives on the stack, so it is taken down as the CHintBox it is:
+	   deleted through a pointer, the compiler guessed at the destructors of
+	   the classes derived from it and warned about bounds it never reaches. */
+	if (!caller->pretty_name.empty()) {
+		CHintBox hintbox(LOCALE_MOVIEPLAYER_STARTING, caller->pretty_name.c_str(), 450, NEUTRINO_ICON_MOVIEPLAYER);
+		hintbox.paint();
+		waitWhileStarting();
+		hintbox.hide();
+	} else
+		waitWhileStarting();
 	return NULL;
 }
 
