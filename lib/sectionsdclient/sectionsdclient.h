@@ -44,12 +44,14 @@ class CChannelEvent
 {
  public:
 	t_channel_id       get_channel_id(void) const { return GET_CHANNEL_ID_FROM_EVENT_ID(eventID); }
-	t_event_id         eventID;
+	/* Each with a value of its own, so that an event made empty, as the guide
+	   makes one for a gap without programme, copies no stack garbage along. */
+	t_event_id         eventID = 0;
 	std::string        description;
 	std::string        text;
-	time_t             startTime;
-	unsigned           duration;
-	t_channel_id 	   channelID; 
+	time_t             startTime = 0;
+	unsigned           duration = 0;
+	t_channel_id       channelID = 0;
 };
 
 typedef std::vector<CChannelEvent> CChannelEventList;
