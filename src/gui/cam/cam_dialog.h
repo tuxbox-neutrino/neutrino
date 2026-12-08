@@ -60,9 +60,15 @@ class CCamDialog : public CCamPort::ResetListener
 
 		/* The menu that lists the slots is on screen. While it is, a module
 		   that comes, goes or gets its name makes handleMsg() ask for all
-		   menus to close; takeRebuild() then says that the list is to be
-		   built anew, and until it was asked nothing new is shown. */
+		   menus to close, until takeRebuild() was asked: it says that the
+		   list is to be built anew. Nothing new is shown in between, but a
+		   dialog the user opened from the menu goes on to its end first. */
 		void setMenuOpen(bool open);
+		bool menuOpen() const { return menu_open_; }
+		/* The name of the module in a slot as setMenuOpen() found it, for
+		   the row of the list: what the list shows is what a later name
+		   is compared with. Empty: no module, or none with a name yet. */
+		std::string menuName(cammmi::SlotId slot) const;
 		bool takeRebuild();
 
 		/* Releases the message of a module that reached no queue. */

@@ -565,8 +565,13 @@ void CCamDialog::take(neutrino_msg_data_t data)
 
 	dispatch();
 
-	if (plugged && menu_open_)
+	if (plugged && menu_open_ && !rebuild_)
+	{
 		rebuild_ = true;
+		/* A window above the menu may take the request to close for
+		   itself. The menu then hears it when it reads again. */
+		wakeLater();
+	}
 }
 
 /* What the logic has for the modules goes out at once. */
@@ -668,6 +673,12 @@ void CCamDialog::setMenuOpen(bool is_open)
 			menu_names_[indexOf(slot)] = listedName(slot);
 		}
 	}
+}
+
+std::string CCamDialog::menuName(cammmi::SlotId slot) const
+{
+	const int i = indexOf(slot);
+	return i < 0 ? std::string() : menu_names_[i];
 }
 
 bool CCamDialog::namesChanged()

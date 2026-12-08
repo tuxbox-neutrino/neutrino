@@ -40,6 +40,10 @@
 #include <dlfcn.h>
 #include <sys/mount.h>
 
+#include <algorithm>
+#include <string>
+#include <vector>
+
 #include <global.h>
 #include <neutrino.h>
 #include "gui/widget/icons.h"
@@ -61,6 +65,9 @@ int CISlot = 0;
 
 // CA init
 extern Zapit_config zapitCfg;
+
+/* slots of a kind the menu has rows for */
+static const int kMenuSlots = 2;
 
 
 const CMenuOptionChooser::keyval OPTIONS_CA_INIT_OPTIONS[] =
@@ -143,23 +150,107 @@ int CCAMMenuHandler::exec(CMenuTarget* parent, const std::string &actionkey)
 	return doMainMenu();
 }
 
+/* Adds a row that enters or resets a slot and notes its action for the
+   place of the row in the menu. */
+static void addSlotRow(CMenuWidget *menu, std::vector<std::string> &actions, CMenuItem *row, const char *action)
+{
+	menu->addItem(row);
+	actions.resize(menu->getItemsCount());
+	actions.back() = action;
+}
+
+/* What tells the row at a place from the others. */
+static CCAMMenuHandler::RowId rowAt(CMenuWidget *menu, const std::vector<std::string> &actions, int i)
+{
+	if (i < (int) actions.size() && !actions[i].empty())
+		return CCAMMenuHandler::RowId(true, actions[i]);
+	return CCAMMenuHandler::RowId(false, menu->getItem(i)->getName());
+}
+
+/* Puts the bar on the row it stood on before the menu was built anew, of
+   several alike the one nearest to the old place. Without such a row the
+   bar stays near the old place. */
+static void restoreSelection(CMenuWidget *menu, const std::vector<std::string> &actions, int selected, const CCAMMenuHandler::RowId &row)
+{
+	const int count = menu->getItemsCount();
+	if (selected < 0 || count < 1)
+		return;
+
+	int best = -1;
+	for (int i = 0; i < count; i++) {
+		if (!menu->getItem(i)->isSelectable() || !(rowAt(menu, actions, i) == row))
+			continue;
+		if (best < 0 || abs(i - selected) < abs(best - selected))
+			best = i;
+	}
+	menu->setSelected(best >= 0 ? best : std::min(selected, count - 1));
+}
+
 int CCAMMenuHandler::doMainMenu()
 {
-	int ret, cnt;
-	char name1[255]={0};
-	char str1[255]={0};
+	int ret;
+	int selected = -1;
+	RowId selected_row;
+	bool again = false;
+	bool left = false;
+
+	/* Reached once more through a menu the application opened above a
+	   dialog of this one: a single list of the slots is kept up to date. */
+	if (CCamDialog::getInstance()->menuOpen())
+		return menu_return::RETURN_REPAINT;
+
+	/* CA init: read once and taken over once, however often the menu is built */
+	CZapit::getInstance()->GetConfig(zapitCfg);
+
+	/* A module that comes, goes or gets its name closes the menu, and it
+	   is built anew at once: no row is changed while it is in use. The
+	   menus below stay as they are. */
+	do {
+		ret = showMainMenu(selected, selected_row, again, left);
+		again = true;
+		/* Built anew is a menu that the change closed. One the user left
+		   with a key or that ran out of time stays closed, also where the
+		   change arrived while it still faded out: all menus close then,
+		   as they do for the menu key. The row "back" is not told apart
+		   from a change that closed the menu; a change during the fade
+		   after it brings the menu once more. */
+	} while (CCamDialog::getInstance()->takeRebuild() && ret == menu_return::RETURN_EXIT_ALL && !left);
+
+	CZapit::getInstance()->SetConfig(&zapitCfg);
+
+	return ret;
+}
+
+/* Builds the menu of the slots, shows it and takes it down again. selected
+   and selected_row say where the bar is put, and afterwards where it
+   stood when the menu was left. again: the menu replaces the one that
+   just closed. left: the user left it with a key ("back", the menu key,
+   "left" where that leaves a menu), or its time ran out. */
+int CCAMMenuHandler::showMainMenu(int &selected, RowId &selected_row, bool again, bool &left)
+{
+	CCamPort *port = CCamPort::getInstance();
+	CCamDialog *dialog = CCamDialog::getInstance();
+	int cnt = 0;
+	/* the actions of the rows of the slots, by their place in the menu */
+	std::vector<std::string> actions;
+
+	/* From here on a module that comes, goes or gets its name asks for
+	   the menu to be built anew. The rows take the names from the same
+	   look at the slots that such a change is measured against. */
+	dialog->setMenuOpen(true);
 
 	CMenuWidget* cammenu = new CMenuWidget(LOCALE_CI_SETTINGS, NEUTRINO_ICON_SETTINGS, 40);
 	cammenu->addIntroItems();
+	if (again)
+		cammenu->enableFade(false);
 
 	// CA init CI|CARD|BOTH
-	CZapit::getInstance()->GetConfig(zapitCfg);
 	CMenuOptionChooser *ca_init = new CMenuOptionChooser(LOCALE_CA_INIT, (int *)&zapitCfg.cam_ci, OPTIONS_CA_INIT_OPTIONS, OPTIONS_CA_INIT_OPTION_COUNT, true, NULL);
 	ca_init->setHint(NEUTRINO_ICON_HINT_DEFAULT, LOCALE_MENU_HINT_CA_INIT);
 	cammenu->addItem(ca_init);
 	cammenu->addItem(GenericMenuSeparator);
 
-	int CiSlots = ca ? ca->GetNumberCISlots() : 0;
+	const int CiSlots = std::min(port->slots(cammmi::CI), kMenuSlots);
 	if(CiSlots) {
 #if BOXMODEL_VUPLUS_ALL
 		cammenu->addItem(new CMenuOptionChooser(LOCALE_CI_DELAY, &g_settings.ci_delay, CI_DELAY_OPTIONS, CI_DELAY_OPTION_COUNT, true, this));
@@ -200,21 +291,18 @@ int CCAMMenuHandler::doMainMenu()
 
 	cammenu->addItem( GenericMenuSeparatorLine );
 
-	CMenuWidget * tempMenu;
-	int i = 0;
-
-	cnt = 0;
-	printf("CCAMMenuHandler::doMainMenu CI slots: %d\n", CiSlots);
-	while (i < CiSlots && i < 2) {
-		if (ca->ModulePresent(CA_SLOT_TYPE_CI, i)) {
-			ca->ModuleName(CA_SLOT_TYPE_CI, i, name1);
-			printf("CCAMMenuHandler::doMainMenu cam%d name %s\n", i, name1);
+	for (int i = 0; i < CiSlots; i++) {
+		const cammmi::SlotId slot(cammmi::CI, i);
+		if (dialog->present(slot)) {
+			/* a module has no name before it is set up */
+			std::string name = dialog->menuName(slot);
+			if (name.empty())
+				name = g_Locale->getText(LOCALE_CI_MODULE);
 			char tmp[32];
 			snprintf(tmp, sizeof(tmp), "ca_ci%d", i);
-			cammenu->addItem(new CMenuForwarder(name1, true, NULL, this, tmp, CRCInput::RC_1 + cnt++));
+			addSlotRow(cammenu, actions, new CMenuForwarder(name, true, NULL, this, tmp, CRCInput::RC_1 + cnt++), tmp);
 			snprintf(tmp, sizeof(tmp), "ca_ci_reset%d", i);
-			cammenu->addItem(new CMenuForwarder(LOCALE_CI_RESET, true, NULL, this, tmp));
-			memset(name1,0,sizeof(name1));
+			addSlotRow(cammenu, actions, new CMenuForwarder(LOCALE_CI_RESET, true, NULL, this, tmp), tmp);
 if (i == 0) { // only for slot 0 valid - fix later
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 			cammenu->addItem(new CMenuOptionChooser(LOCALE_CI_CLOCK, &g_settings.ci_clock[i], CI_CLOCK_OPTIONS, CI_CLOCK_OPTION_COUNT, true, this));
@@ -231,55 +319,53 @@ if (i == 0) { // only for slot 0 valid - fix later
 			cammenu->addItem(new CMenuOptionChooser(LOCALE_CI_SAVE_PINCODE, &g_settings.ci_save_pincode[i], OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this));
 }
 		} else {
+			/* a row that cannot be entered */
+			char str1[255];
 			snprintf(str1, sizeof(str1), "%s %d", g_Locale->getText(LOCALE_CI_EMPTY), i+1);
-			tempMenu = new CMenuWidget(str1, NEUTRINO_ICON_SETTINGS);
-			cammenu->addItem(new CMenuDForwarder(str1, false, NULL, tempMenu));
-			memset(str1,0,sizeof(str1));
+			cammenu->addItem(new CMenuForwarder(str1, false));
 		}
 		if (i < (CiSlots - 1))
 			cammenu->addItem( GenericMenuSeparatorLine );
-		i++;
 	}
 
-	i = 0;
-	int ScNum = ca ? ca->GetNumberSmartCardSlots() : 0;
-	printf("CCAMMenuHandler::doMainMenu sc slots: %d\n", ScNum);
+	const int ScNum = std::min(port->slots(cammmi::Smartcard), kMenuSlots);
 
 	if(ScNum && CiSlots)
 		cammenu->addItem( GenericMenuSeparatorLine );
 
-	while (i < ScNum && i < 2) {
-		if (ca->ModulePresent(CA_SLOT_TYPE_SMARTCARD, i)) {
-			ca->ModuleName(CA_SLOT_TYPE_SMARTCARD, i, name1);
-			printf("CCAMMenuHandler::doMainMenu cam%d name %s\n", i, name1);
+	for (int i = 0; i < ScNum; i++) {
+		const cammmi::SlotId slot(cammmi::Smartcard, i);
+		if (dialog->present(slot)) {
+			std::string name = dialog->menuName(slot);
+			if (name.empty())
+				name = g_Locale->getText(LOCALE_SC_MODULE);
 			char tmp[32];
 			snprintf(tmp, sizeof(tmp), "ca_sc%d", i);
 
-			cammenu->addItem(new CMenuForwarder(name1, true, NULL, this, tmp, CRCInput::RC_1 + cnt++));
+			addSlotRow(cammenu, actions, new CMenuForwarder(name, true, NULL, this, tmp, CRCInput::RC_1 + cnt++), tmp);
 #if 0 // FIXME not implemented yet
 			snprintf(tmp, sizeof(tmp), "ca_sc_reset%d", i);
 			cammenu->addItem(new CMenuForwarder(LOCALE_SC_RESET, true, NULL, this, tmp));
 #endif
-			memset(name1,0,sizeof(name1));
 		} else {
-			snprintf(str1, sizeof(str1), "%s %d", g_Locale->getText(LOCALE_SC_EMPTY), i);
-			tempMenu = new CMenuWidget(str1, NEUTRINO_ICON_SETTINGS);
-			cammenu->addItem(new CMenuDForwarder(str1, false, NULL, tempMenu));
-			memset(str1,0,sizeof(str1));
+			char str1[255];
+			snprintf(str1, sizeof(str1), "%s %d", g_Locale->getText(LOCALE_SC_EMPTY), i+1);
+			cammenu->addItem(new CMenuForwarder(str1, false));
 		}
 		if (i < (ScNum - 1))
 			cammenu->addItem( GenericMenuSeparatorLine );
-		i++;
 	}
-	CCamDialog::getInstance()->setMenuOpen(true);
-	ret = cammenu->exec(NULL, "");
-	delete cammenu;
-	CCamDialog::getInstance()->setMenuOpen(false);
-	/* a module came or went: the menus have closed for it */
-	CCamDialog::getInstance()->takeRebuild();
 
-	// CA init
-	CZapit::getInstance()->SetConfig(&zapitCfg);
+	restoreSelection(cammenu, actions, selected, selected_row);
+
+	const int ret = cammenu->exec(NULL, "");
+	dialog->setMenuOpen(false);
+	left = !cammenu->gotAction();
+
+	selected = cammenu->getSelected();
+	selected_row = (selected >= 0 && selected < cammenu->getItemsCount()) ? rowAt(cammenu, actions, selected) : RowId();
+
+	delete cammenu;
 
 	return ret;
 }
