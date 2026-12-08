@@ -18,10 +18,12 @@
  *
  * There is no on-screen keyboard: the digits are on the remote. The value
  * opens marked, so the first digit replaces it as a whole - typing a new
- * number is what this dialog is opened for. After that, digits append,
- * green deletes backwards, left and right move the cursor. Up and down
- * count by one; with the cursor on a digit they count that digit, so the
- * tens step by ten.
+ * number is what this dialog is opened for. After that, digits append at
+ * the end, green deletes backwards, left and right move the cursor. With
+ * the cursor on a digit, a typed digit replaces it and the cursor moves on,
+ * so a value of full length can be changed in place. Up and down count by
+ * one; with the cursor on a digit they count that digit, so the tens step
+ * by ten.
  *
  * A range, once set, is named below the hint and checked on save. A value
  * outside it is refused with that line in red; it is never clamped behind

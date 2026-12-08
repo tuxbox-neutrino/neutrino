@@ -425,7 +425,21 @@ int CCNumericInputDialog::onDialogMsg(neutrino_msg_t msg, neutrino_msg_data_t /*
 	}
 
 	if (!cnd_marked)
-		return HOOK_PASS;
+	{
+		/* On a digit the field shows a cell, and a cell is replaced,
+		 * not pushed aside: a full value such as a frequency would
+		 * otherwise refuse every digit typed into it. At the end and
+		 * on the minus the base inserts as before. */
+		std::string text = getBuffer().getText();
+		size_t cursor = getBuffer().getCursor();
+		if (!ccOverwriteDigit(text, cursor, glyph))
+			return HOOK_PASS;
+
+		clearInlineError();
+		getBuffer().setText(text);
+		getBuffer().setCursor(cursor);
+		return HOOK_REFRESH;
+	}
 
 	if (glyph.size() == 1 && std::isdigit((unsigned char) glyph[0]))
 	{

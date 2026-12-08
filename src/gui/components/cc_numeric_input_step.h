@@ -84,4 +84,28 @@ inline cc_digit_step_t ccStepDigit(std::string &text, size_t &cursor, bool up,
 	return CC_DIGIT_STEP_DONE;
 }
 
+/**
+ * Puts a typed digit in place of the digit under the cursor and moves the
+ * cursor on to the next place, as the old string input did: the field marks
+ * that digit as a cell, and a marked cell is the one typing replaces. The
+ * width stays, so a full value can still be changed digit by digit; past the
+ * last digit the cursor stands at the end, where digits append again.
+ *
+ * Returns false and leaves text and cursor alone where no digit is under the
+ * cursor - at the end of the value or on the minus - or the glyph is no
+ * digit. There the caller inserts as before.
+ */
+inline bool ccOverwriteDigit(std::string &text, size_t &cursor, const std::string &glyph)
+{
+	if (glyph.size() != 1 || glyph[0] < '0' || glyph[0] > '9')
+		return false;
+
+	if (cursor >= text.size() || text[cursor] < '0' || text[cursor] > '9')
+		return false;
+
+	text[cursor] = glyph[0];
+	cursor++;
+	return true;
+}
+
 #endif
