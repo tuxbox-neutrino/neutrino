@@ -36,6 +36,7 @@
 
 #include <gui/components/cc.h>
 #include <gui/widget/menue.h>
+#include <driver/rcinput.h>
 
 /* One item a script added to its menu. The type is the word the script used
  * for it and the id is the one it answers to; the rest is what the row it
@@ -72,13 +73,15 @@ struct ScriptMenuItemParams
 	std::string		valid_chars;	/* of a stringinput */
 	std::string		help;
 	std::string		help2;
-	int			size;
-	neutrino_msg_t		directkey;
-	bool			pulldown;
-	bool			enabled;
-	bool			sms;
-	bool			masked;
-	bool			dir_mode;
+	/* A binding reads only what a script wrote; what it left out keeps
+	 * these, never what the stack held where the params were made. */
+	int			size = 0;
+	neutrino_msg_t		directkey = CRCInput::RC_nokey;
+	bool			pulldown = false;
+	bool			enabled = true;
+	bool			sms = false;
+	bool			masked = false;
+	bool			dir_mode = false;
 };
 
 /* The menu a script fills: the widget it draws in, the items it has added and
