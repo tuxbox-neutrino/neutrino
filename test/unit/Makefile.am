@@ -196,6 +196,7 @@ coreapi_tests_SOURCES = \
 	coreapi/test_picturestart.cpp \
 	system/test_mysystem_local.cpp \
 	gui/test_yaftreap.cpp \
+	eitd/test_dvbstring.cpp \
 	nhttpd/test_yhttpd_api.cpp \
 	nhttpd/test_bridge.cpp \
 	nhttpd/test_carry.cpp \
@@ -256,6 +257,9 @@ coreapi_tests_SOURCES = \
 # timerepg.o, the moment a recording's guide event is looked up at, is the other.
 # reap.o is how the terminal collects its own child, linked so the cases
 # drive the object the program runs; it needs nothing but the C library.
+# edvbstring.o is the conversion of DVB text to UTF-8, plain code over its own
+# tables, linked likewise. Where the Freesat guide is built in, it calls the
+# decoder in SIutils.o, which needs nothing but the C library either.
 # helpers.o carries the spawn helper the shipped program uses, so the case that
 # pins what it does with an ampersand drives that object and not a copy. debug.o,
 # the json archive and the network library are what it needs besides;
@@ -295,6 +299,8 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/lib/xmltree/libxmltree.a \
 	$(top_builddir)/src/system/helpers.o \
 	$(top_builddir)/src/gui/widget/yaft/reap.o \
+	$(top_builddir)/src/eitd/edvbstring.o \
+	$(top_builddir)/src/eitd/SIutils.o \
 	$(top_builddir)/src/timerd/timerwake.o \
 	$(top_builddir)/src/timerd/timerepg.o \
 	$(top_builddir)/src/system/debug.o \
