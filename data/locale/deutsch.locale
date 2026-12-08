@@ -332,26 +332,30 @@ ci.clock_normal normal
 ci.delay DVB-CI-Verzögerung
 ci.empty Kein CAM im Slot
 ci.ignore_msg CA Meldungen ignorieren
-ci.init_failed CAM-Init fehlgeschlagen
-ci.init_ok CAM-Init beendet
-ci.inserted CAM im Slot
+ci.key_close Schließen
+ci.key_scroll Blättern
+ci.key_select Wählen
 ci.mode Weiterer CI-Kanal
 ci.mode_0 erlaubt
 ci.mode_1 nur gleicher Transponder
 ci.mode_2 nicht erlaubt
+ci.module CI-Modul
+ci.note_failed CI-Modul im Slot %d: Einrichtung fehlgeschlagen
+ci.note_inserted CI-Modul im Slot %d erkannt
+ci.note_no_answer Das Modul antwortet nicht.
+ci.note_ready %s ist bereit (Slot %d)
+ci.note_removed CI-Modul aus Slot %d entfernt
+ci.note_waiting Modul antwortet ...
 ci.op Operator-Profile
 ci.rec_zapto Umschalten bei Aufnahmen mit CAM
-ci.removed CAM entfernt -> Slot
 ci.reset Reset
 ci.reset_standby Reset nach Standby
 ci.rpr Relevant PIDs Routing
 ci.save_pincode Jugendschutz-PIN speichern
 ci.settings Zugangskontrolle
-ci.timeout CAM antwortet nicht
 ci.try_decode Versuche CI-Kanal zu entschlüsseln
 ci.tuner Nutze CI nur mit Tuner:
 ci.use Erlaube CI
-ci.waiting Warte auf CAM-Antwort
 clock_background Hintergrund anzeigen
 clock_seconds Sekunden anzeigen
 clock_size_height Höhe der Anzeige
@@ -2661,13 +2665,13 @@ satsetup.use_fta_flag nur FTA Kanäle
 satsetup.use_nit Auswertung NIT
 satsetup.use_usals Benutze USALS
 sc.empty Keine Karte im Slot
-sc.init_failed Karteninitialisierung fehlgeschlagen
-sc.init_ok Karteninitialisierung erfolgreich
-sc.inserted Karte in Slot eingesteckt
-sc.removed Karte aus Slot entfernt
+sc.module Karte
+sc.note_failed Karte im Slot %d: Einrichtung fehlgeschlagen
+sc.note_inserted Karte im Slot %d erkannt
+sc.note_no_answer Die Karte antwortet nicht.
+sc.note_removed Karte aus Slot %d entfernt
+sc.note_waiting Karte antwortet ...
 sc.reset Kartenreset
-sc.timeout Kartenmenü Timeout
-sc.waiting Warte auf Antwort
 scants.abort_body Scanvorgang wirklich abbrechen?
 scants.abort_header Breche Scan ab ...
 scants.actcable Kabelnetz:

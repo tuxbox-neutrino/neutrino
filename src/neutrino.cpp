@@ -97,6 +97,7 @@ static void queueNeutrinoChannelReload(const std::function<bool()> &job);
 #include "gui/audiomute.h"
 #include "gui/audioplayer.h"
 #include "gui/bouquetlist.h"
+#include "gui/cam/cam_dialog.h"
 #include "gui/cam/cam_menu.h"
 #include "gui/cec_setup.h"
 #include "gui/epgview.h"
@@ -634,7 +635,7 @@ int CNeutrinoApp::loadSetup(const char *fname)
 	g_settings.ci_delay = configfile.getInt32("ci_delay", 128);
 #endif
 	// ci-settings for each slot
-	unsigned int ci_slots = cCA::GetInstance()->GetNumberCISlots();
+	unsigned int ci_slots = CCamPort::getInstance()->slots(cammmi::CI);
 	if (strcmp(g_info.hw_caps->boxvendor, "Coolstream") == 0)
 	{
 		/*
@@ -1788,7 +1789,7 @@ bool CNeutrinoApp::saveSetup(const char *fname)
 	configfile.setInt32("ci_delay", g_settings.ci_delay);
 #endif
 	// ci-settings for each slot
-	for (unsigned int i = 0; i < cCA::GetInstance()->GetNumberCISlots(); i++)
+	for (unsigned int i = 0; i < (unsigned int) CCamPort::getInstance()->slots(cammmi::CI); i++)
 	{
 		snprintf(cfg_key, sizeof(cfg_key), "ci_ignore_messages_%d", i);
 		configfile.setInt32(cfg_key, g_settings.ci_ignore_messages[i]);
@@ -3443,8 +3444,13 @@ void CNeutrinoApp::setupRecordingDevice(void)
 
 static void CSSendMessage(uint32_t msg, uint32_t data)
 {
-	if (g_RCInput)
-		g_RCInput->postMsg(msg, data);
+	if (g_RCInput && g_RCInput->postMsg(msg, data))
+		return;
+
+	/* Nobody will read the message, so nobody releases what it points to.
+	   A pointer only comes through here whole where it fits into 32 bits. */
+	if (msg == NeutrinoMessages::EVT_CA_MESSAGE && sizeof(void *) <= sizeof(uint32_t))
+		CCamDialog::discard(data);
 }
 
 void CNeutrinoApp::InitTimerdClient()

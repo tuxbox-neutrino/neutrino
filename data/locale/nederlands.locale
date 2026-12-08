@@ -257,15 +257,9 @@ channellist.start start tijd
 ci.clock CI kloksnelheid (Mhz)
 ci.empty Geen CAM geplaatst
 ci.ignore_msg Negeer CA berichten
-ci.init_failed Initialisatie CAM mislukt
-ci.init_ok Initialisatie CAM compleet
-ci.inserted Conditional access module herkend
-ci.removed Conditional access module verwijderd
 ci.reset Reset
 ci.reset_standby Opnieuw instellen na stand-by
 ci.settings Conditional access
-ci.timeout Timeout wachten CI menu gereed
-ci.waiting Wachten op reactie...
 clock_background Toon achtergrond
 clock_seconds Toon secondes
 clock_size_height Display hoogte
@@ -2000,13 +1994,7 @@ satsetup.use_fta_flag Alleen de vrij te ontvangen (FTA) kanalen
 satsetup.use_nit Gebruik NIT
 satsetup.use_usals Gebuik USALS voor alles
 sc.empty Geen smartcard geplaatst
-sc.init_failed Initialisatie smartcard mislukt
-sc.init_ok Smartcard succesvol geinitialiseerd
-sc.inserted Smartcard in de kaartlezer geplaatst
-sc.removed Smartcard uit de kaartlezer verwijderd
 sc.reset Reset smartcard
-sc.timeout Timeout - wachten op smartcard
-sc.waiting Wachten op reactie van de smartcard
 scants.abort_body Wilt u het scannen onderbreken?
 scants.abort_header Scan wordt afgebroken
 scants.actcable Kabel:

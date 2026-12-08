@@ -332,26 +332,30 @@ ci.clock_normal normal
 ci.delay DVB-CI delay
 ci.empty No CAM in slot
 ci.ignore_msg Ignore CA messages
-ci.init_failed CAM init failed
-ci.init_ok CAM init complete
-ci.inserted CAM inserted in slot
+ci.key_close Close
+ci.key_scroll Scroll
+ci.key_select Select
 ci.mode Another CI channel
 ci.mode_0 allowed
 ci.mode_1 same transponder only
 ci.mode_2 not allowed
+ci.module CI module
+ci.note_failed CI module in slot %d: setup failed
+ci.note_inserted CI module found in slot %d
+ci.note_no_answer The module does not answer.
+ci.note_ready %s is ready (slot %d)
+ci.note_removed CI module removed from slot %d
+ci.note_waiting Waiting for the module ...
 ci.op Operator profiles
 ci.rec_zapto Zap when recording needs CAM
-ci.removed CAM removed from slot
 ci.reset Reset
 ci.reset_standby Reset after standby
 ci.rpr Relevant PIDs routing
 ci.save_pincode Save pincode
 ci.settings Conditional access
-ci.timeout Timeout waiting CI menu ready
 ci.try_decode Try to decode CI channel
 ci.tuner Use CI only with tuner:
 ci.use Enable CI
-ci.waiting Waiting for CI answer
 clock_background Show background
 clock_seconds Show seconds
 clock_size_height Display height
@@ -2661,13 +2665,13 @@ satsetup.use_fta_flag just free Channels
 satsetup.use_nit Use NIT
 satsetup.use_usals Use usals for all
 sc.empty No card in slot
-sc.init_failed Card init failed
-sc.init_ok Card init complete
-sc.inserted Card inserted in slot
-sc.removed Card removed from slot
+sc.module Card
+sc.note_failed Card in slot %d: setup failed
+sc.note_inserted Card found in slot %d
+sc.note_no_answer The card does not answer.
+sc.note_removed Card removed from slot %d
+sc.note_waiting Waiting for the card ...
 sc.reset Reset card
-sc.timeout Timeout waiting card menu
-sc.waiting Waing for card answer
 scants.abort_body Should the search really be aborted?
 scants.abort_header Abortion of channel scan
 scants.actcable Cable:

@@ -325,26 +325,20 @@ ci.clock_normal normálny
 ci.delay DVB-CI oneskorenie
 ci.empty Žiadny modul v šachte
 ci.ignore_msg Ignorovať CA správy
-ci.init_failed Chybná inicializácia modulu
-ci.init_ok Inicializácia modulu ukončená
-ci.inserted Vložený modul do šachty
 ci.mode Použitie CI počas nahrávania kanála
 ci.mode_0 všetky kanály
 ci.mode_1 tento transpondér
 ci.mode_2 nepoužiť pre ostatné
 ci.op Profily operátorov
 ci.rec_zapto Zapnite, keď nahrávanie vyžaduje CAM
-ci.removed Odstránený modul zo šachty
 ci.reset Resetnúť
 ci.reset_standby Resetovať po spustení
 ci.rpr Relevantné smerovanie PID
 ci.save_pincode Uložiť PIN-kód
 ci.settings Podmienený prístup
-ci.timeout Čas čakania uplynul,\nvraciam sa do menu
 ci.try_decode Skúste dekódovať kanál CI
 ci.tuner Použiť CI iba s tunerom:
 ci.use Povoliť CI
-ci.waiting Čakám na odpoveď
 clock_background Zobraziť pozadie
 clock_seconds Zobraziť sekundy
 clock_size_height Výška zobrazenia
@@ -2612,13 +2606,7 @@ satsetup.use_fta_flag Len nekódované
 satsetup.use_nit Použiť NIT (Network Information Table)
 satsetup.use_usals Použitie USALS
 sc.empty Žiadna karta v čítačke
-sc.init_failed Chyba inicializácie karty
-sc.init_ok Inicializácia karty dokončená
-sc.inserted Karta vložená do čítačky
-sc.removed Karta vytiahnutá z čítačky
 sc.reset Reset karty
-sc.timeout Vypršanie času menu karty
-sc.waiting Čakanie na odpoveď karty
 scants.abort_body Skutočne prerušiť vyhľadávanie?
 scants.abort_header Prerušenie vyhľadávania
 scants.actcable Kábel:
