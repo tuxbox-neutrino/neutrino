@@ -196,6 +196,8 @@ coreapi_tests_SOURCES = \
 	coreapi/test_picturestart.cpp \
 	system/test_mysystem_local.cpp \
 	gui/test_yaftreap.cpp \
+	gui/test_camtext.cpp \
+	gui/test_cammmi.cpp \
 	eitd/test_dvbstring.cpp \
 	nhttpd/test_yhttpd_api.cpp \
 	nhttpd/test_bridge.cpp \
@@ -260,6 +262,9 @@ coreapi_tests_SOURCES = \
 # edvbstring.o is the conversion of DVB text to UTF-8, plain code over its own
 # tables, linked likewise. Where the Freesat guide is built in, it calls the
 # decoder in SIutils.o, which needs nothing but the C library either.
+# cam_text.o turns the text fields of a CI module into lines and needs that
+# conversion; cam_mmi.o holds the state of the dialog with a module and needs
+# nothing. Both are linked so the cases drive the objects the program runs.
 # helpers.o carries the spawn helper the shipped program uses, so the case that
 # pins what it does with an ampersand drives that object and not a copy. debug.o,
 # the json archive and the network library are what it needs besides;
@@ -299,6 +304,8 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/lib/xmltree/libxmltree.a \
 	$(top_builddir)/src/system/helpers.o \
 	$(top_builddir)/src/gui/widget/yaft/reap.o \
+	$(top_builddir)/src/gui/cam/cam_text.o \
+	$(top_builddir)/src/gui/cam/cam_mmi.o \
 	$(top_builddir)/src/eitd/edvbstring.o \
 	$(top_builddir)/src/eitd/SIutils.o \
 	$(top_builddir)/src/timerd/timerwake.o \
