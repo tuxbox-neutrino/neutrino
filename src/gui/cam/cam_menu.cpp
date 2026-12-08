@@ -3,6 +3,7 @@
 
 	Copyright (C) 2010, 2012 Stefan Seyfried
 	Copyright (C) 2011 CoolStream International Ltd
+	Copyright (C) 2026 Tuxbox-Project (fixes)
 
 	License: GPLv2
 
@@ -308,6 +309,13 @@ void CCAMMenuHandler::hideHintBox(void)
 	}
 }
 
+/* The receiver owns the data block of a message, also when it drops it. */
+static void freeCamMsgData(const CA_MESSAGE &Msg)
+{
+	if (Msg.Flags & CA_MESSAGE_HAS_PARAM1_DATA)
+		free(Msg.Msg.Data[0]);
+}
+
 int CCAMMenuHandler::handleCamMsg(const neutrino_msg_t msg, neutrino_msg_data_t data, int &msgret, bool from_menu)
 {
 	char str[269];
@@ -338,7 +346,12 @@ int CCAMMenuHandler::handleCamMsg(const neutrino_msg_t msg, neutrino_msg_data_t 
 		return -1;
 
 	Msg = *rMsg;
+#if HAVE_CST_HARDWARE
 	delete rMsg;
+#else
+	/* libstb-hal allocates the message with malloc() */
+	free(rMsg);
+#endif
 
 	u32 MsgId             = Msg.MsgId;
 	CA_SLOT_TYPE SlotType = Msg.SlotType;
@@ -346,15 +359,27 @@ int CCAMMenuHandler::handleCamMsg(const neutrino_msg_t msg, neutrino_msg_data_t 
 
 	printf("CCAMMenuHandler::handleCamMsg: CA msg %x from %s\n", MsgId, from_menu ? "menu" : "neutrino");
 
+	/* The slot indexes the per-slot settings. */
+	const int max_slots = sizeof(g_settings.ci_ignore_messages) / sizeof(g_settings.ci_ignore_messages[0]);
+	if (curslot < 0 || curslot >= max_slots) {
+		printf("CCAMMenuHandler::handleCamMsg: slot %d out of range\n", curslot);
+		freeCamMsgData(Msg);
+		return -1;
+	}
+
 	if (g_settings.ci_ignore_messages[curslot] && !from_menu && MsgId != CA_MESSAGE_MSG_MMI_REQ_INPUT
 	&& MsgId != CA_MESSAGE_MSG_MMI_CLOSE && MsgId != CA_MESSAGE_MSG_INIT_OK
-	&& MsgId != CA_MESSAGE_MSG_INSERTED && MsgId != CA_MESSAGE_MSG_REMOVED)
+	&& MsgId != CA_MESSAGE_MSG_INSERTED && MsgId != CA_MESSAGE_MSG_REMOVED) {
+		freeCamMsgData(Msg);
 		return 1;
+	}
 
 	hideHintBox();
 
-	if (SlotType != CA_SLOT_TYPE_SMARTCARD && SlotType != CA_SLOT_TYPE_CI)
+	if (SlotType != CA_SLOT_TYPE_SMARTCARD && SlotType != CA_SLOT_TYPE_CI) {
+		freeCamMsgData(Msg);
 		return -1;
+	}
 
 	if(MsgId == CA_MESSAGE_MSG_INSERTED) {
 		snprintf(str, sizeof(str), "%s %d", 
@@ -454,20 +479,20 @@ int CCAMMenuHandler::handleCamMsg(const neutrino_msg_t msg, neutrino_msg_data_t 
 			delete selector;
 		} else {
 
-			char lstr[255];
-			int slen = 0;
+			/* Up to 43 lines of 254 bytes: no fixed buffer holds them. */
+			std::string lstr;
 
 			if(strlen(pMenu->title))
-				slen += snprintf(&lstr[slen], 255-slen, "%s\n", pMenu->title);
+				lstr += std::string(pMenu->title) + "\n";
 			if(strlen(pMenu->subtitle))
-				slen += snprintf(&lstr[slen], 255-slen, "%s\n", pMenu->subtitle);
+				lstr += std::string(pMenu->subtitle) + "\n";
 			if(strlen(pMenu->bottom))
-				slen += snprintf(&lstr[slen], 255-slen, "%s\n", pMenu->bottom);
+				lstr += std::string(pMenu->bottom) + "\n";
 
 			for(i = 0; (i < pMenu->choice_nb) && (i < MAX_MMI_ITEMS); i++)
-				slen += snprintf(&lstr[slen], 255-slen, "%s\n", pMenu->choice_item[i]);
+				lstr += std::string(pMenu->choice_item[i]) + "\n";
 
-			ShowHint(LOCALE_MESSAGEBOX_INFO, convertDVBUTF8(lstr, slen, 0).c_str());
+			ShowHint(LOCALE_MESSAGEBOX_INFO, convertDVBUTF8(lstr.c_str(), lstr.length(), 0).c_str());
 			return 0;
 		}
 
@@ -475,7 +500,7 @@ int CCAMMenuHandler::handleCamMsg(const neutrino_msg_t msg, neutrino_msg_data_t 
 			return menuret == menu_return::RETURN_EXIT_ALL ? 3 : 0;
 
 		if(selected >= 0) {
-			printf("CCAMMenuHandler::handleCamMsg: selected %d:%s sublevel %s\n", selected, pMenu->choice_item[i], sublevel ? "yes" : "no");
+			printf("CCAMMenuHandler::handleCamMsg: selected %d:%s sublevel %s\n", selected, pMenu->choice_item[selected], sublevel ? "yes" : "no");
 			ca->MenuAnswer(SlotType, curslot, selected+1);
 			timeoutEnd = CRCInput::calcTimeoutEnd(10);
 			return 1;
