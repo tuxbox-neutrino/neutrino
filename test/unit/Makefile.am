@@ -144,6 +144,7 @@ coreapi_tests_SOURCES = \
 	system/test_atomicfile_link.cpp \
 	system/test_getpidof.cpp \
 	system/test_heldmessages.cpp \
+	system/test_name_ending.cpp \
 	driver/test_postmsg.cpp \
 	driver/test_eventframe.cpp \
 	driver/test_streamsetup.cpp \
