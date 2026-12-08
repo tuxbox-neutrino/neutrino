@@ -25,4 +25,6 @@ AM_CPPFLAGS += \
 noinst_LIBRARIES = libneutrino_gui_cam.a
 
 libneutrino_gui_cam_a_SOURCES = \
-	cam_menu.cpp
+	cam_menu.cpp \
+	cam_mmi.cpp \
+	cam_text.cpp
