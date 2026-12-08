@@ -1019,34 +1019,28 @@ void cGLCD::Run(void)
 					   cleared, all under the lock dumpBuffer reads the bitmap
 					   under, so a picture of this display never holds a
 					   drawing before it was checked. The display stays dark
-					   meanwhile. */
+					   meanwhile. An OSD in which nothing shows counts as drawn:
+					   the bitmap is black by then, and the display must not
+					   keep what it showed before. */
 					struct BitmapLock
 					{
 						void lock() { cGLCD::Lock(); }
 						void unlock() { cGLCD::Unlock(); }
 					} held;
-					bool admitted = false;
-					const bool drawn = captureguard::drawShared(held,
+					captureguard::drawShared(held,
 						[&]() -> bool {
 #if BOXMODEL_VUSOLO4K || BOXMODEL_VUDUO4K || BOXMODEL_VUDUO4KSE || BOXMODEL_VUULTIMO4K || BOXMODEL_VUUNO4KSE
 							unsigned int fb_stride = fb->getStride() / 4;
-							return showImage(fbp, fb_stride, fb_height, 0, 0, lcd_width, lcd_height, false, false);
+							showImage(fbp, fb_stride, fb_height, 0, 0, lcd_width, lcd_height, false, false);
 #else
 							static int fb_width = fb->getScreenWidth(true);
-							return showImage(fbp, fb_width, fb_height, 0, 0, lcd_width, lcd_height, false, true);
+							showImage(fbp, fb_width, fb_height, 0, 0, lcd_width, lcd_height, false, true);
 #endif
+							return true;
 						},
-						[&]() { bitmap->Clear(GLCD::cColor::Black); },
-						&admitted);
-					if (admitted && !drawn)
-					{
-						usleep(500000);
-					}
-					else
-					{
-						lcd->SetScreen(bitmap->Data(), lcd_width, lcd_height);
-						lcd->Refresh(false);
-					}
+						[&]() { bitmap->Clear(GLCD::cColor::Black); });
+					lcd->SetScreen(bitmap->Data(), lcd_width, lcd_height);
+					lcd->Refresh(false);
 				}
 				else
 					usleep(100000);
