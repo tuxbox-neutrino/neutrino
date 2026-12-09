@@ -604,6 +604,7 @@ bool CWebserverRequest::HandleApiRequest() {
 		// An admission that lets a request in writes no answer; what a hook
 		// would add to is left as a fresh handler has it, whatever it did.
 		hh.api_mode = false;
+		hh.Sandboxed = false;
 		hh.yresult.clear();
 		hh.ResponseMimeType.clear();
 		hh.ResponseHeaders.clear();

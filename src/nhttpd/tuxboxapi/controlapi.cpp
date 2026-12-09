@@ -5210,8 +5210,7 @@ static std::string config_key_of(const std::string &param)
 /** Send the channel logo as an image (api v4).
  *
  * Unlike get_logo, which returns the resolved path as text, this delivers the
- * file itself and picks the content type from the file extension. That also
- * covers .svg, which mod_sendfile has no mime type for.
+ * file itself and picks the content type from the file extension.
  *
  * @param hh CyhookHandler
  *
@@ -5224,9 +5223,16 @@ static std::string config_key_of(const std::string &param)
  * channel itself is not looked up. A file that does not begin as a PNG, JPEG,
  * GIF or WebP picture or as an SVG drawing is no logo and gets the 404 as well.
  *
+ * The file is sent with SendOpenedPicture() and with nothing else: a drawing
+ * opened as a page of its own would run what is written in it as a page of
+ * this server, so every file goes out under the policy that call stands for,
+ * whatever its type.
+ *
  * @par output
  * @code
- * the image, as image/png, image/jpeg, image/gif, image/svg+xml or image/webp
+ * the image, as image/png, image/jpeg, image/gif, image/svg+xml or image/webp,
+ * with Content-Security-Policy: sandbox; default-src 'none';
+ * style-src 'unsafe-inline' and X-Content-Type-Options: nosniff
  * @endcode
  */
 void CControlAPI::LogoCGI(CyhookHandler *hh)
@@ -5301,7 +5307,7 @@ void CControlAPI::LogoCGI(CyhookHandler *hh)
 
 	// set the status last: SetHeader() would otherwise reset 206 back to 200
 	hh->SetHeader(status, mime);
-	hh->SendOpenedFile(fd, ystatic::reparseSafe(logo));
+	hh->SendOpenedPicture(fd, ystatic::reparseSafe(logo));
 }
 //-------------------------------------------------------------------------
 /** Get Config File or save values to given config file

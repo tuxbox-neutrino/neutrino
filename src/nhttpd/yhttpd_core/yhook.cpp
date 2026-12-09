@@ -17,6 +17,8 @@
 #include "yhook.h"
 #include "helper.h"
 
+#include "coreapi/base/picturepolicy.h"
+
 //=============================================================================
 // Constructor & Ceconstructor
 //=============================================================================
@@ -49,6 +51,7 @@ CyhookHandler::CyhookHandler()
 	// the request reader answers before session_init() runs; these must
 	// read as the legacy defaults then
 	api_mode = false;
+	Sandboxed = false;
 	RawBodyTooLarge = false;
 }
 
@@ -222,6 +225,7 @@ void CyhookHandler::session_init(CStringList _ParamList, CStringList _UrlData,
 	RawBody.clear();
 	RawBodyTooLarge = false;
 	api_mode = false;
+	Sandboxed = false;
 	// a descriptor a broken-off exchange left behind
 	if (SendFd >= 0)
 		close(SendFd);
@@ -395,6 +399,13 @@ std::string CyhookHandler::BuildHeader(bool cache) {
 					result += string_printf("Content-Range: bytes %lld-%lld/%lld\r\n", RangeStart, RangeEnd, ContentLength);
 			} else
 				result += string_printf("Content-Length: %lld\r\n", GetContentLength());
+		}
+		// a channel's picture file; kept after emission, so that every
+		// header built for this answer states both lines
+		if (Sandboxed) {
+			result += "Content-Security-Policy: ";
+			result += coreapi::picturepolicy::kPolicy;
+			result += "\r\nX-Content-Type-Options: nosniff\r\n";
 		}
 		// hook-set cookie; cleared after emission because BuildHeader can
 		// run more than once per response (see the do/while in yresponse)
