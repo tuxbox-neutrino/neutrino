@@ -586,8 +586,9 @@ function _webuiV1SignInDialog() {
 	});
 }
 
-// The legacy helpers (/api/v4, the EPG dialog, recording, streaming) take a
-// channel id with all 16 hex digits; v1 writes one without leading zeros.
+// Pads a channel id to all 16 hex digits, so that ids written with and
+// without leading zeros compare as text, in full or by their last twelve
+// digits.
 function webuiLegacyChannelId(id) {
 	return ('0000000000000000' + String(id)).slice(-16);
 }

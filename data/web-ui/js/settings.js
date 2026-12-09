@@ -2797,7 +2797,7 @@ async function saveSettingsNow(values, params, changed, v1dirty) {
 			oldOk = false;
 		} else {
 			try {
-				await webuiApi('config', 'config=neutrino&' + params);
+				await webuiControl('config', 'config=neutrino&' + params);
 				// what the old interface took is what it holds now
 				Object.keys(values).forEach(function(key) {
 					configData[key.replace(/\./g, '_dot_').replace(/-/g, '_bind_')] = values[key];
@@ -2947,13 +2947,12 @@ function normalizeDomains() {
 async function loadSettings(opts) {
 	opts = opts || {};
 	try {
-		// v4 liefert ein valides Envelope-Dokument - der historische
-		// Brace-Zaehler (Workaround fuer das alte Doppel-Dokument) entfaellt.
-		// Daneben die Einstellungen der Box ueber /api/v1 (settings-v1.js);
-		// ohne sie bleibt die Seite bei der Registry.
+		// neutrino.conf as one JSON document from the old interface, beside
+		// it the box's settings over /api/v1 (settings-v1.js); without those
+		// the page stays with the registry.
 		// after a save the box's values are read again strictly: a read that
 		// fails keeps the form as it stands (below)
-		var both = await Promise.all([webuiApi('config', {config: 'neutrino'}),
+		var both = await Promise.all([webuiControl('config', {config: 'neutrino'}),
 			opts.keepOwn && V1SET.ok ? v1setReadAgain() : v1setLoad()]);
 		var resp = both[0];
 		configData = (resp && resp.data && resp.data.config) || {};

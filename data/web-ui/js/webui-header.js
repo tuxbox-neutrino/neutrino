@@ -2302,72 +2302,46 @@ async function webuiFetchJson(url) {
 	return resp.json();
 }
 
-// The /api/v4/ fetch helper, for the few calls the pages still make there
-// (the pages talk to /api/v1 through webui-v1.js):
-//   webuiApi('timer')                            -> parsed JSON payload
-//   webuiApi('timer', {action:'new', type:5})    -> envelope-checked action
-//   webuiApi('setmode', {status:''})             -> key-only query param
-//   webuiApi('rcem', 'KEY_OK', {raw:true})       -> raw text
+// A command of the old interface under /control/, answered as JSON. The pages
+// talk to /api/v1 through webui-v1.js; this is left for the keys of
+// neutrino.conf that /api/v1/settings does not carry (settings.js):
+//   webuiControl('config', {config: 'neutrino'})              -> the document
+//   webuiControl('config', 'config=neutrino&action=submit&…')  -> a write
+// format=json goes first; the command's own parameters follow as given.
 // Throws Error on HTTP failure or {"success":"false"} envelopes; the
 // error message carries error.msg from the box when available.
-async function webuiApi(endpoint, params, opts) {
-	opts = opts || {};
-	var url = '/api/v4/' + endpoint;
-	if (params) {
-		if (typeof params === 'string') {
-			url += '?' + params;
-		} else {
-			var q = [];
-			for (var k in params) {
-				if (!Object.prototype.hasOwnProperty.call(params, k)) continue;
-				var v = params[k];
-				q.push(v === '' || v === null || v === undefined
-					? encodeURIComponent(k)
-					: encodeURIComponent(k) + '=' + encodeURIComponent(v));
-			}
-			if (q.length) url += '?' + q.join('&');
+async function webuiControl(name, params) {
+	var q = ['format=json'];
+	if (typeof params === 'string') {
+		if (params) q.push(params);
+	} else if (params) {
+		for (var k in params) {
+			if (!Object.prototype.hasOwnProperty.call(params, k)) continue;
+			q.push(encodeURIComponent(k) + '=' + encodeURIComponent(params[k]));
 		}
 	}
-	// opts.post sends the parameters in the body instead, for what must not
-	// end up in an address: a log keeps the address, never the body. The
-	// type is named exactly, the server parses no other spelling of it.
-	var resp;
-	if (opts.post) {
-		var cut = url.indexOf('?');
-		resp = await fetch(cut < 0 ? url : url.substring(0, cut), {
-			method: 'POST', credentials: 'same-origin',
-			headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-			body: cut < 0 ? '' : url.substring(cut + 1)
-		});
-	} else {
-		resp = await fetch(url);
-	}
+	var resp = await fetch('/control/' + name + '?' + q.join('&'));
 	if (!resp.ok) {
 		var errText = '';
 		try {
 			var errData = await resp.json();
 			if (errData && errData.error && errData.error.msg) errText = errData.error.msg;
 		} catch (ignore) {}
-		var err = new Error(errText || (endpoint + ': HTTP ' + resp.status));
+		var err = new Error(errText || (name + ': HTTP ' + resp.status));
 		err.status = resp.status;
 		throw err;
 	}
-	if (opts.raw) return resp.text();
 	var data = await resp.json();
 	if (data && data.success === 'false')
-		throw new Error((data.error && data.error.msg) ? data.error.msg : (webuiL('msg.error', 'Error') + ': ' + endpoint));
+		throw new Error((data.error && data.error.msg) ? data.error.msg : (webuiL('msg.error', 'Error') + ': ' + name));
 	return data;
 }
 
-// A key of the remote control. Over /api/v1 where the page loads webui-v1.js
-// (session, CSRF token), else over the old interface, which extensions and
-// older pages still use. A key the box answers late is not marked busy (the
-// bar alone shows it): a busy button takes no press, and each press is sent.
+// A key of the remote control, over /api/v1 (webui-v1.js: session, CSRF
+// token). A key the box answers late is not marked busy (the bar alone shows
+// it): a busy button takes no press, and each press is sent.
 async function webuiSendKey(key) {
-	var v1 = typeof webuiV1 === 'function';
-	var send = v1
-		? function() { return webuiV1('POST', '/osd/remote/key', {body: {name: key}, mark: false}); }
-		: function() { return webuiApi('rcem', key, {raw: true}); };
+	var send = function() { return webuiV1('POST', '/osd/remote/key', {body: {name: key}, mark: false}); };
 	if (key === 'KEY_POWER') {
 		// one press of the box's power at a time, as the head's key
 		if (_webuiPowerBusy())
@@ -2393,9 +2367,7 @@ async function webuiSendKey(key) {
 			return r;
 		};
 		try {
-			awake = v1
-				? (await webuiV1('GET', '/system/standby')).on === false
-				: (await webuiApi('standby', {status: ''})).standby === false;
+			awake = (await webuiV1('GET', '/system/standby')).on === false;
 			if (awake) {
 				// Rueckfrage als webui-Dialog statt nativem confirm()
 				webuiShowConfirm(webuiL('dash.standby', 'Standby'), webuiLH('sb.confirm', 'Put the box into standby?'), webuiL('dash.standby', 'Standby'),
@@ -2404,7 +2376,7 @@ async function webuiSendKey(key) {
 			}
 		} catch (e) {
 			// a sign-in that was cancelled is not a yes to the key
-			if (v1 && e.status === 403) return;
+			if (e.status === 403) return;
 		}
 	}
 	// a key the box did not take says so (a cancelled sign-in does not)
@@ -3525,7 +3497,7 @@ function webuiFileName(inp) {
 	if (n) n.textContent = (inp.files && inp.files.length) ? inp.files[0].name : '–';
 }
 
-// ═══ Verzeichnis-/Datei-Picker (nutzt FileCGI action=list) ═══
+// ═══ Folder and file picker (over /api/v1/storage) ═══
 // Elternpfad von p (POSIX), '/' bleibt '/'
 function webuiParentPath(p) {
 	if (!p || p === '/') return '/';
@@ -3551,9 +3523,9 @@ function webuiShowPathPicker(startPath, onPick, opts) {
 	webuiPickerLoad(_webuiPickerState.path);
 }
 
-/* Over /api/v1 where the page loads webui-v1.js: the picker then reaches the
-   box's roots and what lies below them, as the file manager does. Its top
-   level ('') is the list of roots, and a start outside them leads there. */
+/* The picker reaches the box's roots and what lies below them, as the file
+   manager does. Its top level ('') is the list of roots, and a start outside
+   them leads there. */
 async function _webuiPickerRows(path) {
 	if (path) {
 		try {
@@ -3577,80 +3549,53 @@ async function webuiPickerLoad(path) {
 	var listEl = document.getElementById('webui-picker-list');
 	var crumbEl = document.getElementById('webui-picker-crumb');
 	if (!listEl) return;
+	// the list is read over webui-v1.js and drawn with webui-dom.js: a page
+	// without both has none to offer
+	if (typeof webuiV1 !== 'function' || typeof webuiEl !== 'function') {
+		listEl.innerHTML = '<li role="alert" style="padding:0.5rem;color:var(--webui-danger)">' +
+			webuiLH('picker.not_readable', 'Directory not readable') + '</li>';
+		return;
+	}
 	listEl.innerHTML = '<li style="padding:0.5rem;color:var(--pico-muted-color)">' + webuiLH('msg.loading', 'Loading...') + '</li>';
 	listEl.setAttribute('aria-busy', 'true');
-	// both: a page that loads webui-v1.js without webui-dom.js keeps the old list
-	var v1 = typeof webuiV1 === 'function' && typeof webuiEl === 'function';
 	/* A folder that cannot be read says so in the list, where the loading
 	   text stood, with the way back to the folders the box offers. */
 	var refused = function(e) {
 		listEl.removeAttribute('aria-busy');
 		listEl.innerHTML = '<li role="alert" style="padding:0.5rem;color:var(--webui-danger)">' +
 			webuiLH('picker.not_readable', 'Directory not readable') + ': ' + escapeHtml(webuiErrText(e)) + '</li>' +
-			(path && path !== '/' ? '<li><button type="button" class="webui-btn" style="width:100%;text-align:left;border:none" onclick="webuiPickerLoad(' + (v1 ? '\'\'' : '\'/\'') + ')">↑ ' +
+			(path && path !== '/' ? '<li><button type="button" class="webui-btn" style="width:100%;text-align:left;border:none" onclick="webuiPickerLoad(\'\')">↑ ' +
 				webuiLH('picker.roots', 'Permitted folders') + '</button></li>' : '');
 	};
-	if (v1) {
-		var rows;
-		try {
-			rows = await _webuiPickerRows(path);
-		} catch (e) {
-			refused(e);
-			return;
-		}
-		listEl.removeAttribute('aria-busy');
-		_webuiPickerState.path = rows.path;
-		if (crumbEl) crumbEl.textContent = rows.path || webuiL('picker.roots', 'Permitted folders');
-		var chooseBtn = document.querySelector('#webui-picker .webui-btn.primary');
-		if (chooseBtn) chooseBtn.disabled = !rows.path;	// the list of roots is no folder
-		// Rows as elements with their handlers, so a folder name is text
-		// whatever it holds (webui-dom.js comes with webui-v1.js)
-		var row = function(label, onClick) {
-			return webuiEl('li', {}, webuiEl('button', {type: 'button', className: 'webui-btn',
-				style: {width: '100%', 'text-align': 'left', border: 'none'}, on: {click: onClick}}, label));
-		};
-		var items = [];
-		if (rows.parent !== null)
-			items.push(row('↑ ..', function() { webuiPickerLoad(rows.parent); }));
-		rows.entries.forEach(function(e) {
-			if (!e.dir && !_webuiPickerState.filesToo) return;
-			items.push(row((e.dir ? '📁' : '📄') + ' ' + e.name,
-				function() { if (e.dir) webuiPickerLoad(e.full); else webuiPickerPickFile(e.full); }));
-		});
-		if (!items.length)
-			items.push(webuiEl('li', {style: {padding: '0.5rem', color: 'var(--pico-muted-color)'}}, webuiL('picker.empty', 'empty')));
-		listEl.replaceChildren.apply(listEl, items);
-		return;
-	}
-	var data;
+	var rows;
 	try {
-		data = await webuiApi('file', {action: 'list', path: path});
+		rows = await _webuiPickerRows(path);
 	} catch (e) {
 		refused(e);
 		return;
 	}
 	listEl.removeAttribute('aria-busy');
-	_webuiPickerState.path = path;
-	if (crumbEl) crumbEl.textContent = path;
-	var entries = (data.data && data.data.filelist) || data.filelist || [];
-	var html = '';
-	if (path !== '/')
-		html += '<li><button type="button" class="webui-btn" style="width:100%;text-align:left;border:none" ' +
-			'onclick="webuiPickerLoad(' + escapeHtml(JSON.stringify(webuiParentPath(path))) + ')">↑ ..</button></li>';
-	entries.forEach(function(e) {
-		if (!e.name || e.name === '.' || e.name === '..') return;
-		var isDir = (e.type_str === 'dir' || e.type === 4 || e.type === '4');
-		if (!isDir && !_webuiPickerState.filesToo) return;
-		var full = e.fullname || (path.replace(/\/+$/, '') + '/' + e.name);
-		// escaped as a whole: the attribute is decoded before the handler is
-		// read, so an & in a name must not become a quote there
-		var arg = escapeHtml(JSON.stringify(full));
-		var icon = isDir ? '📁' : '📄';
-		var action = isDir ? 'webuiPickerLoad(' + arg + ')' : 'webuiPickerPickFile(' + arg + ')';
-		html += '<li><button type="button" class="webui-btn" style="width:100%;text-align:left;border:none" onclick="' + action + '">' +
-			icon + ' ' + escapeHtml(e.name) + '</button></li>';
+	_webuiPickerState.path = rows.path;
+	if (crumbEl) crumbEl.textContent = rows.path || webuiL('picker.roots', 'Permitted folders');
+	var chooseBtn = document.querySelector('#webui-picker .webui-btn.primary');
+	if (chooseBtn) chooseBtn.disabled = !rows.path;	// the list of roots is no folder
+	// Rows as elements with their handlers, so a folder name is text
+	// whatever it holds
+	var row = function(label, onClick) {
+		return webuiEl('li', {}, webuiEl('button', {type: 'button', className: 'webui-btn',
+			style: {width: '100%', 'text-align': 'left', border: 'none'}, on: {click: onClick}}, label));
+	};
+	var items = [];
+	if (rows.parent !== null)
+		items.push(row('↑ ..', function() { webuiPickerLoad(rows.parent); }));
+	rows.entries.forEach(function(e) {
+		if (!e.dir && !_webuiPickerState.filesToo) return;
+		items.push(row((e.dir ? '📁' : '📄') + ' ' + e.name,
+			function() { if (e.dir) webuiPickerLoad(e.full); else webuiPickerPickFile(e.full); }));
 	});
-	listEl.innerHTML = html || '<li style="padding:0.5rem;color:var(--pico-muted-color)">' + webuiLH('picker.empty', 'empty') + '</li>';
+	if (!items.length)
+		items.push(webuiEl('li', {style: {padding: '0.5rem', color: 'var(--pico-muted-color)'}}, webuiL('picker.empty', 'empty')));
+	listEl.replaceChildren.apply(listEl, items);
 }
 
 function webuiPickerChoose() {
@@ -3761,26 +3706,6 @@ function webuiParseTimerList(data) {
 	if (timerRoot.timer_list)
 		return Array.isArray(timerRoot.timer_list) ? timerRoot.timer_list : [];
 	return [];
-}
-
-// Fetch bouquets — cached, shared across all pages
-let _webuiBouquetCache = null;
-async function webuiFetchBouquets() {
-	if (_webuiBouquetCache) return _webuiBouquetCache;
-	const data = await webuiApi('bouquets');
-	const root = data.data || data;
-	_webuiBouquetCache = root.bouquets || [];
-	return _webuiBouquetCache;
-}
-
-// Fetch channels for a bouquet — cached per bouquet number
-let _webuiChannelCache = {};
-async function webuiFetchChannels(bouquetNr) {
-	if (_webuiChannelCache[bouquetNr]) return _webuiChannelCache[bouquetNr];
-	const data = await webuiApi('bouquet', {bouquet: bouquetNr});
-	const root = data.data || data;
-	_webuiChannelCache[bouquetNr] = root.channels || [];
-	return _webuiChannelCache[bouquetNr];
 }
 
 // Confirm dialog — shared across all pages
@@ -3990,14 +3915,7 @@ async function webuiSendMessage(mode) {
 
 	var result = document.getElementById('webui-msg-result');
 	try {
-		if (typeof webuiV1 === 'function') {
-			// nmsg: a hint that goes by itself; popup: a box that waits
-			await webuiV1('POST', '/osd/message', {body: {text: text, kind: mode === 'popup' ? 'box' : 'hint'}});
-		} else {
-			var params = {};
-			params[mode] = text;
-			await webuiApi('message', params);
-		}
+		await webuiV1('POST', '/osd/message', {body: {text: text, kind: mode === 'popup' ? 'box' : 'hint'}});
 		result.textContent = webuiL('msg.sent', 'Sent');
 		result.style.color = 'var(--webui-success)';
 		input.value = '';
