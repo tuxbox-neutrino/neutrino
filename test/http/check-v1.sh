@@ -753,13 +753,21 @@ if grep -q '^error' "$T/b23" && [ ! -e "/tmp/$p23.png" ]; then pass "/control/sc
 else fail "/control/screenshot with a slash: $c `head -c 40 $T/b23`"; fi
 rm -f "/tmp/$p23.png"
 
-# 24. /api/v4/file stores no upload any more: a file sent to it, signed in
-#     and with the second token, lands in no folder the request names.
+# 24. /control/file stores no upload any more: a file sent to it, signed in
+#     and with the second token, is refused (415), and the folder the
+#     request names stays empty (rmdir takes only an empty folder). That
+#     part, like sections 19, 20 and 23, assumes the server runs on this
+#     host.
 printf 'UP24' > "$T/up24.txt"
 mkdir -p "$T/dest24"
-c=`curl -s -o "$T/b24" -w '%{http_code}' -H "$AUTH_C" -H "$AUTH_X" -F "file=@$T/up24.txt" "$BASE/api/v4/file?action=upload&path=$T/dest24"`
-if [ ! -e "$T/dest24/up24.txt" ]; then pass "/api/v4/file stores no upload"
-else fail "/api/v4/file stored an upload: $c"; fi
+c=`curl -s -o "$T/b24" -w '%{http_code}' -H "$AUTH_C" -H "$AUTH_X" -F "file=@$T/up24.txt" "$BASE/control/file?action=upload&path=$T/dest24"`
+if [ "$c" = 415 ] && rmdir "$T/dest24" 2>/dev/null; then pass "/control/file refuses an upload and stores nothing"
+else fail "/control/file and an upload: $c, in the folder: `ls -A $T/dest24 2>&1`"; fi
+#     /api/v4/ is gone: one of its commands, signed in and asked from a
+#     page of the box, finds nothing.
+c=`curl -s -o "$T/b24" -w '%{http_code}' -H "$AUTH_C" -H 'Sec-Fetch-Site: same-origin' "$BASE/api/v4/sysinfo"`
+if [ "$c" = 404 ]; then pass "/api/v4/sysinfo answers 404"
+else fail "/api/v4/sysinfo: $c"; fi
 
 # 25. a name that steps out of its folder, sent as it is (--path-as-is), with
 #     its slashes written as %2f, or cut short by a %00, finds no file.

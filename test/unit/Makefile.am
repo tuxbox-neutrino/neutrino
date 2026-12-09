@@ -433,6 +433,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-record-readers.sh \
 	scan/check-timerd-receive-checked.sh \
 	scan/check-bedit-leave.sh \
+	scan/check-api-version.sh scan/fixtures/api-version-other.js scan/fixtures/api-version-host.js \
 	scan/strip-comments.awk scan/blank-if0.awk scan/bounds.awk scan/pairs.awk scan/fields.awk \
 	scan/keyvals.awk scan/choices.awk scan/enums.awk scan/labels.awk scan/branches.awk \
 	scan/settingstext.awk scan/channel-holds.awk scan/assigned-lists.awk \
@@ -639,5 +640,13 @@ check-local: check-TESTS
 		echo "check-python-module-surface.sh passes a plugin importing a name the module does not carry" >&2; exit 1; fi
 	@if $(SHELL) $(srcdir)/scan/check-python-module-surface.sh $(top_srcdir) $(srcdir)/scan/fixtures/python-import-unknown-bracketed.py >/dev/null 2>&1; then \
 		echo "check-python-module-surface.sh passes a name the module does not carry, written inside brackets" >&2; exit 1; fi
+	@$(SHELL) "$(srcdir)/scan/check-api-version.sh" "$(top_srcdir)"
+	@cd "$(srcdir)/scan/fixtures" || exit 1; want=`grep -c '^var ' api-version-other.js`; rc=0; \
+	out=`$(SHELL) ../check-api-version.sh "$(abs_top_srcdir)" api-version-other.js 2>&1` || rc=$$?; \
+	got=`printf '%s\n' "$$out" | grep -c '^api-version-other\.js:[0-9]*:var '`; \
+	[ $$rc = 1 ] && [ "$$got" = "$$want" ] && [ "$$got" != 0 ] || { \
+		echo "check-api-version.sh reports $$got of the $$want lines in api-version-other.js and ends with $$rc; each names another version, so all of them and 1 are due" >&2; exit 1; }
+	@$(SHELL) "$(srcdir)/scan/check-api-version.sh" "$(top_srcdir)" "$(srcdir)/scan/fixtures/api-version-host.js" >/dev/null 2>&1 || { \
+		echo "check-api-version.sh refuses an address of another service under its host" >&2; exit 1; }
 	@$(MAKE) $(AM_MAKEFLAGS) check-api-types
 	@$(MAKE) $(AM_MAKEFLAGS) -C $(top_builddir)/src/httpd check-api-doc
