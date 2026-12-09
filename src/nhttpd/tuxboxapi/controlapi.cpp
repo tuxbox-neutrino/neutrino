@@ -53,7 +53,6 @@
 #include <coreapi/backup.h>
 #include <coreapi/channels.h>
 #include <coreapi/base/accessfiles.h>
-#include <coreapi/base/picturestart.h>
 #include <coreapi/websources.h>
 #include <coreapi/webui.h>
 #include <mod_auth.h>
@@ -244,7 +243,6 @@ THandleStatus CControlAPI::Hook_PrepareResponse(CyhookHandler *hh)
 	if(hh->UrlData["path"] == "/control/"
 			|| hh->UrlData["path"] == "/cgi-bin/"
 			|| hh->UrlData["path"] == "/fb/"
-			|| hh->UrlData["path"] == "/api/v4/"
 	  )
 		return HANDLED_READY;
 	else
@@ -264,8 +262,6 @@ THandleStatus CControlAPI::Hook_SendResponse(CyhookHandler *hh)
 	if(hh->UrlData["path"] == "/control/"
 			|| hh->UrlData["path"] == "/cgi-bin/")
 		Execute(hh);
-	if(hh->UrlData["path"] == "/api/v4/")
-		ExecuteV4(hh);
 	if(hh->UrlData["path"] == "/fb/")		// fb-compatibility for timer-calls
 		compatibility_Timer(hh);
 //	log_level_printfX(4,"CControlAPI hook ende status:%d\n",(int)hh->status);
@@ -397,127 +393,6 @@ const CControlAPI::TyCgiCall CControlAPI::yCgiCallList[]=
 	{"getmovies",		&CControlAPI::getMoviesCGI,		"+xml"}
 };
 
-//-----------------------------------------------------------------------------
-// API v4 dispatcher table (/api/v4/<name>) — JSON, except for the entries that
-// carry a non-json mime type: exec and cmd return raw text, logo returns a raw
-// image and picks its content type itself (empty mime type = handler decides).
-// Reuses the existing CGI handlers; JSON is enforced in ExecuteV4().
-//-----------------------------------------------------------------------------
-const CControlAPI::TyCgiCall CControlAPI::yCgiCallListV4[] =
-{
-	// system & status
-	{"sysinfo",	&CControlAPI::SysInfoCGI,	"application/json"},
-	{"paths",	&CControlAPI::PathsCGI,		"application/json"},
-	{"boxinfo",	&CControlAPI::BoxInfoCGI,	"application/json"},
-	{"signal",	&CControlAPI::SignalInfoCGI,	"application/json"},
-	{"tuners",	&CControlAPI::TunersCGI,	"application/json"},
-	{"mode",	&CControlAPI::GetModeCGI,	"application/json"},
-	{"volume",	&CControlAPI::VolumeCGI,	"application/json"},
-	// channels & bouquets
-	{"bouquets",	&CControlAPI::GetBouquetsCGI,	"application/json"},
-	{"bouquet",	&CControlAPI::GetBouquetCGI,	"application/json"},
-	{"channel",	&CControlAPI::GetChannelCGI,	"application/json"},
-	{"channellist",	&CControlAPI::ChannellistCGI,	"application/json"},
-	{"zapto",	&CControlAPI::ZaptoCGI,		"application/json"},
-	{"logo",	&CControlAPI::LogoCGI,		""},
-	// epg & timer
-	{"epg",		&CControlAPI::EpgCGI,		"application/json"},
-	{"epgsearch",	&CControlAPI::EpgSearchCGI,	"application/json"},
-	{"timer",	&CControlAPI::TimerCGI,		"application/json"},
-	// files & config
-	{"config",	&CControlAPI::ConfigCGI,	"application/json"},
-	{"file",	&CControlAPI::FileCGI,		"application/json"},
-	{"statfs",	&CControlAPI::StatfsCGI,	"application/json"},
-	{"getdir",	&CControlAPI::getDirCGI,	"application/json"},
-	{"getmovies",	&CControlAPI::getMoviesCGI,	"application/json"},
-	// system, power, mode & input
-	{"standby",	&CControlAPI::StandbyCGI,	"application/json"},
-	{"shutdown",	&CControlAPI::ShutdownCGI,	"application/json"},
-	{"reboot",	&CControlAPI::RebootCGI,	"application/json"},
-	{"restart",	&CControlAPI::RestartCGI,	"application/json"},
-	{"getdate",	&CControlAPI::GetDateCGI,	"application/json"},
-	{"gettime",	&CControlAPI::GetTimeCGI,	"application/json"},
-	{"info",	&CControlAPI::InfoCGI,		"application/json"},
-	{"versions",	&CControlAPI::VersionsCGI,	"application/json"},
-	{"osinfo",	&CControlAPI::OsInfoCGI,	"application/json"},
-	{"setmode",	&CControlAPI::SetModeCGI,	"application/json"},
-	{"message",	&CControlAPI::MessageCGI,	"application/json"},
-	{"rc",		&CControlAPI::RCCGI,		"application/json"},
-	{"rcem",	&CControlAPI::RCEmCGI,		"application/json"},
-	// scripts, plugins & media
-	{"exec",	&CControlAPI::ExecCGI,		"text/plain"},
-	{"startplugin",	&CControlAPI::StartPluginCGI,	"application/json"},
-	{"plugins",	&CControlAPI::PluginsCGI,	"application/json"},
-	{"reloadplugins",	&CControlAPI::ReloadPluginsCGI,	"application/json"},
-	{"reloadchannels",	&CControlAPI::ReloadChannelsCGI,	"application/json"},
-	{"xmltvlist",	&CControlAPI::xmltvlistCGI,	"application/json"},
-#ifdef SCREENSHOT
-	{"screenshot",	&CControlAPI::ScreenshotCGI,	"application/json"},
-#endif
-#ifdef ENABLE_GRAPHLCD
-	{"glcdscreenshot",	&CControlAPI::GlcdScreenshotCGI,	"application/json"},
-#endif
-	// bouquet editing
-	{"setbouquet",	&CControlAPI::setBouquetCGI,	"application/json"},
-	{"savebouquet",	&CControlAPI::saveBouquetCGI,	"application/json"},
-	{"movebouquet",	&CControlAPI::moveBouquetCGI,	"application/json"},
-	{"deletebouquet",	&CControlAPI::deleteBouquetCGI,	"application/json"},
-	{"addbouquet",	&CControlAPI::addBouquetCGI,	"application/json"},
-	{"renamebouquet",	&CControlAPI::renameBouquetCGI,	"application/json"},
-	{"changebouquet",	&CControlAPI::changeBouquetCGI,	"application/json"},
-	{"updatebouquet",	&CControlAPI::updateBouquetCGI,	"application/json"},
-};
-
-//-----------------------------------------------------------------------------
-// Main Dispatcher for /api/v4/ — always JSON, own table, JSON errors
-//-----------------------------------------------------------------------------
-void CControlAPI::ExecuteV4(CyhookHandler *hh)
-{
-	std::string filename = hh->UrlData["filename"];
-	for (unsigned int i = 0; i < filename.length(); i++)
-		filename[i] = tolower(filename[i]);
-	func_req = filename;
-
-	int index = -1;
-	for (unsigned int i = 0; i < (sizeof(yCgiCallListV4)/sizeof(yCgiCallListV4[0])); i++)
-		if (func_req == yCgiCallListV4[i].func_name)
-		{
-			index = i;
-			break;
-		}
-
-	if (index == -1)
-	{
-		hh->SetHeader(HTTP_NOT_FOUND, "application/json; charset=UTF-8", HANDLED_READY);
-		hh->WriteLn("{\"success\": \"false\", \"error\":{\"msg\": \"unknown endpoint\", \"endpoint\": \"" + func_req + "\"}}");
-		return;
-	}
-
-	// force JSON for json endpoints WITHOUT touching ParamList: handlers
-	// keep their parameter semantics (ParamList.empty() guards, action
-	// dispatch, format checks) exactly as with a plain legacy call, while
-	// getOutType()/outStart() and SendOk()/SendError()/SendResult() see
-	// the preset type. Entries with a non-json mime type (e.g. exec, cmd)
-	// keep raw output.
-	if (std::string(yCgiCallListV4[index].mime_type) == "application/json")
-	{
-		hh->outType = json;
-		hh->outTypeForced = true;
-	}
-
-	hh->SetHeader(HTTP_OK, yCgiCallListV4[index].mime_type);
-	hh->status = HANDLED_READY;
-	if (hh->Method == M_HEAD)
-		return;
-	(this->*yCgiCallListV4[index].pfunc)(hh);
-	// outStart() in reused handlers resets the Content-Type for json to
-	// "text/plain"; enforce the v4 contract again, but keep any error
-	// status a handler has set via SetError().
-	// Entries with an empty mime type deliver binary content and have set
-	// their own content type — do not overwrite it here.
-	if (hh->httpStatus == HTTP_OK && yCgiCallListV4[index].mime_type[0] != '\0')
-		hh->SetHeader(HTTP_OK, yCgiCallListV4[index].mime_type);
-}
 //-----------------------------------------------------------------------------
 // The known half of /api/v1/system/legacy-usage: the dispatch table's own
 // names, in its own order, so the two cannot go out of step. Defined below
@@ -2311,13 +2186,7 @@ std::string CControlAPI::_GetBouquetWriteItem(CyhookHandler *hh, CZapitChannel *
 		result += hh->outPair("epg_id", string_printf(PRINTF_CHANNEL_ID_TYPE_NO_LEADING_ZEROS, channel->getEpgID()), true);
 		result += hh->outPair("short_epg_id", string_printf(PRINTF_CHANNEL_ID_TYPE_NO_LEADING_ZEROS, channel->getEpgID() & 0xFFFFFFFFFFFFULL), true);
 		result += hh->outPair("name", hh->outValue(channel->getName()), true);
-		// api v4 hands out the logo endpoint, never a filesystem path; the
-		// legacy /control/ routes keep the resolved path they always had.
-		// outTypeForced is request local and only set by ExecuteV4().
-		std::string logo = NeutrinoAPI->getLogoFile(channel->getChannelID());
-		if (hh->outTypeForced && !logo.empty())
-			logo = string_printf("/api/v4/logo?id=" PRINTF_CHANNEL_ID_TYPE_NO_LEADING_ZEROS, channel->getChannelID());
-		result += hh->outPair("logo", hh->outValue(logo), false);
+		result += hh->outPair("logo", hh->outValue(NeutrinoAPI->getLogoFile(channel->getChannelID())), false);
 		if (bouquetNr > -1)
 		{
 			result += hh->outNext();
@@ -3359,7 +3228,7 @@ void CControlAPI::ReloadPluginsCGI(CyhookHandler *hh)
 
 //-----------------------------------------------------------------------------
 // List available plugins
-// Example: /control/plugins?format=json  /api/v4/plugins
+// Example: /control/plugins?format=json
 //-----------------------------------------------------------------------------
 void CControlAPI::PluginsCGI(CyhookHandler *hh)
 {
@@ -5203,109 +5072,6 @@ static std::string config_key_of(const std::string &param)
 }
 
 //-------------------------------------------------------------------------
-/** Send the channel logo as an image (api v4).
- *
- * Unlike get_logo, which returns the resolved path as text, this delivers the
- * file itself and picks the content type from the file extension.
- *
- * @param hh CyhookHandler
- *
- * @par nhttpd-usage
- * @code
- * /api/v4/logo[?id=<channel_id>]
- * @endcode
- *
- * Without id the current channel is used. 404 means "no logo resolvable" — the
- * channel itself is not looked up. A file that does not begin as a PNG, JPEG,
- * GIF or WebP picture or as an SVG drawing is no logo and gets the 404 as well.
- *
- * The file is sent with SendOpenedPicture() and with nothing else: a drawing
- * opened as a page of its own would run what is written in it as a page of
- * this server, so every file goes out under the policy that call stands for,
- * whatever its type.
- *
- * @par output
- * @code
- * the image, as image/png, image/jpeg, image/gif, image/svg+xml or image/webp,
- * with Content-Security-Policy: sandbox; default-src 'none';
- * style-src 'unsafe-inline' and X-Content-Type-Options: nosniff
- * @endcode
- */
-void CControlAPI::LogoCGI(CyhookHandler *hh)
-{
-	t_channel_id channel_id = 0;
-	if (hh->ParamList["id"].empty())
-		channel_id = CZapit::getInstance()->GetCurrentChannelID();
-	else
-		sscanf(hh->ParamList["id"].c_str(), SCANF_CHANNEL_ID_TYPE, &channel_id);
-
-	std::string logo = NeutrinoAPI->getLogoFile(channel_id);
-	/* Opened once, checked on what was opened and sent from that descriptor:
-	   a channel list can name any file as a channel's picture, and none of
-	   the files that hold who may reach the box goes out (yprotect). A file
-	   that does not begin as a picture is no logo either and is answered
-	   like a channel without one. */
-	struct stat statbuf;
-	int fd = ystatic::openToSend(logo, statbuf);
-	if (fd >= 0 && !coreapi::picturestart::beginsAsPicture(fd))
-	{
-		close(fd);
-		fd = -1;
-	}
-	if (fd < 0)
-	{
-		hh->SetHeader(HTTP_NOT_FOUND, "application/json; charset=UTF-8", HANDLED_READY);
-		hh->WriteLn("{\"success\": \"false\", \"error\":{\"msg\": \"no logo\"}}");
-		return;
-	}
-
-	hh->ContentLength = statbuf.st_size;
-	hh->LastModified = statbuf.st_mtime;
-	hh->RangeStart = 0;
-	hh->RangeEnd = hh->ContentLength - 1;
-
-	std::string mime = "application/octet-stream";
-	std::string ext = getFileExt(logo);
-	std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
-	if (ext == "png")
-		mime = "image/png";
-	else if (ext == "jpg" || ext == "jpeg")
-		mime = "image/jpeg";
-	else if (ext == "gif")
-		mime = "image/gif";
-	else if (ext == "svg")
-		mime = "image/svg+xml";
-	else if (ext == "webp")
-		mime = "image/webp";
-
-	// BuildHeader() announces Accept-Ranges for HANDLED_SENDFILE, so honour a
-	// Range request. Note that mod_sendfile only switches to 206 when
-	// RangeStart is non-zero, which would answer "bytes=0-9" with a 200 —
-	// every satisfiable range gets a 206 here.
-	HttpResponseType status = HTTP_OK;
-	if (!hh->HeaderList["Range"].empty())
-	{
-		const char *range = hh->HeaderList["Range"].c_str();
-		long long start = 0, end = (long long) hh->ContentLength - 1;
-		if (((sscanf(range, "bytes=%lld-%lld", &start, &end) != 2)
-		  && (sscanf(range, "bytes=%lld-", &start) != 1))
-		 || start < 0 || start > end || end > (long long) hh->ContentLength - 1)
-		{
-			// no body: BuildHeader() forces Content-Length: 0 for 416 anyway
-			close(fd);
-			hh->SetHeader(HTTP_REQUEST_RANGE_NOT_SATISFIABLE, mime, HANDLED_READY);
-			return;
-		}
-		hh->RangeStart = (off_t) start;
-		hh->RangeEnd = (off_t) end;
-		status = HTTP_PARTIAL_CONTENT;
-	}
-
-	// set the status last: SetHeader() would otherwise reset 206 back to 200
-	hh->SetHeader(status, mime);
-	hh->SendOpenedPicture(fd, ystatic::reparseSafe(logo));
-}
-//-------------------------------------------------------------------------
 /** Get Config File or save values to given config file
  * @param hh CyhookHandler
  *
@@ -5533,9 +5299,10 @@ void CControlAPI::ConfigCGI(CyhookHandler *hh)
 
 	if (hh->outType == json)
 	{
-		// json: emit ONE valid document with the v4 envelope; the historic
-		// double output (bare outObject line plus SendResult block) was no
-		// parseable json at all and forced clients into manual parsing
+		// json: answer once, through SendResult or SendError; the historic
+		// double output (a bare outObject line, then a SendResult block) was
+		// no parseable json at all. SendError writes its message unescaped,
+		// so a config name with a quote in it still breaks the error answer.
 		if (error.empty())
 			hh->SendResult(hh->outObject("config", result));
 		else

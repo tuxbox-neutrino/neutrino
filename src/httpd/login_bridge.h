@@ -63,7 +63,7 @@ struct Ask
 
 /* Whether the request is one a credential the browser attaches by itself
    counts for only from a page of this box: a target that changes the box with
-   a GET (/control/, /cgi-bin/, /fb/, /api/v4/, /y/) or a request carrying an
+   a GET (/control/, /cgi-bin/, /fb/, /y/) or a request carrying an
    `execute` parameter (runs_commands, kept as a precaution). sessionAdmits and
    basicHeldBack hold such a request to that rule, and the old server's gate
    sends no browser back to one after the sign-in: from the sign-in page, a
@@ -84,7 +84,7 @@ bool fromThisBox(const Ask &a);
 
 /* Whether the request changes the account over the old server: a submit of
    nhttpd's configuration (config=nhttpd, action=submit) to the config command
-   under /control/, /cgi-bin/ or /api/v4/, naming a user name or a password
+   under /control/ or /cgi-bin/, naming a user name or a password
    (mod_auth.username, mod_auth.password, also written with _dot_ for the dot),
    read as ConfigCGI reads it. url is the decoded path, params the parameters as
    nhttpd's reader parsed them. Such a change is taken only from a page of this
@@ -94,7 +94,7 @@ bool changesAccount(const std::string &url, const std::map<std::string, std::str
 /* Whether a session of the one login stands for this request.
 
    On the targets that change the box with a GET (/control/, /cgi-bin/, /fb/,
-   /api/v4/, /y/, and any request carrying an `execute` parameter) only when the
+   /y/, and any request carrying an `execute` parameter) only when the
    request shows it came from a page of this box:
    Sec-Fetch-Site same-origin or, from a browser that does not send that header,
    an Origin or else a Referer naming the host the request was sent to. A link on

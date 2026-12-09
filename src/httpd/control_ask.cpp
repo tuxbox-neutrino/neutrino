@@ -397,7 +397,7 @@ bool digits(const std::string &s)
 
 /* The command a request runs, in plain words, and false for one this does not
    know. The names of the old interface's dispatch table (controlapi.cpp), under the
-   three prefixes that dispatch to it, and the first parameter read as it does. */
+   two prefixes that dispatch to it, and the first parameter read as it does. */
 bool commandWords(const std::string &path, const std::map<std::string, std::string> &params,
                   bool de, std::string *out)
 {
@@ -405,7 +405,7 @@ bool commandWords(const std::string &path, const std::map<std::string, std::stri
 	if (slash == std::string::npos)
 		return false;
 	const std::string dir = path.substr(0, slash + 1);
-	if (dir != "/control/" && dir != "/cgi-bin/" && dir != "/api/v4/")
+	if (dir != "/control/" && dir != "/cgi-bin/")
 		return false;
 	const std::string c = lowered(path.substr(slash + 1));
 	const std::string first = param(params, "1");

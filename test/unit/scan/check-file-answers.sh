@@ -18,29 +18,6 @@
 #  - the transport opens a file a hook named through ystatic::openToSend,
 #    before the answer's header, and sends that descriptor; it opens no file
 #    by name anywhere else;
-#  - LogoCGI, whose file a channel list names, opens it through
-#    ystatic::openToSend and sends that descriptor with SendOpenedPicture,
-#    the call that puts the answer under the picture policy, and in between
-#    asks once whether the file begins as a picture
-#    (picturestart::beginsAsPicture). It names no other call that sends a
-#    file (SendOpenedFile, SendFile) and does not name the switch that call
-#    sets (Sandboxed), so no branch of it sends a file outside the policy.
-#    The three names are looked for as whole words wherever they stand, not
-#    only as a call or an assignment. Before that the text is put together
-#    as the compiler does it in three respects: a line ends at a line feed,
-#    at a carriage return with a line feed behind it and at a carriage
-#    return alone; a line that ends in a backslash, with or without white
-#    space behind it, is joined to the next; and a block comment leaves a
-#    blank between the words on either side of it. The order of the three
-#    calls is read by where they stand, within one line as across several,
-#    and blanks around the :: of a name do not hide it. A LogoCGI written
-#    so that this part does not find its opening line or one of the three
-#    calls fails it. This part sees that the names are there and where,
-#    not what is done with the calls' answers. It reads the text of
-#    LogoCGI alone: what a function it calls, a macro, a reference or a
-#    pointer does to the switch is not followed. Nor does it replace a
-#    trigraph or know a raw string literal or a digit separator, whose
-#    quotes it reads as those of an ordinary literal;
 #  - the server reads each of its three web folders through
 #    ystatic::rootRefused before it serves anything from them;
 #  - the image's version file, one line of which can hold a key, is never
@@ -113,64 +90,6 @@ grep -q -E 'ystatic::rootRefused[[:blank:]]*\([[:blank:]]*ConfigList\[roots\[i\]
 	fail=1
 }
 rm -f "${TMPDIR:-/tmp}/check-file-answers.$$"
-
-# LogoCGI, from its opening line to the end of its body
-awk '{ sub(/\r$/, ""); gsub(/\r/, "\n"); print }' "$CONTROL" |
-	awk '{ while ($0 ~ /\\[ \t\f\v]*$/) { sub(/\\[ \t\f\v]*$/, ""); if ((getline more) > 0) $0 = $0 more; else break } print }' |
-	awk -v keepstrings=0 -v blockspace=1 -f "$STRIP" | awk -f "$IF0" | awk '
-	# how often re is found in text; first is where the first one begins
-	function found(text, re,    n, off) {
-		n = 0; first = 0; off = 0
-		while (match(text, re)) {
-			if (!n) first = off + RSTART
-			n++
-			off += RSTART + RLENGTH - 1
-			text = substr(text, RSTART + RLENGTH)
-		}
-		return n
-	}
-	# the same for name as a whole word
-	function word(text, name,    n, from, at) {
-		text = " " text " "
-		n = 0; first = 0; from = 1
-		while ((at = index(substr(text, from), name)) > 0) {
-			at += from - 1
-			if (substr(text, at - 1, 1) !~ /[A-Za-z0-9_]/ && substr(text, at + length(name), 1) !~ /[A-Za-z0-9_]/) {
-				if (!n) first = at - 1
-				n++
-			}
-			from = at + length(name)
-		}
-		return n
-	}
-	!inside && !done && /^[ \t]*void[ \t]+CControlAPI[ \t]*::[ \t]*LogoCGI[ \t]*\(/ { inside = 1 }
-	inside {
-		n = found($0, "ystatic[ \t]*::[ \t]*openToSend[ \t]*\\(")
-		if (n > 0) { if (!opens) opened = before + first; opens += n }
-		n = found($0, "picturestart[ \t]*::[ \t]*beginsAsPicture[ \t]*\\(")
-		if (n > 0) { if (!asks) asked = before + first; asks += n }
-		n = word($0, "SendOpenedPicture")
-		if (n > 0) { if (!sends) sent = before + first; sends += n }
-		if (word($0, "SendOpenedFile") || word($0, "SendFile")) plain++
-		if (word($0, "Sandboxed")) switched++
-		if ($0 ~ /(^|[^A-Za-z0-9_:])(open|fopen|stat)[ \t]*\(/) byname++
-		before += length($0) + 1
-		o = gsub(/\{/, "{")
-		c = gsub(/\}/, "}")
-		depth += o - c
-		if (o > 0) body = 1
-		if (body && depth == 0) { inside = 0; done = 1 }
-	}
-	END {
-		if (!done) { print "check-file-answers.sh: LogoCGI was not found, so the scan has stopped matching" > "/dev/stderr"; exit 1 }
-		if (opens != 1) { print "check-file-answers.sh: LogoCGI does not open its file through ystatic::openToSend" > "/dev/stderr"; exit 1 }
-		if (sends != 1) { print "check-file-answers.sh: LogoCGI does not name SendOpenedPicture exactly once, to send the descriptor it opened as a picture" > "/dev/stderr"; exit 1 }
-		if (plain) { print "check-file-answers.sh: LogoCGI names a call that sends a file outside the picture policy (SendOpenedFile or SendFile)" > "/dev/stderr"; exit 1 }
-		if (switched) { print "check-file-answers.sh: LogoCGI names Sandboxed, which only SendOpenedPicture sets" > "/dev/stderr"; exit 1 }
-		if (byname) { print "check-file-answers.sh: LogoCGI looks at or opens its file by name besides ystatic::openToSend" > "/dev/stderr"; exit 1 }
-		if (asks != 1 || asked <= opened || asked >= sent) { print "check-file-answers.sh: LogoCGI does not ask once, between opening its file and sending it, whether it begins as a picture" > "/dev/stderr"; exit 1 }
-	}
-' || fail=1
 
 # The image's version file: no SendFile names it, both handlers that answer
 # with it call sendVersionInfo, and that function opens it once, checked, and

@@ -6,7 +6,7 @@
  * License: GPL-2.0-or-later
  *
  * The old interface changes the box with a GET: /control/, /cgi-bin/, /fb/,
- * /api/v4/, /y/, and any request carrying a template command
+ * /y/, and any request carrying a template command
  * (login_bridge::needsOwnPage). While the page login is off, and for the
  * addresses it lets in without a login, nothing stands in front of it, so a
  * link, an image or a form on any site the browser shows can switch the box to

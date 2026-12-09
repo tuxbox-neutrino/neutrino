@@ -360,8 +360,6 @@ public:
 	void SendFile(const std::string& url)		{dropSendFileFd(); NewURL = url; status = HANDLED_SENDFILE;}
 	// Answers with a file this hook opened: fd is sent, url only names it.
 	void SendOpenedFile(int fd, const std::string& url)	{dropSendFileFd(); SendFileFd = fd; NewURL = url; status = HANDLED_SENDFILE;}
-	// The same for a channel's picture file: it goes out under Sandboxed.
-	void SendOpenedPicture(int fd, const std::string& url)	{Sandboxed = true; SendOpenedFile(fd, url);}
 	void dropSendFileFd()				{if (SendFileFd >= 0) close(SendFileFd); SendFileFd = -1;}
 	void dropPublicFd()				{if (PublicFd >= 0) close(PublicFd); PublicFd = -1;}
 	// Releases a carried answer the stream pass did not take.
@@ -375,7 +373,6 @@ public:
 
 	int _outIndent;
 	TOutType outType;			// Outputtpe = plain (default)|xml|json
-	bool outTypeForced;			// outType preset by dispatcher (api v4), getOutType() keeps it
 	TOutType outStart(bool single = false);
 	TOutType getOutType();
 	std::string outIndent();

@@ -45,7 +45,6 @@ CyhookHandler::CyhookHandler()
 	Method = M_UNKNOWN;
 	httpStatus = HTTP_NIL;
 	outType = plain;
-	outTypeForced = false;
 	nonPair = false;
 	LastModified=0;
 	// the request reader answers before session_init() runs; these must
@@ -248,7 +247,6 @@ void CyhookHandler::session_init(CStringList _ParamList, CStringList _UrlData,
 	LastModified = (time_t) - 1;
 	keep_alive = _keep_alive;
 	outType = plain;
-	outTypeForced = false;
 	HookVarList.clear();
 }
 
@@ -374,7 +372,7 @@ std::string CyhookHandler::BuildHeader(bool cache) {
 		if (UrlData["fileext"] == "gz")
 			result += "Content-Encoding: gzip\r\n";
 		// content-len, last-modified
-		// HTTP_NOT_FOUND may carry a body (e.g. /api/v4/ JSON error objects);
+		// HTTP_NOT_FOUND may carry a body (an error object or a page);
 		// announce its real length so clients do not discard the payload.
 		if (httpStatus == HTTP_NOT_MODIFIED || httpStatus == HTTP_REQUEST_RANGE_NOT_SATISFIABLE
 				|| (httpStatus == HTTP_NOT_FOUND && GetContentLength() == 0)
@@ -487,10 +485,6 @@ void CyhookHandler::printf(const char *fmt, ...) {
 }
 //-----------------------------------------------------------------------------
 TOutType CyhookHandler::getOutType() {
-	// api v4 presets the output type without touching ParamList, so
-	// parameter-driven detection must not override it
-	if (outTypeForced)
-		return outType;
 	TOutType _outType = plain;
 	if(!(ParamList.empty())) {
 		if ((ParamList.find("format") != ParamList.end() && ParamList["format"] == "json")

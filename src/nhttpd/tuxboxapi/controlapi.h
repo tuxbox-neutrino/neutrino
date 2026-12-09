@@ -29,7 +29,6 @@ private:
 		const char *mime_type;
 	} TyCgiCall;
 	const static TyCgiCall yCgiCallList[];
-	const static TyCgiCall yCgiCallListV4[];
 
 	struct FileCGI_List
 	{
@@ -144,7 +143,6 @@ private:
 	void build_live_url(CyhookHandler *hh);
 	void build_playlist(CyhookHandler *hh);
 	void logoCGI(CyhookHandler *hh);
-	void LogoCGI(CyhookHandler *hh);
 	void ConfigCGI(CyhookHandler *hh);
 	void FileCGI(CyhookHandler *hh);
 	void StatfsCGI(CyhookHandler *hh);
@@ -161,7 +159,6 @@ protected:
 
 	void init(CyhookHandler *hh);
 	void Execute(CyhookHandler *hh);
-	void ExecuteV4(CyhookHandler *hh);
 
 public:
 	/* Where /control/exec looks for a script: the folders plugins are

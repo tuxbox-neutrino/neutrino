@@ -35,8 +35,8 @@ namespace
 {
 
 /* The old server's targets that change the box with a GET: ControlAPI under its
-   four prefixes and the page cache's commands under /y/ (mod_cache). */
-const char *const kChangesWithGet[] = { "/control/", "/cgi-bin/", "/fb/", "/api/v4/", "/y/" };
+   three prefixes and the page cache's commands under /y/ (mod_cache). */
+const char *const kChangesWithGet[] = { "/control/", "/cgi-bin/", "/fb/", "/y/" };
 
 bool changesWithGet(const std::string &path)
 {
@@ -238,7 +238,7 @@ bool changesAccount(const std::string &url, const std::map<std::string, std::str
 		for (size_t i = 0; i < name.size(); ++i)
 			if (name[i] >= 'A' && name[i] <= 'Z')
 				name[i] = (char) (name[i] - 'A' + 'a');
-		if ((dir != "/control/" && dir != "/cgi-bin/" && dir != "/api/v4/") || name != "config")
+		if ((dir != "/control/" && dir != "/cgi-bin/") || name != "config")
 			return false;
 		const std::map<std::string, std::string>::const_iterator config = params.find("config");
 		const std::map<std::string, std::string>::const_iterator action = params.find("action");
