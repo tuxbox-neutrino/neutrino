@@ -283,6 +283,7 @@ class CCamMmi
 		void answered(int index, bool sent, msec_t now);
 		void note(Notice what, int index, const std::string &name);
 		bool takeLate(Model &m, msec_t now);
+		bool keepsPin(SlotId slot) const;
 		bool pinMayAnswer(Model &m, msec_t now);
 
 		Settings &settings_;

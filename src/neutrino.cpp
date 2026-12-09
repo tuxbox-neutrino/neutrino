@@ -651,7 +651,11 @@ int CNeutrinoApp::loadSetup(const char *fname)
 		snprintf(cfg_key, sizeof(cfg_key), "ci_save_pincode_%d", i);
 		g_settings.ci_save_pincode[i] = configfile.getInt32(cfg_key, 0);
 		snprintf(cfg_key, sizeof(cfg_key), "ci_pincode_%d", i);
-		setSettingsText(g_settings.ci_pincode[i], configfile.getString(cfg_key, ""));
+		/* a PIN is kept only while saving is on */
+		if (g_settings.ci_save_pincode[i])
+			setSettingsText(g_settings.ci_pincode[i], configfile.getString(cfg_key, ""));
+		else
+			clearSettingsText(g_settings.ci_pincode[i]);
 		snprintf(cfg_key, sizeof(cfg_key), "ci_op_%d", i);
 		g_settings.ci_op[i] = configfile.getInt32(cfg_key, 0);
 		snprintf(cfg_key, sizeof(cfg_key), "ci_clock_%d", i);

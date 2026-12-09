@@ -139,6 +139,14 @@ bool CCamMmi::takeLate(Model &m, msec_t now)
 	return late;
 }
 
+/* The option to save the PIN and the PIN saved belong to a CI slot. A
+   smartcard has its own PIN: its enquiries never take the saved one and
+   follow the other rules for enquiries. */
+bool CCamMmi::keepsPin(SlotId slot) const
+{
+	return slot.kind == CI && settings_.savePin(slot.nr);
+}
+
 /* A module that asks again and again is not fed the saved PIN forever. */
 bool CCamMmi::pinMayAnswer(Model &m, msec_t now)
 {
@@ -216,7 +224,7 @@ void CCamMmi::onEnquiry(SlotId slot, const Enquiry &enquiry, msec_t now)
 	m.deadline = 0;
 	m.close_seen = false;
 
-	if (settings_.savePin(slot.nr) && enquiry.blind && enquiry.length != kLengthUnknown)
+	if (keepsPin(slot) && enquiry.blind && enquiry.length != kLengthUnknown)
 	{
 		const std::string pin = settings_.pin(slot.nr);
 		if (!pin.empty() && (int) pin.length() == enquiry.length)
@@ -528,7 +536,7 @@ void CCamMmi::answer(unsigned enquiry_id, const std::string &text, bool confirme
 		return;
 	const int i = owner_;
 	Model &m = models_[i];
-	const int nr = slotOf(i).nr;
+	const SlotId slot = slotOf(i);
 
 	const bool fits = confirmed && (m.enquiry.length == kLengthUnknown
 			? !text.empty() : (int) text.length() == m.enquiry.length);
@@ -536,8 +544,8 @@ void CCamMmi::answer(unsigned enquiry_id, const std::string &text, bool confirme
 	if (fits)
 	{
 		order(Order::Input, i, 0, text);
-		if (settings_.savePin(nr) && m.enquiry.blind)
-			settings_.setPin(nr, text);
+		if (keepsPin(slot) && m.enquiry.blind)
+			settings_.setPin(slot.nr, text);
 	}
 	else
 		order(Order::InputCancel, i);

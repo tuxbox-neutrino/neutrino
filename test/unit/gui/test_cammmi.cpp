@@ -1282,6 +1282,22 @@ TEST_CASE("Q14: the saved PIN answers an enquiry behind a closed screen of the m
 	REQUIRE(f.mmi.takeEnd() == Ended);
 }
 
+TEST_CASE("Q15: a smartcard never takes the saved PIN, and what is typed for it is not kept", "[gui][cammmi]")
+{
+	Fixture f;
+	f.settings.save[0] = true;
+	f.settings.pins[0] = "1234";
+
+	f.mmi.onEnquiry(S, pinEnquiry(), T);
+	REQUIRE(orders(f.mmi) == "");
+	REQUIRE(f.kind() == View::Ask);
+	REQUIRE(f.mmi.view().slot == S);
+
+	f.mmi.answer(f.mmi.view().enquiry_id, "4711", true, T + 5000);
+	REQUIRE(orders(f.mmi) == "input s0:4711");
+	REQUIRE(f.settings.pins[0] == "1234");
+}
+
 /* one window, several slots */
 
 TEST_CASE("W1: the window goes to the slot that asked first, the next one waits", "[gui][cammmi]")

@@ -404,13 +404,11 @@ bool CCAMMenuHandler::changeNotify(const neutrino_locale_t OptionName, void * Da
 		return true;
 	}
 	else if (ARE_LOCALES_EQUAL(OptionName, LOCALE_CI_SAVE_PINCODE)) {
-		int enabled = *(int *) Data;
-		if (!enabled) {
-			for (unsigned int i = 0; i < ca->GetNumberCISlots(); i++) {
-				printf("CCAMMenuHandler::changeNotify: clear saved pincode[%d]\n", i);
-				clearSettingsText(g_settings.ci_pincode[i]);
-			}
-		}
+		/* Either way no PIN kept so far answers again: switched off,
+		   every enquiry asks; switched on, the next PIN typed in is kept. */
+		printf("CCAMMenuHandler::changeNotify: saving pincodes %s, saved ones cleared\n", *(int *) Data ? "on" : "off");
+		for (int i = 0; i < cammmi::kSlots; i++)
+			clearSettingsText(g_settings.ci_pincode[i]);
 	}
 #if !HAVE_CST_HARDWARE
 	else if (ARE_LOCALES_EQUAL(OptionName, LOCALE_CI_CHECK_LIVE_SLOT)) {
