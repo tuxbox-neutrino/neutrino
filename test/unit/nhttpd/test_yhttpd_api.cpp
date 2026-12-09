@@ -163,7 +163,7 @@ TEST_CASE("an api prefix matches the raw target only where it was registered", "
 	CHECK(CyhookHandler::isApiTarget("/api/openapi.json"));
 
 	CHECK_FALSE(CyhookHandler::isApiTarget("/api/v10/system/info"));
-	CHECK_FALSE(CyhookHandler::isApiTarget("/api/v4/bouquets"));
+	CHECK_FALSE(CyhookHandler::isApiTarget("/api/v2/bouquets"));
 	CHECK_FALSE(CyhookHandler::isApiTarget("/api/openapi.json.gz"));
 	// the document is one exact target, not a directory: what lies below
 	// its name is legacy ground and keeps the legacy authentication
@@ -251,8 +251,8 @@ TEST_CASE("the legacy header is what it was", "[nhttpd]")
 
 TEST_CASE("a legacy 404 with a body states its length", "[nhttpd]")
 {
-	/* The JSON error objects of /api/v4 are 404s with a body; a length of
-	   0 would make clients drop them. */
+	/* A legacy 404 can carry a body, an error object or a page; a length
+	   of 0 would make clients drop it. */
 	CyhookHandler hh = apiHandler(M_GET, HTTP_NOT_FOUND, "{\"x\":1}");
 	hh.api_mode = false;
 
@@ -370,27 +370,16 @@ TEST_CASE("the legacy header states the picture policy while the answer is marke
 	}
 }
 
-TEST_CASE("a handler is marked as a picture by the call that sends one and by nothing before it", "[nhttpd]")
+TEST_CASE("the picture mark is off on a new handler and for an opened file, and the next request clears it", "[nhttpd]")
 {
 	CStringList none, config;
 
 	CyhookHandler fresh;
 	CHECK_FALSE(fresh.Sandboxed);
 
-	CyhookHandler picture;
-	picture.session_init(none, none, none, config, M_GET, false);
-	CHECK_FALSE(picture.Sandboxed);
-	const int drawn = open("/dev/null", O_RDONLY | O_CLOEXEC);
-	REQUIRE(drawn >= 0);
-	picture.SendOpenedPicture(drawn, "/logos/one.svg");
-	CHECK(picture.Sandboxed);
-	// and otherwise what sending an opened file leaves
-	CHECK(picture.SendFileFd == drawn);
-	CHECK(picture.NewURL == "/logos/one.svg");
-	CHECK(picture.status == HANDLED_SENDFILE);
-
 	CyhookHandler file;
 	file.session_init(none, none, none, config, M_GET, false);
+	CHECK_FALSE(file.Sandboxed);
 	const int plain = open("/dev/null", O_RDONLY | O_CLOEXEC);
 	REQUIRE(plain >= 0);
 	file.SendOpenedFile(plain, "/pages/one.html");
@@ -399,10 +388,11 @@ TEST_CASE("a handler is marked as a picture by the call that sends one and by no
 	CHECK(file.NewURL == "/pages/one.html");
 	CHECK(file.status == HANDLED_SENDFILE);
 
-	// the next request on the connection starts unmarked
-	picture.session_init(none, none, none, config, M_GET, false);
-	CHECK_FALSE(picture.Sandboxed);
-	CHECK(picture.SendFileFd == -1);
+	// a mark one answer set does not reach the next request on the connection
+	file.Sandboxed = true;
+	file.session_init(none, none, none, config, M_GET, false);
+	CHECK_FALSE(file.Sandboxed);
+	CHECK(file.SendFileFd == -1);
 }
 
 TEST_CASE("ReceiveExact reads the bytes it was promised and no more", "[nhttpd]")

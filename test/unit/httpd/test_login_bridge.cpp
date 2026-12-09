@@ -100,7 +100,7 @@ TEST_CASE("a session opens the pages, and the targets that change with a GET onl
 	REQUIRE(login_bridge::sessionAdmits(page));
 
 	// ControlAPI and the template commands want to see where the request came from.
-	const char *const guarded[] = { "/control/", "/cgi-bin/", "/fb/", "/api/v4/", "/y/" };
+	const char *const guarded[] = { "/control/", "/cgi-bin/", "/fb/", "/y/" };
 	for (size_t i = 0; i < sizeof(guarded) / sizeof(guarded[0]); ++i)
 	{
 		INFO(guarded[i]);
@@ -1532,7 +1532,6 @@ TEST_CASE("a browser sent to sign in is sent back to a page only, never to a com
 		{ "/control/exec.html?x", "/login.html" },
 		{ "/cgi-bin/zapTo?path=1", "/login.html" },
 		{ "/fb/remote.html", "/login.html" },
-		{ "/api/v4/standby", "/login.html" },
 		{ "/y/cgi?x", "/login.html" },
 		{ "/dashboard.html?execute=script:anything", "/login.html" },
 		// what is not a page, and a path the browser reads as another one

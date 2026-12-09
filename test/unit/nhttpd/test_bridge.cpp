@@ -146,8 +146,8 @@ TEST_CASE("the bridge claims its namespace in prepare and nothing else", "[bridg
 	CHECK(a.bridge.Hook_SendResponse(&legacy.hh) == HANDLED_NONE);
 	CHECK(legacy.hh.yresult.empty());
 
-	Handler v4(M_GET, "/api/v4/bouquets");
-	CHECK(a.bridge.Hook_PrepareResponse(&v4.hh) == HANDLED_NONE);
+	Handler other(M_GET, "/api/v2/bouquets");
+	CHECK(a.bridge.Hook_PrepareResponse(&other.hh) == HANDLED_NONE);
 
 	Handler page(M_GET, "/api/v1.html");
 	CHECK(a.bridge.Hook_PrepareResponse(&page.hh) == HANDLED_NONE);
@@ -929,7 +929,7 @@ TEST_CASE("the bridge and the request reader classify the same targets", "[bridg
 	Attached a;
 	const char *urls[] = {
 		"/api/v1", "/api/v1/system/info", "/api/openapi.json", "/api/openapi.json/x",
-		"/api/v10/x", "/api/v4/bouquets", "/api/v1.html", "/control/getversion", "/", "/api",
+		"/api/v10/x", "/api/v2/bouquets", "/api/v1.html", "/control/getversion", "/", "/api",
 	};
 	for (size_t i = 0; i < sizeof(urls) / sizeof(urls[0]); i++)
 	{

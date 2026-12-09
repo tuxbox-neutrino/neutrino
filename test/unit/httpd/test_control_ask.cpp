@@ -228,7 +228,7 @@ TEST_CASE("a browser opening a command without a sign of the box's page is asked
 
 	// every way the old interface is addressed, and a template command on a page
 	const char *const commands[] = {
-		"/control/zapto?283d000103f2", "/cgi-bin/zapTo?path=1", "/fb/timer.dbox2", "/api/v4/standby?on",
+		"/control/zapto?283d000103f2", "/cgi-bin/zapTo?path=1", "/fb/timer.dbox2",
 		"/y/cache-clear", "/dashboard.html?execute=script:x",
 	};
 	for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); ++i)
@@ -563,7 +563,6 @@ TEST_CASE("a change to the account is never asked about", "[ask]")
 		"/control/config?config=nhttpd&action=submit&mod_auth_dot_password=chosen-elsewhere",
 		"/control/config?config=nhttpd&action=submit&mod_auth.username=someone",
 		"/cgi-bin/config?config=nhttpd&action=submit&mod_auth_dot_password=chosen-elsewhere",
-		"/api/v4/config?config=nhttpd&action=submit&mod_auth_dot_password=chosen-elsewhere",
 		"/control/Config?config=nhttpd&action=submit&mod_auth_dot_username=someone",
 	};
 	for (int login = 0; login < 2; ++login)
@@ -751,7 +750,7 @@ TEST_CASE("the page names the command in plain words, leaves secrets out and spe
 		{ "/control/shutdown", "Shut the box down" },
 		{ "/control/reboot", "Restart the box" },
 		{ "/control/zapto?283d000103f2", "Switch to another channel" },
-		{ "/api/v4/rcem?KEY_POWER", "Press a key of the remote control: KEY_POWER" },
+		{ "/control/rcem?KEY_POWER", "Press a key of the remote control: KEY_POWER" },
 		{ "/control/volume?40", "Set the volume to 40" },
 		{ "/control/volume?mute", "Mute the sound" },
 		{ "/cgi-bin/setmode?radio", "Switch to radio" },
