@@ -85,6 +85,16 @@ void addApiHeaders(Response &r);
 // The last of the three on its own, for whoever needs that one alone.
 void addNoSniff(Response &r);
 
+/* What an answer that carries a channel's picture file goes out under: the
+   policy of coreapi/base/picturepolicy.h and the line above. A browser that
+   opens such an answer as a page of its own then runs no script in it, loads
+   nothing for it and takes it for the type the answer names.
+
+   A value the answer already carries under either name is replaced, where
+   the calls above leave one alone: what a picture may do is not for an
+   earlier line to widen. */
+void sandboxPicture(Response &r);
+
 /* What the answers built out of the pages directory carry instead: the one
    above, which those answers need for the same reason the API's do, and a
    refusal to be framed, which is about a rendered page and so belongs to no

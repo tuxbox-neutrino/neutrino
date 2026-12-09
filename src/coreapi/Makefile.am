@@ -168,6 +168,7 @@ noinst_HEADERS = \
 	base/eventbus.h \
 	base/messagebridge.h \
 	base/accessfiles.h \
+	base/picturepolicy.h \
 	base/picturestart.h
 
 EXTRA_DIST = check-layering.sh

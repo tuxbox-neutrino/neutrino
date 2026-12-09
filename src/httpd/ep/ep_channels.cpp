@@ -1024,9 +1024,25 @@ const char *pictureTypeFor(const std::string &path)
    as a picture is answered like a name that will not open. The open does not
    wait, so a pipe nobody writes to cannot hold the request: a pipe is no
    regular file and so no picture. The file that is sent is read as any other,
-   with the flag taken off again. */
+   with the flag taken off again.
+
+   A drawing is a picture and a document at once: opened as a page of its own
+   it would run what is written in it as a page of this server. The file
+   therefore goes out under the policy sandboxPicture() states (status.h),
+   and every file does, whatever its type: a picture that is no document
+   loses nothing by it, and no type has to be decided about on its own. An
+   answer that carries no file states none.
+
+   What the answer states is put together before the file is opened: between
+   the open and the return nothing is then left that can fail for want of
+   memory and take the open descriptor with it. */
 Response logoAt(const std::string &path)
 {
+	Response out;
+	out.code = StatusOk;
+	out.content_type = pictureTypeFor(path);
+	sandboxPicture(out);
+
 	const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
 	if (fd < 0)
 		return problemResponse(StatusNotFound, coreapi::ErrorCode::NoSuchLogo,
@@ -1045,9 +1061,6 @@ Response logoAt(const std::string &path)
 		                       "the picture the box named could not be read");
 	}
 
-	Response out;
-	out.code = StatusOk;
-	out.content_type = pictureTypeFor(path);
 	// The descriptor is taken over whichever way this answers, so there is
 	// nothing left here to give back.
 	if (!answerFromDescriptor(out, fd))
@@ -1916,6 +1929,7 @@ const Endpoint kChannelEndpoints[] = {
 	{ Method::Get, "/api/v1/channels/{id}/logo", AuthLevel::Read,
 	  "the picture the box shows that channel with, as the file it is",
 	  "Answers the channel's picture (logo) file itself, with the media type its name ends in: `image/svg+xml`, `image/png`, `image/jpeg`, `image/gif` or `image/webp`, otherwise `application/octet-stream`. Byte ranges (`Range` header) are answered with `206`.\n\n"
+	  "The file goes out with `Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'` and `X-Content-Type-Options: nosniff`: a browser that opens it as a page of its own runs no script in it and loads nothing for it, and an `img` element shows it as before.\n\n"
 	  "**Preconditions:** this server is set to hand channel pictures out (`channel_logos` of `GET /api/v1/system/webserver`).\n\n"
 	  "**Refusals:**\n"
 	  "- `404 logos-not-offered`: the server is set not to hand channel pictures out; treat it like a channel without a picture.\n"
