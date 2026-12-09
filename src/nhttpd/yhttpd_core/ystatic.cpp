@@ -70,15 +70,23 @@ bool insideDir(const std::string &real, const std::string &dir)
 }
 
 /* A file outside the web folders that a request may read by its own name:
-   one in the hosted folder, which the server serves as a web folder of its
-   own under /hosted/, or one the program's test lets through. */
-bool rawAllowed(CyhookHandler *hh, const std::string &real)
+   one the program's test lets through, or one in the hosted folder, which
+   the server serves as a web folder of its own under /hosted/. by_test,
+   where given, says which: the program's test is asked first, so a place
+   of the program's that lies inside the hosted folder counts as the
+   program's. */
+bool rawAllowed(CyhookHandler *hh, const std::string &real, bool *by_test = NULL)
 {
+	if (by_test != NULL)
+		*by_test = false;
 	if (real.empty())
 		return false;
-	if (insideDir(real, hh->WebserverConfigList["WebsiteMain.hosted_directory"]))
+	if (rawPlaceTest && rawPlaceTest(real)) {
+		if (by_test != NULL)
+			*by_test = true;
 		return true;
-	return rawPlaceTest && rawPlaceTest(real);
+	}
+	return insideDir(real, hh->WebserverConfigList["WebsiteMain.hosted_directory"]);
 }
 
 bool endsWithNoCase(const std::string &s, const char *tail)
@@ -155,8 +163,10 @@ void setRawPlaceTest(RawPlaceTest test)
 	rawPlaceTest = test;
 }
 
-bool rawOpenedAllowed(CyhookHandler *hh, int fd)
+bool rawOpenedAllowed(CyhookHandler *hh, int fd, bool *by_test)
 {
+	if (by_test != NULL)
+		*by_test = false;
 	struct stat st;
 	if (fd < 0 || fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink == 0)
 		return false;
@@ -167,7 +177,7 @@ bool rawOpenedAllowed(CyhookHandler *hh, int fd)
 	if (n <= 0)
 		return false;
 	opened[n] = '\0';
-	return rawAllowed(hh, opened);
+	return rawAllowed(hh, opened, by_test);
 }
 
 bool rawPlaceAllowed(const std::string &real, const std::vector<std::string> &dirs,

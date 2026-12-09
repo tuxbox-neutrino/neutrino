@@ -113,12 +113,15 @@ THandleStatus CmodSendfile::Hook_PrepareResponse(CyhookHandler *hh) {
 	if (((!mime.empty()) || (hh->WebserverConfigList["mod_sendfile.sendAll"] == "true"))
 			&& !(hh->UrlData["fileext"] == "yhtm" || hh->UrlData["fileext"] == "yjs" || hh->UrlData["fileext"] == "ysh")) {
 		const std::string fullfilename = target.file;
+		// whether the file opened is one of the program's own places
+		// outside the web folders, the channel logos among them
+		bool by_test = false;
 		if (filed < 0) {
 			filed = OpenFile(hh, fullfilename);
 			// a file outside the web folders: the one opened is tested
 			// again, so a link put in its place meanwhile goes nowhere
 			if (filed >= 0 && target.origin == ystatic::Target::RAW
-					&& !ystatic::rawOpenedAllowed(hh, filed)) {
+					&& !ystatic::rawOpenedAllowed(hh, filed, &by_test)) {
 				close(filed);
 				filed = -1;
 			}
@@ -136,6 +139,17 @@ THandleStatus CmodSendfile::Hook_PrepareResponse(CyhookHandler *hh) {
 			checkedHook(filed);
 		if (filed != -1) //can access file?
 		{
+			/* A channel logo read by its own path: a drawing opened as a
+			   page of its own would run what is written in it as a page
+			   of this server, so every file of those places goes out
+			   under the picture policy (CyhookHandler::Sandboxed),
+			   whatever its type and whichever answer follows. The files
+			   of the web folders, and those the hosted folder alone lets
+			   through, are pages and what pages load, and stay without
+			   it; a place of the program's inside the hosted folder is
+			   the program's (ystatic::rawOpenedAllowed). */
+			if (by_test)
+				hh->Sandboxed = true;
 			struct stat statbuf;
 			hh->LastModified = (time_t) 0;
 			// It is a regular file?

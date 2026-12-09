@@ -1641,6 +1641,17 @@ b544000800850087 Sky Cinema+24 HD<br>
 <br>
 Es wird der komplette Pfad des Logos ausgegeben.<br>
 <br>
+Liefert der Webserver die Datei unter diesem Pfad auch selbst aus, weil sie in einem
+Logo-Ordner der Box liegt, den er nicht zur&uuml;ckh&auml;lt, sendet er sie stets mit
+<code>Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'</code>
+und <code>X-Content-Type-Options: nosniff</code>: Ein Logo kann ein SVG sein, und als
+eigene Seite ge&ouml;ffnet f&uuml;hrt der Browser darin so kein Skript aus und l&auml;dt
+nichts nach. In <code>&lt;img&gt;</code> &auml;ndert sich nichts. Ein heruntergeladenes Logo
+unter <code>/tmp/.logo</code> z&auml;hlt nur dazu, wenn die Einstellungen diesen Ordner als
+Logo-Ordner nennen. Eine Datei, die der Webserver allein deshalb ausliefert, weil sie im
+Hosted HTTPD-Verzeichnis (<code>hosted_directory</code>) liegt, geht wie dessen Seiten ohne
+diese beiden Kopfzeilen hinaus.<br>
+<br>
 <div class="example">
 Beispiel:<br>
 <br>

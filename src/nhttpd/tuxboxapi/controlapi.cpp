@@ -164,7 +164,9 @@ static void sendVersionInfo(CyhookHandler *hh)
 /* The files outside the web folders the old clients read by their own
    name, and no others: the channel logos /control/get_logo and logolist
    name, in the folders the logos are looked up in, and the pictures
-   /control/screenshot writes to /tmp. */
+   /control/screenshot writes to /tmp. What this lets through, mod_sendfile
+   sends under the picture policy (CyhookHandler::Sandboxed): a logo can be
+   a drawing, and one opened as a page of its own runs no script that way. */
 static bool boxRawPlace(const std::string &real)
 {
 	std::vector<std::string> dirs;

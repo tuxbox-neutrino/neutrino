@@ -53,7 +53,11 @@ bool rawPlaceAllowed(const std::string &real, const std::vector<std::string> &di
 // Whether the file opened for a RAW target is still one of those places, as
 // /proc/self/fd names it after the open: a link swapped in between the test
 // and the open does not take the request along. Without /proc, no.
-bool rawOpenedAllowed(CyhookHandler *hh, int fd);
+// by_test, where given, says in the same look which rule let the file
+// through: true for the program's test, which is asked before the hosted
+// folder, and false for the hosted folder alone and for a file that is not
+// let through.
+bool rawOpenedAllowed(CyhookHandler *hh, int fd, bool *by_test = NULL);
 
 // The request's own file, or, with WebsiteMain.spa_fallback switched on, the
 // web directory's index.html for a GET or HEAD whose last path segment has
