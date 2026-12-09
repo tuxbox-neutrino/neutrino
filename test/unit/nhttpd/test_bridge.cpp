@@ -16,6 +16,7 @@
  */
 
 #include "support/catch.hpp"
+#include "support/headerlines.h"
 
 #include "httpd/nhttpd_bridge.h"
 #include "httpd/auth.h"
@@ -810,6 +811,33 @@ TEST_CASE("a file answer that holds who may reach the box is a 404 and the file 
 	unlink(name);
 }
 
+TEST_CASE("a header's fields are read by their whole names, line by line", "[bridge]")
+{
+	std::string header = "HTTP/1.0 200 OK\r\n";
+	// names that only hold the one asked for, at either end
+	header += "X-Content-Security-Policy: a\r\n";
+	header += "Content-Security-Policy-Report-Only: b\r\n";
+	// the name in other letters is the same field
+	header += "content-security-policy: c\r\n";
+	// a name that goes on behind a NUL is another one
+	header += std::string("Content-Security-Policy") + '\0' + "more: d\r\n";
+	// a field behind a bare line feed is a line of its own
+	header += "X-Other: e\nContent-Security-Policy:f\n";
+	header += "\r\n";
+	// what follows the empty line is the body
+	header += "Content-Security-Policy: g\r\n";
+
+	const std::vector<std::string> found = fieldValues(header, "Content-Security-Policy");
+	REQUIRE(found.size() == 2);
+	CHECK(found[0] == "c");
+	CHECK(found[1] == "f");
+	CHECK(fieldValues(header, "X-Other").size() == 1);
+	CHECK(fieldValues(header, "Content-Security-Policy-Report-Only").size() == 1);
+	CHECK(fieldValues(header, "X-Absent").empty());
+	// the first line is the status line and no field
+	CHECK(fieldValues("Content-Security-Policy: h\r\n\r\n", "Content-Security-Policy").empty());
+}
+
 TEST_CASE("the channel logo route sends no file that holds who may reach the box", "[bridge]")
 {
 	Attached a;
@@ -847,6 +875,51 @@ TEST_CASE("the channel logo route sends no file that holds who may reach the box
 	CHECK(sent.hh.SendFdLength == 8);
 	close(sent.hh.SendFd);
 	sent.hh.SendFd = -1;
+	/* under the policy that lets a picture opened as a page run nothing, as
+	   the header that goes out says it: each field once, by its whole name */
+	const std::string whole = sent.hh.BuildHeader();
+	const std::vector<std::string> policy = fieldValues(whole, "Content-Security-Policy");
+	REQUIRE(policy.size() == 1);
+	CHECK(policy[0] == "sandbox; default-src 'none'; style-src 'unsafe-inline'");
+	const std::vector<std::string> type = fieldValues(whole, "X-Content-Type-Options");
+	REQUIRE(type.size() == 1);
+	CHECK(type[0] == "nosniff");
+
+	// a part of it is the same file and goes out the same way
+	Handler part(M_GET, "/api/v1/channels/2/logo");
+	part.hh.HeaderList["Range"] = "bytes=0-3";
+	a.bridge.Hook_SendResponse(&part.hh);
+	CHECK(part.hh.httpStatus == HTTP_PARTIAL_CONTENT);
+	CHECK(part.hh.status == HANDLED_SENDFD);
+	REQUIRE(part.hh.SendFd >= 0);
+	CHECK(part.hh.SendFdLength == 4);
+	close(part.hh.SendFd);
+	part.hh.SendFd = -1;
+	const std::string some = part.hh.BuildHeader();
+	CHECK(countOf(some, "Content-Range: bytes 0-3/8\r\n") == 1);
+	const std::vector<std::string> part_policy = fieldValues(some, "Content-Security-Policy");
+	REQUIRE(part_policy.size() == 1);
+	CHECK(part_policy[0] == "sandbox; default-src 'none'; style-src 'unsafe-inline'");
+	const std::vector<std::string> part_type = fieldValues(some, "X-Content-Type-Options");
+	REQUIRE(part_type.size() == 1);
+	CHECK(part_type[0] == "nosniff");
+
+	// a HEAD is answered as the GET it stands for, without the bytes
+	Handler head(M_HEAD, "/api/v1/channels/2/logo");
+	a.bridge.Hook_SendResponse(&head.hh);
+	CHECK(head.hh.httpStatus == HTTP_OK);
+	if (head.hh.SendFd >= 0)
+	{
+		close(head.hh.SendFd);
+		head.hh.SendFd = -1;
+	}
+	const std::string asked = head.hh.BuildHeader();
+	const std::vector<std::string> head_policy = fieldValues(asked, "Content-Security-Policy");
+	REQUIRE(head_policy.size() == 1);
+	CHECK(head_policy[0] == "sandbox; default-src 'none'; style-src 'unsafe-inline'");
+	const std::vector<std::string> head_type = fieldValues(asked, "X-Content-Type-Options");
+	REQUIRE(head_type.size() == 1);
+	CHECK(head_type[0] == "nosniff");
 	unlink(store);
 	unlink(picture);
 }

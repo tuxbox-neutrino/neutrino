@@ -75,6 +75,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <strings.h>
 #include <map>
 #include <memory>
 #include <limits>
@@ -147,6 +148,18 @@ std::string headerOf(const Reply &r, const char *name)
 			return r.headers[i].second;
 	}
 	return std::string();
+}
+
+// How many headers of that name the answer carries, the name in any case.
+size_t headersNamed(const Reply &r, const char *name)
+{
+	size_t n = 0;
+	for (size_t i = 0; i < r.headers.size(); ++i)
+	{
+		if (strcasecmp(r.headers[i].first.c_str(), name) == 0)
+			++n;
+	}
+	return n;
 }
 
 /* One request, split where a transport splits it and with the level already
@@ -6583,6 +6596,73 @@ TEST_CASE("a channel's picture goes out as the type its name ends in", "[write]"
 		CHECK(r.code == 200);
 		CHECK(r.content_type == endings[i].type);
 	}
+}
+
+TEST_CASE("a channel's picture goes out under a policy that lets it run nothing", "[write]")
+{
+	ShippedRoutes shipped;
+	BoxFixture box;
+	FakeLogoSource logos;
+	InstalledLogoSource installed_logos(&logos);
+	WebConfigKept kept;
+	Sandbox pictures;
+	REQUIRE_FALSE(pictures.dir.empty());
+
+	WebConfig c = config();
+	c.channel_logos = true;
+	setConfigForTest(c);
+
+	struct Picture
+	{
+		const char *name;
+		std::string bytes;
+	};
+	const std::string png("\x89PNG\r\n\x1A\n", 8);
+	/* a drawing, which a browser opens as a document and whose script it
+	   would run; a picture that is no document; and a picture under a name
+	   whose ending the type table does not know */
+	const Picture files[] = {
+		{ "logo.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>" },
+		{ "logo.png", png },
+		{ "logo.tif", png },
+	};
+	for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); ++i)
+	{
+		INFO(files[i].name);
+		const std::string path = pictures.at(files[i].name);
+		REQUIRE(writeText(path, files[i].bytes));
+		logos.put(0x2b66, path);
+
+		const Reply r = authedGet("/api/v1/channels/2b66/logo");
+		REQUIRE(r.code == 200);
+		// the value written out, so that a changed policy shows here
+		CHECK(headersNamed(r, "Content-Security-Policy") == 1);
+		CHECK(headerOf(r, "Content-Security-Policy") == "sandbox; default-src 'none'; style-src 'unsafe-inline'");
+		CHECK(headersNamed(r, "X-Content-Type-Options") == 1);
+		CHECK(headerOf(r, "X-Content-Type-Options") == "nosniff");
+	}
+
+	// an answer that carries no file is none the policy is about: a file that
+	// begins as no picture, a channel without one, a server set to hand none out
+	const std::string text = pictures.at("logo.gif");
+	REQUIRE(writeText(text, "no picture at all"));
+	logos.put(0x2b66, text);
+	const Reply refused = authedGet("/api/v1/channels/2b66/logo");
+	REQUIRE(refused.code == 404);
+	CHECK(refused.body.find("no-such-logo") != std::string::npos);
+	CHECK(headersNamed(refused, "Content-Security-Policy") == 0);
+
+	logos.status = coreapi::Status::NotFound;
+	const Reply none = authedGet("/api/v1/channels/2b66/logo");
+	REQUIRE(none.code == 404);
+	CHECK(headersNamed(none, "Content-Security-Policy") == 0);
+
+	c.channel_logos = false;
+	setConfigForTest(c);
+	const Reply off = authedGet("/api/v1/channels/2b66/logo");
+	REQUIRE(off.code == 404);
+	CHECK(off.body.find("logos-not-offered") != std::string::npos);
+	CHECK(headersNamed(off, "Content-Security-Policy") == 0);
 }
 
 TEST_CASE("a channel's logo goes out when its file begins as a picture", "[write]")
