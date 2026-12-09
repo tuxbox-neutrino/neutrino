@@ -16,6 +16,7 @@
  */
 
 #include "support/catch.hpp"
+#include "support/headerlines.h"
 #include "support/wireserver.h"
 
 #include "yconnection.h"
@@ -259,6 +260,149 @@ TEST_CASE("a legacy 404 with a body states its length", "[nhttpd]")
 
 	CHECK(countOf(header, "Content-Length: 7\r\n") == 1);
 	CHECK(countOf(header, "Content-Length: 0\r\n") == 0);
+}
+
+namespace
+{
+
+// Both fields once, by their whole names, with the values written out here,
+// among the lines before the one that ends the header.
+void checkPictureLines(const std::string &header)
+{
+	REQUIRE(header.find("\r\n\r\n") != std::string::npos);
+	const std::vector<std::string> policy = fieldValues(header, "Content-Security-Policy");
+	REQUIRE(policy.size() == 1);
+	CHECK(policy[0] == "sandbox; default-src 'none'; style-src 'unsafe-inline'");
+	const std::vector<std::string> type = fieldValues(header, "X-Content-Type-Options");
+	REQUIRE(type.size() == 1);
+	CHECK(type[0] == "nosniff");
+}
+
+// Neither field, however its name is written.
+void checkNoPictureLines(const std::string &header)
+{
+	CHECK(fieldValues(header, "Content-Security-Policy").empty());
+	CHECK(fieldValues(header, "X-Content-Type-Options").empty());
+}
+
+} // namespace
+
+TEST_CASE("the legacy header states the picture policy while the answer is marked as a picture", "[nhttpd]")
+{
+	SECTION("an answer of its own text")
+	{
+		CyhookHandler hh = apiHandler(M_GET, HTTP_OK, "abc");
+		hh.api_mode = false;
+		hh.Sandboxed = true;
+		checkPictureLines(hh.BuildHeader());
+	}
+	SECTION("a whole file")
+	{
+		CyhookHandler hh = apiHandler(M_GET, HTTP_OK, "");
+		hh.api_mode = false;
+		hh.SetHeader(HTTP_OK, "image/svg+xml");
+		hh.status = HANDLED_SENDFILE;
+		hh.ContentLength = 8;
+		hh.RangeStart = 0;
+		hh.RangeEnd = 7;
+		hh.LastModified = 1700000000;
+		hh.Sandboxed = true;
+
+		const std::string header = hh.BuildHeader(true);
+		checkPictureLines(header);
+		// beside the lines a file answer has always carried
+		CHECK(header.compare(0, 15, "HTTP/1.0 200 OK") == 0);
+		CHECK(countOf(header, "Content-Type: image/svg+xml\r\n") == 1);
+		CHECK(countOf(header, "Expires: ") == 1);
+		CHECK(countOf(header, "Last-Modified: ") == 1);
+		CHECK(countOf(header, "Accept-Ranges: bytes\r\n") == 1);
+		CHECK(countOf(header, "Content-Length: 8\r\n") == 1);
+		CHECK(countOf(header, "Content-Range:") == 0);
+	}
+	SECTION("a part of a file")
+	{
+		CyhookHandler hh = apiHandler(M_GET, HTTP_OK, "");
+		hh.api_mode = false;
+		hh.SetHeader(HTTP_PARTIAL_CONTENT, "image/svg+xml");
+		hh.status = HANDLED_SENDFILE;
+		hh.ContentLength = 8;
+		hh.RangeStart = 2;
+		hh.RangeEnd = 5;
+		hh.LastModified = 1700000000;
+		hh.Sandboxed = true;
+
+		const std::string header = hh.BuildHeader(true);
+		checkPictureLines(header);
+		CHECK(header.compare(0, 12, "HTTP/1.0 206") == 0);
+		CHECK(countOf(header, "Accept-Ranges: bytes\r\n") == 1);
+		CHECK(countOf(header, "Content-Length: 4\r\n") == 1);
+		CHECK(countOf(header, "Content-Range: bytes 2-5/8\r\n") == 1);
+	}
+	SECTION("every header built for the answer")
+	{
+		// the transport builds the header of one answer more than once
+		CyhookHandler hh = apiHandler(M_GET, HTTP_OK, "abc");
+		hh.api_mode = false;
+		hh.Sandboxed = true;
+		checkPictureLines(hh.BuildHeader());
+		checkPictureLines(hh.BuildHeader());
+		CHECK(hh.Sandboxed);
+	}
+	SECTION("no answer that is not marked")
+	{
+		CyhookHandler hh = apiHandler(M_GET, HTTP_OK, "abc");
+		hh.api_mode = false;
+		checkNoPictureLines(hh.BuildHeader());
+
+		CyhookHandler file = apiHandler(M_GET, HTTP_OK, "");
+		file.api_mode = false;
+		file.status = HANDLED_SENDFILE;
+		file.ContentLength = 8;
+		file.RangeStart = 0;
+		file.RangeEnd = 7;
+		checkNoPictureLines(file.BuildHeader(true));
+	}
+	SECTION("and not the header a hook states its own lines in")
+	{
+		CyhookHandler hh = apiHandler(M_GET, HTTP_OK, "abc");
+		hh.Sandboxed = true;
+		checkNoPictureLines(hh.BuildHeader());
+	}
+}
+
+TEST_CASE("a handler is marked as a picture by the call that sends one and by nothing before it", "[nhttpd]")
+{
+	CStringList none, config;
+
+	CyhookHandler fresh;
+	CHECK_FALSE(fresh.Sandboxed);
+
+	CyhookHandler picture;
+	picture.session_init(none, none, none, config, M_GET, false);
+	CHECK_FALSE(picture.Sandboxed);
+	const int drawn = open("/dev/null", O_RDONLY | O_CLOEXEC);
+	REQUIRE(drawn >= 0);
+	picture.SendOpenedPicture(drawn, "/logos/one.svg");
+	CHECK(picture.Sandboxed);
+	// and otherwise what sending an opened file leaves
+	CHECK(picture.SendFileFd == drawn);
+	CHECK(picture.NewURL == "/logos/one.svg");
+	CHECK(picture.status == HANDLED_SENDFILE);
+
+	CyhookHandler file;
+	file.session_init(none, none, none, config, M_GET, false);
+	const int plain = open("/dev/null", O_RDONLY | O_CLOEXEC);
+	REQUIRE(plain >= 0);
+	file.SendOpenedFile(plain, "/pages/one.html");
+	CHECK_FALSE(file.Sandboxed);
+	CHECK(file.SendFileFd == plain);
+	CHECK(file.NewURL == "/pages/one.html");
+	CHECK(file.status == HANDLED_SENDFILE);
+
+	// the next request on the connection starts unmarked
+	picture.session_init(none, none, none, config, M_GET, false);
+	CHECK_FALSE(picture.Sandboxed);
+	CHECK(picture.SendFileFd == -1);
 }
 
 TEST_CASE("ReceiveExact reads the bytes it was promised and no more", "[nhttpd]")
