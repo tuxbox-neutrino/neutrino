@@ -16,6 +16,7 @@
  */
 
 #include "support/catch.hpp"
+#include "support/headerlines.h"
 #include "support/wireserver.h"
 #include "httpd/webconfig.h"
 #include "httpd/endpoint.h"
@@ -237,6 +238,70 @@ TEST_CASE("the file opened for a name outside the web folders is tested once mor
 	close(fd);
 	CHECK_FALSE(ystatic::rawOpenedAllowed(&b.hh, -1));
 	ystatic::setRawPlaceTest(NULL);
+}
+
+TEST_CASE("the look at an opened file also says which rule let it through", "[nhttpd]")
+{
+	Box b;
+	b.file(b.outside + "/logos/1.png", "logo");
+	b.file(b.outside + "/hosted/page.html", "page");
+	b.file(b.outside + "/hosted/logos/2.png", "logo");
+	b.file(b.outside + "/secret.txt", "secret");
+	b.hh.WebserverConfigList["WebsiteMain.hosted_directory"] = b.outside + "/hosted";
+	rawLogos = b.outside + "/logos";
+	ystatic::setRawPlaceTest(rawLogosOnly);
+
+	struct Look
+	{
+		const char *name;
+		bool allowed;
+		bool by_test;
+	};
+	const Look with_test[] = {
+		{ "/logos/1.png", true, true },		// the program's place
+		{ "/hosted/page.html", true, false },	// the hosted folder alone
+		{ "/secret.txt", false, false },	// neither
+	};
+	for (size_t i = 0; i < sizeof(with_test) / sizeof(with_test[0]); i++) {
+		INFO(with_test[i].name);
+		const int fd = open((b.outside + with_test[i].name).c_str(), O_RDONLY);
+		REQUIRE(fd >= 0);
+		// set the other way round first, so that what is read was written
+		bool by_test = !with_test[i].by_test;
+		CHECK(ystatic::rawOpenedAllowed(&b.hh, fd, &by_test) == with_test[i].allowed);
+		CHECK(by_test == with_test[i].by_test);
+		close(fd);
+	}
+
+	// a place of the program's inside the hosted folder is the program's
+	rawLogos = b.outside + "/hosted/logos";
+	int fd = open((b.outside + "/hosted/logos/2.png").c_str(), O_RDONLY);
+	REQUIRE(fd >= 0);
+	bool by_test = false;
+	CHECK(ystatic::rawOpenedAllowed(&b.hh, fd, &by_test));
+	CHECK(by_test);
+	close(fd);
+
+	// no descriptor: not allowed, and by no rule
+	by_test = true;
+	CHECK_FALSE(ystatic::rawOpenedAllowed(&b.hh, -1, &by_test));
+	CHECK_FALSE(by_test);
+
+	// without a test of the program's the hosted folder still lets through,
+	// and nothing is said to have passed a test
+	ystatic::setRawPlaceTest(NULL);
+	fd = open((b.outside + "/hosted/logos/2.png").c_str(), O_RDONLY);
+	REQUIRE(fd >= 0);
+	by_test = true;
+	CHECK(ystatic::rawOpenedAllowed(&b.hh, fd, &by_test));
+	CHECK_FALSE(by_test);
+	close(fd);
+	fd = open((b.outside + "/logos/1.png").c_str(), O_RDONLY);
+	REQUIRE(fd >= 0);
+	by_test = true;
+	CHECK_FALSE(ystatic::rawOpenedAllowed(&b.hh, fd, &by_test));
+	CHECK_FALSE(by_test);
+	close(fd);
 }
 
 TEST_CASE("the box's raw places: inside a logo folder, or a .png directly in /tmp", "[nhttpd]")
@@ -756,6 +821,188 @@ struct SetBack
 	}
 };
 } // namespace
+
+namespace {
+
+// What one request for url leaves, run as the server runs it: the handler
+// made ready for a new request, mod_sendfile's hook, and the header the
+// answer would go out with.
+struct Left
+{
+	THandleStatus status;
+	HttpResponseType code;
+	bool sandboxed;
+	std::string header;
+};
+
+Left left(Box &b, const std::string &url, const char *field = NULL, const std::string &value = std::string())
+{
+	CmodSendfile sendfile;
+	CConfigFile config(',');
+	CStringList list;
+	sendfile.Hook_ReadConfig(&config, list);
+	CStringList none, headers;
+	if (field != NULL)
+		headers[field] = value;
+	CStringList settings = b.hh.WebserverConfigList;
+	b.hh.session_init(none, none, headers, settings, M_GET, false);
+	b.ask(url);
+	sendfile.Hook_PrepareResponse(&b.hh);
+	Left l;
+	l.status = b.hh.status;
+	l.code = b.hh.httpStatus;
+	l.sandboxed = b.hh.Sandboxed;
+	l.header = b.hh.BuildHeader(true);
+	b.hh.dropSendFileFd();
+	return l;
+}
+
+// the date mod_sendfile states for a file, as a client sends it back
+std::string dateOf(const std::string &path)
+{
+	struct stat st;
+	REQUIRE(stat(path.c_str(), &st) == 0);
+	const time_t at = (st.st_ctime > st.st_mtime) ? st.st_ctime : st.st_mtime;
+	struct tm tm_buf;
+	char text[80];
+	strftime(text, sizeof(text), RFC1123FMT, gmtime_r(&at, &tm_buf));
+	return text;
+}
+
+size_t timesIn(const std::string &hay, const std::string &needle)
+{
+	size_t n = 0;
+	for (size_t at = hay.find(needle); at != std::string::npos; at = hay.find(needle, at + needle.size()))
+		++n;
+	return n;
+}
+
+// both fields once, by their whole names, with the values written out here
+void checkUnderPolicy(const Left &l)
+{
+	CHECK(l.sandboxed);
+	const std::vector<std::string> policy = fieldValues(l.header, "Content-Security-Policy");
+	REQUIRE(policy.size() == 1);
+	CHECK(policy[0] == "sandbox; default-src 'none'; style-src 'unsafe-inline'");
+	const std::vector<std::string> type = fieldValues(l.header, "X-Content-Type-Options");
+	REQUIRE(type.size() == 1);
+	CHECK(type[0] == "nosniff");
+}
+
+void checkWithoutPolicy(const Left &l)
+{
+	CHECK_FALSE(l.sandboxed);
+	CHECK(fieldValues(l.header, "Content-Security-Policy").empty());
+	CHECK(fieldValues(l.header, "X-Content-Type-Options").empty());
+}
+
+} // namespace
+
+TEST_CASE("a logo read by its own path goes out under the picture policy, and no page does", "[nhttpd]")
+{
+	SetBack setBack;
+	Box b;
+	const std::string logos = b.outside + "/logos";
+	const std::string hosted = b.outside + "/hosted";
+	const std::string drawing = "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>";
+	b.file(logos + "/one.svg", drawing);
+	b.file(logos + "/two.png", std::string("\x89PNG\r\n\x1a\n", 8));
+	b.file(hosted + "/app/index.html", "<html></html>");
+	b.file(hosted + "/app/draw.svg", drawing);
+	b.file(b.core + "/page.html", "<html></html>");
+	b.file(b.core + "/img/draw.svg", drawing);
+	b.file(b.over + "/over.svg", drawing);
+	b.hh.WebserverConfigList["WebsiteMain.hosted_directory"] = hosted;
+	rawLogos = logos;
+	ystatic::setRawPlaceTest(rawLogosOnly);
+
+	// a drawing and a picture that is no document, each in every answer
+	const char *const names[] = { "/one.svg", "/two.png" };
+	SECTION("whole, whatever its type")
+	{
+		for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+			INFO(names[i]);
+			const Left l = left(b, logos + names[i]);
+			CHECK(l.status == HANDLED_SENDFILE);
+			CHECK(l.code == HTTP_OK);
+			checkUnderPolicy(l);
+		}
+	}
+	SECTION("a part of it")
+	{
+		for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+			INFO(names[i]);
+			const Left l = left(b, logos + names[i], "Range", "bytes=0-3");
+			CHECK(l.status == HANDLED_SENDFILE);
+			CHECK(l.code == HTTP_PARTIAL_CONTENT);
+			CHECK(timesIn(l.header, "Content-Range: bytes 0-3/") == 1);
+			checkUnderPolicy(l);
+		}
+	}
+	SECTION("unchanged since the copy the client holds")
+	{
+		for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+			INFO(names[i]);
+			const Left l = left(b, logos + names[i], "If-Modified-Since", dateOf(logos + names[i]));
+			CHECK(l.code == HTTP_NOT_MODIFIED);
+			checkUnderPolicy(l);
+		}
+	}
+	SECTION("a range past its end")
+	{
+		for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+			INFO(names[i]);
+			const Left l = left(b, logos + names[i], "Range", "bytes=100000-");
+			CHECK(l.status == HANDLED_ERROR);
+			CHECK(l.code == HTTP_REQUEST_RANGE_NOT_SATISFIABLE);
+			checkUnderPolicy(l);
+		}
+	}
+	SECTION("the files of the hosted, the web and the override folder are pages and what pages load")
+	{
+		const std::string names[] = {
+			hosted + "/app/index.html", hosted + "/app/draw.svg",
+			"/page.html", "/img/draw.svg", "/over.svg"
+		};
+		for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+			INFO(names[i]);
+			const Left l = left(b, names[i]);
+			CHECK(l.status == HANDLED_SENDFILE);
+			CHECK(l.code == HTTP_OK);
+			checkWithoutPolicy(l);
+		}
+	}
+	SECTION("a name that finds no file")
+	{
+		const Left l = left(b, logos + "/none.svg");
+		CHECK(l.code == HTTP_NOT_FOUND);
+		checkWithoutPolicy(l);
+	}
+	SECTION("a file of the logo folder that is held back")
+	{
+		b.file(b.core + "/store.txt", "hash");
+		REQUIRE(link((b.core + "/store.txt").c_str(), (logos + "/held.png").c_str()) == 0);
+		yprotect::setFiles(std::vector<std::string>(1, b.core + "/store.txt"));
+		const Left l = left(b, logos + "/held.png");
+		CHECK(l.code == HTTP_NOT_FOUND);
+		checkWithoutPolicy(l);
+	}
+	SECTION("a logo folder inside the hosted folder is a logo folder")
+	{
+		rawLogos = hosted + "/logos";
+		b.file(rawLogos + "/in.svg", drawing);
+		const Left l = left(b, rawLogos + "/in.svg");
+		CHECK(l.status == HANDLED_SENDFILE);
+		checkUnderPolicy(l);
+		// and the hosted folder's own files beside it stay pages
+		checkWithoutPolicy(left(b, hosted + "/app/draw.svg"));
+	}
+	SECTION("the request after a logo's starts without it")
+	{
+		checkUnderPolicy(left(b, logos + "/one.svg"));
+		checkWithoutPolicy(left(b, "/page.html"));
+	}
+}
 
 TEST_CASE("a file that holds who may reach the box goes out by no name, link or folder", "[nhttpd]")
 {
