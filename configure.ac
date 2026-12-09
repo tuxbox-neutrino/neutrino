@@ -757,6 +757,15 @@ fi
 # libcoolstream's headers are beside include, in libstb-hal's libcoolstream/
 STB_HAL_CST="$STB_HAL_INC/../libcoolstream"
 AC_SUBST(STB_HAL_CST)
+# The unit tests read them on every box, both series: some screens state their
+# choices under names only audio_cs.h and video_cs.h declare.
+if test "$enable_unit_tests" = "yes"; then
+	for cst_header in hd1/cs_api.h hd1/audio_cs.h hd1/video_cs.h hd2/cs_api.h hd2/audio_cs.h hd2/video_cs.h; do
+		if test ! -r "$STB_HAL_CST/$cst_header"; then
+			AC_MSG_ERROR([no libcoolstream header $cst_header in $STB_HAL_CST for the unit tests, libstb-hal too old?])
+		fi
+	done
+fi
 
 if test "$BOXTYPE" = "coolstream"; then
 	CST_INC="$STB_HAL_CST/$BOXMODEL"
