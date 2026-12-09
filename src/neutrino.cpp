@@ -423,6 +423,16 @@ static void clearUsermenuConfig()
 	g_settings.usermenu.clear();
 }
 
+/* Reads a setting of a CI slot. One of a slot the box does not report is
+   read only when the file holds it: reading it otherwise would add its key
+   to the file. */
+static int getCiSetting(CConfigFile &config, const ConfigDataMap &present, bool reported, const char *key, int def)
+{
+	if (!reported && present.find(key) == present.end())
+		return def;
+	return config.getInt32(key, def);
+}
+
 /**************************************************************************************
 *          CNeutrinoApp -  loadSetup, load the application-settings                   *
 **************************************************************************************/
@@ -634,39 +644,36 @@ int CNeutrinoApp::loadSetup(const char *fname)
 #if BOXMODEL_VUPLUS_ALL
 	g_settings.ci_delay = configfile.getInt32("ci_delay", 128);
 #endif
-	// ci-settings for each slot
-	unsigned int ci_slots = CCamPort::getInstance()->slots(cammmi::CI);
-	if (strcmp(g_info.hw_caps->boxvendor, "Coolstream") == 0)
+	/* ci-settings of the slots the box reports, and every further one the
+	   file holds: the hardware may not be set up yet and report fewer slots
+	   than it has */
+	const int ci_reported = CCamPort::getInstance()->slots(cammmi::CI);
+	const ConfigDataMap ci_present = configfile.getConfigDataMap();
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	const int ci_clock_default = 6;
+#else
+	const int ci_clock_default = 9;
+#endif
+	for (int i = 0; i < cammmi::kSlots; i++)
 	{
-		/*
-		   CST hardware isn't initialized here,
-		   so we assume one ci-slot (two for HD1 BSE).
-		*/
-		ci_slots = (strcmp(g_info.hw_caps->boxname, "HD1") == 0) ? 2 : 1;
-	}
-	for (unsigned int i = 0; i < ci_slots; i++)
-	{
+		const bool reported = i < ci_reported;
 		snprintf(cfg_key, sizeof(cfg_key), "ci_ignore_messages_%d", i);
-		g_settings.ci_ignore_messages[i] = configfile.getInt32(cfg_key, 0);
+		g_settings.ci_ignore_messages[i] = getCiSetting(configfile, ci_present, reported, cfg_key, 0);
 		snprintf(cfg_key, sizeof(cfg_key), "ci_save_pincode_%d", i);
-		g_settings.ci_save_pincode[i] = configfile.getInt32(cfg_key, 0);
+		g_settings.ci_save_pincode[i] = getCiSetting(configfile, ci_present, reported, cfg_key, 0);
 		snprintf(cfg_key, sizeof(cfg_key), "ci_pincode_%d", i);
 		/* a PIN is kept only while saving is on */
-		if (g_settings.ci_save_pincode[i])
+		if (g_settings.ci_save_pincode[i] && (reported || ci_present.count(cfg_key) > 0))
 			setSettingsText(g_settings.ci_pincode[i], configfile.getString(cfg_key, ""));
 		else
 			clearSettingsText(g_settings.ci_pincode[i]);
 		snprintf(cfg_key, sizeof(cfg_key), "ci_op_%d", i);
-		g_settings.ci_op[i] = configfile.getInt32(cfg_key, 0);
+		g_settings.ci_op[i] = getCiSetting(configfile, ci_present, reported, cfg_key, 0);
 		snprintf(cfg_key, sizeof(cfg_key), "ci_clock_%d", i);
-#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
-		g_settings.ci_clock[i] = configfile.getInt32(cfg_key, 6);
-#else
-		g_settings.ci_clock[i] = configfile.getInt32(cfg_key, 9);
-#endif
+		g_settings.ci_clock[i] = getCiSetting(configfile, ci_present, reported, cfg_key, ci_clock_default);
 #if BOXMODEL_VUPLUS_ALL
 		snprintf(cfg_key, sizeof(cfg_key), "ci_rpr_%d", i);
-		g_settings.ci_rpr[i] = configfile.getInt32(cfg_key, 9);
+		g_settings.ci_rpr[i] = getCiSetting(configfile, ci_present, reported, cfg_key, 9);
 #endif
 	}
 

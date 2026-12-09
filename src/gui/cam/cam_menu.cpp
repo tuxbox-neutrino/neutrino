@@ -150,27 +150,29 @@ int CCAMMenuHandler::exec(CMenuTarget* parent, const std::string &actionkey)
 	return doMainMenu();
 }
 
-/* Adds a row that enters or resets a slot and notes its action for the
-   place of the row in the menu. */
-static void addSlotRow(CMenuWidget *menu, std::vector<std::string> &actions, CMenuItem *row, const char *action)
+/* Adds a row of one slot and notes, for the place of the row in the menu,
+   the key that tells it from the like rows of the other slots: the action
+   of a row that enters or resets the slot, the name of the setting of a
+   switch. */
+static void addSlotRow(CMenuWidget *menu, std::vector<std::string> &slot_keys, CMenuItem *row, const char *key)
 {
 	menu->addItem(row);
-	actions.resize(menu->getItemsCount());
-	actions.back() = action;
+	slot_keys.resize(menu->getItemsCount());
+	slot_keys.back() = key;
 }
 
 /* What tells the row at a place from the others. */
-static CCAMMenuHandler::RowId rowAt(CMenuWidget *menu, const std::vector<std::string> &actions, int i)
+static CCAMMenuHandler::RowId rowAt(CMenuWidget *menu, const std::vector<std::string> &slot_keys, int i)
 {
-	if (i < (int) actions.size() && !actions[i].empty())
-		return CCAMMenuHandler::RowId(true, actions[i]);
+	if (i < (int) slot_keys.size() && !slot_keys[i].empty())
+		return CCAMMenuHandler::RowId(true, slot_keys[i]);
 	return CCAMMenuHandler::RowId(false, menu->getItem(i)->getName());
 }
 
 /* Puts the bar on the row it stood on before the menu was built anew, of
    several alike the one nearest to the old place. Without such a row the
    bar stays near the old place. */
-static void restoreSelection(CMenuWidget *menu, const std::vector<std::string> &actions, int selected, const CCAMMenuHandler::RowId &row)
+static void restoreSelection(CMenuWidget *menu, const std::vector<std::string> &slot_keys, int selected, const CCAMMenuHandler::RowId &row)
 {
 	const int count = menu->getItemsCount();
 	if (selected < 0 || count < 1)
@@ -178,7 +180,7 @@ static void restoreSelection(CMenuWidget *menu, const std::vector<std::string> &
 
 	int best = -1;
 	for (int i = 0; i < count; i++) {
-		if (!menu->getItem(i)->isSelectable() || !(rowAt(menu, actions, i) == row))
+		if (!menu->getItem(i)->isSelectable() || !(rowAt(menu, slot_keys, i) == row))
 			continue;
 		if (best < 0 || abs(i - selected) < abs(best - selected))
 			best = i;
@@ -231,8 +233,8 @@ int CCAMMenuHandler::showMainMenu(int &selected, RowId &selected_row, bool again
 	CCamPort *port = CCamPort::getInstance();
 	CCamDialog *dialog = CCamDialog::getInstance();
 	int cnt = 0;
-	/* the actions of the rows of the slots, by their place in the menu */
-	std::vector<std::string> actions;
+	/* the keys of the rows of the slots, by their place in the menu */
+	std::vector<std::string> slot_keys;
 
 	/* From here on a module that comes, goes or gets its name asks for
 	   the menu to be built anew. The rows take the names from the same
@@ -300,9 +302,9 @@ int CCAMMenuHandler::showMainMenu(int &selected, RowId &selected_row, bool again
 				name = g_Locale->getText(LOCALE_CI_MODULE);
 			char tmp[32];
 			snprintf(tmp, sizeof(tmp), "ca_ci%d", i);
-			addSlotRow(cammenu, actions, new CMenuForwarder(name, true, NULL, this, tmp, CRCInput::RC_1 + cnt++), tmp);
+			addSlotRow(cammenu, slot_keys, new CMenuForwarder(name, true, NULL, this, tmp, CRCInput::RC_1 + cnt++), tmp);
 			snprintf(tmp, sizeof(tmp), "ca_ci_reset%d", i);
-			addSlotRow(cammenu, actions, new CMenuForwarder(LOCALE_CI_RESET, true, NULL, this, tmp), tmp);
+			addSlotRow(cammenu, slot_keys, new CMenuForwarder(LOCALE_CI_RESET, true, NULL, this, tmp), tmp);
 if (i == 0) { // only for slot 0 valid - fix later
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 			cammenu->addItem(new CMenuOptionChooser(LOCALE_CI_CLOCK, &g_settings.ci_clock[i], CI_CLOCK_OPTIONS, CI_CLOCK_OPTION_COUNT, true, this));
@@ -315,9 +317,11 @@ if (i == 0) { // only for slot 0 valid - fix later
 #if !HAVE_CST_HARDWARE
 			cammenu->addItem(new CMenuOptionChooser(LOCALE_CI_OP, &g_settings.ci_op[i], OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this));
 #endif
-			cammenu->addItem(new CMenuOptionChooser(LOCALE_CI_IGNORE_MSG, &g_settings.ci_ignore_messages[i], OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true));
-			cammenu->addItem(new CMenuOptionChooser(LOCALE_CI_SAVE_PINCODE, &g_settings.ci_save_pincode[i], OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this));
 }
+			snprintf(tmp, sizeof(tmp), "ci_ignore_messages_%d", i);
+			addSlotRow(cammenu, slot_keys, new CMenuOptionChooser(LOCALE_CI_IGNORE_MSG, &g_settings.ci_ignore_messages[i], OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true), tmp);
+			snprintf(tmp, sizeof(tmp), "ci_save_pincode_%d", i);
+			addSlotRow(cammenu, slot_keys, new CMenuOptionChooser(LOCALE_CI_SAVE_PINCODE, &g_settings.ci_save_pincode[i], OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this), tmp);
 		} else {
 			/* a row that cannot be entered */
 			char str1[255];
@@ -342,7 +346,7 @@ if (i == 0) { // only for slot 0 valid - fix later
 			char tmp[32];
 			snprintf(tmp, sizeof(tmp), "ca_sc%d", i);
 
-			addSlotRow(cammenu, actions, new CMenuForwarder(name, true, NULL, this, tmp, CRCInput::RC_1 + cnt++), tmp);
+			addSlotRow(cammenu, slot_keys, new CMenuForwarder(name, true, NULL, this, tmp, CRCInput::RC_1 + cnt++), tmp);
 #if 0 // FIXME not implemented yet
 			snprintf(tmp, sizeof(tmp), "ca_sc_reset%d", i);
 			cammenu->addItem(new CMenuForwarder(LOCALE_SC_RESET, true, NULL, this, tmp));
@@ -356,14 +360,14 @@ if (i == 0) { // only for slot 0 valid - fix later
 			cammenu->addItem( GenericMenuSeparatorLine );
 	}
 
-	restoreSelection(cammenu, actions, selected, selected_row);
+	restoreSelection(cammenu, slot_keys, selected, selected_row);
 
 	const int ret = cammenu->exec(NULL, "");
 	dialog->setMenuOpen(false);
 	left = !cammenu->gotAction();
 
 	selected = cammenu->getSelected();
-	selected_row = (selected >= 0 && selected < cammenu->getItemsCount()) ? rowAt(cammenu, actions, selected) : RowId();
+	selected_row = (selected >= 0 && selected < cammenu->getItemsCount()) ? rowAt(cammenu, slot_keys, selected) : RowId();
 
 	delete cammenu;
 
@@ -404,11 +408,21 @@ bool CCAMMenuHandler::changeNotify(const neutrino_locale_t OptionName, void * Da
 		return true;
 	}
 	else if (ARE_LOCALES_EQUAL(OptionName, LOCALE_CI_SAVE_PINCODE)) {
-		/* Either way no PIN kept so far answers again: switched off,
-		   every enquiry asks; switched on, the next PIN typed in is kept. */
-		printf("CCAMMenuHandler::changeNotify: saving pincodes %s, saved ones cleared\n", *(int *) Data ? "on" : "off");
+		/* Each slot has its own switch. Either way the PIN kept for that
+		   slot does not answer again: switched off, every enquiry asks;
+		   switched on, the next PIN typed in is kept. A switch that is
+		   not found clears every slot's PIN. */
+		int nr = -1;
 		for (int i = 0; i < cammmi::kSlots; i++)
-			clearSettingsText(g_settings.ci_pincode[i]);
+			if (Data == &g_settings.ci_save_pincode[i])
+				nr = i;
+		if (nr >= 0)
+			printf("CCAMMenuHandler::changeNotify: saving pincode of slot %d %s, saved one cleared\n", nr, g_settings.ci_save_pincode[nr] ? "on" : "off");
+		else
+			printf("CCAMMenuHandler::changeNotify: unknown pincode switch, all saved ones cleared\n");
+		for (int i = 0; i < cammmi::kSlots; i++)
+			if (nr < 0 || i == nr)
+				clearSettingsText(g_settings.ci_pincode[i]);
 	}
 #if !HAVE_CST_HARDWARE
 	else if (ARE_LOCALES_EQUAL(OptionName, LOCALE_CI_CHECK_LIVE_SLOT)) {

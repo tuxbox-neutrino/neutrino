@@ -34,18 +34,19 @@ class CCAMMenuHandler : public CMenuTarget, public CChangeObserver
 {
 	public:
 		/* What tells a row of the menu from the others when the menu is
-		   built anew. A row that enters or resets a slot is known by its
-		   action, which names kind and number of the slot: two modules can
-		   carry the same name, and the row that resets stands once for
-		   each slot. Every other row is known by its name. */
+		   built anew. The rows each slot brings - the one that enters it,
+		   the one that resets it, its switches for messages and for the
+		   PIN - are known by a key that names the slot, as the same rows
+		   come again for the next slot and two modules can carry the same
+		   name. Every other row is known by its name. */
 		struct RowId
 		{
-			bool action;
+			bool by_key;
 			std::string text;
 
-			RowId() : action(false) {}
-			RowId(bool is_action, const std::string &t) : action(is_action), text(t) {}
-			bool operator==(const RowId &o) const { return action == o.action && text == o.text; }
+			RowId() : by_key(false) {}
+			RowId(bool k, const std::string &t) : by_key(k), text(t) {}
+			bool operator==(const RowId &o) const { return by_key == o.by_key && text == o.text; }
 		};
 	private:
 		cCA *ca;

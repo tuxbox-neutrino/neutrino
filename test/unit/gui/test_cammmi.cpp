@@ -1298,6 +1298,41 @@ TEST_CASE("Q15: a smartcard never takes the saved PIN, and what is typed for it 
 	REQUIRE(f.settings.pins[0] == "1234");
 }
 
+TEST_CASE("Q16: each slot answers and keeps the PIN by its own switch", "[gui][cammmi]")
+{
+	Fixture f;
+	f.settings.save[0] = true;
+	f.settings.pins[0] = "1234";
+
+	SECTION("the slot with its switch off asks, and what is typed is not kept")
+	{
+		f.mmi.onEnquiry(B, pinEnquiry(), T);
+		REQUIRE(orders(f.mmi) == "");
+		REQUIRE(f.kind() == View::Ask);
+		REQUIRE(f.mmi.view().slot == B);
+		f.mmi.answer(f.mmi.view().enquiry_id, "4711", true, T + 5000);
+		REQUIRE(orders(f.mmi) == "input c1:4711");
+		REQUIRE(f.settings.pins[1] == "");
+	}
+	SECTION("the slot with its switch on answers while the other one asks")
+	{
+		f.mmi.onEnquiry(B, pinEnquiry(), T);
+		f.mmi.onEnquiry(A, pinEnquiry(), T + 1000);
+		REQUIRE(orders(f.mmi) == "input c0:1234");
+		REQUIRE(f.kind() == View::Ask);
+		REQUIRE(f.mmi.view().slot == B);
+	}
+	SECTION("with both switches on, each slot keeps what is typed for it")
+	{
+		f.settings.save[1] = true;
+		f.mmi.onEnquiry(B, pinEnquiry(), T);
+		f.mmi.answer(f.mmi.view().enquiry_id, "4711", true, T + 5000);
+		REQUIRE(orders(f.mmi) == "input c1:4711");
+		REQUIRE(f.settings.pins[1] == "4711");
+		REQUIRE(f.settings.pins[0] == "1234");
+	}
+}
+
 /* one window, several slots */
 
 TEST_CASE("W1: the window goes to the slot that asked first, the next one waits", "[gui][cammmi]")
