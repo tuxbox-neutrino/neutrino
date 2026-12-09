@@ -520,7 +520,7 @@ vector<string> COPKGManager::getPackagePatternList(opkg_pattern_list_t type)
 	ifstream in (list_file, ios::in);
 	if (!in)
 	{
-		dprintf(DEBUG_NORMAL,  "[COPKGManager] [%s - %d] can't open %s, %s\n", __func__, __LINE__, OPKG_BAD_PATTERN_LIST_FILE, strerror(errno));
+		dprintf(DEBUG_NORMAL,  "[COPKGManager] [%s - %d] can't open %s, %s\n", __func__, __LINE__, list_file.c_str(), strerror(errno));
 		return v_ret;
 	}
 	string line;
