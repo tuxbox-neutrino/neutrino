@@ -1065,12 +1065,17 @@ TEST_CASE("Q8: an enquiry as the first thing after the entry", "[gui][cammmi]")
 	f.mmi.open(A, T);
 
 	f.mmi.onEnquiry(A, pinEnquiry(), T + 300);
-	REQUIRE(orders(f.mmi) == "enter c0, input c0:1234");
+	REQUIRE(orders(f.mmi) == "enter c0");
 	const View v = f.mmi.view();
-	REQUIRE(v.kind == View::Wait);
+	REQUIRE(v.kind == View::Ask);
 	REQUIRE(v.by_user);
 	REQUIRE_FALSE(v.has_screen);
-	REQUIRE(f.mmi.deadline() == T + 300 + kAnswerTime);
+	REQUIRE(f.mmi.deadline() == 0);
+
+	f.mmi.answer(v.enquiry_id, "4711", true, T + 5000);
+	REQUIRE(orders(f.mmi) == "input c0:4711");
+	REQUIRE(f.kind() == View::Wait);
+	REQUIRE(f.mmi.deadline() == T + 5000 + kAnswerTime);
 }
 
 TEST_CASE("Q9: what the module sends next takes the enquiry back", "[gui][cammmi]")
@@ -1330,6 +1335,46 @@ TEST_CASE("Q16: each slot answers and keeps the PIN by its own switch", "[gui][c
 		REQUIRE(orders(f.mmi) == "input c1:4711");
 		REQUIRE(f.settings.pins[1] == "4711");
 		REQUIRE(f.settings.pins[0] == "1234");
+	}
+}
+
+TEST_CASE("Q17: in a dialog of the user the saved PIN does not answer, what is typed is kept", "[gui][cammmi]")
+{
+	Fixture f;
+	f.settings.save[0] = true;
+	f.settings.pins[0] = "1234";
+	f.openWithMenu();
+	f.mmi.choose(1, T + 1000);
+	orders(f.mmi);
+
+	f.mmi.onEnquiry(A, pinEnquiry(), T + 1200);
+	REQUIRE(orders(f.mmi) == "");
+	REQUIRE(f.kind() == View::Ask);
+	REQUIRE(f.mmi.view().by_user);
+	const unsigned id = f.mmi.view().enquiry_id;
+
+	SECTION("another PIN is typed: it goes to the module and is kept")
+	{
+		f.mmi.answer(id, "4711", true, T + 5000);
+		REQUIRE(orders(f.mmi) == "input c0:4711");
+		REQUIRE(f.settings.pins[0] == "4711");
+	}
+	SECTION("nothing is typed: the saved PIN stays")
+	{
+		f.mmi.answer(id, "", false, T + 5000);
+		REQUIRE(orders(f.mmi) == "cancel c0");
+		REQUIRE(f.settings.pins[0] == "1234");
+	}
+	SECTION("once the dialog is over, the saved PIN answers the module again")
+	{
+		f.mmi.answer(id, "1234", true, T + 5000);
+		f.mmi.quit(false, T + 6000);
+		orders(f.mmi);
+		REQUIRE(f.kind() == View::Nothing);
+
+		f.mmi.onEnquiry(A, pinEnquiry(), T + 6000 + kLateTime);
+		REQUIRE(orders(f.mmi) == "input c0:1234");
+		REQUIRE(f.kind() == View::Nothing);
 	}
 }
 

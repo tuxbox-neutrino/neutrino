@@ -224,7 +224,10 @@ void CCamMmi::onEnquiry(SlotId slot, const Enquiry &enquiry, msec_t now)
 	m.deadline = 0;
 	m.close_seen = false;
 
-	if (keepsPin(slot) && enquiry.blind && enquiry.length != kLengthUnknown)
+	/* The saved PIN answers only what a module asks by itself. In a
+	   dialog the user opened, the user is there to type it, and with
+	   the switch on what is typed becomes the saved PIN. */
+	if (!m.by_user && keepsPin(slot) && enquiry.blind && enquiry.length != kLengthUnknown)
 	{
 		const std::string pin = settings_.pin(slot.nr);
 		if (!pin.empty() && (int) pin.length() == enquiry.length)

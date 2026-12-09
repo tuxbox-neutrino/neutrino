@@ -27,7 +27,8 @@
  *
  * In a dialog of the module nothing goes to the module unless the user
  * pressed a key, except the answer to an enquiry: the saved PIN, or an
- * empty answer where nobody types.
+ * empty answer where nobody types. In a dialog the user opened, every
+ * enquiry is asked in the window.
  */
 
 #ifndef __cam_mmi_h__
