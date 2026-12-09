@@ -37,8 +37,7 @@ Der Loader lebt in `data/web-ui/js/webui-header.js` (`webuiDiscoverExtensions` /
 
 Erweiterungen sprechen mit der Box nur ueber `/api/v1/` (Helfer
 `webuiV1` aus `/js/webui-v1.js`); jede Route beschreibt das Dokument
-`/api/openapi.json`. `/api/v4/` und `/control/` gehoeren nicht zum
-Vertrag.
+`/api/openapi.json`. `/control/` gehoert nicht zum Vertrag.
 
 \section ywebext_gating Config-Schaltung (webui.conf)
 
@@ -232,7 +231,7 @@ init of every modern page.
 
 Extensions talk to the box only over `/api/v1/` (helper `webuiV1` from
 `/js/webui-v1.js`); the document `/api/openapi.json` describes every
-route. `/api/v4/` and `/control/` are not part of the contract.
+route. `/control/` is not part of the contract.
 
 \section ywebext_en_gating Config gating (webui.conf)
 

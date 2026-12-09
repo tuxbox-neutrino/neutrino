@@ -217,8 +217,7 @@ Key points:
   version, and for the main branch in the API documentation at
   https://tuxbox-neutrino.github.io/neutrino/. The interface links both:
   the About window shows both, the side bar and "More" the documentation.
-  The old `/api/v4/` and `/control/` routes are not part of this
-  contract.
+  The old `/control/` routes are not part of this contract.
 - **Tell the user why** with `webuiToastError(prefix, e)` from the header
   script: it names the refusal in the page's language (`webuiErrText(e)`
   returns that text for a message of your own) and says nothing when the

@@ -67,7 +67,7 @@ know and tell what a box can do by <code>api.minor</code> in
 
 <rect class="box" x="2" y="120" width="356" height="64" rx="6"/>
 <text class="label" x="18" y="147">nhttpd, the web server</text>
-<text class="sub" x="18" y="169">src/nhttpd · pages, /control, /api/v4</text>
+<text class="sub" x="18" y="169">src/nhttpd · pages, /control</text>
 <path class="wire" d="M40 186 V226" marker-end="url(#arrow)"/>
 <text class="note" x="54" y="211">/api/v1 and /api/openapi.json</text>
 
@@ -92,10 +92,9 @@ the source folders they live in.</figcaption>
 </figure>
 <div class="prose">
 <p><strong>nhttpd</strong> is the web server. It accepts the connection,
-serves the web pages and answers the older interfaces under
-<code>/control/</code> and <code>/api/v4/</code>. Requests under
-<code>/api/v1</code> and for <code>/api/openapi.json</code> it hands to the
-API layer.</p>
+serves the web pages and answers the older interface under
+<code>/control/</code>. Requests under <code>/api/v1</code> and for
+<code>/api/openapi.json</code> it hands to the API layer.</p>
 <p>The <strong>API layer</strong> finds the route, checks the parameters, the
 body and the caller's access, and writes the answer or the refusal. It writes
 the OpenAPI document from the same route tables, so the description cannot
@@ -278,10 +277,6 @@ data: {"channel_id":"0","value":40,"text":""}</code></pre>
 <div class="card">
 <h3><a href="nhttpd/nhttpd_controlapi.html">Control interface (/control/)</a></h3>
 <p>The older interface the box still serves, for existing scripts and tools.</p>
-</div>
-<div class="card">
-<h3><a href="https://github.com/tuxbox-neutrino/neutrino/blob/master/doc/nhttpd/apiv4.dox">Web-API v4 (/api/v4/)</a></h3>
-<p>The JSON form of the control interface, in German.</p>
 </div>
 <div class="card">
 <h3><a href="nhttpd/nhttpd_restapi.html">The API layer in nhttpd</a></h3>

@@ -169,8 +169,8 @@ interface opens after the sign-in as before.
 A page on any site can have your browser open an address of the box, with a
 link, a picture or a form, and that address can be a command of the old
 interface: `/control/standby?on` puts the box in standby. So when a browser
-opens such a command (an address under `/control/`, `/cgi-bin/`, `/fb/`,
-`/api/v4/` or `/y/`, or one with an `execute` parameter) and nothing shows
+opens such a command (an address under `/control/`, `/cgi-bin/`, `/fb/`
+or `/y/`, or one with an `execute` parameter) and nothing shows
 that the request came from a page of the box (`Sec-Fetch-Site: same-origin`,
 or an `Origin` or `Referer` naming the box), the box does not run it. It
 shows a short page that asks first, in the language of the web interface:
