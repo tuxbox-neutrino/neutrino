@@ -1,7 +1,7 @@
 # explicit defines for separate revision handling
 define(ver_major, 2026)
 define(ver_minor, 12)
-define(ver_micro, 353)
+define(ver_micro, 360)
 
 # sync with current git
 define(ver_git, m4_esyscmd([
