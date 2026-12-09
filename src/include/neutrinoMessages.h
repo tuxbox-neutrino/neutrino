@@ -160,6 +160,11 @@ struct NeutrinoMessages
 		   posted again each second until taken; data: what is due */
 		EVT_ADZAP				= CRCInput::RC_Events + 69,
 
+		/* from the HDMI CEC thread: what the television asks of the box,
+		   weighed against the CEC settings on the loop's own thread, which
+		   is the one that changes them; data: the libstb-hal CEC event */
+		EVT_HDMI_CEC_REQUEST			= CRCInput::RC_Events + 70,
+
 		/* END of CRCInput::RC_Events */
 
 		EVT_CURRENTEPG				= CRCInput::RC_WithData +  1,

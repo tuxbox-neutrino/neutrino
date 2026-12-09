@@ -3614,10 +3614,19 @@ bool is_wakeup()
 static void clear_exit_action(void);
 
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
-/* What the television asks of the box over CEC. Called on the CEC thread, so it
-   only posts a standby change; the main loop makes it the usual way, CEC
-   included, and libstb-hal leaves a television on that shows another source. */
+/* What the television asks of the box over CEC. Called on the CEC thread, which
+   starts before the facade is set up and may still run while the program
+   closes, so it only hands the event to the main loop, through the post that
+   finds no input once the input is gone. */
 static void cecEvent(int event)
+{
+	CNeutrinoApp::postToScreens(NeutrinoMessages::EVT_HDMI_CEC_REQUEST, (neutrino_msg_data_t) event);
+}
+
+/* The same on the main loop, which changes the CEC settings: standby changes
+   the usual way, CEC included, and libstb-hal leaves a television on that
+   shows another source. */
+static void cecRequest(int event)
 {
 	if (g_settings.hdmi_cec_mode == VIDEO_HDMI_CEC_MODE_OFF)
 		return;
@@ -6285,6 +6294,12 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 
 		return messages_return::handled;
 	}
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	else if (msg == NeutrinoMessages::EVT_HDMI_CEC_REQUEST) {
+		cecRequest((int) data);
+		return messages_return::handled;
+	}
+#endif
 	else if (msg == NeutrinoMessages::EVT_SET_MUTE) {
 		g_audioMute->AudioMute((int)data, true);
 		return messages_return::handled;
