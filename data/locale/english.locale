@@ -351,7 +351,7 @@ ci.rec_zapto Zap when recording needs CAM
 ci.reset Reset
 ci.reset_standby Reset after standby
 ci.rpr Relevant PIDs routing
-ci.save_pincode Save pincode
+ci.save_pincode Save the module PIN
 ci.settings Conditional access
 ci.try_decode Try to decode CI channel
 ci.tuner Use CI only with tuner:
@@ -1353,7 +1353,7 @@ menu.hint_ci_rec_zapto When a timer recording starts on a channel with 'Enable C
 menu.hint_ci_reset Resets the module in this slot. It sets itself up again afterwards
 menu.hint_ci_reset_standby Resets the CI modules when the box leaves standby and no recording is running
 menu.hint_ci_rpr Passes only the streams of the channel through the module instead of the whole transponder
-menu.hint_ci_save_pincode Saves the PIN you enter for the module. When it asks for it again by itself, the box answers with it. Switching clears the saved PIN
+menu.hint_ci_save_pincode On: the box keeps the PIN you enter for this module and answers with it when the module asks on its own. This is the PIN of the module or provider, not the parental PIN of the box
 menu.hint_ci_tuner Only channels of this tuner pass through the CI module, those of other tuners do not. Off: any tuner
 menu.hint_clock_background Show clock with theme's background color
 menu.hint_clock_mode Switch clock on or off

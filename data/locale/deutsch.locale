@@ -351,7 +351,7 @@ ci.rec_zapto Umschalten bei Aufnahmen mit CAM
 ci.reset Reset
 ci.reset_standby Reset nach Standby
 ci.rpr Relevant PIDs Routing
-ci.save_pincode Jugendschutz-PIN speichern
+ci.save_pincode PIN des Moduls speichern
 ci.settings Zugangskontrolle
 ci.try_decode Versuche CI-Kanal zu entschlüsseln
 ci.tuner Nutze CI nur mit Tuner:
@@ -1353,7 +1353,7 @@ menu.hint_ci_rec_zapto Beginnt eine Timer-Aufnahme auf einem Kanal mit 'Erlaube 
 menu.hint_ci_reset Setzt das Modul in diesem Slot zurück. Es richtet sich danach neu ein
 menu.hint_ci_reset_standby Setzt die CI-Module zurück, wenn die Box aus dem Standby kommt und keine Aufnahme läuft
 menu.hint_ci_rpr Leitet nur die Datenströme des Kanals durch das Modul statt des ganzen Transponders
-menu.hint_ci_save_pincode Speichert die PIN, die Sie dem Modul eingeben. Fragt es von sich aus wieder danach, antwortet die Box damit. Umschalten löscht die gespeicherte PIN
+menu.hint_ci_save_pincode An: Die Box merkt sich die PIN, die Sie diesem Modul eingeben, und antwortet damit, wenn es von sich aus fragt. Es ist die PIN des Moduls oder Anbieters, nicht die Jugendschutz-PIN der Box
 menu.hint_ci_tuner Nur Kanäle dieses Tuners laufen durch das CI-Modul, die anderer Tuner nicht. Aus: jeder Tuner
 menu.hint_clock_background Lassen Sie die Uhr mit Hintergrund anzeigen
 menu.hint_clock_mode Schalten Sie die Uhr ein oder aus
