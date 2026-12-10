@@ -49,6 +49,12 @@
 #include <fstream>
 #include <linux/hdreg.h>
 #include <linux/fs.h>
+#include <ifaddrs.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <strings.h>
+#include <atomic>
 #include "debug.h"
 
 #include <global.h>
@@ -2102,7 +2108,7 @@ std::string downloadUrlToRandomFile(std::string url, std::string directory, unsi
 		// an address without a dot gives a name without an ending
 		const std::string::size_type dot = url.find_last_of(".");
 		std::string file = randomFile(dot == std::string::npos ? std::string() : url.substr(dot + 1), directory, length);
-		if (downloadUrl(url, file, " ", timeout))
+		if (downloadListedUrl(url, file, " ", timeout))
 			return file;
 	}
 	return url;
@@ -2128,7 +2134,7 @@ std::string downloadUrlToLogo(std::string url, std::string directory, t_channel_
 			file += url.substr(dot);
 		if (file_exists(file))
 			return file;
-		if (downloadUrl(url, file, " ", timeout))
+		if (downloadListedUrl(url, file, " ", timeout))
 			return file;
 	}
 	return url;
@@ -2212,9 +2218,214 @@ bool getUrl(std::string &url, std::string &answer, std::string userAgent, unsign
 	return true;
 }
 
-bool downloadUrl(std::string url, std::string file, std::string userAgent, unsigned int timeout)
+namespace
 {
-	dprintf(DEBUG_INFO, "[%s - %d] url: %s\tfile: %s\tuserAgent: %s\n", __func__, __LINE__, url.c_str(), file.c_str(), userAgent.c_str());
+
+/* What counts as this machine for a listed fetch in place of the rule, NULL
+   for the rule. Set by the unit tests while no fetch runs. */
+const std::vector<std::string> *listed_refused_override_ = NULL;
+// every connection a listed fetch refused
+std::atomic<unsigned> listed_refusals_(0);
+
+/* A numeric address as bytes, four for IPv4 and sixteen for IPv6. An IPv4
+   address in the IPv6 mapped form comes out as IPv4, so that both spellings
+   of one address compare equal. The zone of an IPv6 address is dropped: it
+   names the link, not the machine. */
+struct ListedAddress
+{
+	int           family;
+	unsigned char bytes[16];
+};
+
+bool readListedAddress(const std::string &text, ListedAddress &out)
+{
+	memset(&out, 0, sizeof(out));
+	if (text.empty() || text.find('\0') != std::string::npos)
+		return false;
+	if (text.find(':') != std::string::npos)
+	{
+		const std::string bare = text.substr(0, text.find('%'));
+		struct in6_addr a;
+		if (inet_pton(AF_INET6, bare.c_str(), &a) != 1)
+			return false;
+		if (IN6_IS_ADDR_V4MAPPED(&a))
+		{
+			out.family = AF_INET;
+			memcpy(out.bytes, &a.s6_addr[12], 4);
+		}
+		else
+		{
+			out.family = AF_INET6;
+			memcpy(out.bytes, a.s6_addr, 16);
+		}
+		return true;
+	}
+	struct in_addr a;
+	if (inet_pton(AF_INET, text.c_str(), &a) != 1)
+		return false;
+	out.family = AF_INET;
+	memcpy(out.bytes, &a, 4);
+	return true;
+}
+
+bool amongListedAddresses(const ListedAddress &a, const std::vector<std::string> &list)
+{
+	for (size_t i = 0; i < list.size(); ++i)
+	{
+		ListedAddress b;
+		if (!readListedAddress(list[i], b) || b.family != a.family)
+			continue;
+		if (memcmp(a.bytes, b.bytes, a.family == AF_INET ? 4 : 16) == 0)
+			return true;
+	}
+	return false;
+}
+
+/* The addresses of this box's interfaces, as text. False when they cannot all
+   be listed, which the caller takes as a refusal: an address left out would
+   be one let through. */
+bool ownInterfaceAddresses(std::vector<std::string> &out)
+{
+	struct ifaddrs *list = NULL;
+	if (getifaddrs(&list) != 0)
+		return false;
+	bool complete = true;
+	for (struct ifaddrs *i = list; i != NULL && complete; i = i->ifa_next)
+	{
+		if (i->ifa_addr == NULL)
+			continue;
+		const int family = i->ifa_addr->sa_family;
+		const void *where;
+		if (family == AF_INET)
+			where = &((const struct sockaddr_in *) i->ifa_addr)->sin_addr;
+		else if (family == AF_INET6)
+			where = &((const struct sockaddr_in6 *) i->ifa_addr)->sin6_addr;
+		else
+			continue;
+		char buf[INET6_ADDRSTRLEN];
+		if (inet_ntop(family, where, buf, sizeof(buf)) == NULL)
+			complete = false;
+		else
+			out.push_back(buf);
+	}
+	freeifaddrs(list);
+	return complete;
+}
+
+// The address curl is about to connect to, as text; false for another family.
+bool listedSocketText(const struct curl_sockaddr *a, std::string &out)
+{
+	const void *where;
+	if (a->family == AF_INET)
+		where = &((const struct sockaddr_in *) &a->addr)->sin_addr;
+	else if (a->family == AF_INET6)
+		where = &((const struct sockaddr_in6 *) &a->addr)->sin6_addr;
+	else
+		return false;
+	char buf[INET6_ADDRSTRLEN];
+	if (inet_ntop(a->family, where, buf, sizeof(buf)) == NULL)
+		return false;
+	out = buf;
+	return true;
+}
+
+/* Where each connection of a listed fetch is decided, including every further
+   address curl tries for one name. Deciding on the address curl connects to,
+   not on the name the list gives, also refuses a name that resolves to this
+   machine, and leaves nothing between the check and the connection. */
+curl_socket_t listedOpenSocket(void *cls, curlsocktype purpose, struct curl_sockaddr *address)
+{
+	(void) purpose;
+	bool refuse = true;
+	std::string text;
+	if (listedSocketText(address, text))
+	{
+		const std::vector<std::string> *instead = listed_refused_override_;
+		if (instead != NULL)
+		{
+			ListedAddress a;
+			refuse = !readListedAddress(text, a) || amongListedAddresses(a, *instead);
+		}
+		else
+		{
+			std::vector<std::string> own;
+			refuse = !ownInterfaceAddresses(own) || listedFetchIsThisMachine(text, own);
+		}
+	}
+	if (refuse)
+	{
+		*(bool *) cls = true;
+		++listed_refusals_;
+		return CURL_SOCKET_BAD;
+	}
+	const int fd = ::socket(address->family, address->socktype, address->protocol);
+	return fd < 0 ? CURL_SOCKET_BAD : (curl_socket_t) fd;
+}
+
+/* The form a listed address has to have before curl sees it: http or https,
+   no space and no control character, at most 4096 characters. */
+bool listedUrlAcceptable(const std::string &url)
+{
+	if (url.empty() || url.size() > 4096)
+		return false;
+	for (size_t i = 0; i < url.size(); ++i)
+	{
+		const unsigned char c = (unsigned char) url[i];
+		if (c <= 0x20 || c == 0x7F)
+			return false;
+	}
+	return strncasecmp(url.c_str(), "http://", 7) == 0 || strncasecmp(url.c_str(), "https://", 8) == 0;
+}
+
+/* An address or a path as a line of the log shows it: a control character
+   written as \xNN, so that the line stays one, and a long one cut off with
+   "...". Kept on the stack, so that writing the line allocates nothing. */
+struct LoggedText
+{
+	char text[512];
+
+	explicit LoggedText(const std::string &s)
+	{
+		size_t n = 0;
+		for (size_t i = 0; i < s.size(); ++i)
+		{
+			const unsigned char c = (unsigned char) s[i];
+			const bool control = c < 0x20 || c == 0x7F;
+			// room for this character, "..." and the closing null
+			if (n + (control ? 4 : 1) + 4 > sizeof(text))
+			{
+				memcpy(text + n, "...", 4);
+				return;
+			}
+			if (control)
+			{
+				snprintf(text + n, 5, "\\x%02x", c);
+				n += 4;
+			}
+			else
+				text[n++] = (char) c;
+		}
+		text[n] = '\0';
+	}
+};
+
+/* The fetch behind downloadUrl and downloadListedUrl; listed applies the rules
+   of downloadListedUrl, and refused is what it says there. */
+bool fetchToFile(const std::string &url, const std::string &file, const std::string &userAgent,
+		 unsigned int timeout, bool listed, bool *refused)
+{
+	dprintf(DEBUG_INFO, "[%s] url: %s\tfile: %s\tuserAgent: %s\n", listed ? "downloadListedUrl" : "downloadUrl",
+		LoggedText(url).text, LoggedText(file).text, userAgent.c_str());
+	if (refused != NULL)
+		*refused = false;
+
+	if (listed && !listedUrlAcceptable(url))
+	{
+		dprintf(DEBUG_NORMAL, "[downloadListedUrl] refused (protocol): %s\n", LoggedText(url).text);
+		if (refused != NULL)
+			*refused = true;
+		return false;
+	}
 
 	CURL *curl_handle = curl_easy_init();
 
@@ -2233,19 +2444,50 @@ bool downloadUrl(std::string url, std::string file, std::string userAgent, unsig
 	curl_easy_setopt(curl_handle, CURLOPT_SSL_VERIFYPEER, false);
 	curl_easy_setopt(curl_handle, CURLOPT_USERAGENT, userAgent.c_str());
 
-	/* Copied under the lock: the logo lookup of the web server and of the display
-	   threads, the channel daemon's web channel download and the XMLTV import
-	   reach this off the box's loop, and the box's loop assigns to the same
-	   members from a screen. */
-	const std::string proxy = settingsText(g_settings.softupdate_proxyserver);
-	if (!proxy.empty())
+	bool connection_refused = false;
+	if (listed)
 	{
-		curl_easy_setopt(curl_handle, CURLOPT_PROXY, proxy.c_str());
-		const std::string proxyuser = settingsText(g_settings.softupdate_proxyusername);
-		if (!proxyuser.empty())
+		const bool checked = curl_easy_setopt(curl_handle, CURLOPT_OPENSOCKETFUNCTION, &listedOpenSocket) == CURLE_OK
+				     && curl_easy_setopt(curl_handle, CURLOPT_OPENSOCKETDATA, &connection_refused) == CURLE_OK;
+		/* The same limit for a redirection, so that it does not depend on
+		   redirections staying off. */
+#if CURL_AT_LEAST_VERSION(7, 85, 0)
+		curl_easy_setopt(curl_handle, CURLOPT_PROTOCOLS_STR, "http,https");
+		curl_easy_setopt(curl_handle, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+#else
+		curl_easy_setopt(curl_handle, CURLOPT_PROTOCOLS, (long) (CURLPROTO_HTTP | CURLPROTO_HTTPS));
+		curl_easy_setopt(curl_handle, CURLOPT_REDIR_PROTOCOLS, (long) (CURLPROTO_HTTP | CURLPROTO_HTTPS));
+#endif
+		/* No proxy, not even one the environment names: through a proxy the
+		   address checked would be the proxy's, and the proxy would connect
+		   wherever the list says. A curl built without proxies refuses the
+		   option as unknown or not built in, and has none to go through. */
+		const CURLcode proxy = curl_easy_setopt(curl_handle, CURLOPT_PROXY, "");
+		if (!checked || (proxy != CURLE_OK && proxy != CURLE_UNKNOWN_OPTION && proxy != CURLE_NOT_BUILT_IN))
 		{
-			std::string tmp = proxyuser + ":" + settingsText(g_settings.softupdate_proxypassword);
-			curl_easy_setopt(curl_handle, CURLOPT_PROXYUSERPWD, tmp.c_str());
+			dprintf(DEBUG_NORMAL, "[downloadListedUrl] not fetched, its rules could not be set: %s\n",
+				LoggedText(url).text);
+			curl_easy_cleanup(curl_handle);
+			fclose(fp);
+			unlink(file.c_str());
+			return false;
+		}
+	}
+	else
+	{
+		/* Copied under the lock: the channel daemon's web channel download and
+		   the XMLTV import reach this off the box's loop, and the box's loop
+		   assigns to the same members from a screen. */
+		const std::string proxy = settingsText(g_settings.softupdate_proxyserver);
+		if (!proxy.empty())
+		{
+			curl_easy_setopt(curl_handle, CURLOPT_PROXY, proxy.c_str());
+			const std::string proxyuser = settingsText(g_settings.softupdate_proxyusername);
+			if (!proxyuser.empty())
+			{
+				std::string tmp = proxyuser + ":" + settingsText(g_settings.softupdate_proxypassword);
+				curl_easy_setopt(curl_handle, CURLOPT_PROXYUSERPWD, tmp.c_str());
+			}
 		}
 	}
 
@@ -2267,10 +2509,60 @@ bool downloadUrl(std::string url, std::string file, std::string userAgent, unsig
 	{
 		dprintf(DEBUG_NORMAL, "curl error: %s (%s)\n", cerror, url.c_str());
 		unlink(file.c_str());
+		if (connection_refused)
+		{
+			dprintf(DEBUG_NORMAL, "[downloadListedUrl] refused (address): %s\n", LoggedText(url).text);
+			if (refused != NULL)
+				*refused = true;
+		}
 		return false;
 	}
 
 	return true;
+}
+
+} // namespace
+
+bool downloadUrl(std::string url, std::string file, std::string userAgent, unsigned int timeout)
+{
+	return fetchToFile(url, file, userAgent, timeout, false, NULL);
+}
+
+bool downloadListedUrl(const std::string &url, const std::string &file, const std::string &userAgent,
+		       unsigned int timeout, bool *refused)
+{
+	return fetchToFile(url, file, userAgent, timeout, true, refused);
+}
+
+bool listedFetchIsThisMachine(const std::string &addr, const std::vector<std::string> &own)
+{
+	ListedAddress a;
+	if (!readListedAddress(addr, a))
+		return true;
+	if (a.family == AF_INET)
+	{
+		// 127.0.0.0/8 and 0.0.0.0/8
+		if (a.bytes[0] == 127 || a.bytes[0] == 0)
+			return true;
+	}
+	else
+	{
+		// ::/96, which holds :: and ::1
+		static const unsigned char zeros[12] = { 0 };
+		if (memcmp(a.bytes, zeros, sizeof(zeros)) == 0)
+			return true;
+	}
+	return amongListedAddresses(a, own);
+}
+
+void setListedFetchRefusedForTest(const std::vector<std::string> *addrs)
+{
+	listed_refused_override_ = addrs;
+}
+
+unsigned listedFetchRefusalsForTest()
+{
+	return listed_refusals_.load();
 }
 
 std::string decodeUrl(std::string url)

@@ -258,6 +258,37 @@ std::string decodeUrl(std::string url);
 bool getUrl(std::string &url, std::string &answer, const std::string userAgent = AGENT, unsigned int timeout = 60);
 bool downloadUrl(std::string url, std::string file, const std::string userAgent = AGENT, unsigned int timeout = 60);
 
+/* Fetches an address a channel list names, a logo or a guide source, into
+   file. The box fetches these by itself, so the list decides where it
+   connects: such a fetch takes http and https only, connects to no address
+   of this machine (checked for every address curl connects to, so a name
+   that resolves to this machine counts as well) and to no proxy, not even
+   one the environment names. If curl does not take the check of each
+   connection, or the empty proxy for a reason other than being built
+   without proxies, nothing is fetched. refused, where given, comes back
+   true only when the fetch failed and these rules stopped it; each such
+   failure logs a line that ends in
+   "[downloadListedUrl] refused (protocol|address): <address>", with a
+   control character of the address written as \xNN and a long address cut
+   off with "...". */
+bool downloadListedUrl(const std::string &url, const std::string &file, const std::string &userAgent,
+		       unsigned int timeout, bool *refused = NULL);
+
+/* Whether addr, a numeric address as text, is this machine for a listed
+   fetch: 127.0.0.0/8, 0.0.0.0/8, ::/96 (unspecified, loopback and the IPv4
+   compatible form), any of these in the IPv4 mapped form, and every address
+   in own. An IPv6 zone is ignored. An empty text, one with a null byte and
+   one that is no address count as this machine. */
+bool listedFetchIsThisMachine(const std::string &addr, const std::vector<std::string> &own);
+
+/* For the unit tests: the addresses in addrs take the place of everything
+   that counts as this machine (an empty list counts none), NULL restores the
+   rule. The rule about the form of an address and the one about proxies
+   stay. Set while no listed fetch runs. */
+void setListedFetchRefusedForTest(const std::vector<std::string> *addrs);
+// For the unit tests: the connections listed fetches have refused so far.
+unsigned listedFetchRefusalsForTest();
+
 bool isDigitWord(std::string str);
 
 time_t GetBuildTime();

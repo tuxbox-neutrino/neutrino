@@ -225,6 +225,7 @@ coreapi_tests_SOURCES = \
 	support/counts.cpp \
 	support/answers.cpp \
 	support/wireserver.cpp \
+	support/fetchserver.cpp \
 	support/helperstubs.cpp
 
 # The channel object is linked rather than reimplemented, so a change to its copy
@@ -371,7 +372,7 @@ TESTS = coreapi_tests
 # needs, one line each with what brings the case back.
 LOG_COMPILER = $(SHELL) $(srcdir)/support/run-tests.sh
 
-EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/fakes.h support/rcfixture.h support/conditions.h support/boundedrows.h support/settle.h support/counts.h support/answers.h support/wireserver.h support/headerlines.h support/counts.txt support/counts-mcp.txt \
+EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/fakes.h support/rcfixture.h support/conditions.h support/boundedrows.h support/settle.h support/counts.h support/answers.h support/wireserver.h support/fetchserver.h support/headerlines.h support/counts.txt support/counts-mcp.txt \
 	scan/extract-enum.sh support/merge-counts.sh \
 	scan/check-hook.sh scan/check-fieldtypes.sh \
 	scan/check-hardware.sh scan/check-appliers.sh scan/check-denominator.sh \

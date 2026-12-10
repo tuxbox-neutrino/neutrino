@@ -7,15 +7,19 @@
  *
  * A picture named by an address is fetched into a file whose name ends as
  * the address does behind its last dot. An address without a dot gives a
- * name without an ending. The cases fetch from file:// addresses of files
- * they made themselves, so they reach no network.
+ * name without an ending. The cases fetch over http from a server of their
+ * own on this machine, with nothing counted as this machine while they do,
+ * so they reach no network. The addresses name the server "localhost",
+ * which has no dot of its own.
  */
 
 #include "support/catch.hpp"
+#include "support/fetchserver.h"
 
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 #include <sys/stat.h>
 #include <unistd.h>
@@ -25,8 +29,8 @@
 namespace
 {
 
-/* A folder of the case's own with a folder "from" in it for what is fetched;
-   neither path holds a dot. Removed however the case ends. */
+/* A folder of the case's own with an empty folder "from" in it; neither path
+   holds a dot. Removed however the case ends. */
 struct Folder
 {
 	std::string dir;
@@ -52,14 +56,6 @@ struct Folder
 		Folder &operator=(const Folder &);
 };
 
-void put(const std::string &path, const std::string &text)
-{
-	FILE *f = fopen(path.c_str(), "wb");
-	REQUIRE(f != NULL);
-	REQUIRE(fwrite(text.data(), 1, text.size(), f) == text.size());
-	REQUIRE(fclose(f) == 0);
-}
-
 std::string textOf(const std::string &path)
 {
 	std::string got;
@@ -79,6 +75,30 @@ std::string lastPart(const std::string &path)
 	return path.substr(path.find_last_of('/') + 1);
 }
 
+/* A server of the case's own, with nothing counted as this machine while it
+   runs, so that a fetch of a listed address reaches it. */
+struct Served
+{
+	const std::vector<std::string> none;
+	FetchServer server;
+
+	Served()
+	{
+		REQUIRE(server.start("127.0.0.1"));
+		setListedFetchRefusedForTest(&none);
+	}
+
+	~Served()
+	{
+		setListedFetchRefusedForTest(NULL);
+	}
+
+	std::string url(const std::string &path) const
+	{
+		return server.url("localhost", path);
+	}
+};
+
 } // namespace
 
 TEST_CASE("a logo address without a dot that cannot be fetched comes back as it is", "[helpers][name-ending]")
@@ -92,27 +112,30 @@ TEST_CASE("a logo address without a dot that cannot be fetched comes back as it 
 
 TEST_CASE("a logo address without a dot is fetched into a file named by the channel alone", "[helpers][name-ending]")
 {
+	Served s;
 	Folder f;
-	put(f.from + "/plain", "made up");
-	const std::string got = downloadUrlToLogo("file://" + f.from + "/plain", f.dir, 0x2b66);
+	s.server.reply("/plain", FetchReply("made up"));
+	const std::string got = downloadUrlToLogo(s.url("/plain"), f.dir, 0x2b66);
 	CHECK(got == f.dir + "/2b66");
 	CHECK(textOf(got) == "made up");
 }
 
 TEST_CASE("a logo address that ends in a dot and letters keeps them in the file's name", "[helpers][name-ending]")
 {
+	Served s;
 	Folder f;
-	put(f.from + "/logo.png", "made up");
-	const std::string got = downloadUrlToLogo("file://" + f.from + "/logo.png", f.dir, 0x2b66);
+	s.server.reply("/logo.png", FetchReply("made up"));
+	const std::string got = downloadUrlToLogo(s.url("/logo.png"), f.dir, 0x2b66);
 	CHECK(got == f.dir + "/2b66.png");
 	CHECK(textOf(got) == "made up");
 }
 
 TEST_CASE("an address without a dot is fetched into a file whose name has no dot", "[helpers][name-ending]")
 {
+	Served s;
 	Folder f;
-	put(f.from + "/plain", "made up");
-	const std::string address = "file://" + f.from + "/plain";
+	s.server.reply("/plain", FetchReply("made up"));
+	const std::string address = s.url("/plain");
 	const std::string got = downloadUrlToRandomFile(address, f.dir);
 	CHECK(got != address);
 	CHECK(got.compare(0, f.dir.size() + 1, f.dir + "/") == 0);
@@ -121,8 +144,8 @@ TEST_CASE("an address without a dot is fetched into a file whose name has no dot
 	CHECK(textOf(got) == "made up");
 
 	// and one with an ending keeps it
-	put(f.from + "/logo.png", "made up as well");
-	const std::string named = downloadUrlToRandomFile("file://" + f.from + "/logo.png", f.dir);
+	s.server.reply("/logo.png", FetchReply("made up as well"));
+	const std::string named = downloadUrlToRandomFile(s.url("/logo.png"), f.dir);
 	CHECK(named.compare(0, f.dir.size() + 1, f.dir + "/") == 0);
 	CHECK(lastPart(named).size() == 10 + 4);
 	CHECK(lastPart(named).compare(10, 4, ".png") == 0);
