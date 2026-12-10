@@ -150,6 +150,13 @@ int CCAMMenuHandler::exec(CMenuTarget* parent, const std::string &actionkey)
 	return doMainMenu();
 }
 
+/* Gives a row the hint that explains it. */
+static CMenuItem *withHint(CMenuItem *row, const neutrino_locale_t hint)
+{
+	row->setHint(NEUTRINO_ICON_HINT_DEFAULT, hint);
+	return row;
+}
+
 /* Adds a row of one slot and notes, for the place of the row in the menu,
    the key that tells it from the like rows of the other slots: the action
    of a row that enters or resets the slot, the name of the setting of a
@@ -247,26 +254,22 @@ int CCAMMenuHandler::showMainMenu(int &selected, RowId &selected_row, bool again
 		cammenu->enableFade(false);
 
 	// CA init CI|CARD|BOTH
-	CMenuOptionChooser *ca_init = new CMenuOptionChooser(LOCALE_CA_INIT, (int *)&zapitCfg.cam_ci, OPTIONS_CA_INIT_OPTIONS, OPTIONS_CA_INIT_OPTION_COUNT, true, NULL);
-	ca_init->setHint(NEUTRINO_ICON_HINT_DEFAULT, LOCALE_MENU_HINT_CA_INIT);
-	cammenu->addItem(ca_init);
+	cammenu->addItem(withHint(new CMenuOptionChooser(LOCALE_CA_INIT, (int *)&zapitCfg.cam_ci, OPTIONS_CA_INIT_OPTIONS, OPTIONS_CA_INIT_OPTION_COUNT, true, NULL), LOCALE_MENU_HINT_CA_INIT));
 	cammenu->addItem(GenericMenuSeparator);
 
 	const int CiSlots = std::min(port->slots(cammmi::CI), kMenuSlots);
 	if(CiSlots) {
 #if BOXMODEL_VUPLUS_ALL
-		cammenu->addItem(new CMenuOptionChooser(LOCALE_CI_DELAY, &g_settings.ci_delay, CI_DELAY_OPTIONS, CI_DELAY_OPTION_COUNT, true, this));
+		cammenu->addItem(withHint(new CMenuOptionChooser(LOCALE_CI_DELAY, &g_settings.ci_delay, CI_DELAY_OPTIONS, CI_DELAY_OPTION_COUNT, true, this), LOCALE_MENU_HINT_CI_DELAY));
 #endif
-		cammenu->addItem(new CMenuOptionChooser(LOCALE_CI_RESET_STANDBY, &g_settings.ci_standby_reset, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true));
+		cammenu->addItem(withHint(new CMenuOptionChooser(LOCALE_CI_RESET_STANDBY, &g_settings.ci_standby_reset, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true), LOCALE_MENU_HINT_CI_RESET_STANDBY));
 	}
 #if !HAVE_CST_HARDWARE
-	cammenu->addItem(new CMenuOptionChooser(LOCALE_CI_CHECK_LIVE_SLOT, &g_settings.ci_check_live, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this));
+	cammenu->addItem(withHint(new CMenuOptionChooser(LOCALE_CI_CHECK_LIVE_SLOT, &g_settings.ci_check_live, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this), LOCALE_MENU_HINT_CI_CHECK_LIVE_SLOT));
 #endif
 #if 1
-	cammenu->addItem(new CMenuOptionChooser(LOCALE_CI_REC_ZAPTO, &g_settings.ci_rec_zapto, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this));
-	CMenuOptionChooser *ci_mode = new CMenuOptionChooser(LOCALE_CI_MODE, &g_settings.ci_mode, OPTIONS_CI_MODE_OPTIONS, OPTIONS_CI_MODE_OPTION_COUNT, true, this);
-	ci_mode->setHint(NEUTRINO_ICON_HINT_DEFAULT, LOCALE_MENU_HINT_CI_MODE);
-	cammenu->addItem(ci_mode);
+	cammenu->addItem(withHint(new CMenuOptionChooser(LOCALE_CI_REC_ZAPTO, &g_settings.ci_rec_zapto, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this), LOCALE_MENU_HINT_CI_REC_ZAPTO));
+	cammenu->addItem(withHint(new CMenuOptionChooser(LOCALE_CI_MODE, &g_settings.ci_mode, OPTIONS_CI_MODE_OPTIONS, OPTIONS_CI_MODE_OPTION_COUNT, true, this), LOCALE_MENU_HINT_CI_MODE));
 #endif
 #ifdef BOXMODEL_CST_HD2
 	int fecount = CFEManager::getInstance()->getFrontendCount();
@@ -287,8 +290,7 @@ int CCAMMenuHandler::showMainMenu(int &selected, RowId &selected_row, bool again
 		feselect[select_count].valname = fename[select_count];
 		select_count++;
 	}
-	CMenuOptionChooser * mc = new CMenuOptionChooser(LOCALE_CI_TUNER, &g_settings.ci_tuner, feselect, select_count, true, this);
-	cammenu->addItem(mc);
+	cammenu->addItem(withHint(new CMenuOptionChooser(LOCALE_CI_TUNER, &g_settings.ci_tuner, feselect, select_count, true, this), LOCALE_MENU_HINT_CI_TUNER));
 #endif
 
 	cammenu->addItem( GenericMenuSeparatorLine );
@@ -302,26 +304,26 @@ int CCAMMenuHandler::showMainMenu(int &selected, RowId &selected_row, bool again
 				name = g_Locale->getText(LOCALE_CI_MODULE);
 			char tmp[32];
 			snprintf(tmp, sizeof(tmp), "ca_ci%d", i);
-			addSlotRow(cammenu, slot_keys, new CMenuForwarder(name, true, NULL, this, tmp, CRCInput::RC_1 + cnt++), tmp);
+			addSlotRow(cammenu, slot_keys, withHint(new CMenuForwarder(name, true, NULL, this, tmp, CRCInput::RC_1 + cnt++), LOCALE_MENU_HINT_CI_MODULE), tmp);
 			snprintf(tmp, sizeof(tmp), "ca_ci_reset%d", i);
-			addSlotRow(cammenu, slot_keys, new CMenuForwarder(LOCALE_CI_RESET, true, NULL, this, tmp), tmp);
+			addSlotRow(cammenu, slot_keys, withHint(new CMenuForwarder(LOCALE_CI_RESET, true, NULL, this, tmp), LOCALE_MENU_HINT_CI_RESET), tmp);
 if (i == 0) { // only for slot 0 valid - fix later
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
-			cammenu->addItem(new CMenuOptionChooser(LOCALE_CI_CLOCK, &g_settings.ci_clock[i], CI_CLOCK_OPTIONS, CI_CLOCK_OPTION_COUNT, true, this));
+			cammenu->addItem(withHint(new CMenuOptionChooser(LOCALE_CI_CLOCK, &g_settings.ci_clock[i], CI_CLOCK_OPTIONS, CI_CLOCK_OPTION_COUNT, true, this), LOCALE_MENU_HINT_CI_CLOCK));
 #else
-			cammenu->addItem(new CMenuOptionNumberChooser(LOCALE_CI_CLOCK, &g_settings.ci_clock[i], true, 6, 12, this));
+			cammenu->addItem(withHint(new CMenuOptionNumberChooser(LOCALE_CI_CLOCK, &g_settings.ci_clock[i], true, 6, 12, this), LOCALE_MENU_HINT_CI_CLOCK));
 #endif
 #if BOXMODEL_VUPLUS_ALL
-			cammenu->addItem(new CMenuOptionChooser(LOCALE_CI_RPR, &g_settings.ci_rpr[i], OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this));
+			cammenu->addItem(withHint(new CMenuOptionChooser(LOCALE_CI_RPR, &g_settings.ci_rpr[i], OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this), LOCALE_MENU_HINT_CI_RPR));
 #endif
 #if !HAVE_CST_HARDWARE
-			cammenu->addItem(new CMenuOptionChooser(LOCALE_CI_OP, &g_settings.ci_op[i], OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this));
+			cammenu->addItem(withHint(new CMenuOptionChooser(LOCALE_CI_OP, &g_settings.ci_op[i], OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this), LOCALE_MENU_HINT_CI_OP));
 #endif
 }
 			snprintf(tmp, sizeof(tmp), "ci_ignore_messages_%d", i);
-			addSlotRow(cammenu, slot_keys, new CMenuOptionChooser(LOCALE_CI_IGNORE_MSG, &g_settings.ci_ignore_messages[i], OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true), tmp);
+			addSlotRow(cammenu, slot_keys, withHint(new CMenuOptionChooser(LOCALE_CI_IGNORE_MSG, &g_settings.ci_ignore_messages[i], OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true), LOCALE_MENU_HINT_CI_IGNORE_MSG), tmp);
 			snprintf(tmp, sizeof(tmp), "ci_save_pincode_%d", i);
-			addSlotRow(cammenu, slot_keys, new CMenuOptionChooser(LOCALE_CI_SAVE_PINCODE, &g_settings.ci_save_pincode[i], OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this), tmp);
+			addSlotRow(cammenu, slot_keys, withHint(new CMenuOptionChooser(LOCALE_CI_SAVE_PINCODE, &g_settings.ci_save_pincode[i], OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this), LOCALE_MENU_HINT_CI_SAVE_PINCODE), tmp);
 		} else {
 			/* a row that cannot be entered */
 			char str1[255];
@@ -346,7 +348,7 @@ if (i == 0) { // only for slot 0 valid - fix later
 			char tmp[32];
 			snprintf(tmp, sizeof(tmp), "ca_sc%d", i);
 
-			addSlotRow(cammenu, slot_keys, new CMenuForwarder(name, true, NULL, this, tmp, CRCInput::RC_1 + cnt++), tmp);
+			addSlotRow(cammenu, slot_keys, withHint(new CMenuForwarder(name, true, NULL, this, tmp, CRCInput::RC_1 + cnt++), LOCALE_MENU_HINT_SC_MODULE), tmp);
 #if 0 // FIXME not implemented yet
 			snprintf(tmp, sizeof(tmp), "ca_sc_reset%d", i);
 			cammenu->addItem(new CMenuForwarder(LOCALE_SC_RESET, true, NULL, this, tmp));

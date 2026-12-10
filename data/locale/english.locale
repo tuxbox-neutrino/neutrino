@@ -1318,7 +1318,7 @@ menu.hint_backlight Configure buttons backlight
 menu.hint_backup Backup configs and channels to selected dir
 menu.hint_bedit Edit favorites and bouquets
 menu.hint_buildinfo Information about compilers, compiler flags, kernel
-menu.hint_ca_init Configuration of CA-system hardware, CA-module and card slots
+menu.hint_ca_init Whether the box uses the Conax card in the card reader, the CI modules or both. Takes effect after a restart
 menu.hint_cache_txt Start teletext caching after channel switch
 menu.hint_cec_mode CEC mode
 menu.hint_cec_standby CEC standby
@@ -1342,7 +1342,19 @@ menu.hint_channellist_show_res_icon Show or hide the icon to signalize resolutio
 menu.hint_channellogos_setup Configure global channel logos options
 menu.hint_channels Open channel list
 menu.hint_ci Conditional access menu\nto setup your CI CAM or embeded Conax card
+menu.hint_ci_check_live_slot A module that descrambles the channel on screen is kept for it: recordings, streams and picture in picture of other channels do not use it then
+menu.hint_ci_clock Clock of the stream that passes through the module. A higher clock allows higher data rates; not every module copes with it
+menu.hint_ci_delay How long the box waits for the responses of the module. Applies to all slots
+menu.hint_ci_ignore_msg Menus, texts and setup failures the module shows by itself stay hidden, and so do its requests to switch channels. Questions such as the PIN still come up
 menu.hint_ci_mode A CI module often descrambles one channel only. Applies to channels with 'Enable CI': a switch during a CI recording, a stream beside the CI channel on screen
+menu.hint_ci_module Opens the menu of the module. What it shows is up to the module
+menu.hint_ci_op Offers operator profiles to the module where the box supports them. Takes effect after a reset of the module
+menu.hint_ci_rec_zapto When a timer recording starts on a channel with 'Enable CI', the box switches to that channel and waits up to 15 seconds for the picture
+menu.hint_ci_reset Resets the module in this slot. It sets itself up again afterwards
+menu.hint_ci_reset_standby Resets the CI modules when the box leaves standby and no recording is running
+menu.hint_ci_rpr Passes only the streams of the channel through the module instead of the whole transponder
+menu.hint_ci_save_pincode Saves the PIN you enter for the module. When it asks for it again by itself, the box answers with it. Switching clears the saved PIN
+menu.hint_ci_tuner Only channels of this tuner pass through the CI module, those of other tuners do not. Off: any tuner
 menu.hint_clock_background Show clock with theme's background color
 menu.hint_clock_mode Switch clock on or off
 menu.hint_clock_seconds Show time format with seconds
@@ -1699,6 +1711,7 @@ menu.hint_rotor_swap Swap rotor east/west directions\nin motor control
 menu.hint_rounded_corners Draw round or rectangular windows corners
 menu.hint_save_settings Save all settings to flash
 menu.hint_saveas Save GUI settings to a file named neutrino.conf
+menu.hint_sc_module Opens the menu of the card. What it shows is up to the card
 menu.hint_scan_auto Auto-scan selected provider
 menu.hint_scan_autoall Scan several selected providers at once
 menu.hint_scan_autoall_select Add selected satellites to scan

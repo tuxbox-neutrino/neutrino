@@ -90,18 +90,21 @@ constexpr Descriptor kCam[] =
 	boolRow("ci_standby_reset")
 		.section("cam")
 		.label("ci.reset_standby")
+		.hint("menu.hint_ci_reset_standby")
 		.defaultValue(0)
 		.field(COREAPI_NUMBER_FIELD_ON(ci_standby_reset, hasCiSlot, NULL)),
 	// src/neutrino.cpp:583 src/gui/cam/cam_menu.cpp:165
 	boolRow("ci_check_live")
 		.section("cam")
 		.label("ci.check_live_slot")
+		.hint("menu.hint_ci_check_live_slot")
 		.defaultValue(0)
 		.field(COREAPI_NUMBER_FIELD(ci_check_live)),
 	// src/neutrino.cpp:585 src/gui/cam/cam_menu.cpp:168
 	boolRow("ci_rec_zapto")
 		.section("cam")
 		.label("ci.rec_zapto")
+		.hint("menu.hint_ci_rec_zapto")
 		.defaultValue(0)
 		.field(COREAPI_NUMBER_FIELD(ci_rec_zapto)),
 	// src/neutrino.cpp:586 src/gui/cam/cam_menu.cpp:169
@@ -123,6 +126,7 @@ constexpr Descriptor kCam[] =
 	intRow("ci_tuner")
 		.section("cam")
 		.label("ci.tuner")
+		.hint("menu.hint_ci_tuner")
 		.range(-1, 23)
 		.defaultValue(-1)
 		.choicesFrom(&ciTuners)
@@ -135,6 +139,7 @@ constexpr Descriptor kCam[] =
 	enumRow("ci_delay")
 		.section("cam")
 		.label("ci.delay")
+		.hint("menu.hint_ci_delay")
 		.defaultValue(128)
 		.values(kCiDelay)
 		.field(COREAPI_NUMBER_FIELD_ON(ci_delay, hasCiSlot, NULL)),
