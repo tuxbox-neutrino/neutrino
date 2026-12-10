@@ -1240,18 +1240,11 @@ bool CCamDialog::onKey(neutrino_msg_t msg, neutrino_msg_data_t data, const cammm
 		/* the selection stood out of sight below a long text: the key
 		   brings it up and chooses nothing */
 	}
-	else if (key == CRCInput::RC_ok || (choice && CRCInput::isNumeric(key)))
+	else if (key == CRCInput::RC_ok)
 	{
-		int entry = window_->selected();
-		if (key != CRCInput::RC_ok)
-		{
-			/* 1 to 9, and 0 for the tenth */
-			const int digit = CRCInput::getNumericValue(key);
-			entry = digit ? digit : 10;
-		}
+		const int entry = window_->selected();
 		if (entry >= 1 && entry <= (int) v.screen.items.size())
 		{
-			window_->select(entry);
 			Chosen &kept = chosen_[screenKey(v.screen)];
 			kept.entry = entry;
 			kept.text = v.screen.text;

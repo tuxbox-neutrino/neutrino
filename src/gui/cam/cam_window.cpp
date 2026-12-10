@@ -105,7 +105,6 @@ class CCamContent : public CComponentsItem
 		Font *hint_;
 		int unit_;
 		int hint_unit_;
-		int digit_w_;
 		int region_y_;   // of the part that scrolls, from the top of the item
 		bool choice_;
 		int entries_;
@@ -253,7 +252,6 @@ CCamContent::CCamContent()
 
 	font_ = hint_ = NULL;
 	unit_ = hint_unit_ = 1;
-	digit_w_ = 0;
 	region_y_ = 0;
 	choice_ = false;
 	entries_ = 0;
@@ -273,7 +271,6 @@ int CCamContent::arrange(const CCamWindow::Content &content, int w, int max_h)
 	hint_unit_ = hint_->getHeight() + OFFSET_INNER_MIN;
 	choice_ = content.choice && !content.items.empty();
 	entries_ = (int) content.items.size();
-	digit_w_ = choice_ ? font_->getMaxDigitWidth() + OFFSET_INNER_MID : 0;
 	selected_ = choice_ ? std::max(1, std::min(content.selected, entries_)) : 0;
 	first_ = 0;
 
@@ -299,7 +296,7 @@ int CCamContent::arrange(const CCamWindow::Content &content, int w, int max_h)
 		for (int i = 0; i < entries_; i++)
 		{
 			std::vector<std::string> parts;
-			wrapLine(content.items[i], font_, std::max(1, line_w - digit_w_), parts);
+			wrapLine(content.items[i], font_, line_w, parts);
 			for (size_t k = 0; k < parts.size(); k++)
 				lines_.push_back(Line(Line::Entry, parts[k], i + 1, k == 0));
 		}
@@ -559,18 +556,8 @@ void CCamContent::paintLines(int from, int to)
 
 		const bool sel = selected_ && l.kind == Line::Entry && l.entry == selected_;
 		const fb_pixel_t color = sel ? COL_MENUCONTENTSELECTED_TEXT : COL_MENUCONTENT_TEXT;
-		int lx = text_x;
-		int lw = text_w;
-		if (l.kind == Line::Entry && digit_w_)
-		{
-			/* the digits that choose directly: 1 to 9, then 0 for the tenth */
-			if (l.head && l.entry <= 10)
-				font_->RenderString(lx, textY(ly, unit_, font_), digit_w_, std::string(1, (char) ('0' + l.entry % 10)), color);
-			lx += digit_w_;
-			lw = std::max(1, lw - digit_w_);
-		}
 		if (!l.text.empty())
-			font_->RenderString(lx, textY(ly, unit_, font_), lw, l.text, color);
+			font_->RenderString(text_x, textY(ly, unit_, font_), text_w, l.text, color);
 	}
 }
 
@@ -826,11 +813,6 @@ void CCamWindow::repaint()
 int CCamWindow::selected() const
 {
 	return content_->selected();
-}
-
-void CCamWindow::select(int entry)
-{
-	content_->select(entry, isPainted());
 }
 
 bool CCamWindow::showSelection()

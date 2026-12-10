@@ -77,7 +77,6 @@ class CCamWindow : public CComponentsWindow
 
 		/* The entry the selection is on, counted from 1; 0: nothing to choose. */
 		int selected() const;
-		void select(int entry);
 		/* A text longer than the window pushes the first entry out of
 		   view. Brings the selection back into view; false: it was there. */
 		bool showSelection();
