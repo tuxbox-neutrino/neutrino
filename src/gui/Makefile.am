@@ -31,7 +31,7 @@ check-scriptapi:
 
 all-local: check-scriptapi
 
-SUBDIRS = bedit components moviebrowser moviedb widget
+SUBDIRS = bedit cam components moviebrowser moviedb widget
 
 if ENABLE_LUA
 SUBDIRS += lua
@@ -192,7 +192,6 @@ libneutrino_gui_a_SOURCES += \
 endif
 
 libneutrino_gui2_a_SOURCES = \
-	cam_menu.cpp \
 	color.cpp \
 	hdd_menu.cpp \
 	infoclock.cpp \

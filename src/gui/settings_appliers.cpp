@@ -19,7 +19,7 @@
 #include <system/debug.h>
 #include <system/setting_helpers.h>
 
-#include <gui/cam_menu.h>
+#include <gui/cam/cam_menu.h>
 #include <gui/keybind_setup.h>
 #include <gui/record_setup.h>
 #include <gui/update_settings.h>
@@ -121,7 +121,7 @@ const AppliedSetting kMiscRows[] =
 	{ "cpufreq", LOCALE_CPU_FREQ_NORMAL },
 };
 
-// src/gui/cam_menu.cpp CCAMMenuHandler::changeNotify. Its clock, pincode and
+// src/gui/cam/cam_menu.cpp CCAMMenuHandler::changeNotify. Its clock, pincode and
 // routing options name no declared row.
 const AppliedSetting kCamRows[] =
 {

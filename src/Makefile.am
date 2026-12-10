@@ -95,6 +95,7 @@ neutrino_LDADD = \
 	gui/moviebrowser/mb_selection.o \
 	gui/moviebrowser/mb_storage.o \
 	gui/moviebrowser/mb_ui.o \
+	gui/cam/libneutrino_gui_cam.a \
 	gui/libneutrino_gui2.a \
 	gui/moviedb/libneutrino_gui_moviedb.a \
 	gui/components/libneutrino_gui_components.a \

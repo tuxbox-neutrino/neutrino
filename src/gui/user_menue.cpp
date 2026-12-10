@@ -62,7 +62,7 @@
 #include "plugins.h"
 #include "imageinfo.h"
 #include "dboxinfo.h"
-#include "cam_menu.h"
+#include "cam/cam_menu.h"
 #include "pluginlist.h"
 #include "infoclock.h"
 #include "rc_lock.h"

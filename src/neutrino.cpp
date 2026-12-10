@@ -97,7 +97,7 @@ static void queueNeutrinoChannelReload(const std::function<bool()> &job);
 #include "gui/audiomute.h"
 #include "gui/audioplayer.h"
 #include "gui/bouquetlist.h"
-#include "gui/cam_menu.h"
+#include "gui/cam/cam_menu.h"
 #include "gui/cec_setup.h"
 #include "gui/epgview.h"
 #include "gui/eventlist.h"

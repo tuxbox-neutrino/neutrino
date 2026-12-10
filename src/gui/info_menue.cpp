@@ -49,7 +49,7 @@
 
 #include <cs_api.h>
 #include <driver/screen_max.h>
-#include "gui/cam_menu.h"
+#include "gui/cam/cam_menu.h"
 
 extern CCAMMenuHandler * g_CamHandler;
 

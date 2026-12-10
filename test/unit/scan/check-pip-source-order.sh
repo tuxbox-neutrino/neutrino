@@ -30,7 +30,7 @@ SRC="$1"
 	exit 2
 }
 HERE=`dirname "$0"`
-for f in src/neutrino.cpp src/zapit/zapit.cpp src/zapit/streamholdcmd.cpp src/gui/cam_menu.cpp src/driver/streamts.cpp src/zapit/capmt.cpp; do
+for f in src/neutrino.cpp src/zapit/zapit.cpp src/zapit/streamholdcmd.cpp src/gui/cam/cam_menu.cpp src/driver/streamts.cpp src/zapit/capmt.cpp; do
 	[ -r "$SRC/$f" ] || { echo "check-pip-source-order.sh: cannot read $SRC/$f" >&2; exit 1; }
 done
 [ -r "$HERE/strip-comments.awk" ] || { echo "check-pip-source-order.sh: cannot read $HERE/strip-comments.awk" >&2; exit 1; }
@@ -242,7 +242,7 @@ awk '/^int CNeutrinoApp::loadSetup\(/ { f = 1 } f { print } f && /^}/ { exit }' 
 awk '/= loadSetup\(NEUTRINO_SETTINGS_FILE\)/ && !s { s = NR } /CZapit::getInstance\(\)->Start\(/ && !z { z = NR }
 	END { exit !(s > 0 && z > 0 && s < z) }' "$tmp/neutrino" ||
 	{ echo "neutrino.cpp: the settings are not read before zapit starts" >&2; fail=1; }
-awk -v keepstrings=1 -f "$HERE/strip-comments.awk" "$SRC/src/gui/cam_menu.cpp" > "$tmp/cam"
+awk -v keepstrings=1 -f "$HERE/strip-comments.awk" "$SRC/src/gui/cam/cam_menu.cpp" > "$tmp/cam"
 grep -F 'LOCALE_CI_MODE, &g_settings.ci_mode' "$tmp/cam" | grep -q -F 'true, this)' ||
 	{ echo "cam_menu.cpp: the CI mode chooser does not notify its handler" >&2; fail=1; }
 awk '/ARE_LOCALES_EQUAL\(OptionName, LOCALE_CI_MODE\)/ { f = 1 } f { print } f && /^\t}/ { exit }' "$tmp/cam" |

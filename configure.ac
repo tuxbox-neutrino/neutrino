@@ -927,6 +927,7 @@ src/driver/pictureviewer/Makefile
 src/eitd/Makefile
 src/gui/Makefile
 src/gui/bedit/Makefile
+src/gui/cam/Makefile
 src/gui/components/Makefile
 src/gui/lua/Makefile
 src/gui/python/Makefile

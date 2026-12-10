@@ -23,8 +23,8 @@
 #define __cam_menu__
 
 
-#include "widget/menue.h"
-#include "widget/hintbox.h"
+#include "gui/widget/menue.h"
+#include "gui/widget/hintbox.h"
 #include <mmi.h>
 #include <ca_hal.h>
 

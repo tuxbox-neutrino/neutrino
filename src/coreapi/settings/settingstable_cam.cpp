@@ -33,12 +33,12 @@ namespace coreapi
 namespace
 {
 
-/* The conditional access section, off src/gui/cam_menu.cpp. That screen is the
+/* The conditional access section, off src/gui/cam/cam_menu.cpp. That screen is the
    module menu the service menu opens rather than a settings screen, and it
    binds zapit's own configuration beside these six, which is why only these six
    are here. */
 
-/* What the box does with a module, src/gui/cam_menu.cpp:169. */
+/* What the box does with a module, src/gui/cam/cam_menu.cpp:169. */
 constexpr EnumValue kCiMode[] =
 {
 	option(0).label("ci.mode_0"),
@@ -86,25 +86,25 @@ bool ciTuners(std::vector<SettingChoice> &out)
 
 constexpr Descriptor kCam[] =
 {
-	// src/neutrino.cpp:582 src/gui/cam_menu.cpp:162
+	// src/neutrino.cpp:582 src/gui/cam/cam_menu.cpp:162
 	boolRow("ci_standby_reset")
 		.section("cam")
 		.label("ci.reset_standby")
 		.defaultValue(0)
 		.field(COREAPI_NUMBER_FIELD_ON(ci_standby_reset, hasCiSlot, NULL)),
-	// src/neutrino.cpp:583 src/gui/cam_menu.cpp:165
+	// src/neutrino.cpp:583 src/gui/cam/cam_menu.cpp:165
 	boolRow("ci_check_live")
 		.section("cam")
 		.label("ci.check_live_slot")
 		.defaultValue(0)
 		.field(COREAPI_NUMBER_FIELD(ci_check_live)),
-	// src/neutrino.cpp:585 src/gui/cam_menu.cpp:168
+	// src/neutrino.cpp:585 src/gui/cam/cam_menu.cpp:168
 	boolRow("ci_rec_zapto")
 		.section("cam")
 		.label("ci.rec_zapto")
 		.defaultValue(0)
 		.field(COREAPI_NUMBER_FIELD(ci_rec_zapto)),
-	// src/neutrino.cpp:586 src/gui/cam_menu.cpp:169
+	// src/neutrino.cpp:586 src/gui/cam/cam_menu.cpp:169
 	enumRow("ci_mode")
 		.section("cam")
 		.label("ci.mode")
@@ -114,12 +114,12 @@ constexpr Descriptor kCam[] =
 		.field(COREAPI_NUMBER_FIELD(ci_mode)),
 	/* Which tuner the module reads, as the number the box gives it, and minus
 	   one for none. A number and not a choice: the screen builds its list from
-	   the tuners the running box has, src/gui/cam_menu.cpp:175, so no table in
+	   the tuners the running box has, src/gui/cam/cam_menu.cpp:175, so no table in
 	   the source states the values. The ceiling is the largest tuner count any
 	   box is built for, src/zapit/femanager.h:35, which is wider than what most
 	   boxes offer; the narrower ceilings belong to other builds and refusing a
 	   value the box would take is the worse direction. */
-	// src/neutrino.cpp:584 src/gui/cam_menu.cpp:192
+	// src/neutrino.cpp:584 src/gui/cam/cam_menu.cpp:192
 	intRow("ci_tuner")
 		.section("cam")
 		.label("ci.tuner")
@@ -130,8 +130,8 @@ constexpr Descriptor kCam[] =
 #if BOXMODEL_VUPLUS_ALL
 	/* Behind the arm the settings struct puts the field behind,
 	   src/system/settings.h:525. The five values the screen offers,
-	   src/gui/cam_menu.cpp:90. */
-	// src/neutrino.cpp:588 src/gui/cam_menu.cpp:160
+	   src/gui/cam/cam_menu.cpp:90. */
+	// src/neutrino.cpp:588 src/gui/cam/cam_menu.cpp:160
 	enumRow("ci_delay")
 		.section("cam")
 		.label("ci.delay")

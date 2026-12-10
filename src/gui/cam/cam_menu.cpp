@@ -39,11 +39,11 @@
 
 #include <global.h>
 #include <neutrino.h>
-#include "widget/icons.h"
-#include "widget/menue_options.h"
-#include "widget/stringinput.h"
+#include "gui/widget/icons.h"
+#include "gui/widget/menue_options.h"
+#include "gui/widget/stringinput.h"
 
-#include "widget/progresswindow.h"
+#include "gui/widget/progresswindow.h"
 
 #include <system/setting_helpers.h>
 #include <system/settings.h>
