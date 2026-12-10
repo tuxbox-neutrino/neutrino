@@ -1,0 +1,142 @@
+name: tests
+
+# Runs the checks under test/ (make -C test check): the C++ suite in
+# test/unit with its scans.
+#
+# neutrino itself is not built and not linked. configure runs for
+# --with-boxtype=generic, and only what the tests link against is built: the
+# libraries and objects the *_LDADD lines in test/unit name, read from the
+# generated Makefile and each made by the Makefile of the directory it sits in.
+# make check builds the rest itself: the test programs and the helper in
+# src/httpd that writes the API description the suite reads. libstb-hal and
+# libdvbsi++ are only needed for their headers.
+#
+# Not covered: the comparison of doc/api/openapi.json with the description the
+# code writes. That is src/httpd's own check, which make -C test check does not
+# reach and which a build with --enable-mcp, as this one, leaves out.
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Check out neutrino
+        uses: actions/checkout@v4
+        with:
+          path: neutrino
+
+      - name: Check out libstb-hal (headers only)
+        uses: actions/checkout@v4
+        with:
+          repository: tuxbox-neutrino/libstb-hal
+          path: libstb-hal
+
+      - name: Check out libdvbsi++ (headers only)
+        uses: actions/checkout@v4
+        with:
+          repository: tuxbox-neutrino/libdvbsi
+          path: libdvbsi
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential autoconf automake libtool pkg-config ccache curl \
+            libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev \
+            libopenthreads-dev libao-dev \
+            freeglut3-dev libglew-dev libgl-dev libglu1-mesa-dev \
+            libcurl4-openssl-dev libssl-dev zlib1g-dev \
+            libfreetype-dev libpng-dev libjpeg-dev libgif-dev libwebp-dev \
+            libsigc++-2.0-dev libpugixml-dev libfribidi-dev \
+            libid3tag0-dev libmad0-dev libogg-dev libvorbis-dev libflac-dev \
+            libluajit-5.1-dev python3-dev
+
+      - name: Set up node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: tests-${{ runner.os }}
+
+      - name: Configure
+        run: |
+          cd neutrino && ./autogen.sh && cd ..
+          mkdir -p build && cd build
+          # zapit's headers include libdvbsi++, which configure does not
+          # look for; the objects that need its code are not linked here.
+          # LuaJIT's headers are in their own directory; the suite's
+          # remotebox_client includes lua.h (through menue.h) without
+          # LUA_CFLAGS, so they go into CPPFLAGS for every directory
+          "$GITHUB_WORKSPACE/neutrino/configure" \
+            CC="ccache gcc" CXX="ccache g++" \
+            CPPFLAGS="-I$GITHUB_WORKSPACE/libdvbsi/include $(pkg-config --cflags luajit)" \
+            --prefix=/opt/neutrino \
+            --with-target=native --with-targetroot=/opt/neutrino \
+            --with-boxtype=generic \
+            --with-stb-hal-includes="$GITHUB_WORKSPACE/libstb-hal/include" \
+            --with-stb-hal-build="$GITHUB_WORKSPACE/libstb-hal" \
+            --enable-pugixml \
+            --enable-mcp
+
+      - name: Build what the tests link against
+        working-directory: build
+        run: |
+          # src/coreapi/osd.cpp includes the generated rcsim.h, which making
+          # a single file of src/coreapi, as the loop below does, leaves out
+          make -C src/tools rcsim.h
+          # every library and object the test programs name in an *_LDADD
+          printf 'print-prereqs:\n\t@echo $(foreach v,$(filter %%_LDADD,$(.VARIABLES)),$($(v)))\n' \
+            > "$RUNNER_TEMP/print.mk"
+          make -s -C test/unit -f Makefile -f "$RUNNER_TEMP/print.mk" print-prereqs \
+            | tr ' ' '\n' | grep -E '\.(a|o)$' | sort -u \
+            | while read -r p; do
+                p=$(realpath -m "test/unit/$p")
+                echo "::group::$p"
+                make -j"$(nproc)" -C "$(dirname "$p")" "$(basename "$p")"
+                echo "::endgroup::"
+              done
+
+      # Two cases read what an installed build has: the one for the web
+      # server's own file in the configuration directory needs that file,
+      # which the server writes on its first start, and a web server file
+      # that cannot be read leaves the pages' languages to be found where
+      # the build installs the pages
+      - name: Install what the suite reads from the build's directories
+        working-directory: build
+        run: |
+          sudo install -d -o "$(id -u)" -g "$(id -g)" /opt/neutrino
+          config=$(sed -n 's/^#define CONFIGDIR "\(.*\)"$/\1/p' config.h)
+          mkdir -p "$config"
+          touch "$config/nhttpd.conf"
+          make -C data/web-ui/languages install
+
+      - name: make check
+        working-directory: build
+        run: make -j"$(nproc)" -C test check
+
+      - name: Upload the test logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-logs
+          path: |
+            build/config.log
+            build/test/**/*.log
+          if-no-files-found: ignore
+          retention-days: 14
