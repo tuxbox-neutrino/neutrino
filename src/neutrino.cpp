@@ -3623,6 +3623,16 @@ static void cecEvent(int event)
 	CNeutrinoApp::postToScreens(NeutrinoMessages::EVT_HDMI_CEC_REQUEST, (neutrino_msg_data_t) event);
 }
 
+/* A request may have waited, behind a plugin among others, and the television
+   may have switched back to the box, gone to standby or come on since. */
+static bool cecRequestHolds(int event)
+{
+	if (videoDecoder->IsCECEventCurrent(event))
+		return true;
+	printf("[neutrino] CEC: the television's request (event %d) no longer holds\n", event);
+	return false;
+}
+
 /* The same on the main loop, which changes the CEC settings: standby changes
    the usual way, CEC included, and libstb-hal leaves a television on that
    shows another source. */
@@ -3634,16 +3644,16 @@ static void cecRequest(int event)
 	{
 		case VIDEO_HDMI_CEC_EVENT_WAKEUP:
 		case VIDEO_HDMI_CEC_EVENT_POWER:
-			if (g_settings.hdmi_cec_wakeup)
+			if (g_settings.hdmi_cec_wakeup && cecRequestHolds(event))
 			{
 				printf("[neutrino] CEC: the television asks to wake up (event %d)\n", event);
 				coreapi::system::standby(false);
 			}
 			break;
 		case VIDEO_HDMI_CEC_EVENT_SLEEP:
-			if (g_settings.hdmi_cec_sleep)
+			if (g_settings.hdmi_cec_sleep && cecRequestHolds(event))
 			{
-				printf("[neutrino] CEC: the television switched away, going to standby\n");
+				printf("[neutrino] CEC: the television switched away or went to standby, going to standby\n");
 				coreapi::system::standby(true);
 			}
 			break;
