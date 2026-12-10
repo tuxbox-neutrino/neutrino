@@ -428,6 +428,14 @@ bool CCAMMenuHandler::changeNotify(const neutrino_locale_t OptionName, void * Da
 	else if (ARE_LOCALES_EQUAL(OptionName, LOCALE_CI_CHECK_LIVE_SLOT)) {
 		ca->setCheckLiveSlot(g_settings.ci_check_live);
 	}
+	else if (ARE_LOCALES_EQUAL(OptionName, LOCALE_CI_OP)) {
+		/* A module asks what the box offers when it starts, so the
+		   switch reaches it with its next reset, not at once. */
+		for (unsigned int i = 0; i < ca->GetNumberCISlots() && i < (unsigned int) cammmi::kSlots; i++) {
+			printf("CCAMMenuHandler::changeNotify: ci_op[%d] %d\n", i, g_settings.ci_op[i]);
+			ca->SetCIOperator(g_settings.ci_op[i], i);
+		}
+	}
 #endif
 	else if (ARE_LOCALES_EQUAL(OptionName, LOCALE_CI_MODE)) {
 		printf("CCAMMenuHandler::changeNotify: ci_mode %d\n", g_settings.ci_mode);
