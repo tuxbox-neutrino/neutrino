@@ -18,7 +18,8 @@
  * Every message of a module comes in here, from whichever message loop
  * read it. It is checked, taken over and released, and the state of the
  * dialog (cam_mmi) is brought up to date at once. What that state has to
- * show is shown by one loop with one window. Of that loop there is never
+ * show is shown by one loop, with one window for the screens of a module
+ * and one hint box for notices and texts. Of that loop there is never
  * more than one on the call stack: a message that arrives while another
  * window reads above it changes the state, and the screen follows when the
  * loop is back in turn. So two windows of a module never stand at once.
@@ -37,6 +38,7 @@
 #include "cam_port.h"
 #include "cam_window.h"
 
+class CCamHint;
 class CCamPinWindow;
 
 class CCamDialog : public CCamPort::ResetListener
@@ -101,8 +103,15 @@ class CCamDialog : public CCamPort::ResetListener
 		{
 			ShownNothing,
 			ShownScreen,    // a screen of a module
-			ShownWait,      // that the module is to answer, and nothing else
-			ShownNote
+			ShownWait       // that the module is to answer, and nothing else
+		};
+
+		/* what the hint box has on screen; it stands above the window */
+		enum Hinted
+		{
+			HintedNothing,
+			HintedNote,     // a notice about a slot
+			HintedText      // a screen the module put up by itself, without a choice
 		};
 
 		CCamDialog();
@@ -117,6 +126,8 @@ class CCamDialog : public CCamPort::ResetListener
 		void showView(const cammmi::View &v, cammmi::msec_t t);
 		void showScreen(const cammmi::View &v, bool over);
 		void put(const CCamWindow::Content &content, Shown what, bool over);
+		void showHint(Hinted what, const std::string &title, const std::string &text);
+		void hideHint();
 		void startDisplayTime(const cammmi::View &v, cammmi::msec_t t);
 		void hideWindow();
 		bool ask(const cammmi::View &v);
@@ -125,6 +136,7 @@ class CCamDialog : public CCamPort::ResetListener
 		cammmi::msec_t nextDue(const cammmi::View &v, cammmi::msec_t t) const;
 		std::string moduleName(cammmi::SlotId slot);
 		std::string noticeText(const cammmi::View &v);
+		std::string screenText(const cammmi::Screen &s);
 		void wakeLater();
 		bool rebuildDue() const;
 		std::string listedName(cammmi::SlotId slot);
@@ -151,6 +163,11 @@ class CCamDialog : public CCamPort::ResetListener
 		cammmi::SlotId shown_slot_;    // ShownScreen: whose screen_ it is
 		bool shown_by_user_;
 		cammmi::Screen screen_;
+		/* what the hint box shows, as it was handed in */
+		CCamHint *hint_;
+		Hinted hinted_;
+		std::string hint_title_;
+		std::string hint_text_;
 		bool touched_;                 // the user pressed a key in this dialog
 		cammmi::msec_t wait_since_;
 		cammmi::msec_t display_end_;   // 0: the window stays

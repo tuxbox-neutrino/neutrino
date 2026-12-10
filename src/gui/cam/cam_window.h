@@ -15,11 +15,13 @@
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
- * One window for everything a module has to say: its menus, its lists and
- * texts, the notices about a slot and the word that it is to answer. The
- * text stands above the entries, the module's footer line below them, and
- * what does not fit scrolls. It reads no keys and knows no module; the
- * dialog that owns it says what to show and moves the selection.
+ * One window for the menus and lists of a module and the word that it is
+ * to answer. The text stands above the entries, the module's footer line
+ * below them, and what does not fit scrolls. The notices about a slot and
+ * a text the module puts up by itself go into a hint box, as the
+ * application shows its messages. Neither runs a loop of its own or knows
+ * a module: the dialog that owns them reads the keys, says what to show
+ * and moves the selection.
  */
 
 #ifndef __cam_window_h__
@@ -30,6 +32,7 @@
 #include <vector>
 
 #include <gui/components/cc.h>
+#include <gui/widget/hintbox.h>
 
 class CCamContent;
 class CProgressBar;
@@ -44,7 +47,6 @@ class CCamWindow : public CComponentsWindow
 			KeysNone,    // no footer
 			KeysMenu,    // choose, back, close
 			KeysList,    // on, back
-			KeysClose,   // close
 			KeysCancel   // cancel
 		};
 
@@ -114,6 +116,27 @@ class CCamWindow : public CComponentsWindow
 		std::string title_;   // as given, before it was cut to the header
 		bool foot_scrolls_;   // the footer names the key that scrolls
 		Keys keys_;
+};
+
+/* The hint box. Its time bar is moved by the loop of the dialog, as the one
+   of the window is: no timer of its own paints while that loop paints. */
+class CCamHint : public CHintBox
+{
+	public:
+		/* exit_key: the header shows the key that closes the box */
+		CCamHint(const std::string &title, const std::string &text, bool exit_key);
+
+		/* Pages through a text longer than the box. */
+		void scroll(int pages);
+		/* The bar for the time the box stays. whole_ms 0 takes it away. */
+		void setTimeBar(int64_t left_ms, int64_t whole_ms);
+		/* Lines of the text, for the log of a test. */
+		int lines() const { return lines_; }
+
+	private:
+		CProgressBar *bar_;
+		bool bar_on_;
+		int lines_;
 };
 
 #endif

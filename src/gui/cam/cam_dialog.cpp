@@ -353,6 +353,25 @@ int CCamPinWindow::onDialogMsg(neutrino_msg_t msg, neutrino_msg_data_t data)
 	return HOOK_DONE;
 }
 
+/* A screen without a choice as one text: the text of the module, its
+   entries and its footer line, with an empty line between them. Broken
+   into lines here, as the hint box counts lines to find its height. */
+std::string CCamDialog::screenText(const cammmi::Screen &s)
+{
+	const std::vector<std::string> *parts[] = { &s.text, &s.items, &s.bottom };
+	std::vector<std::string> lines;
+	for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++)
+	{
+		if (parts[i]->empty())
+			continue;
+		if (!lines.empty())
+			lines.push_back(std::string());
+		lines.insert(lines.end(), parts[i]->begin(), parts[i]->end());
+	}
+	const int w = CCamPinWindow::width() - 2 * W_FRAME - 2 * HINTBOX_DEFAULT_FRAME_WIDTH;
+	return camtext::joined(CCamWindow::wrap(lines, g_Font[SNeutrinoSettings::FONT_TYPE_MESSAGE_TEXT], w), "\n");
+}
+
 bool CCamDialog::Settings::ignoreMessages(int nr) const
 {
 	return nr >= 0 && nr < cammmi::kSlots && g_settings.ci_ignore_messages[nr];
@@ -403,6 +422,8 @@ CCamDialog::CCamDialog()
 	shown_ = ShownNothing;
 	redraw_ = false;
 	shown_by_user_ = false;
+	hint_ = NULL;
+	hinted_ = HintedNothing;
 	touched_ = false;
 	wait_since_ = 0;
 	display_end_ = 0;
@@ -767,6 +788,8 @@ std::string CCamDialog::noticeText(const cammmi::View &v)
 
 void CCamDialog::hideWindow()
 {
+	/* the hint box first: what it gives back is the window */
+	hideHint();
 	if (window_ && shown_ != ShownNothing)
 	{
 		window_->hide();
@@ -774,6 +797,36 @@ void CCamDialog::hideWindow()
 	}
 	shown_ = ShownNothing;
 	redraw_ = false;
+}
+
+void CCamDialog::hideHint()
+{
+	if (hint_)
+	{
+		hint_->hide();
+		port_->windowEvent("hint-hide");
+		delete hint_;
+		hint_ = NULL;
+	}
+	hinted_ = HintedNothing;
+	hint_title_.clear();
+	hint_text_.clear();
+}
+
+/* A hint box that shows the same stays as it stands. */
+void CCamDialog::showHint(Hinted what, const std::string &title, const std::string &text)
+{
+	if (hint_ && what == hinted_ && title == hint_title_ && text == hint_text_)
+		return;
+	hideHint();
+
+	/* a notice goes by itself, as the messages of the application do */
+	hint_ = new CCamHint(title, text, what != HintedNote);
+	hint_->paint(CC_SAVE_SCREEN_YES);
+	port_->windowEvent("hint-show", title, hint_->lines());
+	hinted_ = what;
+	hint_title_ = title;
+	hint_text_ = text;
 }
 
 /* over: something was painted over the window since it was shown. */
@@ -819,9 +872,8 @@ void CCamDialog::showScreen(const cammmi::View &v, bool over)
 		content.keys = CCamWindow::KeysMenu;
 	}
 	else
-		content.keys = v.by_user ? CCamWindow::KeysList : CCamWindow::KeysClose;
-	/* what a module puts up by itself and offers no choice is a notice */
-	content.compact = !v.by_user && !content.choice;
+		/* one the module put up by itself stands in the hint box */
+		content.keys = CCamWindow::KeysList;
 
 	put(content, ShownScreen, over);
 	shown_slot_ = v.slot;
@@ -843,12 +895,15 @@ void CCamDialog::startDisplayTime(const cammmi::View &v, cammmi::msec_t t)
 	}
 	else if (v.kind == cammmi::View::Show && !v.closing)
 	{
+		/* a text the module put up by itself stands as long as a message
+		   of the application, and a key starts that time anew */
+		const bool text = !v.by_user && !v.screen.hasChoice();
 		int sec;
-		if (v.by_user || touched_)
+		if ((v.by_user || touched_) && !text)
 			sec = g_settings.timing[SNeutrinoSettings::TIMING_MENU];
 		else
 		{
-			sec = g_settings.timing[v.screen.hasChoice() ? SNeutrinoSettings::TIMING_STATIC_MESSAGES : SNeutrinoSettings::TIMING_POPUP_MESSAGES];
+			sec = g_settings.timing[text ? SNeutrinoSettings::TIMING_POPUP_MESSAGES : SNeutrinoSettings::TIMING_STATIC_MESSAGES];
 			bar = true;
 		}
 		/* 0: the window stays until a key */
@@ -888,64 +943,90 @@ void CCamDialog::showView(const cammmi::View &v, cammmi::msec_t t)
 		seen_slot_ = v.slot;
 	}
 
-	switch (v.kind)
+	const bool card = v.slot.kind == cammmi::Smartcard;
+	const bool waited = v.kind == cammmi::View::Wait && t >= wait_since_ + kWaitHintTime;
+
+	/* What is to stand: a screen of the module in the window; a notice, or
+	   a text the module put up by itself without a choice, in the hint box
+	   where the application shows its messages. */
+	Shown want = ShownNothing;
+	Hinted hint = HintedNothing;
+	std::string title;
+	std::string text;
+
+	if (v.kind == cammmi::View::Note)
 	{
-		case cammmi::View::Note:
-			if (fresh || shown_ != ShownNote)
+		hint = HintedNote;
+		title = v.notice == cammmi::NoAnswer ? moduleName(v.slot) : std::string(g_Locale->getText(LOCALE_MESSAGEBOX_INFO));
+		text = noticeText(v);
+	}
+	else if (v.kind == cammmi::View::Show || (v.kind == cammmi::View::Wait && v.has_screen))
+	{
+		if (!v.by_user && !v.screen.hasChoice())
+		{
+			hint = HintedText;
+			title = v.screen.title.empty() ? moduleName(v.slot) : v.screen.title;
+			text = screenText(v.screen);
+		}
+		else
+			want = ShownScreen;
+	}
+	else if (waited)
+		want = ShownWait;
+
+	/* The hint box gives its pixels back before the window changes. One
+	   that was painted over goes and comes back as it stands. */
+	const bool keep = hint_ && hint == hinted_ && title == hint_title_ && text == hint_text_;
+	if (hint_ && !keep)
+		hideHint();
+	else if (keep && over)
+		hint_->hide();
+
+	switch (want)
+	{
+		case ShownScreen:
+			showScreen(v, over);
+			/* the footer says what is waited for */
+			window_->setWaiting(waited, g_Locale->getText(card ? LOCALE_SC_NOTE_WAITING : LOCALE_CI_NOTE_WAITING));
+			break;
+
+		case ShownWait:
+			if (shown_ != ShownWait)
 			{
 				CCamWindow::Content content;
-				content.title = v.notice == cammmi::NoAnswer ? moduleName(v.slot) : std::string(g_Locale->getText(LOCALE_MESSAGEBOX_INFO));
-				content.icon = NEUTRINO_ICON_INFO;
-				content.text.push_back(noticeText(v));
+				content.title = moduleName(v.slot);
+				content.icon = NEUTRINO_ICON_SETTINGS;
+				content.text.push_back(g_Locale->getText(card ? LOCALE_SC_NOTE_WAITING : LOCALE_CI_NOTE_WAITING));
 				content.compact = true;
-				put(content, ShownNote, over);
+				content.keys = CCamWindow::KeysCancel;
+				put(content, ShownWait, over);
 			}
 			else if (over)
 				window_->repaint();
 			break;
 
-		case cammmi::View::Show:
-			showScreen(v, over);
-			window_->setWaiting(false);
-			break;
-
-		case cammmi::View::Wait:
-		{
-			const bool hint = t >= wait_since_ + kWaitHintTime;
-
-			if (v.has_screen)
-			{
-				/* the screen stays, and its footer says what is waited for */
-				showScreen(v, over);
-				window_->setWaiting(hint, g_Locale->getText(v.slot.kind == cammmi::Smartcard ? LOCALE_SC_NOTE_WAITING : LOCALE_CI_NOTE_WAITING));
-			}
-			else if (hint)
-			{
-				if (shown_ != ShownWait)
-				{
-					const bool card = v.slot.kind == cammmi::Smartcard;
-					CCamWindow::Content content;
-					content.title = moduleName(v.slot);
-					content.icon = NEUTRINO_ICON_SETTINGS;
-					content.text.push_back(g_Locale->getText(card ? LOCALE_SC_NOTE_WAITING : LOCALE_CI_NOTE_WAITING));
-					content.compact = true;
-					content.keys = CCamWindow::KeysCancel;
-					put(content, ShownWait, over);
-				}
-				else if (over)
-					window_->repaint();
-			}
-			else if (shown_ != ShownNothing)
-				hideWindow();
-			break;
-		}
-
 		default:
+			if (shown_ != ShownNothing)
+			{
+				window_->hide();
+				port_->windowEvent("hide");
+				shown_ = ShownNothing;
+			}
 			break;
 	}
 
+	/* the bar for the time the view stays, in the box that shows it */
+	const int64_t whole = (int64_t) display_whole_;
+	const int64_t left = whole ? (int64_t) display_end_ - (int64_t) t : 0;
 	if (shown_ != ShownNothing)
-		window_->setTimeBar(display_whole_ ? (int64_t) display_end_ - (int64_t) t : 0, (int64_t) display_whole_);
+		window_->setTimeBar(hint != HintedNothing ? 0 : left, hint != HintedNothing ? 0 : whole);
+
+	if (keep && over)
+		hint_->paint(CC_SAVE_SCREEN_YES);
+	else if (hint != HintedNothing)
+		showHint(hint, title, text);
+	if (hint_)
+		hint_->setTimeBar(left, whole);
 }
 
 /* What is due at t: the deadlines of the logic and the display time. */
@@ -1064,10 +1145,10 @@ bool CCamDialog::ask(const cammmi::View &v)
 	return true;
 }
 
-/* A key belongs to the window. Three kinds go back into the queue to act
-   below, and the window gives way to them: a standby key, a key that
-   closes a notice, and one that takes a text of the module away.
-   false: the loop leaves. */
+/* A key belongs to the window and the hint box. Three kinds go back into
+   the queue to act below, and the dialog gives way to them: a standby key,
+   a key that closes a notice, and one that takes a text of the module
+   away. false: the loop leaves. */
 bool CCamDialog::onKey(neutrino_msg_t msg, neutrino_msg_data_t data, const cammmi::View &v, cammmi::msec_t t)
 {
 	const neutrino_msg_t flags = msg & (CRCInput::RC_Repeat | CRCInput::RC_Release);
@@ -1125,7 +1206,36 @@ bool CCamDialog::onKey(neutrino_msg_t msg, neutrino_msg_data_t data, const cammm
 		return true;
 	}
 
-	if (v.kind != cammmi::View::Show || shown_ != ShownScreen)
+	if (v.kind != cammmi::View::Show)
+		return true;
+
+	if (hinted_ == HintedText)
+	{
+		/* the hint box pages through a long text and goes on OK and back */
+		if (key == CRCInput::RC_up || key == CRCInput::RC_page_up)
+			hint_->scroll(-1);
+		else if (key == CRCInput::RC_down || key == CRCInput::RC_page_down)
+			hint_->scroll(1);
+		else if (repeat)
+			return true;
+		else if (key == CRCInput::RC_ok || back)
+			logic_.back(t);
+		else if (key == CRCInput::RC_setup)
+			logic_.quit(true, t);
+		else if (logic_.otherKey(t))
+		{
+			/* any other key takes it away and acts */
+			dispatch();
+			putBack(msg, data);
+			return false;
+		}
+		touched_ = true;
+		startDisplayTime(v, t);
+		dispatch();
+		return true;
+	}
+
+	if (shown_ != ShownScreen)
 		return true;
 
 	const bool choice = v.screen.hasChoice();
@@ -1169,13 +1279,6 @@ bool CCamDialog::onKey(neutrino_msg_t msg, neutrino_msg_data_t data, const cammm
 		logic_.back(t);
 	else if (key == CRCInput::RC_setup)
 		logic_.quit(true, t);
-	else if (logic_.otherKey(t))
-	{
-		/* a text the module put up gives way to any other key */
-		dispatch();
-		putBack(msg, data);
-		return false;
-	}
 
 	/* every key starts the time of the window anew */
 	touched_ = true;
@@ -1224,6 +1327,8 @@ void CCamDialog::run()
 	window_ = new CCamWindow(CCamPinWindow::width());
 	seen_ = false;
 	shown_ = ShownNothing;
+	hint_ = NULL;
+	hinted_ = HintedNothing;
 	redraw_ = false;
 	touched_ = false;
 	display_end_ = 0;

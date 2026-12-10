@@ -210,6 +210,34 @@ int textY(int slot_y, int slot_h, Font *font)
 	return slot_y + (slot_h - fh) / 2 + fh;
 }
 
+/* A bar for the time a window stays, in ten steps a second, as the bar of
+   the hint windows counts. whole_ms 0 takes it away; on: it shows. */
+void moveTimeBar(CProgressBar *bar, bool &on, bool painted, int64_t left_ms, int64_t whole_ms)
+{
+	if (whole_ms <= 0)
+	{
+		if (!on)
+			return;
+		on = false;
+		if (painted)
+			bar->kill();
+		bar->allowPaint(false);
+		return;
+	}
+
+	const int whole = (int) std::max<int64_t>(1, whole_ms / 100);
+	const int gone = (int) std::max<int64_t>(0, std::min<int64_t>(whole, (whole_ms - left_ms) / 100));
+
+	if (!on)
+	{
+		on = true;
+		bar->allowPaint(true);
+	}
+	bar->setValues(gone, whole);
+	if (painted)
+		bar->paint(CC_SAVE_SCREEN_NO);
+}
+
 } // namespace
 
 std::vector<std::string> CCamWindow::wrap(const std::vector<std::string> &lines, Font *font, int width)
@@ -704,7 +732,7 @@ void CCamWindow::setFooter(Keys keys, bool is_waiting)
 		if (keys != KeysNone)
 		{
 			b.button = NEUTRINO_ICON_BUTTON_OKAY;
-			b.locale = keys == KeysMenu ? LOCALE_CI_KEY_SELECT : keys == KeysList ? LOCALE_MENU_NEXT : LOCALE_CI_KEY_CLOSE;
+			b.locale = keys == KeysMenu ? LOCALE_CI_KEY_SELECT : LOCALE_MENU_NEXT;
 			buttons.push_back(b);
 		}
 		if (keys == KeysMenu || keys == KeysList)
@@ -880,27 +908,44 @@ void CCamWindow::setWaiting(bool on, const std::string &hint)
 
 void CCamWindow::setTimeBar(int64_t left_ms, int64_t whole_ms)
 {
-	if (whole_ms <= 0)
-	{
-		if (!bar_on_)
-			return;
-		bar_on_ = false;
-		if (isPainted())
-			bar_->kill();
-		bar_->allowPaint(false);
+	moveTimeBar(bar_, bar_on_, isPainted(), left_ms, whole_ms);
+}
+
+CCamHint::CCamHint(const std::string &title, const std::string &text, bool exit_key)
+	: CHintBox(title.c_str(), text.c_str(), HINTBOX_MIN_WIDTH, NEUTRINO_ICON_INFO, NULL,
+		exit_key ? CComponentsHeader::CC_BTN_EXIT : 0)
+{
+	cc_item_type.name = "cam_hint";
+	bar_on_ = false;
+	lines_ = text.empty() ? 0 : (int) std::count(text.begin(), text.end(), '\n') + 1;
+
+	/* Where the hint windows have their bar: on top of the body. A part
+	   of the body, the bar takes the colour of the body when it goes. */
+	bar_ = new CProgressBar();
+	bar_->setItemName("cam_hint_time");
+	bar_->setType(CProgressBar::PB_TIMESCALE);
+	bar_->allowPaint(false);
+	bar_->setDimensionsAll(0, 0, ccw_body->getWidth(), std::max(1, TIMEOUT_BAR_HEIGHT));
+	addHintItem(bar_);
+}
+
+void CCamHint::scroll(int pages)
+{
+	if (!enable_txt_scroll || !pages)
 		return;
-	}
-
-	/* ten steps a second, as the bar of the hint windows counts */
-	const int whole = (int) std::max<int64_t>(1, whole_ms / 100);
-	const int gone = (int) std::max<int64_t>(0, std::min<int64_t>(whole, (whole_ms - left_ms) / 100));
-
-	if (!bar_on_)
+	if (pages > 0)
+		scroll_down();
+	else
+		scroll_up();
+	/* the text paints its background over the bar where they meet */
+	if (bar_on_ && isPainted())
 	{
-		bar_on_ = true;
-		bar_->allowPaint(true);
-	}
-	bar_->setValues(gone, whole);
-	if (isPainted())
+		bar_->kill();
 		bar_->paint(CC_SAVE_SCREEN_NO);
+	}
+}
+
+void CCamHint::setTimeBar(int64_t left_ms, int64_t whole_ms)
+{
+	moveTimeBar(bar_, bar_on_, isPainted(), left_ms, whole_ms);
 }
