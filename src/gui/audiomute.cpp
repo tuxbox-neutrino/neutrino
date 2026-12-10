@@ -75,7 +75,11 @@ void CAudioMute::AudioMute(int newValue, bool isEvent)
 		coreapi::osd::announceMute(newValue);
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 	if (g_settings.hdmi_cec_volume)
-		hdmi_cec::getInstance()->toggle_mute();
+	{
+		// the receiver's mute key turns mute around: restating the state must not press it
+		if (doInit)
+			hdmi_cec::getInstance()->toggle_mute();
+	}
 	else
 #endif
 	g_Zapit->muteAudio(newValue);
