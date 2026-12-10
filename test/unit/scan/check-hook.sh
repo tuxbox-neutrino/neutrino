@@ -50,22 +50,90 @@ uncommented() {
 
 CODE=$(uncommented "$FILE" | awk -f "$HERE/blank-if0.awk")
 
-FIRST=$(printf '%s\n' "$CODE" | awk '
-	/^int CNeutrinoApp::handleMsg\(.*\)[ \t]*$/ { body = 1; next }
-	!body { next }
-	{ line = $0; sub(/^[ \t]+/, "", line); sub(/[ \t]+$/, "", line) }
-	line == "" || line == "{" { next }
-	{ print line; exit }
+# The call has to run on every message that is not kept for later, so it stands
+# in the body of handleMsg itself, not inside a branch of anything, and nothing
+# in front of it may leave the function or free the payload: a return or a
+# delete above it is a message that never reaches the bus. Statements that do
+# neither may stand in front of it.
+#
+# One early return is let through, the one under
+# "if (held_msgs.hold(_msg, data))": a held message is not dropped, it comes
+# back through handleMsg once the hold is let go, and is published then.
+# Publishing it on the first pass would announce a change of mode that has not
+# run yet, which is why that check comes first.
+HOLD="if (held_msgs.hold(_msg, data))"
+
+VERDICT=$(printf '%s\n' "$CODE" | awk -v want="$WANT" -v hold="$HOLD" '
+	function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+	# read to the end rather than leaving early, so printf on the other side
+	# of the pipe never writes into a closed one
+	done { next }
+	/^int CNeutrinoApp::handleMsg\(.*\)[ \t]*$/ { sig = 1; next }
+	!sig { next }
+	{
+		line = trim($0)
+		if (!open) {
+			if (line == "") next
+			if (line != "{") { res = "nobody"; done = 1; next }
+			open = 1; depth = 1; prev = "{"; next
+		}
+		at = depth
+		n = gsub(/\{/, "{", line); m = gsub(/\}/, "}", line)
+		depth += n - m
+		if (depth <= 0) { res = "missing"; done = 1; next }
+		if (line == "") next
+		before = prev; prev = line
+
+		if (line == want) {
+			# at the depth of the body itself, and not the one statement of an if,
+			# else, for or while written without braces: the line before it
+			# has to end a statement or a block
+			res = (at == 1 && before ~ /[;{}]$/) ? "ok" : "nested\t" NR "\t" line
+			done = 1
+			next
+		}
+
+		# the statement the hold check governs, one line or one block
+		if (inhold) {
+			if (holddepth == 0 && at == 1 && line == "{") { holddepth = 1; next }
+			if (holddepth) { if (depth <= 1) inhold = holddepth = 0; next }
+			inhold = 0
+			next
+		}
+		if (at == 1 && line == hold) { inhold = 1; next }
+		if (at == 1 && line == hold " {") { inhold = 1; holddepth = 1; next }
+
+		if (line ~ /(^|[^A-Za-z0-9_])(return|delete|goto)([^A-Za-z0-9_]|$)/) {
+			res = "early\t" NR "\t" line
+			done = 1
+			next
+		}
+	}
+	END { print sig ? (res == "" ? "missing" : res) : "nosig" }
 ')
 
-[ -n "$FIRST" ] || { echo "no CNeutrinoApp::handleMsg definition on a line of its own in $FILE" >&2; exit 1; }
-
-if [ "$FIRST" != "$WANT" ]; then
-	echo "first statement of CNeutrinoApp::handleMsg is not the publish hook:" >&2
+case "$VERDICT" in
+ok) ;;
+nosig|nobody)
+	echo "no CNeutrinoApp::handleMsg definition on a line of its own in $FILE" >&2
+	exit 1 ;;
+missing)
+	echo "CNeutrinoApp::handleMsg does not call the publish hook:" >&2
 	echo "  want: $WANT" >&2
-	echo "  got:  $FIRST" >&2
-	exit 1
-fi
+	exit 1 ;;
+nested*)
+	echo "the publish hook in CNeutrinoApp::handleMsg stands inside a branch, so not every message reaches it:" >&2
+	printf '%s\n' "$VERDICT" | awk -F'\t' -v f="$FILE" '{ print "  " f ":" $2 ": " $3 }' >&2
+	exit 1 ;;
+early*)
+	echo "CNeutrinoApp::handleMsg can leave or free the payload before the publish hook:" >&2
+	printf '%s\n' "$VERDICT" | awk -F'\t' -v f="$FILE" '{ print "  " f ":" $2 ": " $3 }' >&2
+	echo "  want: $WANT ahead of every return, delete and goto but the one under $HOLD" >&2
+	exit 1 ;;
+*)
+	echo "check-hook.sh: unexpected verdict: $VERDICT" >&2
+	exit 1 ;;
+esac
 
 # The install calls and the registration below them cannot be linked either, and they
 # have to run before the threads below them, so their order is checked as text.
