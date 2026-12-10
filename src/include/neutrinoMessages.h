@@ -54,6 +54,7 @@ struct NeutrinoMessages
 		SHOW_INFOBAR				= CRCInput::RC_Messages + 2,
 		AVINPUT_ON				= CRCInput::RC_Messages + 3,
 		AVINPUT_OFF				= CRCInput::RC_Messages + 4,
+		// data: 0, or the libstb-hal CEC sleep event where the television asked
 		STANDBY_ON				= CRCInput::RC_Messages + 5,
 		STANDBY_OFF				= CRCInput::RC_Messages + 6,
 		STANDBY_TOGGLE				= CRCInput::RC_Messages + 7,
