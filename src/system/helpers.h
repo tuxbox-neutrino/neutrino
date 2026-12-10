@@ -256,18 +256,22 @@ std::string encodeUrl(std::string txt);
 std::string decodeUrl(std::string url);
 
 bool getUrl(std::string &url, std::string &answer, const std::string userAgent = AGENT, unsigned int timeout = 60);
+/* Fetches url into file. The download is written into a file of its own
+   beside file and renamed into place once complete: until then file holds
+   what it held, a download that fails leaves it so, and a file that is a
+   symbolic link is replaced by the download, not written through. */
 bool downloadUrl(std::string url, std::string file, const std::string userAgent = AGENT, unsigned int timeout = 60);
 
 /* Fetches an address a channel list names, a logo or a guide source, into
-   file. The box fetches these by itself, so the list decides where it
-   connects: such a fetch takes http and https only, connects to no address
-   of this machine (checked for every address curl connects to, so a name
-   that resolves to this machine counts as well) and to no proxy, not even
-   one the environment names. If curl does not take the check of each
-   connection, or the empty proxy for a reason other than being built
-   without proxies, nothing is fetched. refused, where given, comes back
-   true only when the fetch failed and these rules stopped it; each such
-   failure logs a line that ends in
+   file, written as downloadUrl writes it. The box fetches these by itself,
+   so the list decides where it connects: such a fetch takes http and https
+   only, connects to no address of this machine (checked for every address
+   curl connects to, so a name that resolves to this machine counts as well)
+   and to no proxy, not even one the environment names. If curl does not
+   take the check of each connection, or the empty proxy for a reason other
+   than being built without proxies, nothing is fetched. refused, where
+   given, comes back true only when the fetch failed and these rules stopped
+   it; each such failure logs a line that ends in
    "[downloadListedUrl] refused (protocol|address): <address>", with a
    control character of the address written as \xNN and a long address cut
    off with "...". */

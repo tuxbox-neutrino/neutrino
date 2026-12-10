@@ -54,6 +54,7 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <strings.h>
+#include <time.h>
 #include <atomic>
 #include "debug.h"
 
@@ -2409,6 +2410,72 @@ struct LoggedText
 	}
 };
 
+// how many side file names the process has made without /dev/urandom
+std::atomic<unsigned> side_names_(0);
+
+/* Eight characters from 0-9a-z for the name of a side file: lowercase only,
+   because vfat and cifs compare names regardless of case. They come from
+   /dev/urandom; where it cannot be read, from the process, a count of the
+   process's own (fetches run on several threads at once) and the clock. The
+   name only has to be unique, and O_EXCL refuses one that is taken. */
+std::string sideNameCharacters()
+{
+	static const char kChars[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+	unsigned char bytes[8];
+	bool got = false;
+	const int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+	if (fd >= 0)
+	{
+		got = read(fd, bytes, sizeof(bytes)) == (ssize_t) sizeof(bytes);
+		close(fd);
+	}
+	std::string name(sizeof(bytes), '0');
+	if (got)
+	{
+		for (size_t i = 0; i < name.size(); ++i)
+			name[i] = kChars[bytes[i] % 36];
+		return name;
+	}
+	struct timespec now;
+	if (clock_gettime(CLOCK_REALTIME, &now) != 0)
+	{
+		now.tv_sec = 0;
+		now.tv_nsec = 0;
+	}
+	unsigned long long v = (unsigned long long) getpid();
+	v = v * 0x9E3779B97F4A7C15ULL ^ side_names_.fetch_add(1);
+	v = v * 0x9E3779B97F4A7C15ULL ^ (unsigned long long) now.tv_sec;
+	v = v * 0x9E3779B97F4A7C15ULL ^ (unsigned long long) now.tv_nsec;
+	v ^= v >> 29;
+	for (size_t i = 0; i < name.size(); ++i)
+	{
+		name[i] = kChars[v % 36];
+		v /= 36;
+	}
+	return name;
+}
+
+/* A new file beside path, in its folder (the current one for a path without
+   a slash, / for a path right under it), named ".download-" and eight
+   characters; side gets its name. The name does not depend on path, so a
+   long name does not fail for want of room. O_EXCL refuses a name that is
+   taken, a symbolic link among them, and a few more are tried then. The
+   mode follows the umask, as that of fopen does, with no fchmod, which fails
+   on vfat, exfat and cifs. -1 when no such file can be made. */
+int openBeside(const std::string &path, std::string &side)
+{
+	const std::string::size_type slash = path.rfind('/');
+	const std::string dir = slash == std::string::npos ? std::string() : path.substr(0, slash + 1);
+	for (int tries = 0; tries < 8; ++tries)
+	{
+		side = dir + ".download-" + sideNameCharacters();
+		const int fd = open(side.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+		if (fd >= 0 || errno != EEXIST)
+			return fd;
+	}
+	return -1;
+}
+
 /* The fetch behind downloadUrl and downloadListedUrl; listed applies the rules
    of downloadListedUrl, and refused is what it says there. */
 bool fetchToFile(const std::string &url, const std::string &file, const std::string &userAgent,
@@ -2427,14 +2494,33 @@ bool fetchToFile(const std::string &url, const std::string &file, const std::str
 		return false;
 	}
 
-	CURL *curl_handle = curl_easy_init();
-
-	FILE *fp = fopen(file.c_str(), "wb");
-	if (fp == NULL)
+	/* Written into a file of its own beside file and renamed into place once
+	   complete: whoever reads file meanwhile finds what it held, a fetch that
+	   fails leaves it so, and of two fetches into one file the one renamed
+	   last leaves its whole content there. */
+	std::string side;
+	const int fd = openBeside(file, side);
+	if (fd < 0)
 	{
 		perror(file.c_str());
 		return false;
 	}
+	FILE *fp = fdopen(fd, "wb");
+	if (fp == NULL)
+	{
+		perror(side.c_str());
+		close(fd);
+		unlink(side.c_str());
+		return false;
+	}
+	CURL *curl_handle = curl_easy_init();
+	if (curl_handle == NULL)
+	{
+		fclose(fp);
+		unlink(side.c_str());
+		return false;
+	}
+
 	curl_easy_setopt(curl_handle, CURLOPT_URL, url.c_str());
 	curl_easy_setopt(curl_handle, CURLOPT_WRITEFUNCTION, NULL);
 	curl_easy_setopt(curl_handle, CURLOPT_FILE, fp);
@@ -2469,7 +2555,7 @@ bool fetchToFile(const std::string &url, const std::string &file, const std::str
 				LoggedText(url).text);
 			curl_easy_cleanup(curl_handle);
 			fclose(fp);
-			unlink(file.c_str());
+			unlink(side.c_str());
 			return false;
 		}
 	}
@@ -2492,29 +2578,32 @@ bool fetchToFile(const std::string &url, const std::string &file, const std::str
 	}
 
 	char cerror[CURL_ERROR_SIZE];
+	cerror[0] = '\0';
 	curl_easy_setopt(curl_handle, CURLOPT_ERRORBUFFER, cerror);
 
 	CURLcode httpres = curl_easy_perform(curl_handle);
-
-	double dsize;
-#if CURL_AT_LEAST_VERSION( 7,55,0 )
-	curl_easy_getinfo(curl_handle, CURLINFO_SIZE_DOWNLOAD_T, &dsize);
-#else
-	curl_easy_getinfo(curl_handle, CURLINFO_SIZE_DOWNLOAD, &dsize);
-#endif
 	curl_easy_cleanup(curl_handle);
-	fclose(fp);
+
+	// what stdio still holds has to reach the file as well
+	const bool written = fflush(fp) == 0 && !ferror(fp);
+	const bool closed = fclose(fp) == 0;
 
 	if (httpres != 0)
 	{
 		dprintf(DEBUG_NORMAL, "curl error: %s (%s)\n", cerror, url.c_str());
-		unlink(file.c_str());
+		unlink(side.c_str());
 		if (connection_refused)
 		{
 			dprintf(DEBUG_NORMAL, "[downloadListedUrl] refused (address): %s\n", LoggedText(url).text);
 			if (refused != NULL)
 				*refused = true;
 		}
+		return false;
+	}
+	if (!written || !closed || rename(side.c_str(), file.c_str()) != 0)
+	{
+		perror(file.c_str());
+		unlink(side.c_str());
 		return false;
 	}
 
