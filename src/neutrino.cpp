@@ -3633,13 +3633,18 @@ static bool cecRequestHolds(int event)
 	return false;
 }
 
-/* The same on the main loop, which changes the CEC settings: standby changes
-   the usual way, CEC included, and libstb-hal leaves a television on that
-   shows another source. */
-static void cecRequest(int event)
+/* The same on the main loop, which changes the CEC settings. Standby changes
+   the way the remote's power key makes it, CEC included, and libstb-hal leaves
+   a television on that shows another source. Going to standby is not refused
+   while a plugin runs, as a standby asked for through coreapi is: the
+   television is off already or shows another source. A compiled plugin holds
+   the request until it returns. A script's window hands it on at once but
+   stays open, as the bindings drop the answer that closes windows, and the
+   standby comes with the script's next read of its input. */
+static int cecRequest(int event)
 {
 	if (g_settings.hdmi_cec_mode == VIDEO_HDMI_CEC_MODE_OFF)
-		return;
+		return messages_return::handled;
 	switch (event)
 	{
 		case VIDEO_HDMI_CEC_EVENT_WAKEUP:
@@ -3647,19 +3652,22 @@ static void cecRequest(int event)
 			if (g_settings.hdmi_cec_wakeup && cecRequestHolds(event))
 			{
 				printf("[neutrino] CEC: the television asks to wake up (event %d)\n", event);
-				coreapi::system::standby(false);
+				g_RCInput->postMsg(NeutrinoMessages::STANDBY_OFF, 0);
 			}
 			break;
 		case VIDEO_HDMI_CEC_EVENT_SLEEP:
 			if (g_settings.hdmi_cec_sleep && cecRequestHolds(event))
 			{
 				printf("[neutrino] CEC: the television switched away or went to standby, going to standby\n");
-				coreapi::system::standby(true);
+				g_RCInput->postMsg(NeutrinoMessages::STANDBY_ON, 0);
+				// open windows close first, as for the power key
+				return messages_return::cancel_all | messages_return::handled;
 			}
 			break;
 		default:
 			break;
 	}
+	return messages_return::handled;
 }
 #endif
 
@@ -6306,8 +6314,7 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 	}
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 	else if (msg == NeutrinoMessages::EVT_HDMI_CEC_REQUEST) {
-		cecRequest((int) data);
-		return messages_return::handled;
+		return cecRequest((int) data);
 	}
 #endif
 	else if (msg == NeutrinoMessages::EVT_SET_MUTE) {
