@@ -148,6 +148,7 @@ coreapi_tests_SOURCES = \
 	system/test_heldmessages.cpp \
 	system/test_name_ending.cpp \
 	system/test_listedfetch.cpp \
+	system/test_download_whole.cpp \
 	driver/test_postmsg.cpp \
 	driver/test_eventframe.cpp \
 	driver/test_streamsetup.cpp \
