@@ -47,8 +47,6 @@ class CCamContent : public CComponentsItem
 		/* Lays the content out for a width and at most max_h pixels of
 		   height. Returns the height it takes. */
 		int arrange(const CCamWindow::Content &content, int w, int max_h);
-		/* The width the content takes where no line is broken. */
-		static int naturalWidth(const CCamWindow::Content &content);
 
 		void paint(const bool &do_save_bg = CC_SAVE_SCREEN_NO);
 
@@ -194,14 +192,6 @@ void wrapLine(const std::string &line, Font *font, int width, std::vector<std::s
 		out.push_back(cur);
 }
 
-int widest(const std::vector<std::string> &lines, Font *font)
-{
-	int w = 0;
-	for (size_t i = 0; i < lines.size(); i++)
-		w = std::max(w, font->getRenderWidth(lines[i]));
-	return w;
-}
-
 /* The y to hand RenderString for a line of text in a slot: it wants the
    lower edge of the line box. */
 int textY(int slot_y, int slot_h, Font *font)
@@ -273,18 +263,6 @@ CCamContent::CCamContent()
 
 	doPaintBg(true);
 	setColorBody(COL_MENUCONTENT_PLUS_1);
-}
-
-int CCamContent::naturalWidth(const CCamWindow::Content &content)
-{
-	Font *font = g_Font[SNeutrinoSettings::FONT_TYPE_MENU];
-	Font *hint = g_Font[SNeutrinoSettings::FONT_TYPE_MENU_HINT];
-
-	int w = std::max(widest(content.text, font), widest(content.bottom, hint));
-	int entry_w = widest(content.items, font);
-	if (content.choice && !content.items.empty())
-		entry_w += font->getMaxDigitWidth() + OFFSET_INNER_MID;
-	return std::max(w, entry_w) + 2 * padX();
 }
 
 int CCamContent::arrange(const CCamWindow::Content &content, int w, int max_h)
@@ -661,14 +639,14 @@ void CCamContent::paint(const bool &do_save_bg)
 	paintAll();
 }
 
-CCamWindow::CCamWindow(int full_width)
-	: CComponentsWindow(CC_CENTERED, CC_CENTERED, full_width, CFrameBuffer::getInstance()->scale2Res(200), "", "", NULL,
+CCamWindow::CCamWindow(int wanted_width)
+	: CComponentsWindow(CC_CENTERED, CC_CENTERED, wanted_width, CFrameBuffer::getInstance()->scale2Res(200), "", "", NULL,
 		CC_SHADOW_ON, COL_FRAME_PLUS_0, COL_MENUCONTENT_PLUS_1, COL_SHADOW_PLUS_0, HINTBOX_DEFAULT_FRAME_WIDTH)
 {
 	cc_item_type.name = "cam_window";
 	corner_rad = RADIUS_LARGE;
 
-	full_width_ = full_width;
+	wanted_width_ = wanted_width;
 	bar_on_ = false;
 	waiting_ = false;
 	foot_scrolls_ = false;
@@ -714,16 +692,10 @@ void CCamWindow::setFooter(Keys keys, bool is_waiting)
 	std::vector<button_label_cc> buttons;
 	button_label_cc b;
 
-	if (is_waiting || keys == KeysCancel)
+	if (is_waiting)
 	{
-		/* what is waited for stands in front of the key, in its row and type */
-		if (is_waiting && !waiting_hint_.empty())
-		{
-			b.text = waiting_hint_;
-			buttons.push_back(b);
-		}
+		/* what is waited for the hint box above says */
 		b.button = NEUTRINO_ICON_BUTTON_HOME;
-		b.text.clear();
 		b.locale = LOCALE_MENU_CANCEL;
 		buttons.push_back(b);
 	}
@@ -763,21 +735,10 @@ void CCamWindow::show(const Content &content)
 {
 	CFrameBuffer *fb = CFrameBuffer::getInstance();
 	const bool footer = content.keys != KeysNone;
-	const int full = std::min(full_width_, (int) fb->getScreenWidth() - 2 * OFFSET_INNER_MID);
+	const int w = std::min(wanted_width_, (int) fb->getScreenWidth() - 2 * OFFSET_INNER_MID);
 	const int head_h = getHeaderObject() ? getHeaderObject()->getHeight() : 0;
 	/* the footer takes the height of the header */
 	const int foot_h = footer ? head_h : 0;
-
-	int w = full;
-	if (content.compact)
-	{
-		/* icon and close button are no wider than the header is high */
-		const int title_w = g_Font[SNeutrinoSettings::FONT_TYPE_MENU_TITLE]->getRenderWidth(content.title)
-			+ 2 * head_h + 4 * OFFSET_INNER_MID;
-		w = std::max(CCamContent::naturalWidth(content), title_w) + 2 * fr_thickness;
-		w = std::max(w, fb->scale2Res(HINTBOX_MIN_WIDTH));
-		w = std::min(w, full);
-	}
 
 	const int bar_h = std::max(1, TIMEOUT_BAR_HEIGHT);
 	const int body_w = w - 2 * fr_thickness;
@@ -892,12 +853,11 @@ int CCamWindow::lines() const
 	return content_->lineCount();
 }
 
-void CCamWindow::setWaiting(bool on, const std::string &hint)
+void CCamWindow::setWaiting(bool on)
 {
 	if (on == waiting_ || keys_ == KeysNone || !getFooterObject())
 		return;
 	waiting_ = on;
-	waiting_hint_ = hint;
 
 	if (isPainted())
 		getFooterObject()->kill(COL_MENUFOOT_PLUS_0);

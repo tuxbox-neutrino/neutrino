@@ -946,10 +946,14 @@ void CCamDialog::showView(const cammmi::View &v, cammmi::msec_t t)
 	const bool card = v.slot.kind == cammmi::Smartcard;
 	const bool waited = v.kind == cammmi::View::Wait && t >= wait_since_ + kWaitHintTime;
 
-	/* What is to stand: a screen of the module in the window; a notice, or
-	   a text the module put up by itself without a choice, in the hint box
-	   where the application shows its messages. */
-	Shown want = ShownNothing;
+	/* What is to stand: a screen of the module in the window; a notice, a
+	   text the module put up by itself without a choice, or the word that
+	   the module is to answer in the hint box, where the application shows
+	   its messages. That word stands above the screen it was asked from,
+	   and in place of a text. */
+	const bool screen = v.kind == cammmi::View::Show || (v.kind == cammmi::View::Wait && v.has_screen);
+	const bool text_screen = screen && !v.by_user && !v.screen.hasChoice();
+	Shown want = (screen && !text_screen) ? ShownScreen : ShownNothing;
 	Hinted hint = HintedNothing;
 	std::string title;
 	std::string text;
@@ -960,19 +964,18 @@ void CCamDialog::showView(const cammmi::View &v, cammmi::msec_t t)
 		title = v.notice == cammmi::NoAnswer ? moduleName(v.slot) : std::string(g_Locale->getText(LOCALE_MESSAGEBOX_INFO));
 		text = noticeText(v);
 	}
-	else if (v.kind == cammmi::View::Show || (v.kind == cammmi::View::Wait && v.has_screen))
-	{
-		if (!v.by_user && !v.screen.hasChoice())
-		{
-			hint = HintedText;
-			title = v.screen.title.empty() ? moduleName(v.slot) : v.screen.title;
-			text = screenText(v.screen);
-		}
-		else
-			want = ShownScreen;
-	}
 	else if (waited)
-		want = ShownWait;
+	{
+		hint = HintedWait;
+		title = moduleName(v.slot);
+		text = g_Locale->getText(card ? LOCALE_SC_NOTE_WAITING : LOCALE_CI_NOTE_WAITING);
+	}
+	else if (text_screen)
+	{
+		hint = HintedText;
+		title = v.screen.title.empty() ? moduleName(v.slot) : v.screen.title;
+		text = screenText(v.screen);
+	}
 
 	/* The hint box gives its pixels back before the window changes. One
 	   that was painted over goes and comes back as it stands. */
@@ -982,37 +985,17 @@ void CCamDialog::showView(const cammmi::View &v, cammmi::msec_t t)
 	else if (keep && over)
 		hint_->hide();
 
-	switch (want)
+	if (want == ShownScreen)
 	{
-		case ShownScreen:
-			showScreen(v, over);
-			/* the footer says what is waited for */
-			window_->setWaiting(waited, g_Locale->getText(card ? LOCALE_SC_NOTE_WAITING : LOCALE_CI_NOTE_WAITING));
-			break;
-
-		case ShownWait:
-			if (shown_ != ShownWait)
-			{
-				CCamWindow::Content content;
-				content.title = moduleName(v.slot);
-				content.icon = NEUTRINO_ICON_SETTINGS;
-				content.text.push_back(g_Locale->getText(card ? LOCALE_SC_NOTE_WAITING : LOCALE_CI_NOTE_WAITING));
-				content.compact = true;
-				content.keys = CCamWindow::KeysCancel;
-				put(content, ShownWait, over);
-			}
-			else if (over)
-				window_->repaint();
-			break;
-
-		default:
-			if (shown_ != ShownNothing)
-			{
-				window_->hide();
-				port_->windowEvent("hide");
-				shown_ = ShownNothing;
-			}
-			break;
+		showScreen(v, over);
+		/* while the module is to answer, the footer names the key that gives up */
+		window_->setWaiting(waited);
+	}
+	else if (shown_ != ShownNothing)
+	{
+		window_->hide();
+		port_->windowEvent("hide");
+		shown_ = ShownNothing;
 	}
 
 	/* the bar for the time the view stays, in the box that shows it */

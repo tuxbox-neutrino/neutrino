@@ -102,8 +102,7 @@ class CCamDialog : public CCamPort::ResetListener
 		enum Shown
 		{
 			ShownNothing,
-			ShownScreen,    // a screen of a module
-			ShownWait       // that the module is to answer, and nothing else
+			ShownScreen     // a screen of a module
 		};
 
 		/* what the hint box has on screen; it stands above the window */
@@ -111,7 +110,8 @@ class CCamDialog : public CCamPort::ResetListener
 		{
 			HintedNothing,
 			HintedNote,     // a notice about a slot
-			HintedText      // a screen the module put up by itself, without a choice
+			HintedText,     // a screen the module put up by itself, without a choice
+			HintedWait      // that the module is to answer
 		};
 
 		CCamDialog();

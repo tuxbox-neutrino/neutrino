@@ -345,7 +345,7 @@ ci.note_inserted CI-Modul im Slot %d erkannt
 ci.note_no_answer Das Modul antwortet nicht.
 ci.note_ready %s ist bereit (Slot %d)
 ci.note_removed CI-Modul aus Slot %d entfernt
-ci.note_waiting Modul antwortet ...
+ci.note_waiting Modul arbeitet ...
 ci.op Operator-Profile
 ci.rec_zapto Umschalten bei Aufnahmen mit CAM
 ci.reset Reset
@@ -2670,7 +2670,7 @@ sc.note_failed Karte im Slot %d: Einrichtung fehlgeschlagen
 sc.note_inserted Karte im Slot %d erkannt
 sc.note_no_answer Die Karte antwortet nicht.
 sc.note_removed Karte aus Slot %d entfernt
-sc.note_waiting Karte antwortet ...
+sc.note_waiting Karte arbeitet ...
 sc.reset Kartenreset
 scants.abort_body Scanvorgang wirklich abbrechen?
 scants.abort_header Breche Scan ab ...

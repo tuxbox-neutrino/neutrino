@@ -15,10 +15,10 @@
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
- * One window for the menus and lists of a module and the word that it is
- * to answer. The text stands above the entries, the module's footer line
- * below them, and what does not fit scrolls. The notices about a slot and
- * a text the module puts up by itself go into a hint box, as the
+ * One window for the menus and lists of a module. The text stands above
+ * the entries, the module's footer line below them, and what does not fit
+ * scrolls. The notices about a slot, a text the module puts up by itself
+ * and the word that the module is to answer go into a hint box, as the
  * application shows its messages. Neither runs a loop of its own or knows
  * a module: the dialog that owns them reads the keys, says what to show
  * and moves the selection.
@@ -46,8 +46,7 @@ class CCamWindow : public CComponentsWindow
 		{
 			KeysNone,    // no footer
 			KeysMenu,    // choose, back, close
-			KeysList,    // on, back
-			KeysCancel   // cancel
+			KeysList     // on, back
 		};
 
 		struct Content
@@ -60,14 +59,13 @@ class CCamWindow : public CComponentsWindow
 			bool choice;     // an entry can be chosen
 			int selected;    // the entry the selection starts on, counted from 1
 			bool text_new;   // the text was not there when that entry was chosen
-			bool compact;    // as wide as the text, not as the input windows
 			Keys keys;
 
-			Content() : choice(false), selected(1), text_new(false), compact(false), keys(KeysNone) {}
+			Content() : choice(false), selected(1), text_new(false), keys(KeysNone) {}
 		};
 
-		/* full_width: of the window in its full form */
-		explicit CCamWindow(int full_width);
+		/* wanted_width: as wide as the screen lets it */
+		explicit CCamWindow(int wanted_width);
 
 		/* Shows the content. A window that keeps its size is painted over in
 		   place; one that changes it goes and comes back in one step. */
@@ -92,9 +90,9 @@ class CCamWindow : public CComponentsWindow
 		/* Lines the content has in all, for the log of a test. */
 		int lines() const;
 
-		/* The footer says with hint that the module is to answer, and names
-		   the key that gives up. */
-		void setWaiting(bool on, const std::string &hint = std::string());
+		/* While the module is to answer, the footer names the key that
+		   gives up and no other. */
+		void setWaiting(bool on);
 		bool waiting() const { return waiting_; }
 
 		/* The bar for the time the window stays. whole_ms 0 takes it away. */
@@ -107,12 +105,11 @@ class CCamWindow : public CComponentsWindow
 		void applyStyle();
 		void setFooter(Keys keys, bool waiting);
 
-		int full_width_;
+		int wanted_width_;
 		CCamContent *content_;
 		CProgressBar *bar_;
 		bool bar_on_;
 		bool waiting_;
-		std::string waiting_hint_;
 		std::string title_;   // as given, before it was cut to the header
 		bool foot_scrolls_;   // the footer names the key that scrolls
 		Keys keys_;
