@@ -50,6 +50,8 @@ class CCAMMenuHandler : public CMenuTarget, public CChangeObserver
 		};
 	private:
 		cCA *ca;
+		/* the row the bar stood on when the menu was last left */
+		RowId last_row_;
 		int doMainMenu();
 		int showMainMenu(int &selected, RowId &selected_row, bool again, bool &left);
 	public:

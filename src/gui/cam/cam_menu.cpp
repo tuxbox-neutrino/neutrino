@@ -198,8 +198,11 @@ static void restoreSelection(CMenuWidget *menu, const std::vector<std::string> &
 int CCAMMenuHandler::doMainMenu()
 {
 	int ret;
-	int selected = -1;
-	RowId selected_row;
+	/* The bar starts where the menu was last left: at the place the menus
+	   keep for its widget id, on the row it stood on where modules came
+	   or went since. */
+	int selected = CMenuGlobal::getInstance()->v_selected[MN_WIDGET_ID_CI_SETTINGS];
+	RowId selected_row = last_row_;
 	bool again = false;
 	bool left = false;
 
@@ -224,6 +227,7 @@ int CCAMMenuHandler::doMainMenu()
 		   from a change that closed the menu; a change during the fade
 		   after it brings the menu once more. */
 	} while (CCamDialog::getInstance()->takeRebuild() && ret == menu_return::RETURN_EXIT_ALL && !left);
+	last_row_ = selected_row;
 
 	CZapit::getInstance()->SetConfig(&zapitCfg);
 
@@ -248,7 +252,7 @@ int CCAMMenuHandler::showMainMenu(int &selected, RowId &selected_row, bool again
 	   look at the slots that such a change is measured against. */
 	dialog->setMenuOpen(true);
 
-	CMenuWidget* cammenu = new CMenuWidget(LOCALE_CI_SETTINGS, NEUTRINO_ICON_SETTINGS, 40);
+	CMenuWidget* cammenu = new CMenuWidget(LOCALE_CI_SETTINGS, NEUTRINO_ICON_SETTINGS, 40, MN_WIDGET_ID_CI_SETTINGS);
 	cammenu->addIntroItems();
 	if (again)
 		cammenu->enableFade(false);

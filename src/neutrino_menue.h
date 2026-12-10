@@ -148,6 +148,9 @@ enum MN_WIDGET_ID
 	// cec setup
 	MN_WIDGET_ID_CEC,
 
+	// conditional access
+	MN_WIDGET_ID_CI_SETTINGS,
+
 	// infomenue
 	MN_WIDGET_ID_INFOMENUE,
 
