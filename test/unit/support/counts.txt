@@ -26,27 +26,27 @@ bounds read with both ends resolved	44
 choice value names compared	248
 choices compared against a screen	55
 choices named as unreadable	5
-chooser call sites read	201
-chooser call sites read whole	190
+chooser call sites read	210
+chooser call sites read whole	199
 conditions checked	43
-defaults compared against the program	238
+defaults compared against the program	239
 error codes the header declares	195
 fields the bound scan read	45
-fields the chooser scan read	197
+fields the chooser scan read	206
 fields with a stated label	91
-flags compared against a screen	114
-key to field pairs read out of the program	423
+flags compared against a screen	123
+key to field pairs read out of the program	424
 keys an applier lists	36
-keys compared against what the program reads	358
-keys read anywhere in the tree	727
-keys whose default the scan can compare	286
-labels compared against a chooser	179
+keys compared against what the program reads	359
+keys read anywhere in the tree	728
+keys whose default the scan can compare	287
+labels compared against a chooser	188
 labels compared against a number chooser	29
 labels compared against a stated field	81
-labels compared against the locale names	329
+labels compared against the locale names	339
 labels stated beside a field	98
 listed keys compared against the table	26
-locale names the program has	3135
+locale names the program has	3147
 memory backed folders tried	1
 options an applier or its notifier branches on	51
 parameters the document describes	206
@@ -55,11 +55,11 @@ refusals the routes declare of their own	310
 refusals the shipped routes were seen to give	413
 routes the document describes	141
 rows an applier acts on	26
-rows compared against the load and save pass	355
-rows in a section with an applier	224
-rows this build links	363
+rows compared against the load and save pass	356
+rows in a section with an applier	234
+rows this build links	373
 rows whose set of values the box decides	3
-rows whose value is not in the settings file	5
+rows whose value is not in the settings file	14
 rule refusals the document states	20
 shapes the document files against a route	75
 success codes the document states	155

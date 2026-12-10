@@ -218,6 +218,83 @@ constexpr Descriptor kMisc[] =
 		.range(1, 14)
 		.defaultValue(1)
 		.field(COREAPI_NUMBER_FIELD_ON(fan_speed, hasFan, NULL)),
+	/* libstb-hal's debug output, which it reads from HAL_DEBUG once, when
+	   neutrino starts; the script that starts neutrino exports it from this
+	   key. The mask and its nine bits are one setting offered two ways, the
+	   bits being what the menu asks and the mask what is stored, and either
+	   takes effect only with the next start. Each bit is the one hal_debug.h
+	   gives the component. */
+	intRow("hal_debug")
+		.section("misc")
+		.label("miscsettings.hal_debug")
+		.hint("menu.hint_misc_hal_debug")
+		.range(0, 0x1ff)
+		.defaultValue(0)
+		.needsRestart()
+		.field(COREAPI_NUMBER_FIELD(hal_debug)),
+	boolRow("hal_debug_audio")
+		.section("misc")
+		.label("miscsettings.hal_debug_audio")
+		.hint("menu.hint_hal_debug")
+		.defaultValue(0)
+		.needsRestart()
+		.field(COREAPI_MASK_BIT_FIELD(hal_debug_audio, hal_debug, 0x001)),
+	boolRow("hal_debug_video")
+		.section("misc")
+		.label("miscsettings.hal_debug_video")
+		.hint("menu.hint_hal_debug")
+		.defaultValue(0)
+		.needsRestart()
+		.field(COREAPI_MASK_BIT_FIELD(hal_debug_video, hal_debug, 0x002)),
+	boolRow("hal_debug_demux")
+		.section("misc")
+		.label("miscsettings.hal_debug_demux")
+		.hint("menu.hint_hal_debug")
+		.defaultValue(0)
+		.needsRestart()
+		.field(COREAPI_MASK_BIT_FIELD(hal_debug_demux, hal_debug, 0x004)),
+	boolRow("hal_debug_play")
+		.section("misc")
+		.label("miscsettings.hal_debug_play")
+		.hint("menu.hint_hal_debug")
+		.defaultValue(0)
+		.needsRestart()
+		.field(COREAPI_MASK_BIT_FIELD(hal_debug_play, hal_debug, 0x008)),
+	boolRow("hal_debug_power")
+		.section("misc")
+		.label("miscsettings.hal_debug_power")
+		.hint("menu.hint_hal_debug")
+		.defaultValue(0)
+		.needsRestart()
+		.field(COREAPI_MASK_BIT_FIELD(hal_debug_power, hal_debug, 0x010)),
+	boolRow("hal_debug_init")
+		.section("misc")
+		.label("miscsettings.hal_debug_init")
+		.hint("menu.hint_hal_debug")
+		.defaultValue(0)
+		.needsRestart()
+		.field(COREAPI_MASK_BIT_FIELD(hal_debug_init, hal_debug, 0x020)),
+	boolRow("hal_debug_ca")
+		.section("misc")
+		.label("miscsettings.hal_debug_ca")
+		.hint("menu.hint_hal_debug")
+		.defaultValue(0)
+		.needsRestart()
+		.field(COREAPI_MASK_BIT_FIELD(hal_debug_ca, hal_debug, 0x040)),
+	boolRow("hal_debug_record")
+		.section("misc")
+		.label("miscsettings.hal_debug_record")
+		.hint("menu.hint_hal_debug")
+		.defaultValue(0)
+		.needsRestart()
+		.field(COREAPI_MASK_BIT_FIELD(hal_debug_record, hal_debug, 0x080)),
+	boolRow("hal_debug_player")
+		.section("misc")
+		.label("miscsettings.hal_debug_player")
+		.hint("menu.hint_hal_debug")
+		.defaultValue(0)
+		.needsRestart()
+		.field(COREAPI_MASK_BIT_FIELD(hal_debug_player, hal_debug, 0x100)),
 
 	// energy and shutdown
 	// src/neutrino.cpp:714 src/gui/miscsettings_menu.cpp:436

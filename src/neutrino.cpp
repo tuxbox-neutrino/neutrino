@@ -776,6 +776,8 @@ int CNeutrinoApp::loadSetup(const char *fname)
 
 	g_settings.filesystem_is_utf8 = configfile.getBool("filesystem_is_utf8", true);
 
+	g_settings.hal_debug = configfile.getInt32("hal_debug", 0);
+
 	// shutdown
 	g_settings.shutdown_count = configfile.getInt32("shutdown_count", 0);
 	if (g_info.hw_caps->can_shutdown)
@@ -1897,6 +1899,8 @@ bool CNeutrinoApp::saveSetup(const char *fname)
 	configfile.setInt32("minimode", g_settings.minimode);
 
 	configfile.setBool("filesystem_is_utf8", g_settings.filesystem_is_utf8);
+
+	configfile.setInt32("hal_debug", g_settings.hal_debug);
 
 	// shutdown
 	configfile.setInt32("shutdown_count", g_settings.shutdown_count);

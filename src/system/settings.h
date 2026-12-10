@@ -618,6 +618,21 @@ struct SNeutrinoSettings
 
 	int filesystem_is_utf8;
 
+	/* libstb-hal's debug output, the mask HAL_DEBUG takes (one bit per
+	   component, see hal_debug.h), handed to the next start of neutrino by
+	   the script that starts it; the members after it are the bits the menu
+	   offers */
+	int hal_debug;
+	int hal_debug_audio;
+	int hal_debug_video;
+	int hal_debug_demux;
+	int hal_debug_play;
+	int hal_debug_power;
+	int hal_debug_init;
+	int hal_debug_ca;
+	int hal_debug_record;
+	int hal_debug_player;
+
 	// shutdown
 	int shutdown_count;
 	int shutdown_min;

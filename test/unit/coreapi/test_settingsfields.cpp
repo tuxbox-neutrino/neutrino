@@ -32,6 +32,7 @@
 #include <string>
 
 #include <timerdclient/timerdtypes.h>
+#include <hal_debug.h>
 
 /* The kinds of row whose value is not simply a field of the settings struct, driven
    through the layer the way a request drives it.
@@ -644,4 +645,57 @@ TEST_CASE("a drawing size nobody keeps is not answered as a mode", "[settingsfie
 
 	Result<std::string> none = settings::get("osd_resolution");
 	CHECK_FALSE(none.ok());
+}
+
+/* libstb-hal's debug components, the nine questions of the one mask the script
+   that starts neutrino hands to libstb-hal as HAL_DEBUG. libstb-hal tests a
+   component as the bit its number in hal_debug.h stands for, so each question
+   has to be that bit and no other: a bit one place off would switch on the
+   output of the component beside the one the menu named, and nothing on the
+   screen would say so. */
+TEST_CASE("each libstb-hal debug question is the bit libstb-hal reads for its component", "[settingsfields]")
+{
+	RealStore store;
+
+	const struct
+	{
+		const char *key;
+		int component;
+	} kComponents[] =
+	{
+		{ "hal_debug_audio", HAL_DEBUG_AUDIO },
+		{ "hal_debug_video", HAL_DEBUG_VIDEO },
+		{ "hal_debug_demux", HAL_DEBUG_DEMUX },
+		{ "hal_debug_play", HAL_DEBUG_PLAYBACK },
+		{ "hal_debug_power", HAL_DEBUG_PWRMNGR },
+		{ "hal_debug_init", HAL_DEBUG_INIT },
+		{ "hal_debug_ca", HAL_DEBUG_CA },
+		{ "hal_debug_record", HAL_DEBUG_RECORD },
+		{ "hal_debug_player", HAL_DEBUG_PLAYER }
+	};
+	const size_t n = sizeof(kComponents) / sizeof(kComponents[0]);
+
+	int all = 0;
+	for (size_t i = 0; i < n; ++i)
+	{
+		INFO(kComponents[i].key);
+		store.values.hal_debug = 0;
+		REQUIRE(settings::set(kComponents[i].key, "1").ok());
+		applyPendingSettings();
+		CHECK(store.values.hal_debug == (1 << kComponents[i].component));
+		all |= 1 << kComponents[i].component;
+	}
+	// The nine of them are every component libstb-hal has.
+	CHECK(all == HAL_DEBUG_ALL);
+
+	// Play and player together, the two a stream that will not play needs.
+	store.values.hal_debug = 0;
+	REQUIRE(settings::set("hal_debug_play", "1").ok());
+	REQUIRE(settings::set("hal_debug_player", "1").ok());
+	applyPendingSettings();
+	CHECK(store.values.hal_debug == 0x108);
+
+	Result<std::string> mask = settings::get("hal_debug");
+	REQUIRE(mask.ok());
+	CHECK(mask.value() == "264");
 }

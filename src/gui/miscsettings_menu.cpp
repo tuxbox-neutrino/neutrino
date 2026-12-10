@@ -58,6 +58,7 @@
 #include <eitd/sectionsd.h>
 
 #include <video_hal.h>
+#include <hal_debug.h>
 
 #include <sectionsdclient/sectionsdclient.h>
 
@@ -421,6 +422,66 @@ void CMiscMenue::showMiscSettingsMenuGeneral(CMenuWidget *ms_general)
 	CMenuOptionChooser *md = new CMenuOptionChooser(LOCALE_DEBUG_LEVEL, &debug, DEBUG_MODE_OPTIONS, DEBUG_MODES, true);
 	//mc->setHint("", LOCALE_MENU_HINT_START_TOSTANDBY);
 	ms_general->addItem(md);
+
+#if !HAVE_CST_HARDWARE
+	/* libstb-hal's debug output, by component. The questions are the bits of
+	   the mask g_settings.hal_debug, which the script that starts neutrino
+	   hands to libstb-hal as HAL_DEBUG; libstb-hal reads it once, so an
+	   answer takes effect with the next start. changeNotify() puts the
+	   answers back into the mask. */
+	g_settings.hal_debug_audio = (g_settings.hal_debug >> HAL_DEBUG_AUDIO) & 1;
+	g_settings.hal_debug_video = (g_settings.hal_debug >> HAL_DEBUG_VIDEO) & 1;
+	g_settings.hal_debug_demux = (g_settings.hal_debug >> HAL_DEBUG_DEMUX) & 1;
+	g_settings.hal_debug_play = (g_settings.hal_debug >> HAL_DEBUG_PLAYBACK) & 1;
+	g_settings.hal_debug_power = (g_settings.hal_debug >> HAL_DEBUG_PWRMNGR) & 1;
+	g_settings.hal_debug_init = (g_settings.hal_debug >> HAL_DEBUG_INIT) & 1;
+	g_settings.hal_debug_ca = (g_settings.hal_debug >> HAL_DEBUG_CA) & 1;
+	g_settings.hal_debug_record = (g_settings.hal_debug >> HAL_DEBUG_RECORD) & 1;
+	g_settings.hal_debug_player = (g_settings.hal_debug >> HAL_DEBUG_PLAYER) & 1;
+
+	CMenuWidget *ms_hal_debug = new CMenuWidget(LOCALE_MISCSETTINGS_GENERAL, NEUTRINO_ICON_SETTINGS, width, MN_WIDGET_ID_MISCSETUP_HAL_DEBUG);
+	ms_hal_debug->addIntroItems(LOCALE_MISCSETTINGS_HAL_DEBUG);
+
+	mc = new CMenuOptionChooser(LOCALE_MISCSETTINGS_HAL_DEBUG_AUDIO, &g_settings.hal_debug_audio, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this);
+	mc->setHint("", LOCALE_MENU_HINT_HAL_DEBUG);
+	ms_hal_debug->addItem(mc);
+
+	mc = new CMenuOptionChooser(LOCALE_MISCSETTINGS_HAL_DEBUG_VIDEO, &g_settings.hal_debug_video, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this);
+	mc->setHint("", LOCALE_MENU_HINT_HAL_DEBUG);
+	ms_hal_debug->addItem(mc);
+
+	mc = new CMenuOptionChooser(LOCALE_MISCSETTINGS_HAL_DEBUG_DEMUX, &g_settings.hal_debug_demux, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this);
+	mc->setHint("", LOCALE_MENU_HINT_HAL_DEBUG);
+	ms_hal_debug->addItem(mc);
+
+	mc = new CMenuOptionChooser(LOCALE_MISCSETTINGS_HAL_DEBUG_PLAY, &g_settings.hal_debug_play, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this);
+	mc->setHint("", LOCALE_MENU_HINT_HAL_DEBUG);
+	ms_hal_debug->addItem(mc);
+
+	mc = new CMenuOptionChooser(LOCALE_MISCSETTINGS_HAL_DEBUG_POWER, &g_settings.hal_debug_power, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this);
+	mc->setHint("", LOCALE_MENU_HINT_HAL_DEBUG);
+	ms_hal_debug->addItem(mc);
+
+	mc = new CMenuOptionChooser(LOCALE_MISCSETTINGS_HAL_DEBUG_INIT, &g_settings.hal_debug_init, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this);
+	mc->setHint("", LOCALE_MENU_HINT_HAL_DEBUG);
+	ms_hal_debug->addItem(mc);
+
+	mc = new CMenuOptionChooser(LOCALE_MISCSETTINGS_HAL_DEBUG_CA, &g_settings.hal_debug_ca, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this);
+	mc->setHint("", LOCALE_MENU_HINT_HAL_DEBUG);
+	ms_hal_debug->addItem(mc);
+
+	mc = new CMenuOptionChooser(LOCALE_MISCSETTINGS_HAL_DEBUG_RECORD, &g_settings.hal_debug_record, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this);
+	mc->setHint("", LOCALE_MENU_HINT_HAL_DEBUG);
+	ms_hal_debug->addItem(mc);
+
+	mc = new CMenuOptionChooser(LOCALE_MISCSETTINGS_HAL_DEBUG_PLAYER, &g_settings.hal_debug_player, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this);
+	mc->setHint("", LOCALE_MENU_HINT_HAL_DEBUG);
+	ms_hal_debug->addItem(mc);
+
+	mf = new CMenuDForwarder(LOCALE_MISCSETTINGS_HAL_DEBUG, true, NULL, ms_hal_debug);
+	mf->setHint("", LOCALE_MENU_HINT_MISC_HAL_DEBUG);
+	ms_general->addItem(mf);
+#endif
 }
 
 // energy and shutdown settings
@@ -868,6 +929,29 @@ bool CMiscMenue::changeNotify(const neutrino_locale_t OptionName, void */*data*/
 	{
 		epg_scan->setActive(g_settings.epg_scan_mode != CEpgScan::MODE_OFF /*&& g_settings.epg_save_mode == 0*/);
 	}
+#if !HAVE_CST_HARDWARE
+	else if (ARE_LOCALES_EQUAL(OptionName, LOCALE_MISCSETTINGS_HAL_DEBUG_AUDIO) ||
+		 ARE_LOCALES_EQUAL(OptionName, LOCALE_MISCSETTINGS_HAL_DEBUG_VIDEO) ||
+		 ARE_LOCALES_EQUAL(OptionName, LOCALE_MISCSETTINGS_HAL_DEBUG_DEMUX) ||
+		 ARE_LOCALES_EQUAL(OptionName, LOCALE_MISCSETTINGS_HAL_DEBUG_PLAY) ||
+		 ARE_LOCALES_EQUAL(OptionName, LOCALE_MISCSETTINGS_HAL_DEBUG_POWER) ||
+		 ARE_LOCALES_EQUAL(OptionName, LOCALE_MISCSETTINGS_HAL_DEBUG_INIT) ||
+		 ARE_LOCALES_EQUAL(OptionName, LOCALE_MISCSETTINGS_HAL_DEBUG_CA) ||
+		 ARE_LOCALES_EQUAL(OptionName, LOCALE_MISCSETTINGS_HAL_DEBUG_RECORD) ||
+		 ARE_LOCALES_EQUAL(OptionName, LOCALE_MISCSETTINGS_HAL_DEBUG_PLAYER))
+	{
+		g_settings.hal_debug =
+			(g_settings.hal_debug_audio ? 1 << HAL_DEBUG_AUDIO : 0) |
+			(g_settings.hal_debug_video ? 1 << HAL_DEBUG_VIDEO : 0) |
+			(g_settings.hal_debug_demux ? 1 << HAL_DEBUG_DEMUX : 0) |
+			(g_settings.hal_debug_play ? 1 << HAL_DEBUG_PLAYBACK : 0) |
+			(g_settings.hal_debug_power ? 1 << HAL_DEBUG_PWRMNGR : 0) |
+			(g_settings.hal_debug_init ? 1 << HAL_DEBUG_INIT : 0) |
+			(g_settings.hal_debug_ca ? 1 << HAL_DEBUG_CA : 0) |
+			(g_settings.hal_debug_record ? 1 << HAL_DEBUG_RECORD : 0) |
+			(g_settings.hal_debug_player ? 1 << HAL_DEBUG_PLAYER : 0);
+	}
+#endif
 #if 0
 	else if (ARE_LOCALES_EQUAL(OptionName, LOCALE_MISCSETTINGS_EPG_SAVE_MODE))
 	{
