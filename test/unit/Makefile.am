@@ -392,6 +392,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-hook.sh scan/check-fieldtypes.sh \
 	scan/check-hardware.sh scan/check-appliers.sh scan/check-denominator.sh \
 	scan/check-choices.sh \
+	scan/check-hal-numbering.sh \
 	scan/check-sections.sh \
 	scan/check-channellist-invalidation.sh \
 	scan/check-web-channel-lists.sh \
@@ -597,6 +598,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-denominator.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-appliers.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-choices.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-hal-numbering.sh $(top_srcdir) $(STB_HAL_INC)
 	@$(SHELL) $(srcdir)/scan/check-sections.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-locale-catalog.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-channellist-invalidation.sh $(top_srcdir)
