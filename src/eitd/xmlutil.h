@@ -30,11 +30,23 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include <string>
+
 #include <xmltree/xmlinterface.h>
 #include <zapit/client/zapittools.h>
 #include <zapit/types.h>
 
 void *insertEventsfromFile(void * data);
+
+/* A source for insertEventsfromXMLTV, which takes it over: it frees url, a
+   copy made with strdup, and deletes the source. listed: a channel list
+   named it, so it is fetched under the rules of downloadListedUrl and never
+   read as a path of the box. */
+struct XMLTVSource
+{
+	char *url;
+	bool  listed;
+};
 void *insertEventsfromXMLTV(void * data);
 bool readEventsFromFile(std::string &epgname, int &ev_count);
 bool readEventsFromXMLTV(std::string &epgname, int &ev_count, bool delete_after = false);

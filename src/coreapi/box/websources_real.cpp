@@ -157,9 +157,9 @@ class RealWebSources : public Source
 				if (g_Sectionsd)
 				{
 					if (guide)
-						readGuides(g_settings.xmltv_xml);
+						readOwnGuides(g_settings.xmltv_xml);
 					// a copy: a load of the bouquets on another thread refills that list
-					readGuides(settingsCopy(g_settings.xmltv_xml_auto));
+					readListedGuides(settingsCopy(g_settings.xmltv_xml_auto));
 				}
 				return g_Zapit != NULL;
 			});
@@ -193,10 +193,19 @@ class RealWebSources : public Source
 			return g_settings.webtv_xml;
 		}
 
-		static void readGuides(const std::list<std::string> &guides)
+		// The user's own guide sources, which may be paths of the box.
+		static void readOwnGuides(const std::list<std::string> &guides)
 		{
 			for (std::list<std::string>::const_iterator it = guides.begin(); it != guides.end(); ++it)
 				g_Sectionsd->readSIfromXMLTV(it->c_str());
+		}
+
+		/* The guide sources the channel lists name, which sectionsd fetches
+		   under the rules of downloadListedUrl. */
+		static void readListedGuides(const std::list<std::string> &guides)
+		{
+			for (std::list<std::string>::const_iterator it = guides.begin(); it != guides.end(); ++it)
+				g_Sectionsd->readSIfromListedXMLTV(it->c_str());
 		}
 
 		// The guard held, on the loop's thread.

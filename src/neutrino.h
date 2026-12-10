@@ -420,10 +420,11 @@ public:
 	void xmltv_xml_auto_readepg()
 	{
 		/* A copy, as above: a channel reload empties and fills this list from
-		   the channel daemon's thread. */
+		   the channel daemon's thread. The channel lists named these sources,
+		   so sectionsd fetches them under the rules of downloadListedUrl. */
 		std::list<std::string> xmltv = settingsCopy(g_settings.xmltv_xml_auto);
 		for (std::list<std::string>::iterator it = xmltv.begin(); it != xmltv.end(); it++)
-			g_Sectionsd->readSIfromXMLTV((*it).c_str());
+			g_Sectionsd->readSIfromListedXMLTV((*it).c_str());
 	}
 };
 #endif

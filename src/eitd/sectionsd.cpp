@@ -34,6 +34,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <pthread.h>
+#include <new>
 #include <errno.h>
 #include <signal.h>
 #include <sys/time.h>
@@ -1242,7 +1243,10 @@ static void commandReadSIfromXML(int connfd, char *data, const unsigned dataLeng
 	pthread_attr_destroy(&attr);
 }
 
-static void commandReadSIfromXMLTV(int connfd, char *data, const unsigned dataLength)
+/* Both XMLTV commands. listed says that a channel list named the source: the
+   reading thread then fetches it under the rules of downloadListedUrl and
+   never reads it as a path of the box. */
+static void readXMLTVCommand(int connfd, char *data, const unsigned dataLength, bool listed)
 {
 	pthread_t thrInsertXMLTV;
 
@@ -1260,21 +1264,39 @@ static void commandReadSIfromXMLTV(int connfd, char *data, const unsigned dataLe
 	   before had not copied it yet: the box asks for all its sources in one go,
 	   so one source was read twice and another never, or the thread read
 	   memory already given back. */
-	char *url = strdup(data);
-	if (!url)
+	XMLTVSource *source = new (std::nothrow) XMLTVSource;
+	if (!source)
 		return ;
+	source->url = strdup(data);
+	if (!source->url)
+	{
+		delete source;
+		return ;
+	}
+	source->listed = listed;
 
 	pthread_attr_t attr;
 	pthread_attr_init(&attr);
 	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
 
-	if (pthread_create (&thrInsertXMLTV, &attr, insertEventsfromXMLTV, (void *)url ))
+	if (pthread_create (&thrInsertXMLTV, &attr, insertEventsfromXMLTV, (void *)source ))
 	{
 		perror("sectionsd: pthread_create()");
-		free(url);
+		free(source->url);
+		delete source;
 	}
 
 	pthread_attr_destroy(&attr);
+}
+
+static void commandReadSIfromXMLTV(int connfd, char *data, const unsigned dataLength)
+{
+	readXMLTVCommand(connfd, data, dataLength, false);
+}
+
+static void commandReadSIfromListedXMLTV(int connfd, char *data, const unsigned dataLength)
+{
+	readXMLTVCommand(connfd, data, dataLength, true);
 }
 
 static void commandWriteSI2XML(int connfd, char *data, const unsigned dataLength)
@@ -1312,6 +1334,7 @@ static s_cmd_table connectionCommands[sectionsd::numberOfCommands] = {
 	{	commandWriteSI2XML,			"commandWriteSI2XML"			},
 	{	commandSetConfig,			"commandSetConfig"			},
 	{	commandReadSIfromXMLTV,			"commandReadSIfromXMLTV"		},
+	{	commandReadSIfromListedXMLTV,		"commandReadSIfromListedXMLTV"	},
 };
 
 bool sectionsd_parse_command(CBasicMessage::Header &rmsg, int connfd)

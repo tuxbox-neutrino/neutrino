@@ -222,6 +222,16 @@ void CSectionsdClient::readSIfromXMLTV(const char * url)
 	close_connection();
 }
 
+void CSectionsdClient::readSIfromListedXMLTV(const char * url)
+{
+	RequestGuard guard(*this);
+
+	send(sectionsd::readSIfromListedXMLTV, (char*) url, strlen(url));
+
+	readResponse();
+	close_connection();
+}
+
 void CSectionsdClient::writeSI2XML(const char * epgxmlname)
 {
 	RequestGuard guard(*this);

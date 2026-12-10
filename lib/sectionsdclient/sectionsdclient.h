@@ -205,6 +205,10 @@ class CSectionsdClient : private CBasicClient
 
 	void readSIfromXMLTV(const char * url);
 
+	/* A guide source a channel list names: sectionsd fetches it under the
+	   rules of downloadListedUrl and never reads it as a path of the box. */
+	void readSIfromListedXMLTV(const char * url);
+
 	void writeSI2XML(const char * epgxmlname);
 
 	/*

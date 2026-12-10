@@ -68,6 +68,7 @@ struct sectionsd
                 setConfig,                      // commandSetConfig
 
                 readSIfromXMLTV,                // commandReadSIfromXMLTV
+                readSIfromListedXMLTV,          // commandReadSIfromListedXMLTV
 
                 numberOfCommands        // <- no actual command, end of command marker
         };
