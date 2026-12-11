@@ -41,6 +41,7 @@ libneutrino_system_a_SOURCES = \
 	mdb-tools.cpp \
 	ping.cpp \
 	proc_tools.cpp \
+	recordname.cpp \
 	rootdisk.cpp \
 	settings.cpp \
 	stacktrace.cpp \
