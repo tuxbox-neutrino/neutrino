@@ -151,6 +151,7 @@ coreapi_tests_SOURCES = \
 	system/test_download_whole.cpp \
 	system/test_typedname.cpp \
 	system/test_shellword.cpp \
+	system/test_recordname.cpp \
 	driver/test_postmsg.cpp \
 	driver/test_eventframe.cpp \
 	driver/test_streamsetup.cpp \
@@ -305,6 +306,7 @@ coreapi_tests_LDADD = \
 	$(UPNP_LIBS) \
 	$(top_builddir)/lib/xmltree/libxmltree.a \
 	$(top_builddir)/src/system/helpers.o \
+	$(top_builddir)/src/system/recordname.o \
 	$(top_builddir)/src/gui/widget/yaft/reap.o \
 	$(top_builddir)/src/gui/cam/cam_text.o \
 	$(top_builddir)/src/gui/cam/cam_mmi.o \
