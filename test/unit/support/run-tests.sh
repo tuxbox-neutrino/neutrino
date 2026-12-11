@@ -5,23 +5,26 @@
 #
 # License: GPL-2.0-or-later
 #
-# test/unit/httpd/test_openapi.cpp is the source's, taken as written, and some of
-# its cases are written against the source's nineteen route tables where this
-# tree ships fourteen (slice 2a on nhttpd). Rather than edit the foreign file,
-# those cases are excluded here by name, one line each with what brings it
-# back. -w NoAssertions is kept: a case that ran no assertion reads as green
-# otherwise. The names are the case names verbatim; a comma inside one is
-# escaped for Catch2's spec parser.
+# make check runs the suite through this script. It leaves out, by name, the
+# cases this build cannot pass, each with the reason. The names are the case
+# names verbatim; a comma inside one is escaped for Catch2's spec parser.
+# -w NoAssertions is kept: a case that ran no assertion reads as green
+# otherwise.
 #
-# The list only ever shrinks. When a table lands, its lines go.
-#
-# Because every run through here is a selection - the ~[.] line below is
-# itself a spec - the coverage count comparison (support/counts.cpp) never
-# runs through this runner, whatever else the list loses. It speaks on a
-# deliberate bare run of the binary, where hidden cases stay out on their
-# own; counts.txt was regenerated from exactly such a run (2026-09-28,
-# four expected reds: the three slice-3 cases and, unprivileged, the chown
-# case), and the first green bare run verifies it whole.
+# A run that names cases is a selection, and after a selection the binary
+# compares neither its coverage counts (support/counts.cpp) nor the answers
+# the routes declare (support/answers.cpp). The names here only leave cases
+# out, so what runs is the suite as far as this build can run it: called
+# with nothing but the binary, as make check calls it, the script passes
+# --compare-after-exclusions and both are compared as after a whole run, in
+# every build the counts describe (support/main.cpp). A case listed here
+# must therefore not be the only one to record a figure counts.txt or
+# counts-mcp.txt holds, or to be given an answer the routes declare.
+# Anything the caller adds after the binary leaves the option out, and the
+# run compares nothing, unless the caller adds the option itself: the
+# exclusions beside it are then taken on the caller's word, as these are,
+# while a name, a tag or a section beside it that picks cases out still
+# has the run compare nothing (support/main.cpp).
 #
 # ~[.] comes first. A hidden case runs only when a spec names it, and Catch2
 # reads any spec, exclusions included, as one that may: without this line the
@@ -33,8 +36,10 @@ shift
 
 HIDDEN='~[.]'
 
-# the two tables still out (stream, webtv; the case counts all nineteen
-# groups):
+# The case holds the document to a list of twenty groups in a fixed order,
+# and this tree declares groups of its own besides (network and webui, and
+# ai with --enable-mcp). It comes back when that list names them; its
+# figure, groups the document declares, then goes back into counts.txt.
 S1='~"the groups are declared in the order somebody meets this box in"'
 
 # Environment, not code: the scope case writes its probe under /mnt, which the
@@ -65,6 +70,11 @@ S8='~"the counter for the copied surface is a route in every build"'
 # the really-bound port off the running box (section 18), and the bridge
 # case beside it pins boundPort()'s reading.
 S9='~"the server says the port it is really answering on"'
+
+# Called with nothing but the binary, the run compares (see the head).
+if [ $# -eq 0 ]; then
+	set -- --compare-after-exclusions
+fi
 
 # Bounded from outside: a wedged teardown (a pump a shutdown did not wake)
 # would otherwise hold the suite for ever, and a run that is killed says so

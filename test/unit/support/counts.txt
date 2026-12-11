@@ -35,10 +35,6 @@ fields the bound scan read	45
 fields the chooser scan read	197
 fields with a stated label	91
 flags compared against a screen	114
-# The one carried line: its recorder is the runner-excluded ordering case
-# (slice 3 brings the four missing tables and the case back). Every other
-# figure is measured from this tree's own whole run.
-groups the document declares	22
 key to field pairs read out of the program	423
 keys an applier lists	36
 keys compared against what the program reads	358
