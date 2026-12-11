@@ -131,7 +131,10 @@ int CKeybindSetup::exec(CMenuTarget *parent, const std::string &actionKey)
 		std::string fname = "keys_" + getBackupSuffix() + ".conf";
 		CKeyboardInput *sms = new CKeyboardInput(LOCALE_EXTRA_SAVEKEYS, &fname, 45);
 		sms->exec(NULL, "");
+		const bool saved = sms->wasSaved();
 		delete sms;
+		if (!saved)
+			return menu_return::RETURN_REPAINT;
 
 		fname = typedFileName(fname);
 		if (fname.empty()) {

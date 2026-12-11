@@ -2897,6 +2897,8 @@ void CAudioPlayerGui::savePlaylist()
 			filenameInput.exec(NULL, "");
 			// refresh view
 			this->paint();
+			if (!filenameInput.wasSaved())
+				return;
 			filename = typedFileName(filename, ".m3u");
 			if (filename.empty())
 			{
