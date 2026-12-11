@@ -241,25 +241,87 @@ RUNBODY=$(body_of '^int CNeutrinoApp::run[(].*[)][ \t]*$')
 # Runs of whitespace collapsed to one space and each body joined onto one
 # line, so a call split across lines, or reflowed onto a different one, reads
 # the same as one written on a single line. The preprocessor lines a body
-# carries (#ifdef ENABLE_GRAPHLCD and the like) survive this as words. They
-# hold no brace and only balanced parentheses, so they cannot move a balance;
-# the scan below skips a directive's own word, so "#if (A)" is no if
-# statement to it, and counts the directives to tell whether a call stands
-# inside one.
+# carries (#ifdef ENABLE_GRAPHLCD and the like) survive this as words, each
+# closed by an "@" of its own (markdirectives, continuation lines included),
+# which no code holds once comments and literals are gone, so the scan below
+# knows where each one ends. They hold no brace and only balanced
+# parentheses, so they cannot move a balance; the scan below reads no
+# keyword inside one, so "#if (A)" is no if statement to it, and counts the
+# directives to tell whether a call stands inside one.
+markdirectives() {
+	awk '
+		cont || /^[ \t]*#/ {
+			cont = /\\[ \t]*$/
+			if (!cont) $0 = $0 " @"
+		}
+		{ print }
+	'
+}
 flatten() { tr '\n' ' ' | tr -s '[:space:]' ' '; }
 
-RUNFLAT=$(printf '%s\n' "$RUNBODY" | flatten)
+RUNFLAT=$(printf '%s\n' "$RUNBODY" | markdirectives | flatten)
 
 # For one function body and one name inside it, one line: the position of the name's
-# first occurrence (0 if it is not there at all), a tab, what stands between that
+# first occurrence (0 if it is not there at all; a space before the parenthesis or
+# comma that ends the name is let through, as this source writes some of its calls
+# with one), a tab, what stands between that
 # function's own opening brace and the name that is not a bare, always-run block, a
 # tab, and how many #if, #ifdef and #ifndef stand open at the name. Empty after the
 # first tab and 0 after the second, with a nonzero position, is the only reading this
 # accepts.
 #
-# A conditional counts whatever its condition: telling "#if 1" from
-# "#ifdef ENABLE_GRAPHLCD" would take the preprocessor and the configuration of a
-# build, and none of these calls is meant to depend on either.
+# In that count a conditional counts whatever its condition, "#if 1" no less
+# than "#ifdef ENABLE_GRAPHLCD": none of these calls is meant to depend on the
+# preprocessor or on the configuration of a build.
+#
+# Inside the body, a branch that a condition of just 0 or just 1 rules out, any
+# branch behind an #if 1 or an #elif 1 among them, is blanked before anything else
+# reads it, the preprocessor lines inside it as well: no build compiles it.
+# body_of() has cut the body out before that, from the text in which, of these
+# branches, only those an #if 0 opens are blank already (blank-if0.awk): a brace
+# that another of them alone holds, under an #elif 0 or behind an #if 1 or an
+# #elif 1, still moves where the body ends.
+#
+# What a keyword governs is read through the conditionals between, in each reading
+# of them: the statement an if, for, while, switch, catch or do governs, and an else
+# that follows an if's statement. In a reading each conditional takes one of its
+# branches, or none where it has no #else, and a condition that is just 0 or just 1
+# is taken at its word. A keyword counts as far as its furthest reading reaches. The
+# conditionals are read apart from each other, two on the same macro as well, so a
+# reading no build compiles can have the scan refuse a call that does run.
+#
+# A statement ends with its block, with the statement a for, while or switch
+# governs, with the statement an if governs or, in a reading in which an else
+# follows that, with the statement of the else, and otherwise, a do aside, with
+# the first semicolon that no parenthesis or brace holds, or before the
+# parenthesis or brace that closes around it where that comes first. A do ends
+# with the semicolon of its tail, a while with its head in parentheses and a
+# semicolon right behind that, in each reading in which such a tail follows its
+# body, and in no other. A while that anything else follows is not taken for a
+# tail, and a while loop with an empty statement cannot be told from one: where
+# it follows the body of a do, as in a reading no build compiles, the do is
+# taken to end with it. Where the statement a keyword governs ends differently
+# from one reading to another, each of these ends counts, and an else is looked
+# for behind every one. Where it ends in some readings and not in others, an
+# else in those others is not looked for, and a keyword whose statement ends in
+# no reading, such as one whose statement is a do with its while hidden in a
+# macro, is taken to govern all of the body behind it. Only where a statement
+# starts, where an else may follow it and where the while of a do stands are
+# read in readings.
+# The end of a statement, the brace or parenthesis that closes another and the
+# head of a keyword are read off the text as it stands, all branches of a
+# conditional in one, so a construct whose braces, parentheses or semicolons
+# differ from one branch to the next can be read as no build compiles it, and so
+# can one in which two or more branches of a conditional each close, or each
+# open, a brace or parenthesis whose partner stands outside them: with such
+# branches in the head of a while, a tail can be missed and a while that is no
+# tail taken for one. A keyword that a preprocessor line separates from its
+# opening parenthesis is taken to govern all of the body behind it, so every
+# call there is refused; a preprocessor line inside the parentheses is read as
+# part of the head. A label is not told apart from the statement behind it: a
+# statement with a label in front is taken to end as one that no keyword heads,
+# whatever keyword heads it, so a keyword around it can be read to end before or
+# after where it does, and an else to belong to an if other than its own.
 #
 # The construct scan is the one check-legacy-bodygate.sh already runs against serve(),
 # with one difference: there the assignment is meant to sit inside an if or its else,
@@ -312,13 +374,241 @@ reachable() {
 			return 0
 		}
 
-		# the end of the statement or block starting at i, one past its last
-		# character
-		function branchend(i,    e) {
-			i = skipspace(i)
-			if (substr(s, i, 1) == "{") { e = closebrace(i); return e ? e + 1 : n + 1 }
-			while (i <= n && substr(s, i, 1) != ";") i++
+		# one past the "@" that ends the preprocessor line whose "#" stands
+		# at i
+		function dirend(i) {
+			while (i <= n && substr(s, i, 1) != "@") i++
 			return i + 1
+		}
+
+		# the word of that line: if, ifdef, else, endif and the like
+		function dirword(i,    j, k) {
+			j = skipspace(i + 1)
+			k = j
+			while (k <= n && substr(s, k, 1) ~ /[a-z]/) k++
+			return substr(s, j, k - j)
+		}
+
+		# what stands behind that word, without the spaces around it
+		function dircond(i,    j) {
+			j = skipspace(i + 1)
+			while (j <= n && substr(s, j, 1) ~ /[a-z]/) j++
+			j = skipspace(j)
+			return substr(s, j, backspace(dirend(i) - 2) - j + 1)
+		}
+
+		# the "#" of the next #elif, #else or #endif of the conditional i
+		# stands in
+		function nextarm(i,    d, w) {
+			d = 0
+			for (; i <= n; i++) {
+				if (substr(s, i, 1) != "#") continue
+				w = dirword(i)
+				if (d == 0 && (w == "elif" || w == "else" || w == "endif")) return i
+				if (w == "if" || w == "ifdef" || w == "ifndef") d++
+				else if (w == "endif") d--
+				i = dirend(i) - 1
+			}
+			return n + 1
+		}
+
+		# one past the #endif that closes the conditional i stands in
+		function pastendif(i) {
+			i = nextarm(i)
+			while (i <= n && dirword(i) != "endif") i = nextarm(dirend(i))
+			return i <= n ? dirend(i) : n + 1
+		}
+
+		# Every branch that a condition of just 0 rules out, or one of
+		# just 1 in front of it, turned into spaces, preprocessor lines
+		# inside it included; the lines that open and end it stay.
+		function blankdead(    i, a, w, c, one, b, e, t) {
+			for (i = 1; i <= n; i++) {
+				if (substr(s, i, 1) != "#") continue
+				w = dirword(i)
+				if (w == "if" || w == "ifdef" || w == "ifndef") {
+					one = 0
+					for (a = i; a <= n && dirword(a) != "endif"; a = nextarm(dirend(a))) {
+						w = dirword(a)
+						c = (w == "if" || w == "elif") ? dircond(a) : ""
+						if (one || c == "0") {
+							b = dirend(a)
+							e = nextarm(b)
+							t = substr(s, b, e - b)
+							gsub(/[^ ]/, " ", t)
+							s = substr(s, 1, b - 1) t substr(s, e)
+						}
+						if (c == "1") one = 1
+					}
+				}
+				i = dirend(i) - 1
+			}
+		}
+
+		# Where code goes on behind the preprocessor line at i, one place
+		# for each reading, each behind a space. Behind an #else or #elif,
+		# which a reading meets at the end of the branch in front of them,
+		# past the #endif, since a build that took that branch leaves
+		# theirs out. Behind a line that opens a conditional, into each of
+		# its branches, and past its #endif where it has no #else: a branch
+		# whose condition is just 0 is never taken, and one whose condition
+		# is just 1 is taken whenever no branch in front of it is, so that
+		# no reading goes on into a branch behind it or past the #endif.
+		# Behind any other line, an #endif among them, right behind the
+		# line.
+		function conts(i,    w, a, c, out) {
+			w = dirword(i)
+			if (w == "else" || w == "elif") return " " pastendif(dirend(i))
+			if (w != "if" && w != "ifdef" && w != "ifndef") return " " dirend(i)
+			out = ""
+			for (a = i; a <= n; a = nextarm(dirend(a))) {
+				w = dirword(a)
+				if (w == "else" || w == "endif") return out " " dirend(a)
+				c = (w == "if" || w == "elif") ? dircond(a) : ""
+				if (c != "0") out = out " " dirend(a)
+				if (c == "1") return out
+			}
+			return out " " (n + 1)
+		}
+
+		# Into at[], every place where code can follow i: past the
+		# preprocessor lines from i on, in each reading of them (conts).
+		function reach(i,    work) {
+			split("", seen)
+			split("", at)
+			work = " " i
+			while (match(work, /[0-9]+/)) {
+				i = skipspace(substr(work, RSTART, RLENGTH) + 0)
+				work = substr(work, RSTART + RLENGTH)
+				if (i in seen) continue
+				seen[i] = 1
+				if (substr(s, i, 1) == "#") work = work conts(i)
+				else at[i] = 1
+			}
+		}
+
+		function isword(p, w) {
+			return substr(s, p, length(w)) == w && substr(s, p + length(w), 1) !~ /[A-Za-z0-9_]/
+		}
+
+		# One past the first semicolon from p on that no parenthesis or
+		# brace opened from p on holds, read past preprocessor lines. Where
+		# a parenthesis or brace that was open at p closes first, its
+		# place; the end of the body where there is neither.
+		function semi(p,    d, c) {
+			d = 0
+			for (; p <= n; p++) {
+				c = substr(s, p, 1)
+				if (c == "#") p = dirend(p) - 1
+				else if (c == "(" || c == "{") d++
+				else if (c == ")" || c == "}") { if (d == 0) return p; d-- }
+				else if (c == ";" && d == 0) return p + 1
+			}
+			return n + 1
+		}
+
+		# one past the end of the statement or block that starts at p; 0
+		# where none can start, at a "}", at an "else" or past the body
+		function stmtat(p,    c, e) {
+			c = substr(s, p, 1)
+			if (c == "" || c == "}" || isword(p, "else")) return 0
+			if (c == "{") { e = closebrace(p); return e ? e + 1 : n + 1 }
+			return semi(p)
+		}
+
+		# Into ends[], every end the statement that follows i has in some
+		# reading (reach); for one a keyword starts, every end the keyword
+		# pass below has put into stmtlist[] for it. A reading in which it
+		# would start where none can (stmtat) is no reading of a build that
+		# compiles, and is left out.
+		function stmtends(i,    p, q, k, c) {
+			reach(i)
+			split("", ends)
+			for (p in at) {
+				if (p in stmtlist) {
+					c = split(stmtlist[p], parts, " ")
+					for (k = 1; k <= c; k++) ends[parts[k] + 0] = 1
+					continue
+				}
+				q = stmtat(p + 0)
+				if (q) ends[q] = 1
+			}
+		}
+
+		# list with the ends in ends[] put behind it, each behind a space;
+		# the end of the body where there is none
+		function addends(list,    p, k) {
+			k = 0
+			for (p in ends) { list = list " " p; k++ }
+			return k ? list : list " " (n + 1)
+		}
+
+		# the furthest of the ends in a list
+		function listmax(list,    c, k, e) {
+			c = split(list, parts, " ")
+			e = 0
+			for (k = 1; k <= c; k++) if (parts[k] + 0 > e) e = parts[k] + 0
+			return e
+		}
+
+		# For the word while at p: one past a semicolon that follows the
+		# parenthesis closeparen() gives for the opening one behind the
+		# word, with nothing but spaces between the word and the opening
+		# one and between the one closeparen() gives and the semicolon; 0
+		# otherwise. closeparen() counts the parentheses of all branches of
+		# a conditional alike, so the one it gives need not be the one that
+		# closes the head in a build.
+		function tailend(p,    k, c) {
+			k = skipspace(p + 5)
+			if (substr(s, k, 1) != "(") return 0
+			c = closeparen(k)
+			if (c == 0) return 0
+			k = skipspace(c + 1)
+			return substr(s, k, 1) == ";" ? k + 1 : 0
+		}
+
+		# For each end in a list and each place where code can follow it
+		# (reach): where the word while stands there, the end tailend()
+		# gives for it, taken as the end of a do whose body ends there. A
+		# place where anything else stands, or for which tailend() gives
+		# 0, adds nothing; the header says what this means for a do.
+		function semis(list,    c, k, q, e, out) {
+			c = split(list, parts, " ")
+			out = ""
+			for (k = 1; k <= c; k++) {
+				reach(parts[k] + 0)
+				for (q in at) {
+					if (!isword(q + 0, "while")) continue
+					e = tailend(q + 0)
+					if (e) out = out " " e
+				}
+			}
+			return out
+		}
+
+		# Every end the statement of the if whose head ends at i has, as a
+		# list: those of the statement it governs behind which a reading
+		# goes on with something other than an else, and those of the
+		# statement of every else that can follow one of them; the end of
+		# the body where there is none
+		function ifends(i,    p, q, list, alone) {
+			stmtends(i)
+			list = ""
+			split("", elses)
+			for (p in ends) {
+				reach(p + 0)
+				alone = 0
+				for (q in at) {
+					if (isword(q + 0, "else")) elses[q] = 1
+					else alone = 1
+				}
+				if (alone) list = list " " p
+			}
+			for (q in elses) {
+				stmtends(q + 4)
+				list = addends(list)
+			}
+			return list != "" ? list : " " (n + 1)
 		}
 
 		function add(kind, from, to) {
@@ -328,10 +618,19 @@ reachable() {
 			cend[count] = to
 		}
 
+		# the first place the name stands, written with or without a space
+		# before its last character; flatten leaves no more than one
+		function find(a,    p, q) {
+			p = index(s, a)
+			q = index(s, substr(a, 1, length(a) - 1) " " substr(a, length(a)))
+			return (p == 0 || (q != 0 && q < p)) ? q : p
+		}
+
 		{
 			s = $0; n = length(s)
+			blankdead()
 
-			pos = index(s, anchor)
+			pos = find(anchor)
 			if (pos == 0) { print "0\t\t0"; exit }
 
 			# The conditionals standing open at the name: each directive is
@@ -339,45 +638,58 @@ reachable() {
 			open = 0
 			for (i = 1; i < pos; i++) {
 				if (substr(s, i, 1) != "#") continue
-				j = skipspace(i + 1)
-				k = j
-				while (k <= n && substr(s, k, 1) ~ /[a-z]/) k++
-				w = substr(s, j, k - j)
+				w = dirword(i)
 				if (w == "if" || w == "ifdef" || w == "ifndef") open++
 				else if (w == "endif") open--
 			}
 
 			count = 0
 
-			# Every keyword that heads a controlled part of its own.
+			# Every keyword that heads a controlled part of its own, first
+			# collected, then read from the last to the first, so that every
+			# end a statement an inner one starts can have is in stmtlist[]
+			# before the keyword around it asks for it (stmtends).
+			nk = 0
 			for (i = 1; i <= n; i++) {
+				# a preprocessor line is read whole: "#if (A)" heads no
+				# statement
+				if (substr(s, i, 1) == "#") { i = dirend(i) - 1; continue }
 				if (substr(s, i, 1) !~ /[A-Za-z_]/) continue
 				# a word, not the tail of an identifier
 				if (i > 1 && substr(s, i - 1, 1) ~ /[A-Za-z0-9_]/) continue
-				# the word of a directive: "#if (A)" heads no statement
-				if (i > 1 && substr(s, backspace(i - 1), 1) == "#") continue
 				j = i
 				while (j <= n && substr(s, j, 1) ~ /[A-Za-z0-9_]/) j++
 				w = substr(s, i, j - i)
 
-				if (w == "do") { add("do", j, branchend(j)); continue }
+				if (w == "do") { nk++; kw[nk] = w; kat[nk] = i; khead[nk] = j; kend[nk] = 0; continue }
 				if (w != "if" && w != "for" && w != "while" && w != "switch" && w != "catch")
 					continue
 
 				k = skipspace(j)
+				# a preprocessor line in front of the parenthesis: the head
+				# is not read, and the keyword governs all of the body
+				# behind it
+				if (substr(s, k, 1) == "#") { nk++; kw[nk] = w; kat[nk] = i; khead[nk] = j; kend[nk] = n + 1; continue }
 				if (substr(s, k, 1) != "(") continue
 
 				c = closeparen(k)
 				if (c == 0) continue
 
-				e = branchend(c + 1)
-				if (w == "if") {
-					f = skipspace(e)
-					if (substr(s, f, 4) == "else" && substr(s, f + 4, 1) !~ /[A-Za-z0-9_]/)
-						e = branchend(f + 4)
-				}
-				add(w, c + 1, e)
+				nk++; kw[nk] = w; kat[nk] = i; khead[nk] = c + 1; kend[nk] = 0
 			}
+			split("", stmtlist)
+			for (m = nk; m >= 1; m--) {
+				if (kend[m]) list = " " kend[m]
+				else if (kw[m] == "if") list = ifends(khead[m])
+				else { stmtends(khead[m]); list = addends("") }
+				# the keyword governs as far as the furthest of them
+				kend[m] = listmax(list)
+				# a do statement ends at the ends semis() gives for the
+				# ends of its body
+				if (kw[m] == "do") list = semis(list)
+				stmtlist[kat[m]] = list
+			}
+			for (m = 1; m <= nk; m++) add(kw[m], khead[m], kend[m])
 
 			# Blocks the pass above did not account for: a lambda body, a
 			# block handed to something as an argument, a braced initializer,
@@ -398,7 +710,13 @@ reachable() {
 				} else {
 					w = wordat(k)
 					if (w == "else" || w == "do" || w == "try") continue
-					if (w == "" && (c == ";" || c == "{" || c == "}")) continue
+					# behind a statement, a brace or a preprocessor line
+					# the brace is taken to open a bare block. What a
+					# keyword in front of that line governs, the pass
+					# above has accounted for; any other head in front
+					# of it, that of a lambda or an initializer among them,
+					# is not told apart from the end of a statement
+					if (w == "" && (c == ";" || c == "{" || c == "}" || c == "@")) continue
 				}
 				e = closebrace(i)
 				add("block", i, e ? e + 1 : n + 1)
