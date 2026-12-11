@@ -145,6 +145,11 @@ std::string rtrim(std::string &str, const std::string &trimChars = " \n\r\t");
 /* v handed to the shell as one word, whatever it holds: in single quotes, a
    quote in it closed, escaped and opened again. */
 std::string shellWord(const std::string &v);
+/* What is left of a name typed for a file in a known folder: '/' and bytes
+   below 0x20 dropped, spaces at both ends trimmed, then a typed suffix at the
+   end dropped once if suffix is not empty. Empty when nothing is left or
+   nothing but dots. */
+std::string typedFileName(const std::string &typed, const std::string &suffix = std::string());
 std::string cutString(const std::string str, int msgFont, const int width);
 std::string strftime(const char *format, const struct tm *tm);
 std::string strftime(const char *format, time_t when, bool gm = false);

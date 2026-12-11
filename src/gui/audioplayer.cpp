@@ -2897,6 +2897,12 @@ void CAudioPlayerGui::savePlaylist()
 			filenameInput.exec(NULL, "");
 			// refresh view
 			this->paint();
+			filename = typedFileName(filename, ".m3u");
+			if (filename.empty())
+			{
+				std::cout << "CAudioPlayerGui: no file name left to save the playlist under" << std::endl;
+				return;
+			}
 			std::string name = absPlaylistDir;
 			name += '/';
 			name += filename;

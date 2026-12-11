@@ -133,6 +133,12 @@ int CKeybindSetup::exec(CMenuTarget *parent, const std::string &actionKey)
 		sms->exec(NULL, "");
 		delete sms;
 
+		fname = typedFileName(fname);
+		if (fname.empty()) {
+			printf("[neutrino keybind_setup] no file name left to save the keys under\n");
+			return menu_return::RETURN_REPAINT;
+		}
+
 		std::string sname = g_settings.backup_dir + "/" + fname;
 		printf("[neutrino keybind_setup] save keys: %s\n", sname.c_str());
 

@@ -210,8 +210,9 @@ int CGLCDThemes::Show()
 
 	int res = themes.exec(NULL, "");
 
-	if (!file_name.empty()) {
-		saveFile(((std::string)THEMESDIR_VAR + "/oled/" + file_name + FILE_SUFFIX).c_str());
+	const std::string clean_name = typedFileName(file_name, FILE_SUFFIX);
+	if (!clean_name.empty()) {
+		saveFile(((std::string)THEMESDIR_VAR + "/oled/" + clean_name + FILE_SUFFIX).c_str());
 	}
 
 	if (hasThemeChanged) {

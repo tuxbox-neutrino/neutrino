@@ -937,6 +937,40 @@ std::string shellWord(const std::string &v)
 	return out + "'";
 }
 
+std::string typedFileName(const std::string &typed, const std::string &suffix)
+{
+	/* A '/' would put the file outside the folder the name is typed for,
+	 * a control character makes the name unreadable in a file list. */
+	std::string clean;
+	for (size_t i = 0; i < typed.size(); i++) {
+		const char c = typed[i];
+		if (c == '/' || (unsigned char)c < 0x20)
+			continue;
+		clean += c;
+	}
+
+	const size_t first = clean.find_first_not_of(' ');
+	const size_t last = clean.find_last_not_of(' ');
+	if (first == std::string::npos)
+		clean.clear();
+	else
+		clean = clean.substr(first, last - first + 1);
+
+	/* The caller appends its suffix itself: a typed one would come twice,
+	 * <name>.m3u.m3u. */
+	if (!suffix.empty() && clean.size() >= suffix.size() &&
+	    clean.compare(clean.size() - suffix.size(), suffix.size(), suffix) == 0)
+		clean.erase(clean.size() - suffix.size());
+
+	/* A name of nothing but dots would name the folder itself, its parent
+	 * or a hidden file, and reads as punctuation in a list. Treat it like
+	 * an empty name. */
+	if (clean.find_first_not_of('.') == std::string::npos)
+		clean.clear();
+
+	return clean;
+}
+
 std::string cutString(const std::string str, int msgFont, const int width)
 {
 	Font *msgFont_ = g_Font[msgFont];

@@ -112,6 +112,12 @@ int CSettingsManager::exec(CMenuTarget* parent, const std::string &actionKey)
 		sms->exec(NULL, "");
 		delete sms;
 
+		fname = typedFileName(fname);
+		if (fname.empty()) {
+			dprintf(DEBUG_NORMAL, "[CSettingsManager]\t[%s - %d] no file name left to save the settings under\n", __func__, __LINE__);
+			return res;
+		}
+
 		std::string sname = g_settings.backup_dir + "/" + fname;
 		dprintf(DEBUG_NORMAL, "[CSettingsManager]\t[%s - %d] save neutrino settings to %s\n", __func__, __LINE__, sname.c_str());
 
