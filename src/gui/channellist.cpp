@@ -430,11 +430,11 @@ int CChannelList::doChannelMenu(void)
 		bool fav_found = true;
 		switch(select) {
 			case 0: // edit mode
-				/* The parental PIN first, where it is asked for locked
-				   channels and bouquets: the edit mode sets and lifts
-				   the locks of channels. Asked on every entry, whatever
-				   the list holds. */
-				if (g_settings.parentallock_prompt != PARENTALLOCK_PROMPT_CHANGETOLOCKED
+				/* The parental PIN first, unless PINs are never
+				   asked: the edit mode sets and lifts the locks of
+				   channels, which count in every mode that asks.
+				   Asked on every entry, whatever the list holds. */
+				if (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_NEVER
 						|| askParentalPin(LOCALE_PARENTALLOCK_LISTEDIT_PIN_HINT) == menu_return::RETURN_NONE)
 					editMode(true);
 

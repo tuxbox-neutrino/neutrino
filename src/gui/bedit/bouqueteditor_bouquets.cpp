@@ -225,10 +225,11 @@ int CBEBouquetWidget::exec(CMenuTarget* parent, const std::string & /*actionKey*
 	if (parent)
 		parent->hide();
 
-	/* The parental PIN first, where it is asked for locked channels and
-	   bouquets: the editor sets and lifts their locks. Asked on every
-	   opening, with nothing of the editor held yet. */
-	if (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_CHANGETOLOCKED)
+	/* The parental PIN first, unless PINs are never asked: the editor
+	   sets and lifts the locks of channels and bouquets, which count in
+	   every mode that asks. Asked on every opening, with nothing of the
+	   editor held yet. */
+	if (g_settings.parentallock_prompt != PARENTALLOCK_PROMPT_NEVER)
 	{
 		const int pin = askParentalPin(LOCALE_PARENTALLOCK_BEDIT_PIN_HINT);
 		if (pin != menu_return::RETURN_NONE)
