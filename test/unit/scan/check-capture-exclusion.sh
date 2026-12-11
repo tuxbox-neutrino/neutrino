@@ -396,7 +396,7 @@ else
 		fail=1
 	}
 fi
-body 'Result<std::string> displayScreenshot(const std::string &name)' < "$tmp/osd" > "$tmp/display"
+body 'Result<std::string> displayScreenshot(const std::string &name' < "$tmp/osd" > "$tmp/display"
 conflict=`first "$tmp/display" 'if[[:blank:]]*\([[:blank:]]*s[[:blank:]]*==[[:blank:]]*Status::Conflict[[:blank:]]*\)'`
 if [ -z "$conflict" ] || ! block "$tmp/display" "$conflict" | grep -q -E 'fail\([[:blank:]]*Status::Conflict[[:blank:]]*,[[:blank:]]*ErrorCode::PasswordOnScreen'; then
 	echo "$OSD: displayScreenshot does not answer a display refused for a password with password-on-screen" >&2

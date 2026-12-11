@@ -130,11 +130,11 @@ Result<void> setLocked(bool on);
    one the caller sends, which is a caller writing wherever it likes the moment
    that name carries a slash.
 
-   One name per format. So two captures at once are one file, and a reader that
-   asked while somebody else was asking may be given the picture taken for them:
-   between two readers who asked for different forms that would be a file in one
-   form handed over as the other. What it buys is a box whose free space does not
-   fall by a picture for every request.
+   One name per format. So two captures at once are one file, and a caller that
+   opens the name once this call is back may be given the picture another call
+   took meanwhile, of other halves of the screen; one name for both forms would
+   add a file in one form handed over as the other. What it buys is a box whose
+   free space does not fall by a picture for every request.
 
    The size is the box's and there is no argument for it: the layer that reads
    the screen reports the size it read back over whatever it was asked for,
@@ -151,7 +151,13 @@ Result<void> setLocked(bool on);
    With opened, the picture is also opened before the capture lets go, and
    *opened is a descriptor on the picture this call took, for the caller to
    close: the next capture may put its own picture, of other halves of the
-   screen, under the name the moment this one has let go. */
+   screen, under the name the moment this one has let go. That holds against
+   every capture that takes the lock these calls take. The /control/screenshot
+   and /control/glcdscreenshot handlers and the screenshot of the script API
+   take none: they write a name their caller chooses, which may be this one.
+
+   Only a plain file under the name is a picture. Anything else there, a pipe
+   say, is refused as a picture that could not be read, and never waited on. */
 Result<std::string> screenshot(bool osd, bool video, PictureFormat format, int *opened = NULL);
 
 /* The same picture as bytes, read through the descriptor opened before the capture let go,
@@ -177,12 +183,19 @@ Result<std::vector<Display> > displays();
    box has never had; NotSupported for one it has and that is not running, which
    a caller tells apart from the first by the status. PasswordOnScreen, a
    conflict, for a display that can mirror the OSD while the television shows a
-   password, the name keeping the picture it held. */
-Result<std::string> displayScreenshot(const std::string &name);
+   password, the name keeping the picture it held.
+
+   With opened, the picture is also opened before the capture lets go, and
+   *opened is a descriptor on the picture this call took, for the caller to
+   close: the next capture of the display may put its own picture under the
+   name the moment this one has let go. The same holds as for screenshot(),
+   against every capture that takes this lock, and so does the refusal of
+   anything but a plain file under the name. */
+Result<std::string> displayScreenshot(const std::string &name, int *opened = NULL);
 
 // The first display of that list, for the older route that names none.
-// NotSupported where none is drawing, which is most boxes.
-Result<std::string> displayScreenshot();
+// NotSupported where none is drawing, which is most boxes. opened as above.
+Result<std::string> displayScreenshot(int *opened = NULL);
 
 /* What the box draws in the corner to say what the channel is carrying. Four
    states and not two, because the box keeps this in two settings and only some

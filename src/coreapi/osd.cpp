@@ -32,6 +32,7 @@
 #include <time.h>
 
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <OpenThreads/Mutex>
@@ -350,6 +351,30 @@ class Held
 		Held &operator=(const Held &);
 };
 
+/* One of the pictures above, opened for reading by the caller of the capture that
+   put it under its name, or -1 with nothing left open.
+
+   Only a plain file is a picture. Anything that may write in /tmp can leave a
+   pipe under one of these names instead, and opening a pipe for reading waits for
+   a writer that may never come, on the thread that answers a request: so the open
+   does not wait (O_NONBLOCK), and the flag is taken off again once the file is
+   known to be a plain one, for which it means nothing. The names are this layer's
+   own, so a link under one is never its picture and is not followed. */
+int openPicture(const std::string &path)
+{
+	const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW);
+	if (fd < 0)
+		return -1;
+	struct stat st;
+	const int flags = (::fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) ? ::fcntl(fd, F_GETFL) : -1;
+	if (flags == -1 || ::fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) == -1)
+	{
+		::close(fd);
+		return -1;
+	}
+	return fd;
+}
+
 } // anonymous namespace
 
 Result<std::string> screenshot(bool osd, bool video, PictureFormat format, int *opened)
@@ -362,18 +387,18 @@ Result<std::string> screenshot(bool osd, bool video, PictureFormat format, int *
 
 	   Tried and not waited for. The capture below reads the box's framebuffer
 	   through a driver call that has no deadline of its own, so a caller that
-	   queued here would hand this server's next worker to the same stuck read;
-	   there are four of them, and the page asks for a picture on every key.
-	   Refusing costs one worker, waiting costs the channel list and the guide
-	   with it. */
+	   queued here would hand its thread to the same stuck read. The web server
+	   answers each connection on a thread of its own, up to its limit, or all
+	   of them on one, and the page asks for a picture on every key: callers
+	   waiting here would hold the threads the channel list and the guide are
+	   answered on, or the only one there is. Refusing costs one picture. */
 	if (screenGuard().trylock() != 0)
 		return fail(Status::Busy, ErrorCode::ScreenNotCaptured,
 			    "the box is already taking a picture of its screen");
 	Held held(screenGuard());
-	/* Written aside and renamed over the name while still held. The lock is
-	   given back before the server opens and sends the file, so writing the
-	   name itself would truncate a picture another answer is still sending;
-	   a rename leaves that answer its own file. */
+	/* Written aside and renamed over the name while still held. An answer that
+	   is still sending the last picture keeps its own file that way, where
+	   writing the name itself would truncate that picture under it. */
 	const std::string taking = screenTakingFor(format);
 	const Status s = screenshotSource().captureScreen(osd, video, format, taking);
 	if (s == Status::Conflict)
@@ -399,7 +424,7 @@ Result<std::string> screenshot(bool osd, bool video, PictureFormat format, int *
 	   halves of the screen, as soon as this one has let go. */
 	if (opened != NULL)
 	{
-		*opened = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+		*opened = openPicture(path);
 		if (*opened < 0)
 			return fail(Status::Internal, ErrorCode::ScreenNotCaptured,
 				    "the picture the box took could not be read");
@@ -500,7 +525,7 @@ Result<std::vector<Display> > displays()
 	return ok(std::move(out));
 }
 
-Result<std::string> displayScreenshot(const std::string &name)
+Result<std::string> displayScreenshot(const std::string &name, int *opened)
 {
 	if (!knownDisplay(name))
 		return fail(Status::NotFound, ErrorCode::NoSuchDisplay,
@@ -525,10 +550,20 @@ Result<std::string> displayScreenshot(const std::string &name)
 	if (s != Status::Ok)
 		return fail(s, ErrorCode::DisplayNotCaptured,
 			    "the box could not take a picture of its display");
+	/* Opened while the lock is still held, for the reason screenshot() gives: the
+	   next capture of this display may rename its own picture over the name as
+	   soon as this one has let go. */
+	if (opened != NULL)
+	{
+		*opened = openPicture(path);
+		if (*opened < 0)
+			return fail(Status::Internal, ErrorCode::DisplayNotCaptured,
+				    "the picture the box took of its display could not be read");
+	}
 	return ok(path);
 }
 
-Result<std::string> displayScreenshot()
+Result<std::string> displayScreenshot(int *opened)
 {
 	Result<std::vector<Display> > all = displays();
 	if (!all.ok())
@@ -536,7 +571,7 @@ Result<std::string> displayScreenshot()
 	if (all.value().empty())
 		return fail(Status::NotSupported, ErrorCode::DisplayNotCaptured,
 			    "no display on the front of this box is drawing");
-	return displayScreenshot(all.value()[0].name);
+	return displayScreenshot(all.value()[0].name, opened);
 }
 
 namespace

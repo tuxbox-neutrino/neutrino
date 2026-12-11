@@ -41,9 +41,12 @@ bool displayPictureLive(const char *path, bool running);
 bool wholePng(const std::string &bytes);
 
 /* A whole copy of the file at the path given, checked to be a whole PNG, written
-   aside and renamed. NotSupported where there is no such file, Internal where the
-   copy could not be made. A file not whole after a second read leaves the last
-   whole copy at the path given, and that is Ok; with none it is Internal. */
+   aside and renamed. NotSupported where there is no such file or none that opens
+   (a socket), Internal where the copy could not be made. A file not whole after a
+   second read leaves the last whole copy at the path given, and that is Ok; with
+   none it is Internal, and only a plain file there counts as one. Anything else
+   at from that opens, a pipe say, is Internal at once. Neither is waited on, read
+   a second time or answered with the last copy. */
 Status copyDisplayPicture(const char *from, const std::string &to);
 
 } // namespace coreapi

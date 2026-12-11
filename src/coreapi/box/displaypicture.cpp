@@ -23,6 +23,7 @@
 
 #include "coreapi/box/displaypicture.h"
 
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -143,9 +144,27 @@ Status copyDisplayPicture(const char *from, const std::string &to)
 		// a writer caught in the middle gets a moment to finish
 		if (attempt > 0)
 			usleep(30 * 1000);
-		FILE *in = fopen(from, "rb");
-		if (in == NULL)
+		/* Without waiting. Whatever may write where LCD4Linux does can leave a
+		   pipe there, and opening one for reading waits for a writer that may
+		   never come, on the thread that answers a request. Anything but a plain
+		   file is refused at once, without a second read and without the last
+		   copy: nothing read from it is a picture LCD4Linux wrote. The flag stays
+		   on the descriptor, since on a plain file it changes nothing. */
+		const int fd = ::open(from, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+		if (fd < 0)
 			return Status::NotSupported;
+		struct stat st;
+		if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode))
+		{
+			::close(fd);
+			return Status::Internal;
+		}
+		FILE *in = fdopen(fd, "rb");
+		if (in == NULL)
+		{
+			::close(fd);
+			return Status::Internal;
+		}
 		std::string bytes;
 		char buf[4096];
 		size_t n = 0;
@@ -163,8 +182,9 @@ Status copyDisplayPicture(const char *from, const std::string &to)
 		if (!wholePng(bytes))
 			continue;
 
-		/* Written aside and renamed, so that the name the server opens after the
-		   lock is given back only ever holds a whole picture. */
+		/* Written aside and renamed, so that the name only ever holds a whole
+		   picture, whenever it is opened, and an answer still sending the last
+		   copy keeps its own file. */
 		const std::string aside = to + ".tmp";
 		FILE *out = fopen(aside.c_str(), "wb");
 		if (out == NULL)
@@ -179,11 +199,12 @@ Status copyDisplayPicture(const char *from, const std::string &to)
 		return Status::Ok;
 	}
 	/* Still not whole: the last whole copy stays under the name and is the
-	   answer, a moment older; without one there is nothing to send. Said in
+	   answer, a moment older; without one there is nothing to send. Only a
+	   plain file there is such a copy, a pipe or a directory never. Said in
 	   the log, so a writer whose files this never takes shows up there. */
 	fprintf(stderr, "coreapi: %s was not a whole picture on two reads\n", from);
 	struct stat st;
-	return ::stat(to.c_str(), &st) == 0 ? Status::Ok : Status::Internal;
+	return (::lstat(to.c_str(), &st) == 0 && S_ISREG(st.st_mode)) ? Status::Ok : Status::Internal;
 }
 
 } // namespace coreapi
