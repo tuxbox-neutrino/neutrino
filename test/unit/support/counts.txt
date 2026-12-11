@@ -18,7 +18,7 @@ acted options matched to a declared row	27
 acted options whose row writes another member	5
 answer members narrower than free text	63
 applier sections registered	8
-body examples their routes accepted	41
+body examples their routes accepted	42
 body members the examples carry	25
 bounds compared against a screen	28
 bounds read off the screens	46
@@ -56,7 +56,7 @@ options an applier or its notifier branches on	51
 parameters the document describes	206
 refusals the document states against a route	1397
 refusals the routes declare of their own	310
-refusals the shipped routes were seen to give	410
+refusals the shipped routes were seen to give	413
 routes the document describes	141
 rows an applier acts on	26
 rows compared against the load and save pass	355

@@ -1695,6 +1695,25 @@ TEST_CASE("a zap or a mode change in standby is refused unless it may switch the
 	delete[] (unsigned char *) box.commands.posted[0].second;
 }
 
+TEST_CASE("a zap or a mode change while the box starts is refused and posts nothing", "[write]")
+{
+	ShippedRoutes shipped;
+	BoxFixture box;
+	// No mode to read is how the box answers before it has settled on one.
+	box.channels.mode_status = coreapi::Status::NotFound;
+
+	// wake does not help: the box is not in standby, it has no mode yet.
+	const Reply zap = authedPost("/api/v1/zap", "{\"channel_id\":\"2b66\",\"wake\":true}");
+	REQUIRE(zap.code == 409);
+	REQUIRE(zap.body.find("/errors/mode-unavailable") != std::string::npos);
+
+	const Reply mode = authedPost("/api/v1/mode", "{\"mode\":\"radio\",\"wake\":true}");
+	REQUIRE(mode.code == 409);
+	REQUIRE(mode.body.find("/errors/mode-unavailable") != std::string::npos);
+
+	REQUIRE(box.commands.posted.empty());
+}
+
 TEST_CASE("a zap or a mode change while a plugin holds the screen is refused and posts nothing", "[write]")
 {
 	ShippedRoutes shipped;
@@ -1929,6 +1948,23 @@ TEST_CASE("clearing refuses a row that is not a credential", "[write]")
 	const Endpoint *ep = routeFor(Post, "/api/v1/settings/secret/clear");
 	REQUIRE(ep != NULL);
 	REQUIRE(ep->auth == AuthLevel::System);
+}
+
+TEST_CASE("clearing refuses a credential whose rule takes no empty text", "[write]")
+{
+	ShippedRoutes shipped;
+	BoxFixture box;
+
+	// The credential of the parental section is the pin, which takes four digits.
+	const std::string pin = secretKeyIn("parental");
+	REQUIRE_FALSE(pin.empty());
+	box.store.strings[pin] = "1234";
+
+	const Reply r = authedPost("/api/v1/settings/secret/clear", "{\"key\":\"" + pin + "\"}");
+	REQUIRE(r.code == 400);
+	REQUIRE(r.body.find("/errors/bad-string") != std::string::npos);
+	REQUIRE(box.store.strings[pin] == "1234");
+	REQUIRE(box.store.persisted == 0);
 }
 
 TEST_CASE("a timer round trip creates, changes and removes", "[write]")
@@ -6409,6 +6445,8 @@ TEST_CASE("the body example a route is documented with is a request that route a
 	REQUIRE(sendBodyExample("PATCH", "/api/v1/settings/{section}", none) == 200);
 	REQUIRE(sendBodyExample("POST", "/api/v1/settings/secret/clear", none) == 200);
 	REQUIRE(sendBodyExample("POST", "/api/v1/system/standby", none) == 202);
+	// Sent without a session, so the ticket comes back empty, its GET needing none.
+	REQUIRE(sendBodyExample("POST", "/api/v1/session/ticket", none) == 200);
 
 	REQUIRE(sendBodyExample("PUT", "/api/v1/osd/volume", none) == 202);
 	REQUIRE(sendBodyExample("PUT", "/api/v1/osd/mute", none) == 202);
