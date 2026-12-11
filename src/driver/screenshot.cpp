@@ -49,6 +49,7 @@
 #include <driver/captureguard.h>
 #include <driver/screenshot.h>
 #include <system/helpers.h>
+#include <system/recordname.h>
 #include <system/set_threadname.h>
 
 extern "C" {
@@ -595,53 +596,46 @@ bool CScreenShot::SaveBmp()
  */
 void CScreenShot::MakeFileName(const t_channel_id channel_id)
 {
-	char		fname[512]; // UTF-8
+	std::string	name;
 	std::string	channel_name;
 	CEPGData	epgData;
-	unsigned int	pos = 0;
 
-	snprintf(fname, sizeof(fname), "%s/", g_settings.screenshot_dir.c_str());
-	pos = strlen(fname);
+	name = g_settings.screenshot_dir + "/";
 
 	channel_name = CServiceManager::getInstance()->GetServiceName(channel_id);
-	if (!(channel_name.empty())) {
-		strcpy(&(fname[pos]), UTF8_TO_FILESYSTEM_ENCODING(channel_name.c_str()));
-		ZapitTools::replace_char(&fname[pos]);
-		strcat(fname, "_");
-	}
-	pos = strlen(fname);
+	if (!(channel_name.empty()))
+		name += recordname::clean(channel_name, g_settings.filesystem_is_utf8) + "_";
 
 	if(CEitManager::getInstance()->getActualEPGServiceKey(channel_id, &epgData)) {
 		CShortEPGData epgdata;
 		if(CEitManager::getInstance()->getEPGidShort(epgData.eventID, &epgdata)) {
-			if (!(epgdata.title.empty())) {
-				strcpy(&(fname[pos]), epgdata.title.c_str());
-				ZapitTools::replace_char(&fname[pos]);
-			}
+			if (!(epgdata.title.empty()))
+				name += recordname::clean(epgdata.title, true);
 		}
 	}
-	pos = strlen(fname);
 
 	struct timeval tv;
 	gettimeofday(&tv, NULL);
-	strftime(&(fname[pos]), sizeof(fname) - pos - 1, "_%Y%m%d_%H%M%S", localtime(&tv.tv_sec));
-	pos = strlen(fname);
-	snprintf(&(fname[pos]), sizeof(fname) - pos - 1, "_%03d", (int) tv.tv_usec/1000);
+	char buf[32];
+	strftime(buf, sizeof(buf), "_%Y%m%d_%H%M%S", localtime(&tv.tv_sec));
+	name += buf;
+	snprintf(buf, sizeof(buf), "_%03d", (int) tv.tv_usec/1000);
+	name += buf;
 
 	switch (format) {
 	case FORMAT_PNG:
-		strcat(fname, ".png");
+		name += ".png";
 		break;
 	default:
 		printf("CScreenShot::MakeFileName unsupported format %d, using jpeg\n", format);
 		/* fall through */
 	case FORMAT_JPG:
-		strcat(fname, ".jpg");
+		name += ".jpg";
 		break;
 	case FORMAT_BMP:
-		strcat(fname, ".bmp");
+		name += ".bmp";
 		break;
 	}
-	printf("CScreenShot::MakeFileName: [%s]\n", fname);
-	filename = std::string(fname);
+	printf("CScreenShot::MakeFileName: [%s]\n", name.c_str());
+	filename = name;
 }
