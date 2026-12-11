@@ -2429,7 +2429,7 @@ parentallock.changepin_hint1 Enter your new parental lock pin code here!
 parentallock.changetolocked On locked channels and bouquets
 parentallock.defaultlocked locked
 parentallock.defaultunlocked unlocked
-parentallock.head Enter Parental Lock PIN code
+parentallock.head Parental PIN of the box
 parentallock.listedit_pin_hint The channel list can be edited afterwards
 parentallock.lockage lock program
 parentallock.lockage12 from 12 years up
@@ -2439,6 +2439,7 @@ parentallock.lockedchannel Locked sender
 parentallock.lockedprogram Locked program (from %d years up)
 parentallock.menu Menu Security
 parentallock.menu_pin_hint The parental lock menu opens afterwards
+parentallock.moviebrowser_pin_hint The parental lock of the movie browser opens afterwards
 parentallock.never never
 parentallock.onsignal On broadcasted lock
 parentallock.parentallock Parental lock

@@ -314,6 +314,7 @@ int CPersonalizeGui::exec(CMenuTarget* parent, const string & actionKey)
 	bool is_pin_protected = g_settings.personalize[SNeutrinoSettings::P_MAIN_PINSTATUS];
 
 	if (is_pin_protected || hasPinItems()) {
+		setTitle(LOCALE_PERSONALIZE_PINCODE); //from CPINProtection
 		setHint(LOCALE_PERSONALIZE_PINHINT); //from CPINProtection
 		is_pin_protected = true;
 		if (check())
@@ -984,9 +985,11 @@ void CPersonalizeGui::addPersonalizedItems()
 				}
 
 				//convert item to locked forwarder and use generated pin mode for usage as ask parameter
-				v_item[i].menuItem = new CLockedMenuForwarder(fw->getTextLocale(),
+				CLockedMenuForwarder *locked = new CLockedMenuForwarder(fw->getTextLocale(),
 						g_settings.personalize_pincode,
 						use_pin, fw->active, NULL, fw->getTarget(), fw->getActionKey(), d_key, NULL, lock_icon);
+				locked->setTitle(LOCALE_PERSONALIZE_PINCODE);
+				v_item[i].menuItem = locked;
 				v_item[i].menuItem->hintIcon = fw->hintIcon;
 				v_item[i].menuItem->hint = fw->hint;
 

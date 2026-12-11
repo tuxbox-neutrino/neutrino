@@ -2429,7 +2429,7 @@ parentallock.changepin_hint1 Geben Sie hier Ihren neuen PIN-Code ein!
 parentallock.changetolocked Bei vorgesperrten Sendern und Bouquets
 parentallock.defaultlocked gesperrt
 parentallock.defaultunlocked nicht gesperrt
-parentallock.head Jugendschutz PIN
+parentallock.head Jugendschutz-PIN der Box
 parentallock.listedit_pin_hint Danach lässt sich die Kanalliste bearbeiten
 parentallock.lockage Sendungen
 parentallock.lockage12 ab 12 Jahren sperren
@@ -2439,6 +2439,7 @@ parentallock.lockedchannel Vorgesperrter Sender
 parentallock.lockedprogram Gesperrtes Programm (FSK ab %d)
 parentallock.menu Sicherheits Menü
 parentallock.menu_pin_hint Danach öffnet sich das Jugendschutz-Menü
+parentallock.moviebrowser_pin_hint Danach öffnet sich der Jugendschutz des Filmbrowsers
 parentallock.never Nie
 parentallock.onsignal Bei gesendeter Vorsperre
 parentallock.parentallock Jugendschutz
@@ -2469,7 +2470,7 @@ personalize.notprotected nein
 personalize.notvisible nicht sichtbar
 personalize.pin PIN
 personalize.pin_in_use PIN-Zugang für Personalisierung
-personalize.pincode Personalisierungs PIN
+personalize.pincode Personalisierungs-PIN
 personalize.pinhint Personalisierungs PIN Code eingeben
 personalize.pinprotect ja
 personalize.pinstatus mit PIN

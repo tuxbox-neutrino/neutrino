@@ -377,7 +377,13 @@ bool CMovieBrowser::showMenu(bool calledExternally)
 	optionsMenu.addItem(new CMenuForwarder(LOCALE_MOVIEBROWSER_OPTION_BROWSER, true, NULL, &optionsMenuBrowser,NULL,       CRCInput::RC_green));
 	optionsMenu.addItem(new CMenuForwarder(LOCALE_MOVIEBROWSER_DIRECTORIES, true, NULL, &optionsMenuDir,NULL,    CRCInput::RC_yellow));
 	if (m_parentalLock != MB_PARENTAL_LOCK_OFF)
-		optionsMenu.addItem(new CLockedMenuForwarder(LOCALE_MOVIEBROWSER_MENU_PARENTAL_LOCK_HEAD, g_settings.parentallock_pincode, true,  true, NULL, &parentalMenu,NULL,CRCInput::RC_blue));
+	{
+		CLockedMenuForwarder *parentalForwarder = new CLockedMenuForwarder(LOCALE_MOVIEBROWSER_MENU_PARENTAL_LOCK_HEAD, g_settings.parentallock_pincode, true,  true, NULL, &parentalMenu,NULL,CRCInput::RC_blue);
+		parentalForwarder->setTitle(LOCALE_PARENTALLOCK_HEAD);
+		// qualified: CMenuItem has a setHint of its own
+		parentalForwarder->CPINProtection::setHint(LOCALE_PARENTALLOCK_MOVIEBROWSER_PIN_HINT);
+		optionsMenu.addItem(parentalForwarder);
+	}
 	else
 		optionsMenu.addItem(new CMenuForwarder(LOCALE_MOVIEBROWSER_MENU_PARENTAL_LOCK_HEAD,   true, NULL, &parentalMenu,NULL,CRCInput::RC_blue));
 	optionsMenu.addItem(GenericMenuSeparatorLine);
