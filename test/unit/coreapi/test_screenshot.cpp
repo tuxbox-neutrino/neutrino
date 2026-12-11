@@ -28,6 +28,7 @@
 #include "coreapi/osd.h"
 
 #include <atomic>
+#include <cerrno>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -269,9 +270,9 @@ struct HalvesShown : public FakeScreenshotSource
 	}
 };
 
-/* A capture that leaves a directory under the name instead of a picture. It opens
-   as a file does and its first read fails, which is how a case reaches a read
-   that fails. */
+/* A capture that leaves a directory under the name instead of a picture. Opened
+   for the caller, it is turned away as no plain file before anything is read,
+   which answers the same refusal as a picture that cannot be read. */
 struct DirectoryLeft : public FakeScreenshotSource
 {
 	coreapi::Status captureScreen(bool, bool, coreapi::PictureFormat, const std::string &path)
@@ -300,6 +301,144 @@ struct DirectoryGone
 	std::string path;
 	explicit DirectoryGone(const std::string &p) : path(p) {}
 	~DirectoryGone() { ::rmdir(path.c_str()); }
+};
+
+/* A pipe put where a picture is looked for, as anything that may write in /tmp
+   could put one there. The name is cleared first, so that the pipe is what the
+   name holds. False where none could be made: a case asserts that before it
+   believes a refusal that came after. */
+bool pipeAt(const std::string &path)
+{
+	::unlink(path.c_str());
+	return ::mkfifo(path.c_str(), 0600) == 0;
+}
+
+bool pipeIsAt(const std::string &path)
+{
+	struct stat st;
+	return ::lstat(path.c_str(), &st) == 0 && S_ISFIFO(st.st_mode);
+}
+
+// Whether nothing at all is under the name, a pipe included, which exists() passes over.
+bool nothingAt(const std::string &path)
+{
+	struct stat st;
+	return ::lstat(path.c_str(), &st) != 0 && errno == ENOENT;
+}
+
+// A capture that leaves a pipe under the name it was given instead of a picture.
+struct PipeLeft : public FakeScreenshotSource
+{
+	unsigned pipes;
+
+	PipeLeft() : pipes(0) {}
+
+	coreapi::Status captureScreen(bool, bool, coreapi::PictureFormat, const std::string &path)
+	{
+		screen_shots++;
+		last_path = path;
+		return leave(path);
+	}
+
+	coreapi::Status captureDisplay(const std::string &name, const std::string &path)
+	{
+		display_shots++;
+		last_display = name;
+		last_path = path;
+		return leave(path);
+	}
+
+	private:
+		coreapi::Status leave(const std::string &path)
+		{
+			if (!pipeAt(path))
+				return coreapi::Status::Internal;
+			pipes++;
+			return coreapi::Status::Ok;
+		}
+};
+
+/* The pipes a case put under these names, taken away whichever line it leaves
+   through. One left under a picture's name would hold the next read of that
+   name, and one under the name a capture writes the next capture, until
+   something opened its other end. Only pipes: a picture is another case's. */
+struct PipesGone
+{
+	std::vector<std::string> paths;
+
+	~PipesGone()
+	{
+		for (size_t i = 0; i < paths.size(); ++i)
+		{
+			if (pipeIsAt(paths[i]))
+				::unlink(paths[i].c_str());
+		}
+	}
+};
+
+/* The writer that a call opening a pipe for reading waits for, let in only once
+   the call has had its chance to answer without one.
+
+   Up to the ceiling above the call is left alone. A call still out by then is
+   waiting on the pipe: released is set first, and only after that is the pipe
+   opened for writing, every 10 ms, until the call is back. A call waiting on the
+   pipe comes back only after a writer opened it, which is after released was
+   set, so a call that is back with released clear answered without waiting. A
+   mark set once the writer had opened would race the reader's return instead.
+
+   Joined from the destructor whichever line the case leaves through. */
+class LateWriter
+{
+	public:
+		explicit LateWriter(const std::string &path)
+			: path_(path), back_(false), released_(false), thread_(), started_(false)
+		{
+			started_ = pthread_create(&thread_, NULL, &run, this) == 0;
+		}
+
+		~LateWriter()
+		{
+			back();
+			if (started_)
+				pthread_join(thread_, NULL);
+		}
+
+		bool started() const { return started_; }
+
+		// Said once the call is back: whether the writer had been let in by then.
+		bool back()
+		{
+			back_ = true;
+			return released_;
+		}
+
+	private:
+		const std::string path_;
+		std::atomic<bool> back_;
+		std::atomic<bool> released_;
+		pthread_t thread_;
+		bool started_;
+
+		static void *run(void *arg)
+		{
+			LateWriter *w = static_cast<LateWriter *>(arg);
+			for (int waited = 0; waited < kHeldMs && !w->back_; waited += 10)
+				restFor(10);
+			if (w->back_)
+				return NULL;
+			w->released_ = true;
+			while (!w->back_)
+			{
+				const int fd = ::open(w->path_.c_str(), O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+				if (fd >= 0)
+					::close(fd);
+				restFor(10);
+			}
+			return NULL;
+		}
+
+		LateWriter(const LateWriter &);
+		LateWriter &operator=(const LateWriter &);
 };
 
 } // namespace
@@ -369,6 +508,35 @@ TEST_CASE("a capture that cannot be read is refused, not answered as what was re
 	REQUIRE_FALSE(got.ok());
 	REQUIRE(got.error().code == ErrorCode::ScreenNotCaptured);
 	REQUIRE(got.error().status == Status::Internal);
+}
+
+/* A pipe under the name a capture writes is renamed onto the picture's name as a
+   picture would be, and opened there for the caller. Opening a pipe for reading
+   waits for a writer nothing promises, on a thread that answers a request; so it
+   is refused at once instead, as a picture that cannot be read. */
+TEST_CASE("a pipe left where a capture writes is refused, not waited on", "[screenshot]")
+{
+	const std::string picture = "/tmp/neutrino-screenshot.png";
+	PipesGone gone;
+	gone.paths.push_back("/tmp/neutrino-screenshot-taking.png");
+	gone.paths.push_back(picture);
+	PipeLeft source;
+	InstalledScreenshotSource installed(&source);
+
+	int fd = -1;
+	LateWriter writer(picture);
+	REQUIRE(writer.started());
+	const Result<std::string> got = osd::screenshot(true, true, PictureFormat::Png, &fd);
+	const bool released = writer.back();
+	OpenedPicture held(fd);
+
+	REQUIRE(source.pipes == 1u);
+	REQUIRE(pipeIsAt(picture));
+	CHECK_FALSE(released);
+	REQUIRE_FALSE(got.ok());
+	CHECK(got.error().status == Status::Internal);
+	CHECK(got.error().code == ErrorCode::ScreenNotCaptured);
+	CHECK(fd < 0);
 }
 
 /* The two drivers run side by side, so the list is built from what each says
@@ -592,6 +760,66 @@ TEST_CASE("a display picture caught half written is not sent, the last whole one
 	unlink(target.c_str());
 }
 
+/* The file is read where LCD4Linux writes it, and whatever may write there can
+   leave a pipe instead. Opened for reading, a pipe waits for a writer, and what
+   a writer sends through it is no file of a display. Refused without waiting,
+   and not answered with the last copy either, which would be a picture this
+   call never checked. */
+TEST_CASE("a display picture that is a pipe is refused, not waited on", "[screenshot]")
+{
+	const std::string tag = std::to_string((long) getpid());
+	const std::string source = "/tmp/test-lcd4l-pipe-" + tag + ".png";
+	const std::string target = "/tmp/test-lcd4l-pipe-copy-" + tag + ".png";
+	PipesGone gone;
+	gone.paths.push_back(source);
+	gone.paths.push_back(target);
+	unlink(target.c_str());
+	unlink((target + ".tmp").c_str());
+	REQUIRE(pipeAt(source));
+
+	// No copy yet: nothing is written under either name.
+	{
+		LateWriter writer(source);
+		REQUIRE(writer.started());
+		const Status copied = copyDisplayPicture(source.c_str(), target);
+		CHECK_FALSE(writer.back());
+		CHECK(copied == Status::Internal);
+		CHECK(nothingAt(target));
+		CHECK(nothingAt(target + ".tmp"));
+	}
+
+	// A whole copy from before is left as it was, and is not the answer.
+	const std::string whole = pngOf(5000, 'a');
+	writeText(target, whole);
+	{
+		LateWriter writer(source);
+		REQUIRE(writer.started());
+		const Status copied = copyDisplayPicture(source.c_str(), target);
+		CHECK_FALSE(writer.back());
+		CHECK(copied == Status::Internal);
+		CHECK(readText(target) == whole);
+		CHECK(nothingAt(target + ".tmp"));
+	}
+
+	/* A pipe under the copy's name is no last whole copy: a picture still not
+	   whole on the second read leaves nothing to answer with. Nor is that pipe
+	   waited on. */
+	unlink(source.c_str());
+	writeText(source, whole.substr(0, 3000));
+	REQUIRE(pipeAt(target));
+	{
+		LateWriter writer(target);
+		REQUIRE(writer.started());
+		const Status copied = copyDisplayPicture(source.c_str(), target);
+		CHECK_FALSE(writer.back());
+		CHECK(copied == Status::Internal);
+		CHECK(pipeIsAt(target));
+		CHECK(nothingAt(target + ".tmp"));
+	}
+
+	unlink(source.c_str());
+}
+
 TEST_CASE("the display is a capture of its own", "[screenshot]")
 {
 	DisplaysOn on;
@@ -633,6 +861,36 @@ TEST_CASE("a display that can mirror the OSD is refused while the television sho
 
 	on.source.display_status = Status::Ok;
 	REQUIRE(osd::displayScreenshot("graphlcd").ok());
+}
+
+/* A display's picture is opened for the caller as the screen's is, and a pipe under
+   its name is refused the same way: at once, as a picture that could not be read. */
+TEST_CASE("a pipe left where a display's picture goes is refused, not waited on", "[screenshot]")
+{
+	const std::string picture = "/tmp/neutrino-display-graphlcd.png";
+	PipesGone gone;
+	gone.paths.push_back(picture);
+	PipeLeft source;
+	source.live_displays.insert("graphlcd");
+	FakeSettingsSource settings;
+	settings.ints["glcd_enable"] = 1;
+	InstalledScreenshotSource installed_source(&source);
+	InstalledSettingsSource installed_settings(&settings);
+
+	int fd = -1;
+	LateWriter writer(picture);
+	REQUIRE(writer.started());
+	const Result<std::string> got = osd::displayScreenshot("graphlcd", &fd);
+	const bool released = writer.back();
+	OpenedPicture held(fd);
+
+	REQUIRE(source.pipes == 1u);
+	REQUIRE(pipeIsAt(picture));
+	CHECK_FALSE(released);
+	REQUIRE_FALSE(got.ok());
+	CHECK(got.error().status == Status::Internal);
+	CHECK(got.error().code == ErrorCode::DisplayNotCaptured);
+	CHECK(fd < 0);
 }
 
 TEST_CASE("a display that is not running says so rather than failing", "[screenshot]")
