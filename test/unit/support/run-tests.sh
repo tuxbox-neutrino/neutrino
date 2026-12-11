@@ -37,16 +37,12 @@ HIDDEN='~[.]'
 # groups):
 S1='~"the groups are declared in the order somebody meets this box in"'
 
-# Environment, not code: the case hands a file to owner 1234:5678, which needs
-# CAP_CHOWN. On a box the suite runs as root and the case runs with it; on an
-# unprivileged build host the chown can only fail. Excluded by privilege, not
-# by name alone, so a privileged run keeps the coverage.
+# Environment, not code: the scope case writes its probe under /mnt, which the
+# shipped-roots rule pins it to and only root may write to here. Excluded by
+# privilege, not by name alone, so a privileged run keeps the coverage.
 S5=''
 if [ "`id -u`" != 0 ]; then
-	S5='~"a name under a directory too long to spell is still read"'
-	# same class: the scope case writes its probe under /mnt, which the
-	# shipped-roots rule pins it to and only root may write to here.
-	S5=$S5'~"a credential for part of the box reaches that part and no other root"'
+	S5='~"a credential for part of the box reaches that part and no other root"'
 fi
 
 # The other way round: the directory sync case needs a directory its own
@@ -70,19 +66,10 @@ S8='~"the counter for the copied surface is a route in every build"'
 # case beside it pins boundPort()'s reading.
 S9='~"the server says the port it is really answering on"'
 
-# The answer-then-restart seam is wired to the real nhttpd (the two hands
-# in yhttpd.cpp, installed by neutrino.cpp) - which is exactly why these
-# two cases stay out: this binary cannot carry that server (its hooks are
-# the box), so nothing installs the hands here and start() answers false.
-# The restart is proven on the wire instead (check-v1.sh, the port move).
-# The configuration halves of both cases run everywhere else in the file.
-S6='~"the server comes back up on the port the file now names"'
-S7='~"a reload that cannot read the file leaves the server on what it had"'
-
 # Bounded from outside: a wedged teardown (a pump a shutdown did not wake)
 # would otherwise hold the suite for ever, and a run that is killed says so
 # with timeout's own exit code instead of hanging silently.
 if command -v timeout >/dev/null 2>&1; then
-	exec timeout -k 30 900 "$BIN" -w NoAssertions "$HIDDEN$S1$S5$S6$S7$S8$S9$S10" "$@"
+	exec timeout -k 30 900 "$BIN" -w NoAssertions "$HIDDEN$S1$S5$S8$S9$S10" "$@"
 fi
-exec "$BIN" -w NoAssertions "$HIDDEN$S1$S5$S6$S7$S8$S9$S10" "$@"
+exec "$BIN" -w NoAssertions "$HIDDEN$S1$S5$S8$S9$S10" "$@"
