@@ -1636,7 +1636,7 @@ menu.hint_osd_resolution Wählen Sie eine OSD-Auflösung
 menu.hint_osd_timing OSD-Element nach Zeitvorgabe oder manuell ein- oder ausblenden.
 menu.hint_other_fonts Ändern Sie andere Schriftgrößen
 menu.hint_parentallock_bouquetmode Nicht gesperrt: Eine Sperre an Sender oder Bouquet sperrt. Gesperrt: Alles ist gesperrt, eine Sperre gibt frei. Umstellen kehrt alle Sperren um
-menu.hint_parentallock_changepin Geben Sie den 4-stelligen PIN-Code ein, der dann ggf. abgefragt wird
+menu.hint_parentallock_changepin Die Jugendschutz-PIN der Box, 4 Ziffern. Die PIN eines CI-Moduls oder Anbieters ist eine eigene
 menu.hint_parentallock_lockage Alter, ab dem eine Sendung nach der PIN fragt. Gilt bei 'Bei gesendeter Vorsperre' und für Web-Sender mit einem Alter im Namen, etwa '18+'
 menu.hint_parentallock_menu Menüs mit PIN Code sichern
 menu.hint_parentallock_prompt Nie: keine Abfrage. Vorgesperrt: PIN beim Umschalten auf gesperrte Sender, in jeder Liste. Gesendete Vorsperre: Die Altersfreigabe der Sendung entscheidet, ohne sie die Sperre

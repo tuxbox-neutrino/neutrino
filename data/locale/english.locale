@@ -1636,7 +1636,7 @@ menu.hint_osd_resolution Change OSD resolution
 menu.hint_osd_timing Show OSD element depending on time set or manually on or off.
 menu.hint_other_fonts Change other font sizes
 menu.hint_parentallock_bouquetmode Unlocked: a lock on a channel or bouquet locks it. Locked: everything is locked and a lock releases. Switching reverses every lock
-menu.hint_parentallock_changepin Change PIN code
+menu.hint_parentallock_changepin The parental PIN of the box, 4 digits. The PIN of a CI module or provider is a separate one
 menu.hint_parentallock_lockage Age from which a programme asks for the PIN. Applies with 'On broadcasted lock' and to web channels with an age in their name, such as '18+'
 menu.hint_parentallock_menu Lock menus with pin code
 menu.hint_parentallock_prompt Never: no prompt. On locked: PIN when switching to a locked channel, in every list. On broadcasted lock: the programme's age rating decides, without one the lock
