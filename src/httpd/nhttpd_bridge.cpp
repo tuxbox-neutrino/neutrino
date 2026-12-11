@@ -228,11 +228,11 @@ namespace nhttpd_bridge
 
 bool heldBack(int fd, bool own_unnamed)
 {
-	// a file the route made itself as well, while the start has closed every file
+	// one that may go out without a name as well, while the start has closed every file
 	if (coreapi::accessfiles::everyFileClosed())
 		return true;
-	return yprotect::isProtected(fd, own_unnamed) ||
-	       (!own_unnamed && yprotect::inKeptPlace(fd, true));
+	// own_unnamed spares the file the count of its names, and nothing else
+	return yprotect::isProtected(fd, own_unnamed) || yprotect::inKeptPlace(fd, true);
 }
 
 FdPlan planFdAnswer(int code, uint64_t file_length, const std::string &range_header)
@@ -1008,8 +1008,9 @@ void CApiBridge::answerWith(CyhookHandler *hh, const httpd::Response &r)
 		/* None of the files that hold who may reach the box goes out as a
 		   file answer, whichever route opened it and by whatever name: asked
 		   of the descriptor, by inode (yprotect). Nor does a file without a
-		   name, but one the route made for this answer itself, nor one in
-		   /proc, /sys or /dev. held closes it. */
+		   name, unless the answer says it may go out without one
+		   (Response::fd_own_unnamed), nor one in /proc, /sys or /dev, said
+		   or not. held closes it. */
 		if (nhttpd_bridge::heldBack(fd, r.fd_own_unnamed))
 		{
 			takeProblem(hh, 404, coreapi::ErrorCode::NoSuchName, httpd::heldBackDetail());

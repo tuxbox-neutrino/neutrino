@@ -131,10 +131,10 @@ bool isProtected(int fd, bool own_unnamed)
 	   it holds now and whatever name it has, if any is left. */
 	if (coreapi::accessfiles::held(st.st_dev, st.st_ino))
 		return true;
-	/* A file no name reaches any more goes out through no gate: what it
-	   held cannot be told, and the kept set lets a file go once no name
-	   reaches it. Asked after the set; a link count never comes back
-	   from 0. */
+	/* A file no name reaches any more goes out through no gate, unless the
+	   caller says it may (own_unnamed): what it held cannot be told, and
+	   the kept set lets a file go once no name reaches it. Asked after the
+	   set; a link count never comes back from 0. */
 	return fstat(fd, &st) != 0 || (st.st_nlink == 0 && !own_unnamed);
 }
 

@@ -509,10 +509,14 @@ struct Response
 	   anything renames or replaces the name. */
 	int         fd;
 	uint64_t    length;
-	/* The file behind fd is one the route made for this answer and took the name of
-	   itself, as a playlist written to /tmp is: it may go out without a name. Any
-	   other file without a name goes out of no answer, since what it held cannot be
-	   told (yprotect). */
+	/* The file behind fd may go out without a name: one the route made for this
+	   answer and took the name of itself, as a playlist written to /tmp is, or one
+	   the layer below made and opened under a lock, after which the next such file
+	   may take its name. That spares the file the count of its names and nothing
+	   else: it is compared with the files that hold who may reach the box, and
+	   asked whether it lies where no answer is sent from, as any other file is.
+	   Any other file without a name goes out of no answer, since what it held
+	   cannot be told (yprotect). */
 	bool        fd_own_unnamed;
 
 	/* The configuration this server is to be put on once these bytes have gone out, and
@@ -592,8 +596,10 @@ struct Response
    name by the time it asks. */
 bool answerFromDescriptor(Response &r, int fd);
 
-/* The same for a file the route made for this answer and whose name it removed
-   once it had it open (Response::fd_own_unnamed). */
+/* The same for a file that may go out without a name (Response::fd_own_unnamed):
+   one the route made for this answer and whose name it removed once it had it
+   open, or one the layer below made and opened under a lock, whose name the
+   next such file may take. */
 bool answerFromOwnUnnamed(Response &r, int fd);
 
 // A set, because some routes answer two.

@@ -52,8 +52,9 @@ FdPlan planFdAnswer(int code, uint64_t file_length, const std::string &range_hea
 
 /* Whether the file a route answers with (fd) is held back: one of the files
    that hold who may reach the box, by inode (yprotect); one without a name,
-   but one the route made for this answer itself (own_unnamed); and one that
-   lies in /proc, /sys or /dev. The other files of the configuration directory
+   unless own_unnamed says it may go out without one (Response::fd_own_unnamed),
+   which spares it that question alone; and one that lies in /proc, /sys or
+   /dev, own_unnamed or not. The other files of the configuration directory
    go out of a route's answer, the storage file route's and the configuration
    documents included, unless the start closed that directory; and none at all
    while the start has closed every file (coreapi::accessfiles::closeEveryFile). */

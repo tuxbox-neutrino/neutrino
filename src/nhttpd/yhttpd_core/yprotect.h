@@ -31,8 +31,11 @@ bool setFiles(const std::vector<std::string> &names);
 // replaced is still one. A descriptor fstat cannot answer for, and a name
 // that cannot be looked at for any reason but its absence, count as one.
 bool isProtected(int fd);
-// The same, where own_unnamed says the file is one the caller made itself and
-// took the name of: having no name does not count against it then.
+// The same, where own_unnamed says the file may go out without a name: one the
+// caller made itself and took the name of, or one made and opened under a lock
+// whose name the next such file may take. Having no name does not count against
+// it then, and nothing else is spared: it is compared with those files as any
+// other is.
 bool isProtected(int fd, bool own_unnamed);
 
 // The places no answer is sent out of and no web folder may be, hold or lie
