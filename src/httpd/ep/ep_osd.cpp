@@ -37,8 +37,6 @@
 #include <string>
 #include <vector>
 
-#include <fcntl.h>
-
 namespace httpd
 {
 
@@ -330,28 +328,28 @@ coreapi::PictureFormat pictureFormatOf(const Request &r)
 		: coreapi::PictureFormat::Png;
 }
 
-/* The file the box has just written, as the answer. Opened here and handed to the
-   transport, which sends its bytes from the kernel to the socket and gives the
-   descriptor back when the answer is done with.
+/* The answer a picture goes out in. Each route below puts it together before it
+   asks for the picture, and the layer below opens the picture for it before it
+   lets go of the capture, so that the answer is the picture this request took and
+   never one the next capture has put under the name. The transport sends the bytes
+   from the kernel to the socket and gives the descriptor back when the answer is
+   done with.
 
-   The status is written before the file is put behind it and not left to the builder:
-   what that one does is state the length off the descriptor, and an answer carrying
-   no status at all is one the transport replaces with a fault about this layer. */
-Response pictureAt(const std::string &path, coreapi::ErrorCode missing, const char *type)
+   Put together first, so that once a route holds the descriptor nothing in it is
+   left that can fail for want of memory and take the descriptor with it. The
+   status is written before the file is put behind it and not left to the builder:
+   what that one does is state the length off the descriptor, and an answer
+   carrying no status at all is one the transport replaces with a fault about this
+   layer.
+
+   The picture goes out as a file that may lose its name (Response::fd_own_unnamed):
+   the next capture renames its own over the name while this one is still being
+   sent. */
+Response pictureAnswer(const char *type)
 {
-	const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
-		return problemResponse(StatusInternalServerError, missing,
-				       "the picture the box took could not be read");
-
 	Response out;
 	out.code = StatusOk;
 	out.content_type = type;
-	// The descriptor is taken over whichever way this answers, so there is
-	// nothing left here to give back.
-	if (!answerFromDescriptor(out, fd))
-		return problemResponse(StatusInternalServerError, missing,
-				       "the picture the box took could not be read");
 	return out;
 }
 
@@ -363,37 +361,50 @@ Response getScreenshot(const Request &r)
 	const bool video = !r.has("video") || r.asBool("video");
 	const coreapi::PictureFormat format = pictureFormatOf(r);
 
-	coreapi::Result<std::string> taken = coreapi::osd::screenshot(osd, video, format);
+	/* The form is read from the request and not from the name the layer below
+	   answers with, which is the same reading twice over: that name is chosen
+	   from this form, and a header taken off a file name would be this layer
+	   trusting a string to say what it already knows. */
+	Response out = pictureAnswer(pictureContentType(format));
+	int fd = -1;
+	coreapi::Result<std::string> taken = coreapi::osd::screenshot(osd, video, format, &fd);
 	if (!taken.ok())
 		return problemFor(taken.error());
-	/* The form is read from the request and not from the name the layer below
-	   answered with, which is the same reading twice over: that name was
-	   chosen from this form, and a header taken off a file name would be this
-	   layer trusting a string to say what it already knows. */
-	return pictureAt(taken.value(), coreapi::ErrorCode::ScreenNotCaptured,
-			 pictureContentType(format));
+	// The descriptor is taken over whichever way this answers.
+	if (!answerFromOwnUnnamed(out, fd))
+		return problemResponse(StatusInternalServerError, coreapi::ErrorCode::ScreenNotCaptured,
+				       "the picture the box took could not be read");
+	return out;
 }
 
 Response getDisplayScreenshot(const Request &r)
 {
-	coreapi::Result<std::string> taken = coreapi::osd::displayScreenshot(r.asString("name"));
-	if (!taken.ok())
-		return problemFor(taken.error());
 	/* The display is written by whatever drives it and in one form only, so
 	   this route offers no choice rather than offering one it would have to
 	   refuse. */
-	return pictureAt(taken.value(), coreapi::ErrorCode::DisplayNotCaptured,
-			 pictureContentType(coreapi::PictureFormat::Png));
+	Response out = pictureAnswer(pictureContentType(coreapi::PictureFormat::Png));
+	int fd = -1;
+	coreapi::Result<std::string> taken = coreapi::osd::displayScreenshot(r.asString("name"), &fd);
+	if (!taken.ok())
+		return problemFor(taken.error());
+	if (!answerFromOwnUnnamed(out, fd))
+		return problemResponse(StatusInternalServerError, coreapi::ErrorCode::DisplayNotCaptured,
+				       "the picture the box took could not be read");
+	return out;
 }
 
 // The older route names no display and answers the first one listed.
 Response getFirstDisplayScreenshot(const Request &)
 {
-	coreapi::Result<std::string> taken = coreapi::osd::displayScreenshot();
+	Response out = pictureAnswer(pictureContentType(coreapi::PictureFormat::Png));
+	int fd = -1;
+	coreapi::Result<std::string> taken = coreapi::osd::displayScreenshot(&fd);
 	if (!taken.ok())
 		return problemFor(taken.error());
-	return pictureAt(taken.value(), coreapi::ErrorCode::DisplayNotCaptured,
-			 pictureContentType(coreapi::PictureFormat::Png));
+	if (!answerFromOwnUnnamed(out, fd))
+		return problemResponse(StatusInternalServerError, coreapi::ErrorCode::DisplayNotCaptured,
+				       "the picture the box took could not be read");
+	return out;
 }
 
 const FieldDesc kDisplayFields[] = {
