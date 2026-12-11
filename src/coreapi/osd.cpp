@@ -574,6 +574,14 @@ Result<std::string> displayScreenshot(int *opened)
 	return displayScreenshot(all.value()[0].name, opened);
 }
 
+bool displayUnlockedForTest()
+{
+	if (displayGuard().trylock() != 0)
+		return false;
+	displayGuard().unlock();
+	return true;
+}
+
 namespace
 {
 

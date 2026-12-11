@@ -72,6 +72,7 @@
 #include "jsoncpp/json/json.h"
 
 #include <atomic>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -90,6 +91,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -6998,6 +7000,495 @@ TEST_CASE("the display routes list, refuse and tell unknown from off", "[write][
 	REQUIRE(r.body.find("display-not-captured") != std::string::npos);
 	r = authedGet("/api/v1/osd/display/screenshot");
 	REQUIRE(r.code == 500);
+}
+
+namespace
+{
+
+/* What the definitions of open below are armed with: the name whose first open for
+   reading is held, what happens then, and the process that armed them.
+
+   Every open of this program passes through those definitions, a child between
+   fork() and exec() included: the shell layer opens /dev/null there. So the way
+   through takes only steps that are safe in such a child. It reads lock-free
+   atomics, compares the process and the name, and calls the function the C library
+   opens with; it takes no lock, allocates nothing and looks nothing up by name. */
+typedef int (*OpenCall)(const char *, int, ...);
+typedef int (*CheckedOpenCall)(const char *, int);
+
+std::atomic<bool> g_open_armed(false);
+std::atomic<pid_t> g_open_armer(0);
+std::atomic<const char *> g_open_name(NULL);
+std::atomic<void (*)()> g_open_held(NULL);
+
+struct LibraryOpens
+{
+	OpenCall open;
+	OpenCall open64;
+	CheckedOpenCall open_2;
+	CheckedOpenCall open64_2;
+};
+
+LibraryOpens libraryOpens()
+{
+	LibraryOpens o;
+	o.open = (OpenCall) dlsym(RTLD_NEXT, "open");
+	o.open64 = (OpenCall) dlsym(RTLD_NEXT, "open64");
+	o.open_2 = (CheckedOpenCall) dlsym(RTLD_NEXT, "__open_2");
+	o.open64_2 = (CheckedOpenCall) dlsym(RTLD_NEXT, "__open64_2");
+	return o;
+}
+
+/* Looked up once, before main, by this initializer. An open made earlier, by an
+   initializer that runs before this one, looks up its function where it is made:
+   that is only ever before main, on the one thread there is then. */
+LibraryOpens g_library_opens = libraryOpens();
+
+// The open armed for calls what it is armed with, once, before it opens.
+void holdIfArmed(const char *path, int flags)
+{
+	if (!g_open_armed.load(std::memory_order_acquire))
+		return;
+	if (getpid() != g_open_armer.load(std::memory_order_relaxed))
+		return;
+	const char *name = g_open_name.load(std::memory_order_relaxed);
+	if ((flags & O_ACCMODE) != O_RDONLY || path == NULL || name == NULL || std::strcmp(path, name) != 0)
+		return;
+	if (g_open_armed.exchange(false))
+		g_open_held.load(std::memory_order_relaxed)();
+}
+
+bool openNeedsMode(int flags)
+{
+	return (flags & O_CREAT) != 0 || (flags & O_TMPFILE) == O_TMPFILE;
+}
+
+} // namespace
+
+/* Under the names the C library gives its opens, so that each spelling a build can
+   compile an open() into reaches one of them: with large files open() is the symbol
+   open64, and with fortified sources it becomes an inline function that calls that
+   symbol or __open64_2. Two plain definitions of open() would collide. */
+extern "C" int heldOpen(const char *path, int flags, ...) __asm__("open");
+extern "C" int heldOpen64(const char *path, int flags, ...) __asm__("open64");
+extern "C" int heldCheckedOpen(const char *path, int flags) __asm__("__open_2");
+extern "C" int heldCheckedOpen64(const char *path, int flags) __asm__("__open64_2");
+
+extern "C" int heldOpen(const char *path, int flags, ...)
+{
+	mode_t mode = 0;
+	if (openNeedsMode(flags))
+	{
+		va_list ap;
+		va_start(ap, flags);
+		mode = (mode_t) va_arg(ap, int);
+		va_end(ap);
+	}
+	holdIfArmed(path, flags);
+	OpenCall real = g_library_opens.open;
+	if (real == NULL)
+		real = (OpenCall) dlsym(RTLD_NEXT, "open");
+	return real(path, flags, mode);
+}
+
+extern "C" int heldOpen64(const char *path, int flags, ...)
+{
+	mode_t mode = 0;
+	if (openNeedsMode(flags))
+	{
+		va_list ap;
+		va_start(ap, flags);
+		mode = (mode_t) va_arg(ap, int);
+		va_end(ap);
+	}
+	holdIfArmed(path, flags);
+	OpenCall real = g_library_opens.open64;
+	if (real == NULL)
+		real = (OpenCall) dlsym(RTLD_NEXT, "open64");
+	return real(path, flags, mode);
+}
+
+extern "C" int heldCheckedOpen(const char *path, int flags)
+{
+	holdIfArmed(path, flags);
+	CheckedOpenCall real = g_library_opens.open_2;
+	if (real == NULL)
+		real = (CheckedOpenCall) dlsym(RTLD_NEXT, "__open_2");
+	return real(path, flags);
+}
+
+extern "C" int heldCheckedOpen64(const char *path, int flags)
+{
+	holdIfArmed(path, flags);
+	CheckedOpenCall real = g_library_opens.open64_2;
+	if (real == NULL)
+		real = (CheckedOpenCall) dlsym(RTLD_NEXT, "__open64_2");
+	return real(path, flags);
+}
+
+namespace
+{
+
+struct OpenRace;
+OpenRace *g_open_race = NULL;
+
+/* A second request on the same route, sent from inside the first one's open of its
+   picture: the moment between a capture putting its picture under the name and the
+   answer having the file, which no timing reaches reliably.
+
+   On a thread of its own, so that a build in which the second waits for the first
+   one's lock leaves the second waiting and not the first; that wait is bounded by
+   the ceiling given, after which the open goes on whether the second is back or
+   not. Joined once the first request is back, and from the destructor whichever
+   line the case leaves through, before anything the second may still be using is
+   taken down.
+
+   Where unlocked is set, it is asked at the open whether nothing holds the lock,
+   before the second is sent: only the first can hold it then. So a build that
+   lets go of the lock before the open is caught by that answer, however quick or
+   slow the second is. */
+struct OpenRace
+{
+	const std::string route;
+	const std::string query;
+	const int ceiling_ms;
+	std::atomic<bool> fired;
+	std::atomic<bool> second_back;
+	bool second_in_time;
+	Response second;
+	std::thread thread;
+	bool (*unlocked)();
+	bool unlocked_at_open;
+
+	OpenRace(const std::string &r, const std::string &q, int ms)
+		: route(r), query(q), ceiling_ms(ms), fired(false), second_back(false),
+		  second_in_time(false), unlocked(NULL), unlocked_at_open(false)
+	{
+		g_open_race = this;
+	}
+
+	~OpenRace()
+	{
+		join();
+		g_open_race = NULL;
+		if (second.fd >= 0)
+			close(second.fd);
+	}
+
+	void join()
+	{
+		if (thread.joinable())
+			thread.join();
+	}
+
+	static void sendSecond()
+	{
+		OpenRace *race = g_open_race;
+		race->fired = true;
+		if (race->unlocked != NULL)
+			race->unlocked_at_open = race->unlocked();
+		race->thread = std::thread([race]() {
+			race->second = dispatch(Get, race->route, race->query, "", "127.0.0.1",
+						AuthLevel::System);
+			race->second_back = true;
+		});
+		for (int waited = 0; waited < race->ceiling_ms && !race->second_back; waited += 10)
+			usleep(10 * 1000);
+		race->second_in_time = race->second_back;
+	}
+
+	private:
+		OpenRace(const OpenRace &);
+		OpenRace &operator=(const OpenRace &);
+};
+
+/* Armed for the first open of the name for reading, which then calls held before it
+   opens, and disarmed when this goes, whether that open came or not. */
+struct ArmedOpen
+{
+	ArmedOpen(const char *name, void (*held)())
+	{
+		g_open_name.store(name, std::memory_order_relaxed);
+		g_open_held.store(held, std::memory_order_relaxed);
+		g_open_armer.store(getpid(), std::memory_order_relaxed);
+		g_open_armed.store(true, std::memory_order_release);
+	}
+
+	~ArmedOpen() { g_open_armed.store(false); }
+
+	private:
+		ArmedOpen(const ArmedOpen &);
+		ArmedOpen &operator=(const ArmedOpen &);
+};
+
+// A descriptor an answer carried, closed whichever line a case leaves through.
+struct ClosedAtEnd
+{
+	const int fd;
+	explicit ClosedAtEnd(int f) : fd(f) {}
+	~ClosedAtEnd() { if (fd >= 0) close(fd); }
+
+	private:
+		ClosedAtEnd(const ClosedAtEnd &);
+		ClosedAtEnd &operator=(const ClosedAtEnd &);
+};
+
+// What the file behind fd holds, from its start however much was read before.
+std::string bodyOf(int fd)
+{
+	std::string out;
+	char buf[256];
+	off_t at = 0;
+	ssize_t n = 0;
+	while ((n = pread(fd, buf, sizeof(buf), at)) > 0)
+	{
+		out.append(buf, (size_t) n);
+		at += n;
+	}
+	return out;
+}
+
+// A capture whose picture says which halves of the screen it was asked for.
+struct HalvesAsked : public FakeScreenshotSource
+{
+	coreapi::Status captureScreen(bool osd, bool video, coreapi::PictureFormat format,
+				      const std::string &path)
+	{
+		content = std::string(osd ? "menus" : "no menus") + (video ? " with video" : " without video");
+		return FakeScreenshotSource::captureScreen(osd, video, format, path);
+	}
+};
+
+/* GraphLCD's picture as the box puts it under its name: written beside it and
+   renamed over it, so that every capture is a file of its own. The pictures are
+   numbered in the order they were asked for. */
+struct DisplayNumbered : public FakeScreenshotSource
+{
+	unsigned taken;
+
+	DisplayNumbered() : taken(0) {}
+
+	coreapi::Status captureDisplay(const std::string &name, const std::string &path)
+	{
+		display_shots++;
+		last_display = name;
+		last_path = path;
+		static const char *const numbers[] = { "one", "two", "three" };
+		const std::string picture = std::string("display ") + (taken < 3 ? numbers[taken] : "after three");
+		taken++;
+		const std::string aside = path + ".new";
+		FILE *f = fopen(aside.c_str(), "wb");
+		if (f == NULL)
+			return coreapi::Status::Internal;
+		const bool whole = fwrite(picture.data(), 1, picture.size(), f) == picture.size();
+		if (fclose(f) != 0 || !whole || rename(aside.c_str(), path.c_str()) != 0)
+		{
+			remove(aside.c_str());
+			return coreapi::Status::Internal;
+		}
+		return coreapi::Status::Ok;
+	}
+};
+
+/* A display whose capture leaves a pipe under the name it was given, the name
+   cleared first so that the pipe is what it holds. */
+struct DisplayPipe : public FakeScreenshotSource
+{
+	unsigned pipes;
+
+	DisplayPipe() : pipes(0) {}
+
+	coreapi::Status captureDisplay(const std::string &name, const std::string &path)
+	{
+		display_shots++;
+		last_display = name;
+		last_path = path;
+		unlink(path.c_str());
+		if (mkfifo(path.c_str(), 0600) != 0)
+			return coreapi::Status::Internal;
+		pipes++;
+		return coreapi::Status::Ok;
+	}
+};
+
+// A pipe taken away whichever line a case leaves through, and nothing else.
+struct PipeGone
+{
+	const std::string path;
+	explicit PipeGone(const std::string &p) : path(p) {}
+	~PipeGone()
+	{
+		struct stat st;
+		if (lstat(path.c_str(), &st) == 0 && S_ISFIFO(st.st_mode))
+			unlink(path.c_str());
+	}
+};
+
+/* The writer that a request opening a pipe for reading waits for, let in only once
+   the request has had three seconds to be answered without one. Released is set
+   before the pipe is first opened for writing, every 10 ms from then on, and a
+   request that waits on the pipe comes back only after that: one back with
+   released clear was answered without waiting. */
+struct LateWriter
+{
+	const std::string path;
+	std::atomic<bool> back_;
+	std::atomic<bool> released;
+	std::thread thread;
+
+	explicit LateWriter(const std::string &p) : path(p), back_(false), released(false)
+	{
+		thread = std::thread([this]() {
+			for (int waited = 0; waited < 3000 && !back_; waited += 10)
+				usleep(10 * 1000);
+			if (back_)
+				return;
+			released = true;
+			while (!back_)
+			{
+				const int fd = open(path.c_str(), O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+				if (fd >= 0)
+					close(fd);
+				usleep(10 * 1000);
+			}
+		});
+	}
+
+	~LateWriter()
+	{
+		back();
+		if (thread.joinable())
+			thread.join();
+	}
+
+	// Said once the request is back: whether the writer had been let in by then.
+	bool back()
+	{
+		back_ = true;
+		return released;
+	}
+
+	private:
+		LateWriter(const LateWriter &);
+		LateWriter &operator=(const LateWriter &);
+};
+
+} // namespace
+
+/* The picture a request took is the one it answers with, also when the next
+   capture, asked for other halves of the screen, is put under the name in between.
+   That moment is reached from inside the open of the first request's picture: the
+   second request is sent from there. A capture of the box's screen is refused while
+   another is running, so the second is refused there and not later. */
+TEST_CASE("a screenshot answers the picture its own request took", "[write][screenshot]")
+{
+	ShippedRoutes shipped;
+	BoxFixture box;
+	HalvesAsked screen;
+	InstalledScreenshotSource installed_screen(&screen);
+
+	OpenRace race("/api/v1/osd/screenshot", "osd=false&video=true", 3000);
+	Response first;
+	{
+		ArmedOpen armed("/tmp/neutrino-screenshot.png", &OpenRace::sendSecond);
+		first = dispatch(Get, "/api/v1/osd/screenshot", "osd=true&video=false", "", "127.0.0.1",
+				 AuthLevel::System);
+	}
+	ClosedAtEnd first_closed(first.fd);
+	race.join();
+
+	REQUIRE(race.fired);
+	REQUIRE(race.second_in_time);
+	CHECK(race.second.code == 409);
+	CHECK(race.second.body.find("/errors/screen-not-captured") != std::string::npos);
+	REQUIRE(first.code == 200);
+	REQUIRE(first.fd >= 0);
+	CHECK(bodyOf(first.fd) == "menus without video");
+	// Not held back before the next capture, so a holding back after it is that capture's.
+	CHECK_FALSE(nhttpd_bridge::heldBack(first.fd, first.fd_own_unnamed));
+
+	/* The next capture renames its picture over the name, and the file being sent
+	   has no name left. It still goes out, and it is still the first picture. */
+	const Reply third = authedGet("/api/v1/osd/screenshot?osd=false&video=true");
+	REQUIRE(third.code == 200);
+	struct stat st;
+	REQUIRE(fstat(first.fd, &st) == 0);
+	CHECK(st.st_nlink == 0);
+	CHECK_FALSE(nhttpd_bridge::heldBack(first.fd, first.fd_own_unnamed));
+	CHECK(bodyOf(first.fd) == "menus without video");
+}
+
+/* The same for a display, on the route that names it and on the one that names none.
+   A display's capture is waited for and not refused, so the second request waits for
+   the first one's lock while the first opens its picture, and takes its own picture
+   once the first has let go: the ceiling runs out each time. Whether the first still
+   holds that lock at its open is asked of the lock itself, before the second is
+   sent. */
+TEST_CASE("a display's picture answers the capture its own request took", "[write][screenshot]")
+{
+	ShippedRoutes shipped;
+	BoxFixture box;
+	box.store.ints["glcd_enable"] = 1;
+
+	const char *const routes[] = {
+		"/api/v1/osd/displays/graphlcd/screenshot",
+		"/api/v1/osd/display/screenshot"
+	};
+	for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); ++i)
+	{
+		INFO(routes[i]);
+		DisplayNumbered display;
+		display.live_displays.insert("graphlcd");
+		InstalledScreenshotSource installed_display(&display);
+
+		OpenRace race(routes[i], "", 1000);
+		race.unlocked = &coreapi::osd::displayUnlockedForTest;
+		Response first;
+		{
+			ArmedOpen armed("/tmp/neutrino-display-graphlcd.png", &OpenRace::sendSecond);
+			first = dispatch(Get, routes[i], "", "", "127.0.0.1", AuthLevel::System);
+		}
+		ClosedAtEnd first_closed(first.fd);
+		race.join();
+
+		REQUIRE(race.fired);
+		CHECK_FALSE(race.unlocked_at_open);
+		CHECK_FALSE(race.second_in_time);
+		REQUIRE(first.code == 200);
+		REQUIRE(race.second.code == 200);
+		REQUIRE(first.fd >= 0);
+		REQUIRE(race.second.fd >= 0);
+		CHECK(bodyOf(first.fd) == "display one");
+		CHECK(bodyOf(race.second.fd) == "display two");
+		struct stat st;
+		REQUIRE(fstat(first.fd, &st) == 0);
+		CHECK(st.st_nlink == 0);
+		CHECK_FALSE(nhttpd_bridge::heldBack(first.fd, first.fd_own_unnamed));
+		CHECK_FALSE(nhttpd_bridge::heldBack(race.second.fd, race.second.fd_own_unnamed));
+	}
+}
+
+/* A pipe under a display's picture name would hold the request until something
+   wrote to it. The route refuses it at once instead, as a picture that could not be
+   taken. */
+TEST_CASE("a display picture that is a pipe is refused by its route, not waited on", "[write][screenshot]")
+{
+	ShippedRoutes shipped;
+	BoxFixture box;
+	box.store.ints["glcd_enable"] = 1;
+	DisplayPipe display;
+	display.live_displays.insert("graphlcd");
+	InstalledScreenshotSource installed_display(&display);
+	PipeGone gone("/tmp/neutrino-display-graphlcd.png");
+
+	LateWriter writer("/tmp/neutrino-display-graphlcd.png");
+	const Reply r = authedGet("/api/v1/osd/displays/graphlcd/screenshot");
+	const bool released = writer.back();
+
+	REQUIRE(display.pipes == 1u);
+	CHECK_FALSE(released);
+	CHECK(r.code == 500);
+	CHECK(r.body.find("/errors/display-not-captured") != std::string::npos);
 }
 
 TEST_CASE("the tuner routes say when there is no tuner and when the list cannot be read", "[write][refusals]")

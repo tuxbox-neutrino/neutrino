@@ -197,6 +197,9 @@ Result<std::string> displayScreenshot(const std::string &name, int *opened = NUL
 // NotSupported where none is drawing, which is most boxes. opened as above.
 Result<std::string> displayScreenshot(int *opened = NULL);
 
+// Whether nothing holds the lock the display captures take, at this moment.
+bool displayUnlockedForTest();
+
 /* What the box draws in the corner to say what the channel is carrying. Four
    states and not two, because the box keeps this in two settings and only some
    pairings of them are a state anybody meant: whether the icons are drawn by

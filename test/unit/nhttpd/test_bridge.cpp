@@ -758,6 +758,8 @@ TEST_CASE("the file manager reads the configuration directory but for the files 
 	const int proc = open("/proc/self/status", O_RDONLY | O_CLOEXEC);
 	REQUIRE(proc >= 0);
 	CHECK(nhttpd_bridge::heldBack(proc, false));
+	// nor as a file the route made itself, which spares it the count of its names alone
+	CHECK(nhttpd_bridge::heldBack(proc, true));
 	close(proc);
 	const int fd = open(plain.c_str(), O_RDONLY | O_CLOEXEC);
 	REQUIRE(fd >= 0);
