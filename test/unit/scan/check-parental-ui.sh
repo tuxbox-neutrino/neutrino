@@ -7,7 +7,12 @@
 #    bouquet default and of the zap time. The window that asks the PIN ahead
 #    of the menu is given a hint, and CPINProtection::check assigns none to
 #    the member it shows first.
-# 2. Each text this needs is a key of deutsch.locale and of english.locale.
+# 2. Each text this needs is a key of deutsch.locale and of english.locale,
+#    among them the title of the windows that ask the box's PIN
+#    (parentallock.head), the sentence of the one ahead of the parental menu
+#    of the movie browser (parentallock.moviebrowser_pin_hint), the name of
+#    the personalization PIN (personalize.pincode) and the hint where the
+#    box's PIN is set (menu.hint_parentallock_changepin).
 # 3. The bouquet editor labels its lock and hide keys by the state of the
 #    row: the paintFoot of the bouquet view names the texts for locking and
 #    unlocking a bouquet and for hiding and showing one, that of the channel
@@ -21,23 +26,46 @@
 #    takes its address nowhere, and changeNotify asks with ShowMsg before it
 #    writes the setting.
 # 6. The bouquet editor asks the PIN itself: its exec names the prompt
-#    setting, names a paint and calls askParentalPin on a line above the
-#    first of them, and the service menu builds no locked forwarder for it.
-#    A line of that call names the sentence for the PIN window
+#    setting, compares it with != PARENTALLOCK_PROMPT_NEVER and names no
+#    PARENTALLOCK_PROMPT_CHANGETOLOCKED, so it asks in every mode but never;
+#    it names a paint and calls askParentalPin on a line above the first of
+#    them, and the service menu builds no locked forwarder for it.
+#    That call names the sentence for the PIN window
 #    (LOCALE_PARENTALLOCK_BEDIT_PIN_HINT), the definition of askParentalPin
-#    starts with a locale name as its parameter, and a line of it that
-#    names CPINInput names that parameter.
+#    starts with a locale name as its parameter, and its call of CPINInput
+#    names that parameter.
 # 7. The edit mode of the channel list asks the same way: doChannelMenu
-#    names the prompt setting and calls askParentalPin on a line above its
-#    first editMode(true), a line of that call names the sentence
+#    names the prompt setting, compares it with == PARENTALLOCK_PROMPT_NEVER
+#    (only then the edit mode opens unasked) and names no
+#    PARENTALLOCK_PROMPT_CHANGETOLOCKED; it calls askParentalPin on a line
+#    above its first editMode(true), that call names the sentence
 #    (LOCALE_PARENTALLOCK_LISTEDIT_PIN_HINT), and doChannelMenu names no
 #    last_unlocked_time.
+# 8. The PIN windows name their PIN. Those that ask the box's parental PIN
+#    are titled LOCALE_PARENTALLOCK_HEAD: the classes CParentalSetup and
+#    CZapProtection assign it to title or hand it to setTitle, and
+#    askParentalPin hands it to CPINInput as its first argument. mb_menu.cpp
+#    names setTitle(LOCALE_PARENTALLOCK_HEAD) and
+#    CPINProtection::setHint(LOCALE_PARENTALLOCK_MOVIEBROWSER_PIN_HINT) for
+#    the window ahead of the parental menu of the movie browser, and
+#    personalize.cpp names setTitle(LOCALE_PERSONALIZE_PINCODE) at least
+#    twice, for the window ahead of the menu and for its locked entries.
 #
-# Read as text after comments are taken out. Only the names above and their
-# order are looked for, not the sense of a condition or the wording of a
-# text: a comparison turned around, a label swapped for its opposite, a hint
-# on the wrong row, a macro or a helper of another file would go unseen.
-# That the texts fit the screen is left to the eye.
+# Read as text after comments and the lines under an #if 0 that has nothing
+# else on its line (up to its #else, #elif or #endif) are taken out; code
+# under any other condition of the preprocessor, #if 0 || X among them,
+# counts as written. Only the names above, their order and, in 6 and 7, the
+# operator and constant of the comparison with the PIN prompt are looked for.
+# The address in 5, the comparisons in 6 and 7, the names in 8 and the
+# arguments of the calls in 6 and 7, each read up to the parenthesis that
+# closes its call, are found across line breaks; the rest is read one line
+# at a time. What follows from a
+# comparison and the wording of a text are not looked for: a branch turned
+# around, a label swapped for its opposite, a hint on the wrong row, a title
+# given to another object than the one that asks or assigned again later, a
+# macro or a helper of another file would go unseen. A comparison written
+# another way is reported as a finding. That the texts fit the screen is
+# left to the eye.
 set -e
 LC_ALL=C
 export LC_ALL
@@ -50,9 +78,9 @@ SRC="$1"
 HERE=`dirname "$0"`
 ME=check-parental-ui.sh
 FILES="src/gui/parentallock_setup.cpp src/gui/parentallock_setup.h src/gui/widget/menue.cpp
-	src/gui/bedit/bouqueteditor_bouquets.cpp src/gui/bedit/bouqueteditor_channels.cpp
-	src/gui/channellist.cpp src/neutrino_menue.cpp
-	data/locale/deutsch.locale data/locale/english.locale"
+	src/gui/widget/menue.h src/gui/bedit/bouqueteditor_bouquets.cpp src/gui/bedit/bouqueteditor_channels.cpp
+	src/gui/channellist.cpp src/neutrino_menue.cpp src/gui/moviebrowser/mb_menu.cpp
+	src/gui/personalize.cpp data/locale/deutsch.locale data/locale/english.locale"
 for f in $FILES; do
 	[ -r "$SRC/$f" ] || { echo "$ME: cannot read $SRC/$f" >&2; exit 1; }
 done
@@ -65,9 +93,22 @@ finding() {
 	echo "$1" >&2
 	fail=1
 }
-# one output line per input line, so the line numbers stay those of the file
+# one output line per input line, so the line numbers stay those of the file;
+# a line under an #if 0 that has nothing else on its line is left empty, up
+# to the #else, #elif or #endif of that #if, with the conditions nested in it
+# counted. The lines handed on have each literal replaced by a digit, so the
+# lines of the preprocessor are read from a second pass that keeps the
+# literals: #if 'A' is not #if 0.
 strip() {
-	awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/$1" > "$tmp/$2"
+	awk -v keepstrings=1 -f "$HERE/strip-comments.awk" "$SRC/$1" > "$tmp/$2.lit"
+	awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/$1" | awk -v lit="$tmp/$2.lit" '
+		{ if ((getline l < lit) <= 0) l = "" }
+		off && l ~ /^[ \t]*#[ \t]*if/ { depth++; print ""; next }
+		off && l ~ /^[ \t]*#[ \t]*endif/ { if (--depth == 0) off = 0; print ""; next }
+		off && depth == 1 && l ~ /^[ \t]*#[ \t]*(else|elif)/ { off = 0; print; next }
+		off { print ""; next }
+		l ~ /^[ \t]*#[ \t]*if[ \t]+0[ \t\r]*$/ { off = 1; depth = 1; print ""; next }
+		{ print }' > "$tmp/$2"
 }
 # the definition that starts with $1 at the start of a line, up to the first
 # line that starts with a closing brace, each line behind its number
@@ -86,14 +127,52 @@ line_of() {
 	n=`grep -n -F -- "$2" "$tmp/$1" | head -n 1 | cut -d: -f1`
 	echo "${n:-0}"
 }
+# a body or a stripped file as one line without white space and without the
+# numbers body puts in front, so a call or a comparison is found across line
+# breaks
+flat() {
+	sed 's/^[0-9][0-9]*: //' "$tmp/$1" | tr -d ' \t\r\n' > "$tmp/$2"
+}
+# the arguments of each call in a flat body whose head, up to and with its
+# opening parenthesis, matches the extended regular expression $2, one call
+# a line, each read up to the parenthesis that closes it
+args() {
+	awk -v head="$2" '{
+		s = $0
+		while (match(s, head)) {
+			s = substr(s, RSTART + RLENGTH)
+			d = 1
+			for (i = 1; i <= length(s); i++) {
+				c = substr(s, i, 1)
+				if (c == "(")
+					d++
+				else if (c == ")" && --d == 0)
+					break
+			}
+			print substr(s, 1, i - 1)
+		}
+	}' "$tmp/$1" > "$tmp/$3"
+}
+# a class from its head to the first line that starts with "};", a
+# declaration of the name alone not counted as its head
+klass() {
+	awk -v name="$1" '$0 ~ ("class[ \t]+" name "([^A-Za-z0-9_]|$)") && $0 !~ /;[ \t]*$/ { f = 1 }
+		f { print } f && /^};/ { exit }' "$tmp/$2" > "$tmp/$3"
+	[ -s "$tmp/$3" ] && return 0
+	finding "$4: no class $1"
+	return 1
+}
 
 strip src/gui/parentallock_setup.cpp setup
 strip src/gui/parentallock_setup.h setup_h
 strip src/gui/widget/menue.cpp menue
+strip src/gui/widget/menue.h menue_h
 strip src/gui/bedit/bouqueteditor_bouquets.cpp bouquets
 strip src/gui/bedit/bouqueteditor_channels.cpp channels
 strip src/gui/channellist.cpp list
 strip src/neutrino_menue.cpp menu
+strip src/gui/moviebrowser/mb_menu.cpp mb
+strip src/gui/personalize.cpp pers
 
 # 1. hints of the setup and of its PIN window
 f=src/gui/parentallock_setup.cpp
@@ -117,7 +196,9 @@ for k in menu.hint_parentallock_prompt menu.hint_parentallock_lockage menu.hint_
 	menu.hint_parentallock_zaptime parentallock.menu_pin_hint parentallock.bouquetmode_confirm \
 	parentallock.bedit_pin_hint parentallock.listedit_pin_hint \
 	bouqueteditor.lock_bouquet bouqueteditor.unlock_bouquet bouqueteditor.lock_channel \
-	bouqueteditor.unlock_channel bouqueteditor.show bouqueteditor.hide; do
+	bouqueteditor.unlock_channel bouqueteditor.show bouqueteditor.hide \
+	parentallock.head parentallock.moviebrowser_pin_hint personalize.pincode \
+	menu.hint_parentallock_changepin; do
 	for l in deutsch english; do
 		awk -v k="$k" '$1 == k && NF > 1 { f = 1 } END { exit !f }' "$SRC/data/locale/$l.locale" ||
 			finding "data/locale/$l.locale: no text for $k"
@@ -189,8 +270,14 @@ if body 'int CBEBouquetWidget::exec(' bouquets bexec "$f"; then
 	[ "$q" -gt 0 ] || finding "$f: CBEBouquetWidget::exec does not call askParentalPin"
 	[ "$p" -gt 0 ] || finding "$f: CBEBouquetWidget::exec names no paint the PIN could be held ahead of"
 	[ "$q" -gt 0 ] && [ "$p" -gt 0 ] && [ "$p" -le "$q" ] && finding "$f: CBEBouquetWidget::exec does not call askParentalPin on a line above its first paint"
-	grep -F 'askParentalPin(' "$tmp/bexec" | grep -q -F 'LOCALE_PARENTALLOCK_BEDIT_PIN_HINT' ||
+	flat bexec bexec_flat
+	args bexec_flat 'askParentalPin[(]' bexec_args
+	grep -q -E '(^|[^A-Za-z0-9_])LOCALE_PARENTALLOCK_BEDIT_PIN_HINT([^A-Za-z0-9_]|$)' "$tmp/bexec_args" ||
 		finding "$f: CBEBouquetWidget::exec names no sentence for its PIN window (LOCALE_PARENTALLOCK_BEDIT_PIN_HINT)"
+	grep -q -E 'parentallock_prompt!=PARENTALLOCK_PROMPT_NEVER([^A-Za-z0-9_]|$)' "$tmp/bexec_flat" ||
+		finding "$f: CBEBouquetWidget::exec does not ask in every mode but never (parentallock_prompt != PARENTALLOCK_PROMPT_NEVER)"
+	names bexec 'PARENTALLOCK_PROMPT_CHANGETOLOCKED' &&
+		finding "$f: CBEBouquetWidget::exec asks only for locked channels and bouquets"
 fi
 f=src/gui/widget/menue.cpp
 if body 'int askParentalPin(' menue askpin "$f"; then
@@ -199,7 +286,9 @@ if body 'int askParentalPin(' menue askpin "$f"; then
 	if [ -z "$p" ]; then
 		finding "$f: askParentalPin takes no sentence for its PIN window"
 	else
-		grep -F 'CPINInput' "$tmp/askpin" | grep -q -E "(^|[^A-Za-z0-9_])$p([^A-Za-z0-9_]|\$)" ||
+		flat askpin askpin_flat
+		args askpin_flat 'CPINInput[A-Za-z0-9_]*[(]' askpin_args
+		grep -q -E "(^|[^A-Za-z0-9_])$p([^A-Za-z0-9_]|\$)" "$tmp/askpin_args" ||
 			finding "$f: askParentalPin does not hand its sentence to the PIN window"
 	fi
 fi
@@ -217,11 +306,49 @@ if body 'int CChannelList::doChannelMenu(' list chmenu "$f"; then
 	[ "$q" -gt 0 ] || finding "$f: doChannelMenu does not call askParentalPin"
 	[ "$e" -gt 0 ] || finding "$f: doChannelMenu names no editMode(true) the PIN could be held ahead of"
 	[ "$q" -gt 0 ] && [ "$e" -gt 0 ] && [ "$e" -le "$q" ] && finding "$f: doChannelMenu does not call askParentalPin on a line above its first editMode(true)"
-	grep -F 'askParentalPin(' "$tmp/chmenu" | grep -q -F 'LOCALE_PARENTALLOCK_LISTEDIT_PIN_HINT' ||
+	flat chmenu chmenu_flat
+	args chmenu_flat 'askParentalPin[(]' chmenu_args
+	grep -q -E '(^|[^A-Za-z0-9_])LOCALE_PARENTALLOCK_LISTEDIT_PIN_HINT([^A-Za-z0-9_]|$)' "$tmp/chmenu_args" ||
 		finding "$f: doChannelMenu names no sentence for its PIN window (LOCALE_PARENTALLOCK_LISTEDIT_PIN_HINT)"
 	names chmenu 'last_unlocked_time' &&
 		finding "$f: doChannelMenu reads when a channel was last unlocked, which spares the PIN of the edit mode"
+	grep -q -E 'parentallock_prompt==PARENTALLOCK_PROMPT_NEVER([^A-Za-z0-9_]|$)' "$tmp/chmenu_flat" ||
+		finding "$f: doChannelMenu does not open the edit mode without the PIN only when PINs are never asked (parentallock_prompt == PARENTALLOCK_PROMPT_NEVER)"
+	names chmenu 'PARENTALLOCK_PROMPT_CHANGETOLOCKED' &&
+		finding "$f: doChannelMenu asks only for locked channels and bouquets"
 fi
+
+# 8. the PIN windows name their PIN
+# the title of the box's parental PIN, assigned or handed to setTitle
+titled='(^|[^A-Za-z0-9_])(title=LOCALE_PARENTALLOCK_HEAD;|setTitle\(LOCALE_PARENTALLOCK_HEAD\))'
+f=src/gui/parentallock_setup.h
+if klass CParentalSetup setup_h psclass "$f"; then
+	flat psclass psclass_flat
+	grep -q -E "$titled" "$tmp/psclass_flat" ||
+		finding "$f: the PIN window of the parental setup is not titled LOCALE_PARENTALLOCK_HEAD"
+fi
+f=src/gui/widget/menue.h
+if klass CZapProtection menue_h zpclass "$f"; then
+	flat zpclass zpclass_flat
+	grep -q -E "$titled" "$tmp/zpclass_flat" ||
+		finding "$f: the PIN window of CZapProtection is not titled LOCALE_PARENTALLOCK_HEAD"
+fi
+f=src/gui/widget/menue.cpp
+if [ -s "$tmp/askpin" ]; then
+	flat askpin askpin_flat
+	grep -q -E 'CPINInput[A-Za-z0-9_]*\(LOCALE_PARENTALLOCK_HEAD[,)]' "$tmp/askpin_flat" ||
+		finding "$f: the PIN window of askParentalPin is not titled LOCALE_PARENTALLOCK_HEAD"
+fi
+f=src/gui/moviebrowser/mb_menu.cpp
+flat mb mb_flat
+for n in 'setTitle(LOCALE_PARENTALLOCK_HEAD)' 'CPINProtection::setHint(LOCALE_PARENTALLOCK_MOVIEBROWSER_PIN_HINT)'; do
+	names mb_flat "$n" || finding "$f: the PIN window ahead of the parental menu of the movie browser is not given $n"
+done
+f=src/gui/personalize.cpp
+flat pers pers_flat
+n=`grep -o -F 'setTitle(LOCALE_PERSONALIZE_PINCODE)' "$tmp/pers_flat" | wc -l`
+n=`echo $n`
+[ "$n" -ge 2 ] || finding "$f: names setTitle(LOCALE_PERSONALIZE_PINCODE) $n times, fewer than its two PIN windows"
 
 [ $fail -eq 0 ] || { echo "$ME: FAILED" >&2; exit 1; }
 exit 0
