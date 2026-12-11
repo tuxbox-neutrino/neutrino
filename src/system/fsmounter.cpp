@@ -71,22 +71,6 @@ struct Mounting
 };
 }
 
-/* A value handed to the shell as one word, whatever it holds: in single
-   quotes, a quote in it closed, escaped and opened again. The settings hold
-   what somebody typed, a password among it. */
-static std::string shellWord(const std::string &v)
-{
-	std::string out = "'";
-	for (size_t i = 0; i < v.size(); ++i)
-	{
-		if (v[i] == '\'')
-			out += "'\\''";
-		else
-			out += v[i];
-	}
-	return out + "'";
-}
-
 void *mount_thread(void *cmd)
 {
 	int ret;

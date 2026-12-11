@@ -924,6 +924,19 @@ std::string rtrim(std::string &str, const std::string &trimChars)
 	return str;
 }
 
+std::string shellWord(const std::string &v)
+{
+	std::string out = "'";
+	for (size_t i = 0; i < v.size(); ++i)
+	{
+		if (v[i] == '\'')
+			out += "'\\''";
+		else
+			out += v[i];
+	}
+	return out + "'";
+}
+
 std::string cutString(const std::string str, int msgFont, const int width)
 {
 	Font *msgFont_ = g_Font[msgFont];
