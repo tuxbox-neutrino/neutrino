@@ -1067,7 +1067,7 @@ int CHDDMenuHandler::formatDevice(std::string dev)
 
 	std::string mkfscmd = devtool->mkfs + " " + devtool->mkfs_options + " ";
 	if (!devtool->mkfs_labelswitch.empty() && !mkfs_label.empty())
-		mkfscmd += devtool->mkfs_labelswitch + " \"" + mkfs_label + "\" ";
+		mkfscmd += devtool->mkfs_labelswitch + " " + shellWord(mkfs_label) + " ";
 	mkfscmd += partname;
 	printf("mkfs cmd: [%s]\n", mkfscmd.c_str());
 
