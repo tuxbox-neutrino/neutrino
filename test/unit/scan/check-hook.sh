@@ -145,13 +145,13 @@ esac
 # Presence and line order alone used to be all that was checked, which a dead wrapper
 # around any of these calls satisfies word for word. What is checked below is not a
 # line number but a position inside the one function each call belongs to
-# (CNeutrinoApp::run or CNeutrinoApp::ExitRun, brace balanced off its own signature the
+# (CNeutrinoApp::run, brace balanced off its own signature the
 # same way check-legacy-bodygate.sh isolates serve()): nothing may stand between that
 # function's own opening brace and a call except a bare, always-run block. A for, a
 # while, a switch with no matching case, a do, a catch, a lambda body nothing calls or
 # a block behind a label all read, to a scan that only looks for the call's own text,
 # exactly like a bare statement, and all are refused. Scoping the scan to one function
-# this way also catches a call moved into a function neither of these two reaches.
+# this way also catches a call moved into a function CNeutrinoApp::run does not reach.
 #
 # Because none of the calls below are ever meant to sit inside a branch of anything,
 # not even an if is let through here the way check-legacy-bodygate.sh lets one through
@@ -159,8 +159,8 @@ esac
 # still cannot see is a call folded into an operand a boolean short-circuit never
 # evaluates, or a ternary whose condition never takes the arm naming the call: neither
 # needs an enclosing construct this is built on. Catching that would need a case that
-# runs CNeutrinoApp::run or CNeutrinoApp::ExitRun for real, and neither can be linked
-# into this test binary, which is the reason this file exists at all.
+# runs CNeutrinoApp::run for real, and it cannot be linked into this test binary,
+# which is the reason this file exists at all.
 #
 # Every install call is named here by hand, so a seam added below with nothing in this
 # list is a wiring this scan walks straight past.
@@ -169,17 +169,13 @@ WIRING="coreapi::installRealChannelSource coreapi::installRealEpgSource coreapi:
 # same reason. What a case cannot see at all is a start that was deleted: the program
 # would come up with no web server and nothing anywhere would be red, because every
 # case here drives the layer directly. So its presence is checked as text, and its
-# position with it: every seam above has to be installed in front of it.
+# position with it: every seam above has to be installed in front of it, since a
+# request the server takes reads them.
 #
-# Whether it can answer before the seams above are installed is not this check's
-# business: the call refuses to start a daemon while they are empty, which is a case in
-# the suite.
-WEB_START="httpd::start("
-# Confined to CNeutrinoApp::ExitRun's own body the same way the calls above
-# are confined to CNeutrinoApp::run, so a stop call moved to a function
-# nothing tears the server down through is caught the same way a deleted one
-# already was.
-WEB_STOP="httpd::stop();"
+# The server is nhttpd on a thread of its own, named here by the function that thread
+# runs. It is not stopped on the way out: CNeutrinoApp::ExitRun ends the program with
+# it running, so there is no stop call to look for there.
+WEB_START="nhttpd_main_thread,"
 
 # The call that leaves the box with a configuration is the same kind of thing
 # and has the same hole: it carries an upgraded box's credential over and
@@ -212,9 +208,6 @@ body_of() {
 RUNBODY=$(body_of '^int CNeutrinoApp::run[(].*[)][ \t]*$')
 [ -n "$RUNBODY" ] || { echo "no CNeutrinoApp::run definition found in $FILE" >&2; exit 1; }
 
-EXITBODY=$(body_of '^void CNeutrinoApp::ExitRun[(].*[)][ \t]*$')
-[ -n "$EXITBODY" ] || { echo "no CNeutrinoApp::ExitRun definition found in $FILE" >&2; exit 1; }
-
 # Runs of whitespace collapsed to one space and each body joined onto one
 # line, so a call split across lines, or reflowed onto a different one, reads
 # the same as one written on a single line. The preprocessor lines a body
@@ -225,7 +218,6 @@ EXITBODY=$(body_of '^void CNeutrinoApp::ExitRun[(].*[)][ \t]*$')
 flatten() { tr '\n' ' ' | tr -s '[:space:]' ' '; }
 
 RUNFLAT=$(printf '%s\n' "$RUNBODY" | flatten)
-EXITFLAT=$(printf '%s\n' "$EXITBODY" | flatten)
 
 # For one function body and one name inside it, one line: the position of the name's
 # first occurrence (0 if it is not there at all), a tab, and what stands between that
@@ -395,15 +387,6 @@ for name in $WIRING; do
 		exit 1
 	}
 done
-
-result=$(reachable "$EXITFLAT" "$WEB_STOP")
-xline=$(printf '%s\n' "$result" | cut -f1)
-xbad=$(printf '%s\n' "$result" | cut -f2)
-[ "$xline" -ne 0 ] || { echo "nothing stops the new web server in $FILE" >&2; exit 1; }
-[ -z "$xbad" ] || {
-	echo "the new web server's stop in $FILE is enclosed by a $xbad the source never enters: it is never stopped" >&2
-	exit 1
-}
 
 result=$(reachable "$RUNFLAT" "$WEB_MIGRATE")
 mline=$(printf '%s\n' "$result" | cut -f1)
