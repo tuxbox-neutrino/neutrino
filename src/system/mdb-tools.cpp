@@ -32,6 +32,7 @@
 
 #include <global.h>
 #include <system/helpers.h>
+#include <system/recordname.h>
 #include <eitd/sectionsd.h>
 
 #include "mdb-tools.h"
@@ -54,62 +55,26 @@ CMDBTools::~CMDBTools()
 
 std::string CMDBTools::getFilename(CZapitChannel *channel, uint64_t id)
 {
-	char fname[512];
-	char buf[256];
-	unsigned int pos = 0;
-
 	if (check_dir(g_settings.network_nfs_recordingdir.c_str()))
 		return ("");
 
-	snprintf(fname, sizeof(fname), "%s/", g_settings.network_nfs_recordingdir.c_str());
-	pos = strlen(fname);
-
 	// %C == channel, %T == title, %I == info1, %d == date, %t == time_t
-	std::string FilenameTemplate = g_settings.recording_filename_template;
-	if (FilenameTemplate.empty())
-		FilenameTemplate = "%C_%T_%d_%t";
+	std::string FilenameTemplate = recordname::defaultTemplate(g_settings.recording_filename_template);
 
 	FilenameTemplate = str_replace("%d", "", FilenameTemplate);
 	FilenameTemplate = str_replace("%t", "", FilenameTemplate);
 	FilenameTemplate = str_replace("__", "_", FilenameTemplate);
 
-	std::string channel_name = channel->getName();
-	if (!(channel_name.empty()))
-	{
-		strcpy(buf, UTF8_TO_FILESYSTEM_ENCODING(channel_name.c_str()));
-		ZapitTools::replace_char(buf);
-		FilenameTemplate = str_replace("%C", buf, FilenameTemplate);
-	}
-	else
-		FilenameTemplate = str_replace("%C", "no_channel", FilenameTemplate);
-
+	std::string title;
+	std::string info;
 	CShortEPGData epgdata;
 	if (CEitManager::getInstance()->getEPGidShort(id, &epgdata))
 	{
-		if (!(epgdata.title.empty()))
-		{
-			strcpy(buf, epgdata.title.c_str());
-			ZapitTools::replace_char(buf);
-			FilenameTemplate = str_replace("%T", buf, FilenameTemplate);
-		}
-		else
-			FilenameTemplate = str_replace("%T", "no_title", FilenameTemplate);
-
-		if (!(epgdata.info1.empty()))
-		{
-			strcpy(buf, epgdata.info1.c_str());
-			ZapitTools::replace_char(buf);
-			FilenameTemplate = str_replace("%I", buf, FilenameTemplate);
-		}
-		else
-			FilenameTemplate = str_replace("%I", "no_info", FilenameTemplate);
+		title = epgdata.title;
+		info = epgdata.info1;
 	}
 
-	strcpy(&(fname[pos]), UTF8_TO_FILESYSTEM_ENCODING(FilenameTemplate.c_str()));
-
-	pos = strlen(fname);
-
-	strcpy(&(fname[pos]), ".jpg");
-
-	return (fname);
+	return g_settings.network_nfs_recordingdir + "/"
+		+ recordname::expand(FilenameTemplate, channel->getName(), title, info, "", "", g_settings.filesystem_is_utf8)
+		+ ".jpg";
 }
