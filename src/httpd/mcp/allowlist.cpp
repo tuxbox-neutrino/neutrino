@@ -73,6 +73,8 @@ const char kAudioSignal[] = "changes what the audio outputs carry, which a telev
                             "silent";
 const char kDecoder[] = "changes how the decoder keeps sound and picture in step or reads an audio track";
 const char kCec[] = "controls other devices over HDMI, such as switching the television or the amplifier on and off";
+const char kCecWake[] = "lets the television wake the box over HDMI when it switches to the box's input or comes on";
+const char kCecSleep[] = "lets the television put the box into standby over HDMI when it switches away or goes off";
 const char kScreenEdges[] = "places the edges of the picture the menus are drawn in, and a wrong value can move them out "
                             "of sight";
 const char kTextScale[] = "scales every text of the menus, and a wrong value can make them unreadable";
@@ -424,6 +426,8 @@ const RowRule kRules[] =
 	{ "hdmi_cec_mode", kCec },
 	{ "hdmi_cec_view_on", kCec },
 	{ "hdmi_cec_standby", kCec },
+	{ "hdmi_cec_wakeup", kCecWake }, // ARM and MIPS boxes only
+	{ "hdmi_cec_sleep", kCecSleep }, // ARM and MIPS boxes only
 	{ "hdmi_cec_volume", kCec },
 	{ "pip_x", kPipPlace }, // picture in picture builds only
 	{ "pip_y", kPipPlace }, // picture in picture builds only
