@@ -162,9 +162,39 @@ esac
 # runs CNeutrinoApp::run for real, and it cannot be linked into this test binary,
 # which is the reason this file exists at all.
 #
-# Every install call is named here by hand, so a seam added below with nothing in this
-# list is a wiring this scan walks straight past.
-WIRING="coreapi::installRealChannelSource coreapi::installRealEpgSource coreapi::installRealTimerSource coreapi::installRealCommandSink coreapi::installRealSystemSource coreapi::installRealTunerSource coreapi::installRealInputDevice coreapi::installRealScreenshotSource coreapi::installRealLogoSource coreapi::installRealEventSink coreapi::installRealSettingsSource coreapi::installRealPluginSource coreapi::installRealLocaleSource coreapi::installRealRecordingSafetySource registerSettingsAppliers installVideoSettingChoices installOsdResolutionSource"
+# Nor may a call stand inside an #if, #ifdef or #ifndef. A build that leaves that
+# block out compiles CNeutrinoApp::run without the call and starts the web server all
+# the same, and nothing in the builds that keep the block goes red.
+#
+# Every install call is named here by hand, in the order CNeutrinoApp::run makes
+# them, so a seam added there with nothing in this list is a wiring this scan walks
+# straight past.
+WIRING="
+	coreapi::installRealChannelSource
+	coreapi::installRealEpgSource
+	coreapi::installRealTimerSource
+	coreapi::installRealCommandSink
+	coreapi::installRealSystemSource
+	coreapi::installRealTunerSource
+	coreapi::installRealPictureSource
+	coreapi::installRealInputDevice
+	coreapi::installRealScreenshotSource
+	coreapi::installRealKeySource
+	coreapi::installRealLogoSource
+	coreapi::installRealPluginSource
+	coreapi::installRealRecordingSource
+	coreapi::installRealEventSink
+	coreapi::installRealSettingsSource
+	coreapi::websources::installRealSource
+	coreapi::shares::installRealSource
+	coreapi::installRealLocaleSource
+	coreapi::installRealRecordingSafetySource
+	registerSettingsAppliers
+	installVideoSettingChoices
+	installOsdResolutionSource
+	httpd::installNhttpdServerControl
+	httpd::installNhttpdConfigReload
+"
 # The web server is started from the same object and is out of reach of a case for the
 # same reason. What a case cannot see at all is a start that was deleted: the program
 # would come up with no web server and nothing anywhere would be red, because every
@@ -211,18 +241,25 @@ RUNBODY=$(body_of '^int CNeutrinoApp::run[(].*[)][ \t]*$')
 # Runs of whitespace collapsed to one space and each body joined onto one
 # line, so a call split across lines, or reflowed onto a different one, reads
 # the same as one written on a single line. The preprocessor lines a body
-# carries (#ifdef ENABLE_NI_WEB and friends) survive this and are read as
-# plain words below: they hold neither a parenthesis nor a brace, so they
-# cannot move a balance, and "ifdef"/"endif" are not "if" to anything that
-# only matches a keyword whole.
+# carries (#ifdef ENABLE_GRAPHLCD and the like) survive this as words. They
+# hold no brace and only balanced parentheses, so they cannot move a balance;
+# the scan below skips a directive's own word, so "#if (A)" is no if
+# statement to it, and counts the directives to tell whether a call stands
+# inside one.
 flatten() { tr '\n' ' ' | tr -s '[:space:]' ' '; }
 
 RUNFLAT=$(printf '%s\n' "$RUNBODY" | flatten)
 
 # For one function body and one name inside it, one line: the position of the name's
-# first occurrence (0 if it is not there at all), a tab, and what stands between that
-# function's own opening brace and the name that is not a bare, always-run block. Empty
-# after the tab, with a nonzero position, is the only reading this accepts.
+# first occurrence (0 if it is not there at all), a tab, what stands between that
+# function's own opening brace and the name that is not a bare, always-run block, a
+# tab, and how many #if, #ifdef and #ifndef stand open at the name. Empty after the
+# first tab and 0 after the second, with a nonzero position, is the only reading this
+# accepts.
+#
+# A conditional counts whatever its condition: telling "#if 1" from
+# "#ifdef ENABLE_GRAPHLCD" would take the preprocessor and the configuration of a
+# build, and none of these calls is meant to depend on either.
 #
 # The construct scan is the one check-legacy-bodygate.sh already runs against serve(),
 # with one difference: there the assignment is meant to sit inside an if or its else,
@@ -295,7 +332,20 @@ reachable() {
 			s = $0; n = length(s)
 
 			pos = index(s, anchor)
-			if (pos == 0) { print "0\t"; exit }
+			if (pos == 0) { print "0\t\t0"; exit }
+
+			# The conditionals standing open at the name: each directive is
+			# a "#", maybe spaces, and its word.
+			open = 0
+			for (i = 1; i < pos; i++) {
+				if (substr(s, i, 1) != "#") continue
+				j = skipspace(i + 1)
+				k = j
+				while (k <= n && substr(s, k, 1) ~ /[a-z]/) k++
+				w = substr(s, j, k - j)
+				if (w == "if" || w == "ifdef" || w == "ifndef") open++
+				else if (w == "endif") open--
+			}
 
 			count = 0
 
@@ -304,6 +354,8 @@ reachable() {
 				if (substr(s, i, 1) !~ /[A-Za-z_]/) continue
 				# a word, not the tail of an identifier
 				if (i > 1 && substr(s, i - 1, 1) ~ /[A-Za-z0-9_]/) continue
+				# the word of a directive: "#if (A)" heads no statement
+				if (i > 1 && substr(s, backspace(i - 1), 1) == "#") continue
 				j = i
 				while (j <= n && substr(s, j, 1) ~ /[A-Za-z0-9_]/) j++
 				w = substr(s, i, j - i)
@@ -357,7 +409,7 @@ reachable() {
 				if (pos < cstart[m] || pos >= cend[m]) continue
 				bad = bad (bad == "" ? "" : ",") ckind[m]
 			}
-			print pos "\t" bad
+			print pos "\t" bad "\t" open
 		}
 	'
 }
@@ -365,9 +417,14 @@ reachable() {
 result=$(reachable "$RUNFLAT" "$WEB_START")
 wline=$(printf '%s\n' "$result" | cut -f1)
 wbad=$(printf '%s\n' "$result" | cut -f2)
+wif=$(printf '%s\n' "$result" | cut -f3)
 [ "$wline" -ne 0 ] || { echo "nothing starts the web server in $FILE" >&2; exit 1; }
 [ -z "$wbad" ] || {
 	echo "the web server's start in $FILE is enclosed by a $wbad the source never enters: it is never started" >&2
+	exit 1
+}
+[ "$wif" -eq 0 ] || {
+	echo "the web server's start in $FILE stands inside an #if, #ifdef or #ifndef: a build that leaves that block out never starts it" >&2
 	exit 1
 }
 
@@ -375,10 +432,15 @@ for name in $WIRING; do
 	result=$(reachable "$RUNFLAT" "$name(")
 	iline=$(printf '%s\n' "$result" | cut -f1)
 	ibad=$(printf '%s\n' "$result" | cut -f2)
+	iif=$(printf '%s\n' "$result" | cut -f3)
 
 	[ "$iline" -ne 0 ] || { echo "no $name(...); reachable in CNeutrinoApp::run in $FILE" >&2; exit 1; }
 	[ -z "$ibad" ] || {
 		echo "$name(...); in CNeutrinoApp::run in $FILE is enclosed by a $ibad the source never enters: the call stays in the file and never runs" >&2
+		exit 1
+	}
+	[ "$iif" -eq 0 ] || {
+		echo "$name(...); in CNeutrinoApp::run in $FILE stands inside an #if, #ifdef or #ifndef: a build that leaves that block out starts the web server without it" >&2
 		exit 1
 	}
 
@@ -391,18 +453,28 @@ done
 result=$(reachable "$RUNFLAT" "$WEB_MIGRATE")
 mline=$(printf '%s\n' "$result" | cut -f1)
 mbad=$(printf '%s\n' "$result" | cut -f2)
+mif=$(printf '%s\n' "$result" | cut -f3)
 [ "$mline" -ne 0 ] || { echo "nothing migrates the old server's configuration in $FILE" >&2; exit 1; }
 [ -z "$mbad" ] || {
 	echo "the migration in $FILE is enclosed by a $mbad the source never enters: it never runs" >&2
+	exit 1
+}
+[ "$mif" -eq 0 ] || {
+	echo "the migration in $FILE stands inside an #if, #ifdef or #ifndef: a build that leaves that block out never runs it" >&2
 	exit 1
 }
 
 result=$(reachable "$RUNFLAT" "$WEB_LOAD")
 lline=$(printf '%s\n' "$result" | cut -f1)
 lbad=$(printf '%s\n' "$result" | cut -f2)
+lif=$(printf '%s\n' "$result" | cut -f3)
 [ "$lline" -ne 0 ] || { echo "nothing reads the new web server's configuration in $FILE" >&2; exit 1; }
 [ -z "$lbad" ] || {
 	echo "the read of the new web server's configuration in $FILE is enclosed by a $lbad the source never enters: it never runs" >&2
+	exit 1
+}
+[ "$lif" -eq 0 ] || {
+	echo "the read of the new web server's configuration in $FILE stands inside an #if, #ifdef or #ifndef: a build that leaves that block out never reads it" >&2
 	exit 1
 }
 
