@@ -141,7 +141,7 @@ for f in `cd "$SRC" && find src/nhttpd -name '*.cpp' | sort`; do
 				bad = 1
 			}
 			# a member printf (hh->printf) writes the answer, not a log
-			if (!active && match(line, /(^|[^A-Za-z0-9_>.])(log_level_printfX?|log_printfX|aprintf|dprintf|printf|fprintf|puts|fputs|syslog)[ \t]*\(/)) {
+			if (!active && match(line, /(^|[^A-Za-z0-9_>.])(log_level_printfX?|log_printfX|aprintf|dprintf|yprintf|printf|fprintf|puts|fputs|syslog)[ \t]*\(/)) {
 				active = 1
 				stmt = substr(line, RSTART)
 				startln = NR
