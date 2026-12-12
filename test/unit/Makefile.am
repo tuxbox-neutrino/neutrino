@@ -151,6 +151,7 @@ coreapi_tests_SOURCES = \
 	system/test_listedfetch.cpp \
 	system/test_download_whole.cpp \
 	system/test_typedname.cpp \
+	system/test_screenshotname.cpp \
 	system/test_shellword.cpp \
 	system/test_recordname.cpp \
 	driver/test_postmsg.cpp \
