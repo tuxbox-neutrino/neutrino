@@ -647,6 +647,7 @@ TEST_CASE("a drawing size nobody keeps is not answered as a mode", "[settingsfie
 	CHECK_FALSE(none.ok());
 }
 
+#if !HAVE_CST_HARDWARE
 /* libstb-hal's debug components, the nine questions of the one mask the script
    that starts neutrino hands to libstb-hal as HAL_DEBUG. libstb-hal tests a
    component as the bit its number in hal_debug.h stands for, so each question
@@ -699,3 +700,25 @@ TEST_CASE("each libstb-hal debug question is the bit libstb-hal reads for its co
 	REQUIRE(mask.ok());
 	CHECK(mask.value() == "264");
 }
+#else
+/* A Coolstream's drivers are libcoolstream's, which read no HAL_DEBUG, so
+   neither the mask nor one of its questions is a setting there. */
+TEST_CASE("a Coolstream declares no libstb-hal debug setting", "[settingsfields]")
+{
+	RealStore store;
+
+	static const char *const kKeys[] =
+	{
+		"hal_debug", "hal_debug_audio", "hal_debug_video", "hal_debug_demux",
+		"hal_debug_play", "hal_debug_power", "hal_debug_init", "hal_debug_ca",
+		"hal_debug_record", "hal_debug_player"
+	};
+	for (size_t i = 0; i < sizeof(kKeys) / sizeof(kKeys[0]); ++i)
+	{
+		INFO(kKeys[i]);
+		Result<Descriptor> d = settings::describe(kKeys[i]);
+		REQUIRE_FALSE(d.ok());
+		CHECK(d.error().code == ErrorCode::UnknownSetting);
+	}
+}
+#endif

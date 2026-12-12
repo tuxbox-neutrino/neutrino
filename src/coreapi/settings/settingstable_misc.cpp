@@ -218,12 +218,15 @@ constexpr Descriptor kMisc[] =
 		.range(1, 14)
 		.defaultValue(1)
 		.field(COREAPI_NUMBER_FIELD_ON(fan_speed, hasFan, NULL)),
+#if !HAVE_CST_HARDWARE
 	/* libstb-hal's debug output, which it reads from HAL_DEBUG once, when
 	   neutrino starts; the script that starts neutrino exports it from this
 	   key. The mask and its nine bits are one setting offered two ways, the
 	   bits being what the menu asks and the mask what is stored, and either
 	   takes effect only with the next start. Each bit is the one hal_debug.h
-	   gives the component. */
+	   gives the component. Not on Coolstream boxes, whose drivers are
+	   libcoolstream's and do not read HAL_DEBUG; the menu leaves the
+	   questions out there as well. */
 	intRow("hal_debug")
 		.section("misc")
 		.label("miscsettings.hal_debug")
@@ -295,6 +298,7 @@ constexpr Descriptor kMisc[] =
 		.defaultValue(0)
 		.needsRestart()
 		.field(COREAPI_MASK_BIT_FIELD(hal_debug_player, hal_debug, 0x100)),
+#endif
 
 	// energy and shutdown
 	// src/neutrino.cpp:714 src/gui/miscsettings_menu.cpp:436
