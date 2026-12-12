@@ -118,7 +118,7 @@ std::vector<std::string> injectedKeyNodes()
 #elif BOXMODEL_H7
 	out.push_back("/dev/input/event2");
 	out.push_back("/dev/input/event1");
-#elif BOXMODEL_MULTIBOX || BOXMODEL_MULTIBOXSE || BOXMODEL_OSMIO4K || BOXMODEL_OSMIO4KPLUS
+#elif BOXMODEL_MULTIBOX || BOXMODEL_MULTIBOXSE || BOXMODEL_OSMIO4K || BOXMODEL_OSMIO4KPLUS || BOXMODEL_OSMINI4K
 	out.push_back("/dev/input/event0");
 	out.push_back("/dev/input/event1");
 #elif !HAVE_GENERIC_HARDWARE
