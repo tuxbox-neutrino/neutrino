@@ -3277,21 +3277,6 @@ void CControlAPI::ReloadChannelsCGI(CyhookHandler *hh)
 	hh->SendOk();
 }
 
-#if defined(SCREENSHOT) || defined(ENABLE_GRAPHLCD)
-/* A picture's name names a file directly in /tmp: no slash, which would
-   lead out of it, and no control character, a NUL among them, which would
-   cut the name short or break the lines the capture writes it into. */
-static bool screenshotNameOk(const std::string &name)
-{
-	if (name.empty() || name.find('/') != std::string::npos)
-		return false;
-	for (size_t i = 0; i < name.size(); i++)
-		if ((unsigned char) name[i] < 0x20 || name[i] == 0x7f)
-			return false;
-	return true;
-}
-#endif
-
 #ifdef SCREENSHOT
 void CControlAPI::ScreenshotCGI(CyhookHandler *hh)
 {

@@ -28,7 +28,8 @@
 #     display is made and deleted under, holding no pointer to it;
 #  6. GET /api/v1/osd/screenshot and both display routes answer 409
 #     password-on-screen, and /control/screenshot and /control/glcdscreenshot
-#     their error with a reason, and take no name with a control character.
+#     their error with a reason, and take no name with an ASCII control
+#     character.
 # Neither the screen nor the program can be linked into the test binary, so
 # it is checked as text.
 set -e
@@ -47,7 +48,8 @@ REAL=src/coreapi/box/screenshotsource_real.cpp
 OSD=src/coreapi/osd.cpp
 EP=src/httpd/ep/ep_osd.cpp
 CONTROL=src/nhttpd/tuxboxapi/controlapi.cpp
-for f in $SETUP $SHOT $REAL $OSD $EP $CONTROL; do
+HELPERS=src/system/helpers.cpp
+for f in $SETUP $SHOT $REAL $OSD $EP $CONTROL $HELPERS; do
 	[ -r "$SRC/$f" ] || { echo "check-capture-exclusion.sh: cannot read $SRC/$f" >&2; exit 1; }
 done
 [ -r "$HERE/strip-comments.awk" ] || { echo "check-capture-exclusion.sh: cannot read $HERE/strip-comments.awk" >&2; exit 1; }
@@ -416,10 +418,11 @@ grep -A2 -E 'else[[:blank:]]+if[[:blank:]]*\([[:blank:]]*screenshot->Excluded\(\
 	fail=1
 }
 # A picture's name stands in the capture's own log lines, so it carries no
-# control character.
-body 'static bool screenshotNameOk(' < "$tmp/control" > "$tmp/nameok"
+# ASCII control character.
+strip "$SRC/$HELPERS" > "$tmp/helpers"
+body 'bool screenshotNameOk(' < "$tmp/helpers" > "$tmp/nameok"
 grep -q -E '<[[:blank:]]*0x20' "$tmp/nameok" && grep -q -E '0x7f' "$tmp/nameok" || {
-	echo "$CONTROL: screenshotNameOk lets a control character into a picture's name" >&2
+	echo "$HELPERS: screenshotNameOk lets an ASCII control character into a picture's name" >&2
 	fail=1
 }
 

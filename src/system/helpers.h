@@ -148,6 +148,11 @@ std::string shellWord(const std::string &v);
    end dropped once if suffix is not empty. Empty when nothing is left or
    nothing but dots. */
 std::string typedFileName(const std::string &typed, const std::string &suffix = std::string());
+/* A picture's name names a file directly in /tmp: no slash, which would
+   lead out of it, and no ASCII control character (a byte below 0x20, a
+   NUL among them, or 0x7f), which would cut the name short or break the
+   lines the capture writes it into. */
+bool screenshotNameOk(const std::string &name);
 std::string cutString(const std::string str, int msgFont, const int width);
 std::string strftime(const char *format, const struct tm *tm);
 std::string strftime(const char *format, time_t when, bool gm = false);

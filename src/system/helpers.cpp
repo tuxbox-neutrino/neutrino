@@ -947,6 +947,16 @@ std::string typedFileName(const std::string &typed, const std::string &suffix)
 	return clean;
 }
 
+bool screenshotNameOk(const std::string &name)
+{
+	if (name.empty() || name.find('/') != std::string::npos)
+		return false;
+	for (size_t i = 0; i < name.size(); i++)
+		if ((unsigned char) name[i] < 0x20 || name[i] == 0x7f)
+			return false;
+	return true;
+}
+
 std::string cutString(const std::string str, int msgFont, const int width)
 {
 	Font *msgFont_ = g_Font[msgFont];
