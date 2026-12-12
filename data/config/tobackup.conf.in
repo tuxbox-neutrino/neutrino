@@ -9,8 +9,10 @@
 @CONFIGDIR@/tobackup.conf
 @CONFIGDIR@/settingsupdate.conf
 @CONFIGDIR@/neutrino.conf
+@CONFIGDIR@/moviebrowser.conf
 @CONFIGDIR@/nhttpd.conf
 @CONFIGDIR@/nhttpd-access.conf
+@CONFIGDIR@/webui.conf
 @CONFIGDIR@/encoding.conf
 @CONFIGDIR@/epglanguages.conf
 @CONFIGDIR@/scan.conf
