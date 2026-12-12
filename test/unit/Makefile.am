@@ -42,6 +42,7 @@ AM_CPPFLAGS = \
 AUTOMAKE_OPTIONS = subdir-objects
 
 if USE_PUGIXML
+PUGIXML_LIBS = -lpugixml
 endif
 
 # Named in both configurations, so the orphan check knows each file.
@@ -282,6 +283,8 @@ coreapi_tests_SOURCES = \
 # otherwise be undefined symbols at the end of the line.
 # The xml library is named because the compatibility layer escapes a value with
 # the tree's own converter, and that converter shares an object with the parser.
+# Configured with --enable-pugixml, that library and the archives that read XML
+# through it call pugixml, which PUGIXML_LIBS then names after them.
 # fesearch.o is the frontend search a stream gets, plain code without a tuner,
 # linked so the cases drive the object the program runs; streamadmission.o,
 # the rule a stream is admitted by, and streamholdcmd.o, the order zapit holds
@@ -338,6 +341,7 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/lib/libeventserver/libeventserver.a \
 	-lOpenThreads \
 	-lcurl \
+	$(PUGIXML_LIBS) \
 	-lcrypto \
 	-ljpeg \
 	-lz \
