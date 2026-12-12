@@ -66,7 +66,8 @@ class ScriptVideo
 		static std::string channelIdOfUrl(const char *url);
 
 		/* v.Screenshot(): writes /tmp/<name>.png. Answers false where it
-		 * failed, and where the box cannot take one at all. */
+		 * failed, where the box cannot take one at all, and for a name
+		 * screenshotNameOk refuses, which takes no picture. */
 		static bool screenshot(const std::string &name, bool osd, bool video);
 };
 

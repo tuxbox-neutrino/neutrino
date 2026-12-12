@@ -30,6 +30,7 @@
 #include <driver/framebuffer.h>
 #include <driver/screenshot.h>
 #include <gui/movieplayer.h>
+#include <system/helpers.h>
 #include <zapit/zapit.h>
 #include <zapit/getservices.h>
 
@@ -97,6 +98,9 @@ std::string ScriptVideo::channelIdOfUrl(const char *url)
 bool ScriptVideo::screenshot(const std::string &name, bool osd, bool video)
 {
 #ifdef SCREENSHOT
+	// a name and not a path: the picture stays in /tmp
+	if (!screenshotNameOk(name))
+		return false;
 	CScreenShot shot("/tmp/" + name + ".png", (CScreenShot::screenshot_format_t)0 /*PNG*/);
 	shot.EnableOSD(osd);
 	shot.EnableVideo(video);
