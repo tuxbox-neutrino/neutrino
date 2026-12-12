@@ -407,6 +407,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-reload-forgets-first.sh \
 	scan/check-lock-counts-rebuilt.sh \
 	scan/check-bouquet-rename.sh scan/check-zapit-write-checked.sh \
+	scan/check-opkg-menu-items.sh \
 	scan/check-locale-catalog.sh \
 	scan/check-python-module-surface.sh scan/fixtures/python-import-unknown.py \
 	scan/fixtures/python-import-unknown-bracketed.py \
@@ -616,6 +617,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-lock-counts-rebuilt.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-bouquet-rename.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-zapit-write-checked.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-opkg-menu-items.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-bouquet-save-atomic.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-access-store.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-control-account.sh $(top_srcdir)
