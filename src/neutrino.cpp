@@ -7523,6 +7523,29 @@ int CNeutrinoApp::exec(CMenuTarget* parent, const std::string & actionKey)
 			for(int i = 3; i < 256; i++)
 				close(i);
 
+#if !HAVE_CST_HARDWARE
+			/* The new image does not pass through the script that starts
+			   neutrino. That script hands a positive hal_debug on as
+			   HAL_DEBUG and sets NEUTRINO_HAL_DEBUG_FROM_SETTINGS beside it;
+			   a HAL_DEBUG it finds in the environment it keeps. The same here:
+			   a HAL_DEBUG without that mark stays as it is, otherwise the new
+			   image gets the mask the settings hold now, so a change in the
+			   menu takes effect with this restart. */
+			if (!getenv("HAL_DEBUG") || getenv("NEUTRINO_HAL_DEBUG_FROM_SETTINGS"))
+			{
+				if (g_settings.hal_debug > 0)
+				{
+					setenv("HAL_DEBUG", to_string(g_settings.hal_debug).c_str(), 1);
+					setenv("NEUTRINO_HAL_DEBUG_FROM_SETTINGS", "1", 1);
+				}
+				else
+				{
+					unsetenv("HAL_DEBUG");
+					unsetenv("NEUTRINO_HAL_DEBUG_FROM_SETTINGS");
+				}
+			}
+#endif
+
 			execvp(global_argv[0], global_argv); // no return if successful
 
 			/* Worker threads still run here, and exit() would run the static
