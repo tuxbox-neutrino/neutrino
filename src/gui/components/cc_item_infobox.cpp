@@ -83,9 +83,12 @@ CComponentsInfoBox::~CComponentsInfoBox()
 {
 	if (ib_loader)
 	{
-		// No kill() here: hide() already restored the background, so killing
-		// would paint over pixels we no longer own (hole in a possible
-		// background window such as a menu).
+		/* After a hide() the owner has already restored the screen under the
+		 * box: painting the loader over with the background colour now would
+		 * punch a hole into whatever is on screen by then, e.g. a menu. */
+		ib_loader->stop();
+		if (is_painted)
+			ib_loader->kill();
 		delete ib_loader; ib_loader = NULL;
 	}
 	delete pic; pic = NULL;
