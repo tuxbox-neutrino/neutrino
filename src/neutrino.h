@@ -158,8 +158,10 @@ private:
 	uint32_t			webchannels_retry_timer;
 	uint32_t			xmltv_delay_timer;
 	time_t				xmltv_delay_deadline;
+	time_t				xmltv_delay_due;
 	time_t				xmltv_last_webtv_start;
 	void xmltv_arm_timer(int sec);
+	bool xmltv_drop_lost_timer(time_t now);
 	void xmltv_webtv_started();
 	bool 				pbBlinkChange;
 	bool				channels_changed;

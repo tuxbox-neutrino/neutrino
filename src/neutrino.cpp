@@ -333,6 +333,7 @@ CNeutrinoApp::CNeutrinoApp()
 	webchannels_retry_timer	= 0;
 	xmltv_delay_timer	= 0;
 	xmltv_delay_deadline	= 0;
+	xmltv_delay_due		= 0;
 	xmltv_last_webtv_start	= 0;
 	current_muted		= 0;
 	recordingstatus		= 0;
@@ -5257,6 +5258,8 @@ static void rezapAfterStreams(int mode, CChannelList *list)
 /* A read put off by web channels started one after another happens this
    long after it was asked for at the latest. */
 #define XMLTV_READ_MAX_DELAY_SEC 90
+/* A delay timer that has not come this long after it was due is lost. */
+#define XMLTV_TIMER_LOST_SEC 2
 
 void CNeutrinoApp::xmltv_arm_timer(int sec)
 {
@@ -5265,6 +5268,22 @@ void CNeutrinoApp::xmltv_arm_timer(int sec)
 	if (sec < 1)
 		sec = 1;
 	xmltv_delay_timer = g_RCInput->addTimer((uint64_t)sec * 1000 * 1000, true);
+	xmltv_delay_due = time_monotonic() + sec;
+}
+
+/* A message loop that does not pass timers on (file playback) can take the
+   event of the delay timer, and the read would wait for good. A timer that
+   has not come a little after it was due is taken as lost and dropped: a
+   read asked for now then gets a timer of its own, and the hourly read goes
+   ahead. Taking a timer that is only late for lost costs a new timer or a
+   read now, no read. Returns whether it dropped one. */
+bool CNeutrinoApp::xmltv_drop_lost_timer(time_t now)
+{
+	if (!xmltv_delay_timer || now <= xmltv_delay_due + XMLTV_TIMER_LOST_SEC)
+		return false;
+	g_RCInput->killTimer(xmltv_delay_timer);
+	printf("[xmltv] timer of the delayed epg read lost, dropped\n");
+	return true;
 }
 
 void CNeutrinoApp::xmltv_readepg_delayed(int delay)
@@ -5277,6 +5296,7 @@ void CNeutrinoApp::xmltv_readepg_delayed(int delay)
 	if (delay < 0)
 		delay = XMLTV_READ_DELAY_SEC;
 	time_t now = time_monotonic();
+	xmltv_drop_lost_timer(now);
 	if (!xmltv_delay_timer)
 		xmltv_delay_deadline = now + XMLTV_READ_MAX_DELAY_SEC;
 	int left = (int)(xmltv_delay_deadline - now);
@@ -5293,6 +5313,11 @@ void CNeutrinoApp::xmltv_webtv_started()
 	xmltv_last_webtv_start = now;
 	if (!xmltv_delay_timer || !g_RCInput)
 		return;
+	if (xmltv_drop_lost_timer(now)) {
+		/* the read it stood for never happened */
+		xmltv_readepg_delayed();
+		return;
+	}
 	int left = (int)(xmltv_delay_deadline - now);
 	if (left <= 0)
 		return;
@@ -6414,7 +6439,7 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		printf("CNeutrinoApp::handleMsg: reload xmltv epg\n");
 		/* A read still waiting does it. Shortly after the start of a web
 		   channel the read waits until that channel has filled its buffer. */
-		if (xmltv_delay_timer) {
+		if (xmltv_delay_timer && !xmltv_drop_lost_timer(time_monotonic())) {
 			printf("[xmltv] hourly reload: delayed read pending\n");
 			return messages_return::handled;
 		}
