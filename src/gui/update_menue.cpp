@@ -43,6 +43,7 @@
 #if ENABLE_PKG_MANAGEMENT
 #include "gui/opkg_manager.h"
 #endif
+#include <gui/widget/buttons.h>
 #include <gui/widget/icons.h>
 #include <driver/screen_max.h>
 #include <system/debug.h>
@@ -72,6 +73,12 @@ int CSoftwareUpdate::exec(CMenuTarget *parent, const std::string &/*actionKey*/)
 	return res;
 }
 
+static const struct button_label CSoftwareUpdateFooterButtons[] =
+{
+	{ NEUTRINO_ICON_BUTTON_0,	LOCALE_FLASHUPDATE_SETTINGS }
+};
+#define CSoftwareUpdateFooterButtonCount (sizeof(CSoftwareUpdateFooterButtons)/sizeof(CSoftwareUpdateFooterButtons[0]))
+
 // shows the menue and options for software update
 int CSoftwareUpdate::showSoftwareUpdate()
 {
@@ -80,27 +87,13 @@ int CSoftwareUpdate::showSoftwareUpdate()
 
 	softUpdate.addIntroItems(LOCALE_SERVICEMENU_UPDATE);
 
-	unsigned int inetkey = CRCInput::RC_red;
-#if ENABLE_PKG_MANAGEMENT
-	if (COPKGManager::hasOpkgSupport())
-	{
-		// firmware update via opkg
-		COPKGManager *man = new COPKGManager();
-		mf = new CMenuDForwarder(LOCALE_OPKG_TITLE, true, NULL, man, NULL, CRCInput::RC_red);
-		mf->OnPaintItem.connect(sigc::bind(sigc::mem_fun(man, &COPKGManager::setUpdateStateIcon2Item), mf));
-		mf->setHint(NEUTRINO_ICON_HINT_SW_UPDATE, LOCALE_MENU_HINT_OPKG);
-		softUpdate.addItem(mf);
-		inetkey = CRCInput::convertDigitToKey(1);
-	}
-#endif
-
 	bool allow_update = true;//!CRecordManager::getInstance()->RecordingStatus() || CRecordManager::getInstance()->TimeshiftOnly();
 
 	CFlashUpdate flash;
 	flash.enableNotify(false);
 
 	// online update
-	update_item = new CMenuForwarder(LOCALE_FLASHUPDATE_CHECKUPDATE_INTERNET, allow_update && file_exists(g_settings.softupdate_url_file.c_str()), NULL, &flash, "inet", inetkey);
+	update_item = new CMenuForwarder(LOCALE_FLASHUPDATE_CHECKUPDATE_INTERNET, allow_update && file_exists(g_settings.softupdate_url_file.c_str()), NULL, &flash, "inet", CRCInput::RC_red);
 	update_item->setHint("", LOCALE_MENU_HINT_SOFTUPDATE_CHECK);
 	softUpdate.addItem(update_item);
 
@@ -109,11 +102,17 @@ int CSoftwareUpdate::showSoftwareUpdate()
 	update_item->setHint("", LOCALE_MENU_HINT_SOFTUPDATE_CHECK_LOCAL);
 	softUpdate.addItem(update_item);
 
-	// settings
-	CUpdateSettings update_settings;
-	mf = new CMenuForwarder(LOCALE_FLASHUPDATE_SETTINGS, true, NULL, &update_settings, NULL, CRCInput::RC_yellow);
-	mf->setHint("", LOCALE_MENU_HINT_SOFTUPDATE_SETTINGS);
-	softUpdate.addItem(mf);
+#if ENABLE_PKG_MANAGEMENT
+	if (COPKGManager::hasOpkgSupport())
+	{
+		// firmware update via opkg
+		COPKGManager *man = new COPKGManager();
+		mf = new CMenuDForwarder(LOCALE_OPKG_TITLE, true, NULL, man, NULL, CRCInput::RC_yellow);
+		mf->OnPaintItem.connect(sigc::bind(sigc::mem_fun(man, &COPKGManager::setUpdateStateIcon2Item), mf));
+		mf->setHint(NEUTRINO_ICON_HINT_SW_UPDATE, LOCALE_MENU_HINT_OPKG);
+		softUpdate.addItem(mf);
+	}
+#endif
 
 #if !HAVE_ARM_HARDWARE && !HAVE_MIPS_HARDWARE
 	softUpdate.addItem(GenericMenuSeparatorLine);
@@ -139,6 +138,11 @@ int CSoftwareUpdate::showSoftwareUpdate()
 	// plugins with software manage integration
 	nextShortcut = (unsigned int)softUpdate.getNextShortcut();
 	softUpdate.integratePlugins(PLUGIN_INTEGRATION_SOFTWARE_MANAGE, nextShortcut);
+
+	// settings
+	CUpdateSettings update_settings;
+	softUpdate.setFooter(CSoftwareUpdateFooterButtons, CSoftwareUpdateFooterButtonCount);
+	softUpdate.addKey(CRCInput::RC_0, &update_settings, "");
 
 	int res = softUpdate.exec(NULL, "");
 	return res;
