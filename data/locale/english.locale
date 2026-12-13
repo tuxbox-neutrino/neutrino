@@ -2845,6 +2845,7 @@ stringinput.backspace Backspace
 stringinput.caps Upper/lower
 stringinput.char_not_allowed Character not allowed here.
 stringinput.clear clear all
+stringinput.confirm Confirm
 stringinput.empty_not_allowed Input must not be empty.
 stringinput.insert Insert
 stringinput.invalid_date This date does not exist.

@@ -264,6 +264,12 @@ CCamPinWindow::CCamPinWindow(CCamDialog *owner, const cammmi::View &v, const std
 
 	if (!sizeOf(v.enquiry))
 		setMaxChars(kPinMax);
+	else
+		setFieldChars(sizeOf(v.enquiry));
+	/* The red key answers the enquiry of the module or the card. The box
+	   keeps only a hidden answer to a CI module, and only with that
+	   slot's switch on, so the key does not say save. */
+	setSaveButtonText(LOCALE_STRINGINPUT_CONFIRM);
 	setHintText(hintOf(v.enquiry));
 	/* nothing below is to move while the enquiry stands */
 	setLeaveOnUpDown(false);

@@ -2845,6 +2845,7 @@ stringinput.backspace Rücklöschen
 stringinput.caps Groß/Klein
 stringinput.char_not_allowed Zeichen ist hier nicht erlaubt.
 stringinput.clear Alles löschen
+stringinput.confirm Bestätigen
 stringinput.empty_not_allowed Eingabe darf nicht leer sein.
 stringinput.insert Einfügen
 stringinput.invalid_date Dieses Datum gibt es nicht.

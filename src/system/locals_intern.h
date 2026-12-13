@@ -2872,6 +2872,7 @@ const char * locale_real_names[] =
 	"stringinput.caps",
 	"stringinput.char_not_allowed",
 	"stringinput.clear",
+	"stringinput.confirm",
 	"stringinput.empty_not_allowed",
 	"stringinput.insert",
 	"stringinput.invalid_date",
