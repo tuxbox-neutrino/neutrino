@@ -5496,6 +5496,12 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		}
 		if(xmltv_delay_timer && data == xmltv_delay_timer) {
 			xmltv_delay_timer = 0;
+			/* As the hourly read: in standby only where the EPG scan
+			   runs in standby. Waking asks for the read again. */
+			if (mode == NeutrinoModes::mode_standby && !(g_settings.epg_scan_mode & CEpgScan::MODE_STANDBY)) {
+				printf("[xmltv] delayed epg read skipped in standby\n");
+				return messages_return::handled;
+			}
 			printf("[xmltv] delayed epg read\n");
 			xmltv_xml_readepg();
 			xmltv_xml_auto_readepg();
