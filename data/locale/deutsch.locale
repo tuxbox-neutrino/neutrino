@@ -324,14 +324,14 @@ channellist.show_infobox Sendungsfenster anzeigen
 channellist.show_res_icon Auflösung signalisieren
 channellist.since seit
 channellist.start Start
-ci.check_live_slot CI-Slot auf Live-TV Nutzung prüfen
-ci.clock CI Takt (Mhz)
+ci.check_live_slot CI-Slot auf Live-TV-Nutzung prüfen
+ci.clock CI-Takt
 ci.clock_extra_high extra hoch
 ci.clock_high hoch
 ci.clock_normal normal
 ci.delay DVB-CI-Verzögerung
-ci.empty Kein CAM im Slot
-ci.ignore_msg CA Meldungen ignorieren
+ci.empty Kein CI-Modul im Slot
+ci.ignore_msg CA-Meldungen ignorieren
 ci.key_close Schließen
 ci.key_scroll Blättern
 ci.key_select Wählen
@@ -347,7 +347,7 @@ ci.note_ready %s ist bereit (Slot %d)
 ci.note_removed CI-Modul aus Slot %d entfernt
 ci.note_waiting Modul arbeitet ...
 ci.op Operator-Profile
-ci.rec_zapto Umschalten bei Aufnahmen mit CAM
+ci.rec_zapto Umschalten bei Aufnahmen mit CI-Modul
 ci.reset Reset
 ci.reset_standby Reset nach Standby
 ci.rpr Relevant PIDs Routing

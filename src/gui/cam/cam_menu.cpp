@@ -315,7 +315,9 @@ if (i == 0) { // only for slot 0 valid - fix later
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 			cammenu->addItem(withHint(new CMenuOptionChooser(LOCALE_CI_CLOCK, &g_settings.ci_clock[i], CI_CLOCK_OPTIONS, CI_CLOCK_OPTION_COUNT, true, this), LOCALE_MENU_HINT_CI_CLOCK));
 #else
-			cammenu->addItem(withHint(new CMenuOptionNumberChooser(LOCALE_CI_CLOCK, &g_settings.ci_clock[i], true, 6, 12, this), LOCALE_MENU_HINT_CI_CLOCK));
+			CMenuOptionNumberChooser *clock_row = new CMenuOptionNumberChooser(LOCALE_CI_CLOCK, &g_settings.ci_clock[i], true, 6, 12, this);
+			clock_row->setNumberFormat("%d MHz");
+			cammenu->addItem(withHint(clock_row, LOCALE_MENU_HINT_CI_CLOCK));
 #endif
 #if BOXMODEL_VUPLUS_ALL
 			cammenu->addItem(withHint(new CMenuOptionChooser(LOCALE_CI_RPR, &g_settings.ci_rpr[i], OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this), LOCALE_MENU_HINT_CI_RPR));

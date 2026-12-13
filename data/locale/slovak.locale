@@ -318,7 +318,7 @@ channellist.show_res_icon Signalizovať rozlíšenie
 channellist.since odkedy
 channellist.start spustenia
 ci.check_live_slot Skontrolujte CI-slot pre použitie živej TV
-ci.clock CI taktovanie (MHz)
+ci.clock CI taktovanie
 ci.clock_extra_high extra vysoký
 ci.clock_high vysoký
 ci.clock_normal normálny

@@ -254,7 +254,7 @@ channellist.show_channellogo Toon zender logos
 channellist.show_channelnumber Toon zender nummers
 channellist.since sinds
 channellist.start start tijd
-ci.clock CI kloksnelheid (Mhz)
+ci.clock CI kloksnelheid
 ci.empty Geen CAM geplaatst
 ci.ignore_msg Negeer CA berichten
 ci.reset Reset
