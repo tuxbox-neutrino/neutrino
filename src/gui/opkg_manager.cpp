@@ -231,7 +231,11 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 		if (fileBrowser.exec((*local_dir).c_str()))
 		{
 			string package = fileBrowser.getSelectedFile()->Name;
-			if (!installPackage(package))
+			/* A package of this version may be installed already: opkg
+			   would find it up to date and leave it. Installing it again
+			   from the file is what the user asks for then, and there is
+			   no other way for a package that is in no feed. */
+			if (!installPackage(package, "--force-reinstall"))
 				showError(g_Locale->getText(LOCALE_OPKG_FAILURE_INSTALL), NULL, package);
 				/* errno is never set properly, the string is totally useless.
 				showError(g_Locale->getText(LOCALE_OPKG_FAILURE_INSTALL), strerror(errno), package);
@@ -1655,7 +1659,7 @@ bool COPKGManager::installPackage(const string &pkg_name, string options, bool f
 			{
 				int msgRet = ShowMsg("Installation", "Unsatisfied deps while installation! Try to repeat to force dependencies!", CMsgBox::mbrCancel, CMsgBox::mbYes | CMsgBox::mbNo, NULL, 600, -1);
 				if (msgRet == CMsgBox::mbrYes)
-					return installPackage(pkg_name, "--force-depends");
+					return installPackage(pkg_name, options + " --force-depends");
 				break;
 			}
 			default:
