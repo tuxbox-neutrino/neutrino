@@ -5295,14 +5295,12 @@ void CNeutrinoApp::xmltv_readepg_delayed(int delay)
 	}
 	if (delay < 0)
 		delay = XMLTV_READ_DELAY_SEC;
-	time_t now = time_monotonic();
-	xmltv_drop_lost_timer(now);
-	if (!xmltv_delay_timer)
-		xmltv_delay_deadline = now + XMLTV_READ_MAX_DELAY_SEC;
-	int left = (int)(xmltv_delay_deadline - now);
-	int sec = std::min(delay, left);
+	/* The channel of the start or wake-up starts now: the read waits its
+	   full delay, also where an older request still waited. */
+	xmltv_delay_deadline = time_monotonic() + XMLTV_READ_MAX_DELAY_SEC;
+	int sec = std::min(delay, XMLTV_READ_MAX_DELAY_SEC);
 	xmltv_arm_timer(sec);
-	printf("[xmltv] epg read in %d s (at the latest in %d s)\n", sec, left);
+	printf("[xmltv] epg read in %d s (at the latest in %d s)\n", sec, XMLTV_READ_MAX_DELAY_SEC);
 }
 
 /* A web channel started: a read still waiting is put off again, as far as
