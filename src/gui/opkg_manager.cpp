@@ -307,34 +307,28 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 		}
 		else
 		{
-			// allow uninstall...
 			std::string section = pkg_map[pkg_name].section;
-			if (!expert_mode)
-			{
-				// Allow uninstall of optional packages independent of expert mode
-				if (section == "neutrino-plugin" || section == "optional")
-				{	msgBox.setShowedButtons(CMsgBox::mbYes | CMsgBox::mbNo | CMsgBox::mbBack);
-					msgBox.setButtonText(CMsgBox::mbNo, LOCALE_OPKG_BUTTON_UNINSTALL);
-				}
-				else
-					msgBox.setShowedButtons(CMsgBox::mbBack | CMsgBox::mbYes);
-			}
-			else
-			{
-				// Modify uninstall function with expert mode, some system packages should not be touched!
-				if (section.find(" user ") != std::string::npos)
-				{
-					// Allow uninstall with expert mode
-					msgBox.setShowedButtons(CMsgBox::mbYes | CMsgBox::mbNo | CMsgBox::mbBack);
-					msgBox.setButtonText(CMsgBox::mbNo, LOCALE_OPKG_BUTTON_UNINSTALL);
-				}
-				else
-				{
-					// Disallow uninstall with expert mode
-					msgBox.setShowedButtons(CMsgBox::mbBack | CMsgBox::mbYes);
-				}
-			}
-			msgBox.setButtonText(CMsgBox::mbYes, LOCALE_OPKG_BUTTON_REINSTALL);
+			// Allow uninstall of optional packages; in expert mode of
+			// those marked " user " only, some system packages should not
+			// be touched!
+			bool removable = !expert_mode
+				? (section == "neutrino-plugin" || section == "optional")
+				: (section.find(" user ") != std::string::npos);
+			/* Only a package opkg can fetch again can be installed again:
+			   one that is in no feed any more, or the image itself, has
+			   no package file. */
+			bool reinstallable = !pkg_map[pkg_name].filename.empty();
+
+			int buttons = CMsgBox::mbBack;
+			if (reinstallable)
+				buttons |= CMsgBox::mbYes;
+			if (removable)
+				buttons |= CMsgBox::mbNo;
+			msgBox.setShowedButtons(buttons);
+			if (removable)
+				msgBox.setButtonText(CMsgBox::mbNo, LOCALE_OPKG_BUTTON_UNINSTALL);
+			if (reinstallable)
+				msgBox.setButtonText(CMsgBox::mbYes, LOCALE_OPKG_BUTTON_REINSTALL);
 		}
 
 		// Show and execute message handler.
