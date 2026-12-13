@@ -43,7 +43,6 @@
 #if ENABLE_PKG_MANAGEMENT
 #include "gui/opkg_manager.h"
 #endif
-#include <gui/widget/buttons.h>
 #include <gui/widget/icons.h>
 #include <driver/screen_max.h>
 #include <system/debug.h>
@@ -72,12 +71,6 @@ int CSoftwareUpdate::exec(CMenuTarget *parent, const std::string &/*actionKey*/)
 	res = showSoftwareUpdate();
 	return res;
 }
-
-static const struct button_label CSoftwareUpdateFooterButtons[] =
-{
-	{ NEUTRINO_ICON_BUTTON_0,	LOCALE_FLASHUPDATE_SETTINGS }
-};
-#define CSoftwareUpdateFooterButtonCount (sizeof(CSoftwareUpdateFooterButtons)/sizeof(CSoftwareUpdateFooterButtons[0]))
 
 // shows the menue and options for software update
 int CSoftwareUpdate::showSoftwareUpdate()
@@ -139,10 +132,12 @@ int CSoftwareUpdate::showSoftwareUpdate()
 	nextShortcut = (unsigned int)softUpdate.getNextShortcut();
 	softUpdate.integratePlugins(PLUGIN_INTEGRATION_SOFTWARE_MANAGE, nextShortcut);
 
-	// settings
+	// settings, always the last item
+	softUpdate.addItem(GenericMenuSeparatorLine);
 	CUpdateSettings update_settings;
-	softUpdate.setFooter(CSoftwareUpdateFooterButtons, CSoftwareUpdateFooterButtonCount);
-	softUpdate.addKey(CRCInput::RC_0, &update_settings, "");
+	CMenuForwarder *settings = new CMenuForwarder(LOCALE_FLASHUPDATE_SETTINGS, true, NULL, &update_settings, NULL, CRCInput::RC_0);
+	settings->setHint("", LOCALE_MENU_HINT_SOFTUPDATE_SETTINGS);
+	softUpdate.addItem(settings);
 
 	int res = softUpdate.exec(NULL, "");
 	return res;
