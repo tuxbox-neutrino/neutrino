@@ -10,8 +10,8 @@
 # when it did not, they note it and leave it to the main loop: back at the top
 # of its loop, with every screen closed, it does what was asked. The shift is
 # then still only started where a picture is shown, and both are done before
-# the loop lets luaclient scripts in, so no luaclient script is let in beside
-# the player a shift opens.
+# the loop lets client scripts (luaclient and pyclient) in, so no client
+# script is let in beside the player a shift opens.
 #
 # The question is only as good as its answer, so the answer is checked too:
 # handleMsg takes the main loop's mark and clears it before anything else, so

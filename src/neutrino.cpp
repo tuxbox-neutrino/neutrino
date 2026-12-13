@@ -4283,15 +4283,15 @@ void CNeutrinoApp::RealRun()
 	while( true ) {
 		/* What waited for the string inputs, taken up here if nothing took
 		   it up before, where no screen of this loop is open, and before
-		   luaclient scripts are let in. */
+		   client scripts (luaclient and pyclient) are let in. */
 		if (!CStringInputOpen::any())
 			carryWaitingSettings();
 		/* Back at the top, with no screen open: what a screen drew from
 		   the plugin list is gone with the screen. Taken up before UnBlock
-		   lets luaclient scripts in: from there until Block a script runs on
-		   a thread of its own, reads the remote and paints, and a player a
-		   shift opens would run beside it for as long as the shift is
-		   watched. */
+		   lets client scripts (luaclient and pyclient) in: from there until
+		   Block a script runs on a thread of its own, reads the remote and
+		   paints, and a player a shift opens would run beside it for as
+		   long as the shift is watched. */
 		if (plugins_reload_pending) {
 			plugins_reload_pending = false;
 			if (g_Plugins)
