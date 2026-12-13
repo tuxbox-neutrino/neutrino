@@ -156,6 +156,11 @@ private:
 	uint32_t			deferred_recheck_timer;
 	bool				webchannels_boot_check_done;
 	uint32_t			webchannels_retry_timer;
+	uint32_t			xmltv_delay_timer;
+	time_t				xmltv_delay_deadline;
+	time_t				xmltv_last_webtv_start;
+	void xmltv_arm_timer(int sec);
+	void xmltv_webtv_started();
 	bool 				pbBlinkChange;
 	bool				channels_changed;
 	bool				favorites_changed;
@@ -417,6 +422,10 @@ public:
 		for (std::list<std::string>::iterator it = g_settings.xmltv_xml.begin(); it != g_settings.xmltv_xml.end(); it++)
 			g_Sectionsd->readSIfromXMLTV((*it).c_str());
 	}
+	/* Reads both XMLTV lists a while after start and wake-up, not with the
+	   first zap: on a slow box the download and parsing of a large guide
+	   starve a web channel that starts at the same time. */
+	void xmltv_readepg_delayed(int delay = -1);
 	void xmltv_xml_auto_readepg()
 	{
 		/* A copy, as above: a channel reload empties and fills this list from

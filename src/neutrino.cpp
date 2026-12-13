@@ -331,6 +331,9 @@ CNeutrinoApp::CNeutrinoApp()
 	deferred_recheck_timer	= 0;
 	webchannels_boot_check_done = false;
 	webchannels_retry_timer	= 0;
+	xmltv_delay_timer	= 0;
+	xmltv_delay_deadline	= 0;
+	xmltv_last_webtv_start	= 0;
 	current_muted		= 0;
 	recordingstatus		= 0;
 	list_views_open		= 0;
@@ -4154,8 +4157,7 @@ TIMER_STOP("################################## after all #######################
 		CUpdateCheckPackages::getInstance()->startThread();
 #endif
 
-	xmltv_xml_readepg();
-	xmltv_xml_auto_readepg();
+	xmltv_readepg_delayed();
 
 #if ENABLE_PIP && (BOXMODEL_HD51 || BOXMODEL_BRE2ZE4K || BOXMODEL_H7 || BOXMODEL_E4HDULTRA || BOXMODEL_PROTEK4K)
 	if (g_info.hw_caps->can_pip)
@@ -5248,6 +5250,57 @@ static void rezapAfterStreams(int mode, CChannelList *list)
 		list->zapTo_ChannelID(target, true);
 }
 
+/* The XMLTV guide is read this long after start, wake-up or the start of a
+   web channel: a web channel fills its buffer in this time, and the download
+   and parsing of a large guide starve it on a slow box (HD1). */
+#define XMLTV_READ_DELAY_SEC 25
+/* A read put off by web channels started one after another happens this
+   long after it was asked for at the latest. */
+#define XMLTV_READ_MAX_DELAY_SEC 90
+
+void CNeutrinoApp::xmltv_arm_timer(int sec)
+{
+	if (xmltv_delay_timer)
+		g_RCInput->killTimer(xmltv_delay_timer);
+	if (sec < 1)
+		sec = 1;
+	xmltv_delay_timer = g_RCInput->addTimer((uint64_t)sec * 1000 * 1000, true);
+}
+
+void CNeutrinoApp::xmltv_readepg_delayed(int delay)
+{
+	if (!g_RCInput) {
+		xmltv_xml_readepg();
+		xmltv_xml_auto_readepg();
+		return;
+	}
+	if (delay < 0)
+		delay = XMLTV_READ_DELAY_SEC;
+	time_t now = time_monotonic();
+	if (!xmltv_delay_timer)
+		xmltv_delay_deadline = now + XMLTV_READ_MAX_DELAY_SEC;
+	int left = (int)(xmltv_delay_deadline - now);
+	int sec = std::min(delay, left);
+	xmltv_arm_timer(sec);
+	printf("[xmltv] epg read in %d s (at the latest in %d s)\n", sec, left);
+}
+
+/* A web channel started: a read still waiting is put off again, as far as
+   its deadline allows. One under way cannot be stopped from here. */
+void CNeutrinoApp::xmltv_webtv_started()
+{
+	time_t now = time_monotonic();
+	xmltv_last_webtv_start = now;
+	if (!xmltv_delay_timer || !g_RCInput)
+		return;
+	int left = (int)(xmltv_delay_deadline - now);
+	if (left <= 0)
+		return;
+	int sec = std::min(XMLTV_READ_DELAY_SEC, left);
+	xmltv_arm_timer(sec);
+	printf("[xmltv] web channel started, epg read put off to %d s\n", sec);
+}
+
 int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 {
 	/* Whether this came straight from the main loop, taken first and cleared,
@@ -5292,6 +5345,7 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		if (mode == NeutrinoModes::mode_standby) {
 			delete [] (unsigned char*) data;
 		} else {
+			xmltv_webtv_started();
 			CZapitChannel * cc = CZapit::getInstance()->GetCurrentChannel();
 			if (cc && (chid == cc->getChannelID())) {
 				/* Four places post this event: zapit's same-channel stop
@@ -5415,6 +5469,13 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 			// periodic safety re-check: resolve a deferred deep-standby once
 			// no recording/record timer remains (also catches deleted timers)
 			tryDeferredDeepStandby();
+			return messages_return::handled;
+		}
+		if(xmltv_delay_timer && data == xmltv_delay_timer) {
+			xmltv_delay_timer = 0;
+			printf("[xmltv] delayed epg read\n");
+			xmltv_xml_readepg();
+			xmltv_xml_auto_readepg();
 			return messages_return::handled;
 		}
 		if(webchannels_retry_timer && data == webchannels_retry_timer) {
@@ -6351,6 +6412,19 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		if (mode == NeutrinoModes::mode_standby && !(g_settings.epg_scan_mode & CEpgScan::MODE_STANDBY))
 			return messages_return::handled;
 		printf("CNeutrinoApp::handleMsg: reload xmltv epg\n");
+		/* A read still waiting does it. Shortly after the start of a web
+		   channel the read waits until that channel has filled its buffer. */
+		if (xmltv_delay_timer) {
+			printf("[xmltv] hourly reload: delayed read pending\n");
+			return messages_return::handled;
+		}
+		if (xmltv_last_webtv_start && g_RCInput) {
+			int since = (int)(time_monotonic() - xmltv_last_webtv_start);
+			if (since < XMLTV_READ_DELAY_SEC) {
+				xmltv_readepg_delayed(XMLTV_READ_DELAY_SEC - since);
+				return messages_return::handled;
+			}
+		}
 		xmltv_xml_readepg();
 		xmltv_xml_auto_readepg();
 		return messages_return::handled;
@@ -7121,11 +7195,10 @@ void CNeutrinoApp::standbyMode(bool bOnOff, bool fromDeepStandby)
 
 		g_Sectionsd->setPauseScanning(false);
 
-		/* The XMLTV guide at once, and not at the next hour: where it was not
+		/* The XMLTV guide soon, and not at the next hour: where it was not
 		   read in standby, a source with a few hours of guide is empty by
-		   now. */
-		xmltv_xml_readepg();
-		xmltv_xml_auto_readepg();
+		   now. Not at once, as the zap above starts the channel now. */
+		xmltv_readepg_delayed();
 
 		InfoClock->enableInfoClock(true);
 
