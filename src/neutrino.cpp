@@ -5347,6 +5347,8 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 	if(msg == NeutrinoMessages::EVT_WEBTV_RESTART) {
 		t_channel_id chid = *(t_channel_id *) data;
 		printf("EVT_WEBTV_RESTART: %" PRIx64 "\n", chid);
+		if (mode == NeutrinoModes::mode_webtv || mode == NeutrinoModes::mode_webradio)
+			xmltv_webtv_started();
 		if (mode != NeutrinoModes::mode_webtv && mode != NeutrinoModes::mode_webradio) {
 			delete [] (unsigned char*) data;
 		} else if (CMoviePlayerGui::getInstance().RestartLastWebtv(chid)) {
@@ -5520,9 +5522,9 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 				   lists that failed at boot are where the XMLTV sources of
 				   their channels are named (tvg-url, xmltv=), so the read at
 				   boot had none of them, and a network that was not up then
-				   failed the sources named by hand as well. */
-				xmltv_xml_readepg();
-				xmltv_xml_auto_readepg();
+				   failed the sources named by hand as well. Through the
+				   delay, as at boot: a web channel may be starting now. */
+				xmltv_readepg_delayed();
 				return true;
 			});
 			return messages_return::handled;
