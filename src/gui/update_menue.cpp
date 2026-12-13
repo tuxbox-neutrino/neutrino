@@ -82,7 +82,7 @@ static const struct button_label CSoftwareUpdateFooterButtons[] =
 // shows the menue and options for software update
 int CSoftwareUpdate::showSoftwareUpdate()
 {
-	CMenuForwarder *mf, *update_item;
+	CMenuForwarder *update_item;
 	CMenuWidget softUpdate(LOCALE_MAINMENU_SERVICE, NEUTRINO_ICON_UPDATE, width, MN_WIDGET_ID_SOFTWAREUPDATE);
 
 	softUpdate.addIntroItems(LOCALE_SERVICEMENU_UPDATE);
@@ -107,20 +107,20 @@ int CSoftwareUpdate::showSoftwareUpdate()
 	{
 		// firmware update via opkg
 		COPKGManager *man = new COPKGManager();
-		mf = new CMenuDForwarder(LOCALE_OPKG_TITLE, true, NULL, man, NULL, CRCInput::RC_yellow);
+		CMenuForwarder *mf = new CMenuDForwarder(LOCALE_OPKG_TITLE, true, NULL, man, NULL, CRCInput::RC_yellow);
 		mf->OnPaintItem.connect(sigc::bind(sigc::mem_fun(man, &COPKGManager::setUpdateStateIcon2Item), mf));
 		mf->setHint(NEUTRINO_ICON_HINT_SW_UPDATE, LOCALE_MENU_HINT_OPKG);
 		softUpdate.addItem(mf);
 	}
 #endif
 
-#if !HAVE_ARM_HARDWARE && !HAVE_MIPS_HARDWARE
+#if HAVE_CST_HARDWARE
 	softUpdate.addItem(GenericMenuSeparatorLine);
 
 	// expert-functions
 	CMenuWidget mtdexpert(LOCALE_FLASHUPDATE_EXPERTFUNCTIONS, NEUTRINO_ICON_UPDATE, width, MN_WIDGET_ID_MTDEXPERT);
 	showSoftwareUpdateExpert(&mtdexpert);
-	mf = new CMenuForwarder(LOCALE_FLASHUPDATE_EXPERTFUNCTIONS, true, NULL, &mtdexpert, NULL, CRCInput::RC_blue);
+	CMenuForwarder *mf = new CMenuForwarder(LOCALE_FLASHUPDATE_EXPERTFUNCTIONS, true, NULL, &mtdexpert, NULL, CRCInput::RC_blue);
 	mf->setHint("", LOCALE_MENU_HINT_SOFTUPDATE_EXPERT);
 	softUpdate.addItem(mf);
 #endif
@@ -130,9 +130,9 @@ int CSoftwareUpdate::showSoftwareUpdate()
 #ifdef BOXMODEL_CST_HD2
 	softUpdate.addItem(GenericMenuSeparatorLine);
 
-	mf = new CMenuDForwarder(LOCALE_FLASHUPDATE_CREATEIMAGE_MENU, true, NULL, new CFlashExpertSetup(), NULL, CRCInput::convertDigitToKey(nextShortcut));
-	mf->setHint("", LOCALE_MENU_HINT_SOFTUPDATE_CREATEIMAGE_MENU);
-	softUpdate.addItem(mf);
+	CMenuForwarder *create_image = new CMenuDForwarder(LOCALE_FLASHUPDATE_CREATEIMAGE_MENU, true, NULL, new CFlashExpertSetup(), NULL, CRCInput::convertDigitToKey(nextShortcut));
+	create_image->setHint("", LOCALE_MENU_HINT_SOFTUPDATE_CREATEIMAGE_MENU);
+	softUpdate.addItem(create_image);
 #endif
 
 	// plugins with software manage integration
