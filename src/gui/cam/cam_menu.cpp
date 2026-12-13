@@ -252,7 +252,9 @@ int CCAMMenuHandler::showMainMenu(int &selected, RowId &selected_row, bool again
 	   look at the slots that such a change is measured against. */
 	dialog->setMenuOpen(true);
 
-	CMenuWidget* cammenu = new CMenuWidget(LOCALE_CI_SETTINGS, NEUTRINO_ICON_SETTINGS, 40, MN_WIDGET_ID_CI_SETTINGS);
+	/* 55 %: with the default font sizes and screen setup, the longest hints of
+	   this menu fit the two-line hint box of a 1920x1080 OSD */
+	CMenuWidget* cammenu = new CMenuWidget(LOCALE_CI_SETTINGS, NEUTRINO_ICON_SETTINGS, 55, MN_WIDGET_ID_CI_SETTINGS);
 	cammenu->addIntroItems();
 	if (again)
 		cammenu->enableFade(false);
