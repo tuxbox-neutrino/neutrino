@@ -1641,7 +1641,8 @@ CTimerEvent(CTimerd::TIMER_REMIND, config, iId)
 	std::stringstream ostr;
 	ostr << iId;
 	std::string id=ostr.str();
-	strcpy(message, config->getString("MESSAGE_"+id).c_str());
+	memset(message, 0, sizeof(message));
+	strncpy(message, config->getString("MESSAGE_"+id).c_str(), sizeof(message)-1);
 	dprintf("read MESSAGE_%s %s (%p)\n",id.c_str(),message,message);
 }
 //------------------------------------------------------------
@@ -1684,7 +1685,8 @@ CTimerEvent(CTimerd::TIMER_EXEC_PLUGIN, config, iId)
 	std::stringstream ostr;
 	ostr << iId;
 	std::string id=ostr.str();
-	strcpy(name, config->getString("NAME_"+id).c_str());
+	memset(name, 0, sizeof(name));
+	strncpy(name, config->getString("NAME_"+id).c_str(), sizeof(name)-1);
 	dprintf("read NAME_%s %s (%p)\n",id.c_str(),name,name);
 }
 //------------------------------------------------------------
