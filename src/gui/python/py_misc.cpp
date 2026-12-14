@@ -29,6 +29,7 @@
 #include <gui/widget/msgbox.h>
 #include <gui/audiomute.h>
 #include <gui/infoclock.h>
+#include <driver/volume.h>
 #include <neutrino.h>
 
 #include "pyinstance.h"
@@ -240,7 +241,7 @@ PyObject *CPythonInstMisc::setVolume(PyObject * /*self*/, PyObject *args, PyObje
 	static const char *kwlist[] = { "volume", NULL };
 	int vol = 0;
 
-	if (g_settings.hdmi_cec_volume)
+	if (CVolume::toCec())
 		Py_RETURN_NONE;
 
 	if (!PyArg_ParseTupleAndKeywords(args, kwds, "i", (char **)kwlist, &vol))

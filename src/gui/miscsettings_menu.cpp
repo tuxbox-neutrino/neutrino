@@ -52,6 +52,7 @@
 
 #include <driver/screen_max.h>
 #include <driver/scanepg.h>
+#include <driver/volume.h>
 #include <driver/streamts.h>
 
 #include <zapit/femanager.h>
@@ -879,7 +880,7 @@ bool CMiscMenue::changeNotify(const neutrino_locale_t OptionName, void */*data*/
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 		videoDecoder->SetAudioDestination(g_settings.hdmi_cec_volume);
 #endif
-		videoDecoder->SetCECMode((VIDEO_HDMI_CEC_MODE)g_settings.hdmi_cec_mode);
+		CVolume::followCecLink(videoDecoder->SetCECMode((VIDEO_HDMI_CEC_MODE)g_settings.hdmi_cec_mode));
 	}
 	else if (ARE_LOCALES_EQUAL(OptionName, LOCALE_MISCSETTINGS_CHANNELLIST_ENABLESDT))
 	{

@@ -26,6 +26,8 @@
 #ifndef __CVOLUME__
 #define __CVOLUME__
 
+#include <atomic>
+
 #include <gui/volumebar.h>
 
 class CFramebuffer;
@@ -40,11 +42,33 @@ class CVolume : public CChangeObserver
 		// volume adjustment variables
 		t_channel_id channel_id;
 		int apid;
+		/* what viaCec() said when the CEC settings last reached
+		   libstb-hal, over a link libstb-hal opened; atomic, as a script may
+		   ask from a thread of its own */
+		static std::atomic<bool> cecRoute;
+		// whether libstb-hal opened the CEC link when the mode last reached it
+		static bool cecLink;
 
 	public:
 		CVolume();
 		~CVolume();
 		static CVolume *getInstance();
+		/* whether the settings send volume and mute over the HDMI CEC link
+		   to the device the CEC menu names rather than to the box's own
+		   audio */
+		static bool viaCec();
+		/* whether volume and mute go over the HDMI CEC link now: viaCec() as
+		   it was when the CEC settings last reached libstb-hal, if libstb-hal
+		   opened the link then */
+		static bool toCec();
+		/* takes up the CEC mode that has just reached libstb-hal, with its
+		   answer whether the link is open, and then the route as
+		   followCecRoute() does */
+		static void followCecLink(bool open);
+		/* takes up viaCec() where the CEC volume control has just reached
+		   libstb-hal, over the link the mode left, and hands volume and mute
+		   over to the other side when the route changed */
+		static void followCecRoute();
 
 		void setvol(int vol);
 		void setVolume(const neutrino_msg_t key);

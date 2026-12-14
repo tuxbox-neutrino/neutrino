@@ -30,6 +30,7 @@
 #include <gui/widget/msgbox.h>
 #include <gui/audiomute.h>
 #include <gui/infoclock.h>
+#include <driver/volume.h>
 #include <neutrino.h>
 
 #include "luainstance.h"
@@ -207,7 +208,7 @@ int CLuaInstMisc::enableMuteIcon(lua_State *L)
 
 int CLuaInstMisc::setVolume(lua_State *L)
 {
-	if (g_settings.hdmi_cec_volume) return 0;
+	if (CVolume::toCec()) return 0;
 	CLuaMisc *D = MiscCheckData(L, 1);
 	if (!D) return 0;
 	ScriptMisc::setVolume((int)luaL_checkint(L, 2));

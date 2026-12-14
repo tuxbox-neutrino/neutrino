@@ -50,6 +50,10 @@
 
 extern CRemoteControl *g_RemoteControl;
 extern cAudio *audioDecoder;
+extern CVolume *g_volume;
+
+std::atomic<bool> CVolume::cecRoute(false);
+bool CVolume::cecLink(false);
 
 CVolume::CVolume()
 {
@@ -75,6 +79,71 @@ CVolume *CVolume::getInstance()
 	if (!Volume)
 		Volume = new CVolume();
 	return Volume;
+}
+
+bool CVolume::viaCec()
+{
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	/* The destination stays in the settings while CEC is off, and a key
+	   handed to the closed link reaches no device. */
+	return g_settings.hdmi_cec_mode != VIDEO_HDMI_CEC_MODE_OFF && g_settings.hdmi_cec_volume;
+#else
+	return false;
+#endif
+}
+
+bool CVolume::toCec()
+{
+	return cecRoute;
+}
+
+void CVolume::followCecLink(bool open)
+{
+	cecLink = open;
+	followCecRoute();
+}
+
+/* Called where the CEC settings have just reached libstb-hal, so that volume
+   and mute move with the CEC link and not with a setting the link has not
+   taken up. Over a link libstb-hal could not open a key would reach no
+   device, so they stay on the box then. The side that takes over starts from
+   what the box really does. Back on the box, the volume keys step from the
+   level the box plays at, not from the device's, and the mute shown is the
+   box's own, read from the decoder itself, as a request over the zapit
+   socket that fails still returns a value. On to the device, the box is
+   unmuted: the device's mute key turns its mute around, the box takes the
+   device for unmuted, and a box left muted would keep it silent. The unmute
+   goes to zapit without asking the decoder first, which does not show a mute
+   zapit has yet to carry out; zapit carries its commands out in turn. Back
+   on the box before zapit has carried out that unmute, the decoder still
+   shows the earlier mute, and the box restates it: muted again, as before
+   the device took over, and shown so. At the start the volume control is
+   made later and sets volume and mute itself. */
+void CVolume::followCecRoute()
+{
+	bool was = cecRoute;
+	// before the hand-over, as AudioMute asks for the route
+	cecRoute = cecLink && viaCec();
+	if (cecRoute == was || !g_volume)
+		return;
+
+	CNeutrinoApp *neutrino = CNeutrinoApp::getInstance();
+	if (cecRoute)
+	{
+		g_Zapit->muteAudio(false);
+		if (neutrino->isMuted())
+		{
+			// with the flag cleared first, AudioMute sends no key to the device
+			neutrino->setCurrentMuted(0);
+			CAudioMute::getInstance()->AudioMute(0, true);
+			coreapi::osd::announceMute(0);
+		}
+	}
+	else
+	{
+		g_settings.current_volume = CZapit::getInstance()->GetVolume();
+		CAudioMute::getInstance()->AudioMute(audioDecoder->getMuteStatus(), true);
+	}
 }
 
 void CVolume::setvol(int vol)
@@ -122,7 +191,7 @@ void CVolume::setVolume(const neutrino_msg_t key)
 	neutrino_msg_data_t data = 0;
 	uint64_t timeoutEnd = 0;
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
-	if (g_settings.hdmi_cec_volume)
+	if (toCec())
 		g_settings.current_volume = hdmi_cec::getInstance()->GetVolume();
 #endif
 	int vol = g_settings.current_volume;
@@ -148,7 +217,7 @@ void CVolume::setVolume(const neutrino_msg_t key)
 						g_RCInput->postMsg(tmp, data);
 				}
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
-				else if (g_settings.hdmi_cec_volume)
+				else if (toCec())
 				{
 					(dir > 0) ? hdmi_cec::getInstance()->vol_up() : hdmi_cec::getInstance()->vol_down();
 					do_vol = false;
@@ -264,7 +333,7 @@ bool CVolume::hideVolscale()
 void CVolume::showVolscale()
 {
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
-	if (g_settings.hdmi_cec_volume)
+	if (toCec())
 		return;
 #endif
 

@@ -41,8 +41,11 @@
 #include <gui/widget/menue_options.h>
 
 #include <driver/screen_max.h>
+#include <driver/volume.h>
 
 #include <system/debug.h>
+
+#include <zapit/zapit.h>
 
 #include <cs_api.h>
 #include <video_hal.h>
@@ -147,7 +150,18 @@ void CCECSetup::setCECSettings()
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 	videoDecoder->SetAudioDestination(g_settings.hdmi_cec_volume);
 #endif
-	videoDecoder->SetCECMode((VIDEO_HDMI_CEC_MODE)g_settings.hdmi_cec_mode);
+	CVolume::followCecLink(videoDecoder->SetCECMode((VIDEO_HDMI_CEC_MODE)g_settings.hdmi_cec_mode));
+	/* Called by the start, at once or on leaving the standby of a timer
+	   wakeup. With volume and mute over the link libstb-hal opened, the
+	   device sets the loudness and the box's own volume goes to 100, which
+	   zapit still scales by the volume percentage of the audio stream;
+	   otherwise the box keeps the volume it saved or the configured start
+	   volume. */
+	if (CVolume::toCec())
+	{
+		g_settings.current_volume = 100;
+		CZapit::getInstance()->SetVolume(100);
+	}
 }
 
 bool CCECSetup::changeNotify(const neutrino_locale_t OptionName, void * /*data*/)
@@ -163,8 +177,10 @@ bool CCECSetup::changeNotify(const neutrino_locale_t OptionName, void * /*data*/
 #endif
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 		cec3->setActive(g_settings.hdmi_cec_mode != VIDEO_HDMI_CEC_MODE_OFF);
+		// with the mode, so that the link sends to the device the settings name now
+		videoDecoder->SetAudioDestination(g_settings.hdmi_cec_volume);
 #endif
-		videoDecoder->SetCECMode((VIDEO_HDMI_CEC_MODE)g_settings.hdmi_cec_mode);
+		CVolume::followCecLink(videoDecoder->SetCECMode((VIDEO_HDMI_CEC_MODE)g_settings.hdmi_cec_mode));
 	}
 	else if (ARE_LOCALES_EQUAL(OptionName, LOCALE_VIDEOMENU_HDMI_CEC_STANDBY))
 	{
@@ -178,11 +194,9 @@ bool CCECSetup::changeNotify(const neutrino_locale_t OptionName, void * /*data*/
 	{
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 		if (g_settings.hdmi_cec_mode != VIDEO_HDMI_CEC_MODE_OFF)
-		{
-			g_settings.current_volume = 100;
 			videoDecoder->SetAudioDestination(g_settings.hdmi_cec_volume);
-		}
 #endif
+		CVolume::followCecRoute();
 	}
 
 	return false;

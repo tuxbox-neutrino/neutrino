@@ -36,6 +36,7 @@
 #include <gui/infoclock.h>
 #include <gui/volumebar.h>
 #include <gui/audiomute.h>
+#include <driver/volume.h>
 
 #include <driver/display.h>
 
@@ -74,7 +75,7 @@ void CAudioMute::AudioMute(int newValue, bool isEvent)
 	if (doInit)
 		coreapi::osd::announceMute(newValue);
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
-	if (g_settings.hdmi_cec_volume)
+	if (CVolume::toCec())
 	{
 		// the receiver's mute key turns mute around: restating the state must not press it
 		if (doInit)

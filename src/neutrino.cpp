@@ -570,8 +570,6 @@ int CNeutrinoApp::loadSetup(const char *fname)
 	g_settings.start_volume = configfile.getInt32("start_volume", -1);
 	if (g_settings.start_volume >= 0)
 		g_settings.current_volume = g_settings.start_volume;
-	if (g_settings.hdmi_cec_volume)
-		g_settings.current_volume = 100;
 	g_settings.audio_volume_percent_ac3 = configfile.getInt32("audio_volume_percent_ac3", 100);
 	g_settings.audio_volume_percent_pcm = configfile.getInt32("audio_volume_percent_pcm", 100);
 

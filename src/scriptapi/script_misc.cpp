@@ -55,7 +55,7 @@ std::string ScriptMisc::strSub(const std::string &text, int pos, int len)
 
 void ScriptMisc::setVolume(int vol)
 {
-	if (g_settings.hdmi_cec_volume)
+	if (CVolume::toCec())
 		return;
 
 	if (vol < 0)
