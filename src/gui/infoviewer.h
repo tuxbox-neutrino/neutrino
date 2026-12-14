@@ -121,6 +121,8 @@ class CInfoViewer : public sigc::trackable
 	void paintBody();
 	void show_Data( bool calledFromEvent = false );
 	int liveProgress(char *rest, size_t size);
+	/* the programme of a live stream the infobar shows */
+	std::string live_info1;
 	void display_Info(const char *current, const char *next,
 			  bool starttimes = true, const int pb_pos = -1,
 			  const char *runningStart = NULL, const char *runningRest = NULL,

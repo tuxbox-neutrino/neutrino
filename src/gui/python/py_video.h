@@ -31,15 +31,18 @@
 
 #include "pyinstance_helpers.h"
 
+#include <vector>
+
+#include <scriptapi/script_video.h>
+
 class CPyVideo
 {
 	public:
 		bool singlePlay;
 		bool live;
-		time_t liveStart;
-		time_t liveEnd;
+		std::vector<ScriptVideo::Programme> programmes;
 		PyObject *infoFunc;
-		CPyVideo() { singlePlay = false; live = false; liveStart = 0; liveEnd = 0; infoFunc = NULL; }
+		CPyVideo() { singlePlay = false; live = false; infoFunc = NULL; }
 		~CPyVideo() { Py_XDECREF(infoFunc); }
 };
 

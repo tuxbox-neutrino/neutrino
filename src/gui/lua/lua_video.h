@@ -20,7 +20,9 @@
 #ifndef _LUAVIDEO_H
 #define _LUAVIDEO_H
 
-#include <ctime>
+#include <vector>
+
+#include <scriptapi/script_video.h>
 
 #if LUA_COMPAT_5_2
 void lua_rawsetp (lua_State *L, int i, const void *p);
@@ -31,10 +33,9 @@ class CLuaVideo
 	public:
 		bool singlePlay;
 		bool live;
-		time_t liveStart;
-		time_t liveEnd;
+		std::vector<ScriptVideo::Programme> programmes;
 		std::string infoFunc;
-		CLuaVideo() { singlePlay=false; live=false; liveStart=0; liveEnd=0; infoFunc=""; };
+		CLuaVideo() { singlePlay=false; live=false; infoFunc=""; };
 		~CLuaVideo() {};
 };
 

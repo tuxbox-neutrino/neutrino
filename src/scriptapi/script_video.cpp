@@ -37,7 +37,7 @@
 int ScriptVideo::playFile(bool singlePlay, const std::string &title, const std::string &file,
 			  const std::string &info1, const std::string &info2,
 			  const std::string &file2, PlayHook *hook,
-			  bool live, time_t liveStart, time_t liveEnd)
+			  bool live, const std::vector<Programme> &programmes)
 {
 	CMoviePlayerGui &player = CMoviePlayerGui::getInstance();
 
@@ -51,9 +51,19 @@ int ScriptVideo::playFile(bool singlePlay, const std::string &title, const std::
 	if (hook)
 		hook->infoFunc(true);
 	player.SetFile(name, fname, info1, info2, file2);
-	player.setLiveProgramme(live ? liveStart : 0, live ? liveEnd : 0);
+	std::vector<CMoviePlayerGui::live_programme_t> schedule;
+	if (live)
+		for (size_t i = 0; i < programmes.size(); i++)
+		{
+			CMoviePlayerGui::live_programme_t p;
+			p.start = programmes[i].start;
+			p.end = programmes[i].end;
+			p.title = programmes[i].title;
+			schedule.push_back(p);
+		}
+	player.setLiveProgrammes(schedule);
 	player.exec(NULL, live ? "http_script_live" : "http_script");
-	player.setLiveProgramme(0, 0);
+	player.setLiveProgrammes(std::vector<CMoviePlayerGui::live_programme_t>());
 	if (hook)
 		hook->infoFunc(false);
 

@@ -839,6 +839,7 @@ void CInfoViewer::showMovieTitle(const int playState, const t_channel_id &Channe
 	   progress of the programme it plays, where its script named one. */
 	if (CMoviePlayerGui::getInstance().IsLive()) {
 		int pb_pos = liveProgress(runningRest, sizeof(runningRest));
+		live_info1 = g_file_epg;
 		display_Info(g_file_epg.c_str(), g_file_epg1.c_str(), false, pb_pos, NULL, pb_pos < 0 ? NULL : runningRest);
 	} else {
 		snprintf(runningRest, sizeof(runningRest), "%d / %d %s", (curr_pos + 30000) / 60000, (duration - curr_pos + 30000) / 60000, unit_short_minute);
@@ -1515,10 +1516,15 @@ int CInfoViewer::handleMsg (const neutrino_msg_t msg, neutrino_msg_data_t data)
 				if (fileplay || CMoviePlayerGui::getInstance().timeshift)
 					CMoviePlayerGui::getInstance().UpdatePosition();
 				if (fileplay && CMoviePlayerGui::getInstance().IsLive()) {
-					/* see showMovieTitle() */
+					/* see showMovieTitle(); when the next programme of
+					   the schedule begins, its titles come with it */
 					char runningRest[32];
 					int pb_pos = liveProgress(runningRest, sizeof(runningRest));
-					if (pb_pos > -1)
+					std::string info1, info2;
+					if (CMoviePlayerGui::getInstance().getLiveInfo(info1, info2) && info1 != live_info1) {
+						live_info1 = info1;
+						display_Info(info1.c_str(), info2.c_str(), false, pb_pos, NULL, pb_pos < 0 ? NULL : runningRest);
+					} else if (pb_pos > -1)
 						display_Info(NULL, NULL, false, pb_pos, NULL, runningRest);
 				} else if (fileplay) {
 					const char *unit_short_minute = g_Locale->getText(LOCALE_UNIT_SHORT_MINUTE);

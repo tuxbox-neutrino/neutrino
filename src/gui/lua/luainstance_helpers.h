@@ -37,6 +37,9 @@ lua_Unsigned luaL_checkunsigned (lua_State *L, int i);
 #define lua_pushglobaltable(L) \
 	lua_pushvalue(L, LUA_GLOBALSINDEX)
 
+#define lua_rawlen(L, i) \
+	lua_objlen(L, i)
+
 #define LUA_SUPUNSIGNED \
 	((lua_Number)(~(lua_Unsigned)0) + 1)
 

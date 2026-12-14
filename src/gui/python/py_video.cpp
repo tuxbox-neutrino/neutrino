@@ -298,7 +298,7 @@ PyObject *CPythonInstVideo::PlayFile(PyObject *self, PyObject *args, PyObject *k
 		player_in_use = true;
 		bool haveFunc = (D->infoFunc != NULL && D->infoFunc != Py_None);
 		CPyPlayHook hook((PyObject *)self, haveFunc);
-		ret = ScriptVideo::playFile(D->singlePlay, title, file, info1, info2, file2, &hook, D->live, D->liveStart, D->liveEnd);
+		ret = ScriptVideo::playFile(D->singlePlay, title, file, info1, info2, file2, &hook, D->live, D->programmes);
 		player_in_use = false;
 		/* a play that outlasts the scripts, as one of a thread whose
 		   script has ended, does what the end of the script did not */
@@ -369,15 +369,16 @@ PyObject *CPythonInstVideo::SetSinglePlay(PyObject *self, PyObject *args, PyObje
 	Py_RETURN_NONE;
 }
 
-/* v.setLive(mode=True, start=0, end=0): the plays that follow are of a
-   live stream, which has no length of its own, until v.setLive(False);
-   start and end, in seconds since the epoch, are those of the programme
-   it plays, for the progress the infobar shows */
+/* v.setLive(mode=True, start=0, end=0, programmes=None): the plays that
+   follow are of a live stream, with the times of its programme or a
+   schedule [(start, end, title), ...]; see ScriptVideo in
+   scriptapi/script_video.h for all of it */
 PyObject *CPythonInstVideo::SetLive(PyObject *self, PyObject *args, PyObject *kwds)
 {
-	static const char *kwlist[] = { "mode", "start", "end", NULL };
+	static const char *kwlist[] = { "mode", "start", "end", "programmes", NULL };
 	int mode = 1;
 	long long start = 0, end = 0;
+	PyObject *programmes = NULL;
 	CPyVideo *D = videoOf(self);
 
 	if (D == NULL)
@@ -385,12 +386,52 @@ PyObject *CPythonInstVideo::SetLive(PyObject *self, PyObject *args, PyObject *kw
 		PyErr_SetString(PyExc_RuntimeError, "video is gone");
 		return NULL;
 	}
-	if (!PyArg_ParseTupleAndKeywords(args, kwds, "|pLL", (char **)kwlist, &mode, &start, &end))
+	if (!PyArg_ParseTupleAndKeywords(args, kwds, "|pLLO", (char **)kwlist, &mode, &start, &end, &programmes))
 		return NULL;
 
+	std::vector<ScriptVideo::Programme> schedule;
+	if (mode && programmes != NULL && programmes != Py_None)
+	{
+		PyObject *seq = PySequence_Fast(programmes, "programmes must be a list of (start, end, title)");
+		if (seq == NULL)
+			return NULL;
+		Py_ssize_t n = PySequence_Fast_GET_SIZE(seq);
+		for (Py_ssize_t i = 0; i < n; i++)
+		{
+			PyObject *item = PySequence_Tuple(PySequence_Fast_GET_ITEM(seq, i));
+			if (item == NULL)
+			{
+				Py_DECREF(seq);
+				return NULL;
+			}
+			long long s = 0, e = 0;
+			const char *title = NULL;
+			int ok = PyArg_ParseTuple(item, "LL|z", &s, &e, &title);
+			Py_DECREF(item);
+			if (!ok)
+			{
+				Py_DECREF(seq);
+				return NULL;
+			}
+			ScriptVideo::Programme p;
+			p.start = (time_t)s;
+			p.end = (time_t)e;
+			if (title)
+				p.title = title;
+			schedule.push_back(p);
+		}
+		Py_DECREF(seq);
+	}
+	else if (mode && start > 0 && end > start)
+	{
+		ScriptVideo::Programme p;
+		p.start = (time_t)start;
+		p.end = (time_t)end;
+		schedule.push_back(p);
+	}
+
 	D->live = (mode != 0);
-	D->liveStart = D->live ? (time_t)start : 0;
-	D->liveEnd = D->live ? (time_t)end : 0;
+	D->programmes = schedule;
 	Py_RETURN_NONE;
 }
 
