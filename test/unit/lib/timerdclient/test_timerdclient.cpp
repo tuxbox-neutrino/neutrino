@@ -207,12 +207,15 @@ class ProbeTimerd : public CTimerdClient
    before the client from the same frame, the client's frames start where this
    one did, so a block on its stack lies in the area written as long as its
    frames take less than that. A byte of such a block the client does not set
-   then holds the pattern rather than a zero an earlier call left there. */
-void __attribute__((noinline)) dirtyStack()
+   then holds the pattern rather than a zero an earlier call left there. For a
+   bool, 1 is the byte of true and any other non-zero byte no value a bool can
+   have. Reading such a byte before the client sets it stays undefined, so the
+   pattern makes a defect likely to show, not certain to. */
+void __attribute__((noinline)) dirtyStack(unsigned char pattern = 0x5a)
 {
 	volatile unsigned char area[32768];
 	for (size_t i = 0; i < sizeof(area); i++)
-		area[i] = 0x5a;
+		area[i] = pattern;
 }
 
 /* How many bytes of a field behind the end of the string it holds are not zero. */
@@ -329,4 +332,48 @@ TEST_CASE("a changed recording directory that fills its field reaches the daemon
 	CHECK(sent.recDir[RECORD_DIR_MAXLEN - 1] == '\0');
 	CHECK(std::string(sent.recDir, strnlen(sent.recDir, RECORD_DIR_MAXLEN)) ==
 	      std::string(RECORD_DIR_MAXLEN - 1, 'd'));
+}
+
+/* The answer to a move is read into a block on the client's stack. A client
+   that takes the status of an answer that never came reads it unset; the
+   pattern 1 below is the byte of true, so such a client likely says done. */
+TEST_CASE("a reschedule the daemon does not answer is not reported as done", "[timerdclient][ipc]")
+{
+	std::vector<Exchange> script;
+	script.push_back(Exchange{CTimerdMsg::CMD_RESCHEDULETIMER, sizeof(CTimerdMsg::commandModifyTimer), ""});
+
+	std::string path = socketPath("reschedulesilent");
+	ScriptedTimerd peer(path, script);
+	ProbeTimerd client(path);
+
+	dirtyStack(1);
+	const bool moved = client.rescheduleTimerEvent(5, 60, 60, 60);
+	peer.finish();
+
+	REQUIRE(peer.requests.size() == 1);
+	CHECK_FALSE(moved);
+}
+
+TEST_CASE("a reschedule with one difference reports the daemon's answer", "[timerdclient][ipc]")
+{
+	CTimerdMsg::responseStatus refused;
+	refused.status = false;
+	CTimerdMsg::responseStatus done;
+	done.status = true;
+
+	std::vector<Exchange> script;
+	script.push_back(Exchange{CTimerdMsg::CMD_RESCHEDULETIMER, sizeof(CTimerdMsg::commandModifyTimer), bytesOf(refused)});
+	script.push_back(Exchange{CTimerdMsg::CMD_RESCHEDULETIMER, sizeof(CTimerdMsg::commandModifyTimer), bytesOf(done)});
+
+	std::string path = socketPath("rescheduleshort");
+	ScriptedTimerd peer(path, script);
+	ProbeTimerd client(path);
+
+	const bool first = client.rescheduleTimerEvent(5, 60);
+	const bool second = client.rescheduleTimerEvent(5, 60);
+	peer.finish();
+
+	REQUIRE(peer.requests.size() == 2);
+	CHECK_FALSE(first);
+	CHECK(second);
 }
