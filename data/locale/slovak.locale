@@ -757,7 +757,6 @@ flashupdate.proxyusername_hint2 Prázdne pole znamená nepoužite autorizácie
 flashupdate.read_directory_not_exist Zálohovací priečinok %s \nneexistuje!
 flashupdate.read_no_available_space Maximálna dostupná veľkosť miesta v %s \nje %d KB, potrebné sú ale %d KB.\n \nOperácia sa zruší, vyberte iný disk!
 flashupdate.read_volume_error Veľkosť disku %s \nnie je možné zistiť!
-flashupdate.readflash Načítanie celého softvéru z pamäte FLASH
 flashupdate.readflashmtd Uloženie jednej partície
 flashupdate.ready Hotovo
 flashupdate.reallyflashmtd Naozaj vykonať programovanie?\n\nV prípade výskytu chyby alebo nesprávneho súboru\n box nenabehne.\n\nNázov súboru: %s\nCieľ: %s
@@ -788,7 +787,6 @@ flashupdate.updatemode_internet Internet
 flashupdate.updatemode_manual Lokálny priečinok
 flashupdate.url_file Konfiguračný súbor
 flashupdate.versioncheck Kontrola verzie
-flashupdate.writeflash Zapísanie celého IMAGE do pamäte FLASH
 flashupdate.writeflashmtd Zapísanie jednej partície
 fontmenu.channellist Zoznam kanálov
 fontmenu.epg EPG

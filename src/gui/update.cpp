@@ -103,25 +103,6 @@ extern cVideo *videoDecoder;
 #define UPDATE_PROGRESS_INSTALL	80	// update downloaded and ready to install
 #define UPDATE_PROGRESS_DONE	100	// flash written
 
-// TODO: move this mess below to libstb-hal
-#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
-#define FILEBROWSER_UPDATE_FILTER	"tgz"
-#define MTD_OF_WHOLE_IMAGE		999
-#define MTD_DEVICE_OF_UPDATE_PART	"/dev/mtd999"
-#elif HAVE_CST_HARDWARE
-#define FILEBROWSER_UPDATE_FILTER	"img"
-#define MTD_OF_WHOLE_IMAGE		0
-#ifdef BOXMODEL_CST_HD2
-#define MTD_DEVICE_OF_UPDATE_PART	"/dev/mtd0"
-#else
-#define MTD_DEVICE_OF_UPDATE_PART	"/dev/mtd3"
-#endif
-#else
-// a generic device like a PC has no flash to write an image to
-#define MTD_OF_WHOLE_IMAGE		0
-#define MTD_DEVICE_OF_UPDATE_PART	""
-#endif
-
 int pinghost(const std::string &hostname, std::string *ip = NULL);
 
 static bool loadImageVersionConfig(CConfigFile &config)
@@ -138,7 +119,7 @@ CFlashUpdate::CFlashUpdate() : CProgressWindow()
 	setTitle(LOCALE_FLASHUPDATE_HEAD);
 	sysfs = CMTDInfo::getInstance()->findMTDsystem();
 	if (sysfs.empty())
-		sysfs = MTD_DEVICE_OF_UPDATE_PART;
+		sysfs = g_info.hw_caps->update_mtd;
 	dprintf(DEBUG_NORMAL, "[update] mtd partition to update: %s\n", sysfs.c_str());
 	notify = true;
 	gotImage = false; // NOTE: local update can't set gotImage variable!
@@ -467,9 +448,8 @@ bool CFlashUpdate::checkVersion4Update()
 		CFileBrowser UpdatesBrowser;
 		CFileFilter UpdatesFilter;
 
-#ifdef FILEBROWSER_UPDATE_FILTER
-		UpdatesFilter.addFilter(FILEBROWSER_UPDATE_FILTER);
-#endif
+		if (*g_info.hw_caps->update_filemask)
+			UpdatesFilter.addFilter(g_info.hw_caps->update_filemask);
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 		UpdatesFilter.addFilter("zip");
 #endif
@@ -968,6 +948,13 @@ void CFlashExpert::readmtdJFFS2(std::string &filename, std::string title/*=""*/,
 
 void CFlashExpert::readmtd(int preadmtd)
 {
+	// findMTDNumberFromName() gives -1 for a partition the box does not have
+	if (preadmtd < 0)
+	{
+		dprintf(DEBUG_NORMAL, "[update] no mtd to read\n");
+		return;
+	}
+
 	std::string filename;
 	CMTDInfo *mtdInfo = CMTDInfo::getInstance();
 	std::string hostName = "";
@@ -1023,12 +1010,6 @@ void CFlashExpert::readmtd(int preadmtd)
 		return;
 	}
 #endif
-	if (preadmtd == -1)
-	{
-		filename = (std::string)g_settings.update_dir + "/flashimage.img"; // US-ASCII (subset of UTF-8 and ISO8859-1)
-		preadmtd = MTD_OF_WHOLE_IMAGE;
-	}
-
 	bool skipCheck = false;
 #ifndef BOXMODEL_CST_HD2
 	if ((std::string)g_settings.update_dir == "/tmp")
@@ -1200,15 +1181,7 @@ int CFlashExpert::exec(CMenuTarget *parent, const std::string &actionKey)
 	if (parent)
 		parent->hide();
 
-	if (actionKey == "readflash")
-	{
-		readmtd(-1);
-	}
-	else if (actionKey == "writeflash")
-	{
-		res = showFileSelector("");
-	}
-	else if (actionKey == "readflashmtd")
+	if (actionKey == "readflashmtd")
 	{
 		res = showMTDSelector("readmtd");
 	}
@@ -1242,11 +1215,7 @@ int CFlashExpert::exec(CMenuTarget *parent, const std::string &actionKey)
 			}
 			else
 #endif
-			if (selectedMTD == -1)
-			{
-				writemtd(actionKey, MTD_OF_WHOLE_IMAGE);
-			}
-			else
+			if (selectedMTD != -1)
 			{
 				writemtd(actionKey, selectedMTD);
 				selectedMTD = -1;

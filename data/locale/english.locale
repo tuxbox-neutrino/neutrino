@@ -775,7 +775,6 @@ flashupdate.proxyusername_hint2 a empty entry means no proxy-auth
 flashupdate.read_directory_not_exist The backup directory %s \ndoes not exist!
 flashupdate.read_no_available_space The maximum available space in %s \nis %s KB, but there are %s KB required.\n \nThe operation is canceled, please choose another medium!
 flashupdate.read_volume_error The size of the volume %s \ncan not be determined!
-flashupdate.readflash Read whole image
 flashupdate.readflashmtd Read one partition
 flashupdate.ready ready
 flashupdate.reallyflashmtd Do you really want to flash?\n\nIf a error occurs or the image is not\nvalid, the box will not boot after flashing.\n\nImagename: %s\nTarget: %s
@@ -806,7 +805,6 @@ flashupdate.updatemode_internet internet
 flashupdate.updatemode_manual from local update directory
 flashupdate.url_file config file
 flashupdate.versioncheck checking version
-flashupdate.writeflash Write whole image
 flashupdate.writeflashmtd Write one partition
 fontmenu.channellist Channellist
 fontmenu.epg EPG

@@ -614,7 +614,6 @@ flashupdate.proxyusername_hint2 Geen invoer betekend geen autorisatie vereist
 flashupdate.read_directory_not_exist De backup map %s \nbestaat niet!
 flashupdate.read_no_available_space De maximaal beschikbare ruimte op %s \nis %s KB, maar er is %s KB nodig.\n \nDe bewerking is afgebroken, Selecteer een ander medium!
 flashupdate.read_volume_error De grootte van het volume %s \nkan niet worden bepaald!
-flashupdate.readflash Lees gehele image
 flashupdate.readflashmtd Lees een partitie
 flashupdate.ready Gereed
 flashupdate.reallyflashmtd Weet u zeker dat u wilt updaten?\nIndien er zich een fout voordoet\nof wanneer de firmware incorrect\nis zal de ontvanger niet herstarten\nna het updaten.\n\nImagename: %s\nTarget: %s
@@ -633,7 +632,6 @@ flashupdate.updatemode_internet internet
 flashupdate.updatemode_manual Vanaf lokale update directory
 flashupdate.url_file configuratie bestand
 flashupdate.versioncheck Versie controleren
-flashupdate.writeflash Schrijf gehele image
 flashupdate.writeflashmtd Schrijf een partitie one
 fontmenu.channellist Kanalenlijst
 fontmenu.epg EPG
