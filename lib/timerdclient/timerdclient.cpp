@@ -182,7 +182,10 @@ void CTimerdClient::getTimer( CTimerd::responseGetTimer &timer, unsigned timerID
 	send(CTimerdMsg::CMD_GETTIMER, (char*)&timerID, sizeof(timerID));
 
 	CTimerd::responseGetTimer response;
-	receive_data((char*)&response, sizeof(CTimerd::responseGetTimer));
+	/* A timer that did not arrive whole goes back zeroed, the answer timerd
+	   gives for an id it does not know. */
+	if (!receive_data((char*)&response, sizeof(CTimerd::responseGetTimer)))
+		memset(&response, 0, sizeof(response));
 	timer = response;
 	close_connection();
 }
