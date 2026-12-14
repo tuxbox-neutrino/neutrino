@@ -80,6 +80,7 @@ bool timerd_parse_command(CBasicMessage::Header &rmsg, int connfd)
 		case CTimerdMsg::CMD_GETTIMER:						// query timer data
 			CTimerdMsg::commandGetTimer msgGetTimer;
 			CTimerd::responseGetTimer resp;
+			memset(&resp, 0, sizeof(resp));
 			/* A read cut short leaves part of the id unset, and an id made
 			   partly of what the stack held can name another timer. */
 			if (!CBasicServer::receive_data(connfd,&msgGetTimer, sizeof(msgGetTimer)))
