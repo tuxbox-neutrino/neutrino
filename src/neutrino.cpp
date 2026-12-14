@@ -1648,6 +1648,18 @@ void CNeutrinoApp::upgradeSetup(const char * fname)
 	{
 		g_settings.power_off_selected = g_settings.shutdown_real ? 1 : 0;
 	}
+	if (g_settings.version_pseudo < "20261214230000")
+	{
+		/* With the CEC volume control set, the level saved could be the
+		   device's: 100 from the start, after a volume key what the device
+		   reported, 0 when it reported nothing. The box's own level, which
+		   it keeps now and falls back to while the device does not answer,
+		   starts from the default where it is 100 or 0, unless a start
+		   volume is set; any other level is kept. */
+		if (configfile.getInt32("hdmi_cec_volume", 0) && g_settings.start_volume < 0 &&
+		    (g_settings.current_volume == 0 || g_settings.current_volume == 100))
+			g_settings.current_volume = 75;
+	}
 
 	setSettingsText(g_settings.version_pseudo, NEUTRINO_VERSION_PSEUDO);
 	configfile.setString("version_pseudo", g_settings.version_pseudo);
@@ -1750,7 +1762,7 @@ bool CNeutrinoApp::saveSetup(const char *fname)
 	configfile.setInt32("hdmi_cec_volume", g_settings.hdmi_cec_volume);
 
 	// volume
-	configfile.setInt32( "current_volume", g_settings.current_volume );
+	configfile.setInt32( "current_volume", CVolume::ownVolume() );
 	configfile.setInt32("current_volume_step", g_settings.current_volume_step);
 	configfile.setInt32( "start_volume", g_settings.start_volume );
 	configfile.setInt32("audio_volume_percent_ac3", g_settings.audio_volume_percent_ac3);
@@ -3658,6 +3670,15 @@ static bool cecSleepFollowed()
    standby comes with the script's next read of its input. */
 static int cecRequest(int event)
 {
+	/* The device volume and mute go to began or stopped answering. First, as
+	   the link and the route follow the settings that reached libstb-hal,
+	   not the ones saved; leaving standby takes it up itself. */
+	if (event == VIDEO_HDMI_CEC_EVENT_AUDIO)
+	{
+		if (CNeutrinoApp::getInstance()->getMode() != NeutrinoModes::mode_standby)
+			CVolume::followCecAnswer(false);
+		return messages_return::handled;
+	}
 	if (g_settings.hdmi_cec_mode == VIDEO_HDMI_CEC_MODE_OFF)
 		return messages_return::handled;
 	switch (event)
@@ -5678,16 +5699,22 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 #endif
 		}
 		else {
+			// to the device only while it answers
+			CVolume::followCecAnswer(false);
 			//mute
 			g_audioMute->AudioMute(!current_muted, true);
 		}
 		return messages_return::handled;
 	}
 	else if( msg == CRCInput::RC_mute_on ) {
+		if (mode != NeutrinoModes::mode_standby)
+			CVolume::followCecAnswer(false);
 		g_audioMute->AudioMute(true, true);
 		return messages_return::handled;
 	}
 	else if( msg == CRCInput::RC_mute_off ) {
+		if (mode != NeutrinoModes::mode_standby)
+			CVolume::followCecAnswer(false);
 		g_audioMute->AudioMute(false, true);
 		return messages_return::handled;
 	}
@@ -7091,6 +7118,8 @@ void CNeutrinoApp::standbyMode(bool bOnOff, bool fromDeepStandby)
 			g_Sectionsd->setPauseScanning(false);
 			if (access("/tmp/.standby", F_OK) == 0)
 				unlink("/tmp/.standby");
+			// the device may have come or gone while the box stood by
+			CVolume::followCecAnswer(false);
 			StartSubtitles();
 			lockStandbyCall = false;
 			return;
@@ -7237,6 +7266,8 @@ void CNeutrinoApp::standbyMode(bool bOnOff, bool fromDeepStandby)
 			unlink("/tmp/.standby");
 
 		g_audioMute->enableMuteIcon(true);
+		// the device may have come or gone while the box slept
+		CVolume::followCecAnswer(false);
 		g_audioMute->AudioMute(current_muted, true);
 		StartSubtitles();
 

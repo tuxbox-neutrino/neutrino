@@ -45,6 +45,8 @@
 #include <gui/mediaplayer.h>
 #include <zapit/zapit.h>
 
+#include <mutex>
+
 // VOLUME_SCRIPT should be handled as a controlscript
 #define VOLUME_SCRIPT CONFIGDIR "/volume.sh"
 
@@ -54,6 +56,11 @@ extern CVolume *g_volume;
 
 std::atomic<bool> CVolume::cecRoute(false);
 bool CVolume::cecLink(false);
+bool CVolume::cecVia(false);
+int CVolume::boxVolume(0);
+/* the route with the level that goes with it, which the settings are saved
+   from on other threads as well */
+static std::mutex levelLock;
 
 CVolume::CVolume()
 {
@@ -97,6 +104,28 @@ bool CVolume::toCec()
 	return cecRoute;
 }
 
+int CVolume::ownVolume()
+{
+	std::lock_guard<std::mutex> lock(levelLock);
+	return toCec() ? boxVolume : g_settings.current_volume;
+}
+
+/* Whether the device volume and mute go to answers, as libstb-hal heard it,
+   with wait after asking it if nothing was heard. A device not heard yet
+   counts as silent, so that the box never plays at 100 for one that answers
+   late or not at all; volume and mute go to it once it answers
+   (cecRequest). A build without the CEC volume path hears no device. */
+static bool cecAnswers(bool wait)
+{
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	hdmi_cec *cec = hdmi_cec::getInstance();
+	return (wait ? cec->AwaitAudioState(500) : cec->GetAudioState()) == VIDEO_HDMI_CEC_AUDIO_ANSWERS;
+#else
+	(void) wait;
+	return false;
+#endif
+}
+
 void CVolume::followCecLink(bool open)
 {
 	cecLink = open;
@@ -106,26 +135,58 @@ void CVolume::followCecLink(bool open)
 /* Called where the CEC settings have just reached libstb-hal, so that volume
    and mute move with the CEC link and not with a setting the link has not
    taken up. Over a link libstb-hal could not open a key would reach no
-   device, so they stay on the box then. The side that takes over starts from
-   what the box really does. Back on the box, the volume keys step from the
-   level the box plays at, not from the device's, and the mute shown is the
-   box's own, read from the decoder itself, as a request over the zapit
-   socket that fails still returns a value. On to the device, the box is
-   unmuted: the device's mute key turns its mute around, the box takes the
-   device for unmuted, and a box left muted would keep it silent. The unmute
-   goes to zapit without asking the decoder first, which does not show a mute
-   zapit has yet to carry out; zapit carries its commands out in turn. Back
-   on the box before zapit has carried out that unmute, the decoder still
-   shows the earlier mute, and the box restates it: muted again, as before
-   the device took over, and shown so. At the start the volume control is
-   made later and sets volume and mute itself. */
+   device, so they stay on the box then. */
 void CVolume::followCecRoute()
 {
-	bool was = cecRoute;
-	// before the hand-over, as AudioMute asks for the route
-	cecRoute = cecLink && viaCec();
-	if (cecRoute == was || !g_volume)
+	cecVia = viaCec();
+	followCecAnswer(true);
+}
+
+/* Also called where the device may have begun or stopped answering: on its
+   word from libstb-hal, before a volume or mute key, on leaving standby. A
+   device not heard yet, or found silent, leaves volume and mute on the box
+   until it answers. The side that takes over starts from what the
+   box really does. Under the device, which sets the loudness, the box plays
+   at 100, and at its own level otherwise, which it keeps aside meanwhile;
+   zapit still scales either by the volume percentage of the audio stream.
+   The level goes with the route also at the start. Back on the box, the mute
+   shown is the box's own, read from the decoder itself, as a request over
+   the zapit socket that fails still returns a value. On to the device, the
+   box is unmuted: the device's mute key turns its mute around, the box takes
+   the device for unmuted, and a box left muted would keep it silent. The
+   unmute goes to zapit without asking the decoder first, which does not show
+   a mute zapit has yet to carry out; zapit carries its commands out in turn.
+   Back on the box before zapit has carried out that unmute, the decoder still
+   shows the earlier mute, and the box restates it: muted again, as before
+   the device took over, and shown so. At the start the volume control is
+   made later and sets the mute itself. */
+void CVolume::followCecAnswer(bool wait)
+{
+	// the device asked last, so that the box waits for it only where the route goes to it
+	const bool route = cecLink && cecVia && cecAnswers(wait);
+	if (route == cecRoute)
 		return;
+	{
+		std::lock_guard<std::mutex> lock(levelLock);
+		if (route)
+		{
+			boxVolume = g_settings.current_volume;
+			g_settings.current_volume = 100;
+		}
+		else
+			g_settings.current_volume = boxVolume;
+		// before the hand-over, as AudioMute asks for the route
+		cecRoute = route;
+	}
+	CZapit::getInstance()->SetVolume(g_settings.current_volume);
+	if (!g_volume)
+		return;
+	// the level on the display, set as at the start
+	if (g_info.hw_caps->display_has_statusline)
+		CVFD::getInstance()->showVolume(g_settings.current_volume, false);
+	else
+		CVFD::getInstance()->setVolume(g_settings.current_volume);
+	coreapi::osd::announceVolume(CZapit::getInstance()->GetVolume());
 
 	CNeutrinoApp *neutrino = CNeutrinoApp::getInstance();
 	if (cecRoute)
@@ -140,10 +201,7 @@ void CVolume::followCecRoute()
 		}
 	}
 	else
-	{
-		g_settings.current_volume = CZapit::getInstance()->GetVolume();
 		CAudioMute::getInstance()->AudioMute(audioDecoder->getMuteStatus(), true);
-	}
 }
 
 void CVolume::setvol(int vol)
@@ -153,8 +211,16 @@ void CVolume::setvol(int vol)
 	coreapi::osd::announceVolume(CZapit::getInstance()->GetVolume());
 }
 
+/* The level a client of the box asks for. While the device takes volume and
+   mute the box stays at 100, as it does for the scripts, and the client hears
+   the level the box plays at. */
 void CVolume::setVolumeExt(int vol)
 {
+	if (toCec())
+	{
+		coreapi::osd::announceVolume(CZapit::getInstance()->GetVolume());
+		return;
+	}
 	g_settings.current_volume = vol;
 	CZapit::getInstance()->SetVolume(vol);
 	CVFD::getInstance()->showVolume(vol);
@@ -185,11 +251,14 @@ void CVolume::setVolume(const neutrino_msg_t key)
 		}
 	}
 
+	// a device that began or stopped answering since the last key
+	followCecAnswer(false);
 	hideVolscale();
 	showVolscale();
 
 	neutrino_msg_data_t data = 0;
 	uint64_t timeoutEnd = 0;
+	bool routed = toCec();
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 	if (toCec())
 		g_settings.current_volume = hdmi_cec::getInstance()->GetVolume();
@@ -206,6 +275,7 @@ void CVolume::setVolume(const neutrino_msg_t key)
 				(sub_chan_keybind && (msg == CRCInput::RC_right || msg == CRCInput::RC_left)))
 			{
 				int dir = (msg == (neutrino_msg_t) g_settings.key_volumeup || msg == CRCInput::RC_right) ? 1 : -1;
+				followCecAnswer(false);
 				if (my_system(2, VOLUME_SCRIPT, dir > 0 ? "up" : "down") == 0)
 				{
 					do_vol = false;
@@ -287,6 +357,13 @@ void CVolume::setVolume(const neutrino_msg_t key)
 			break;
 		}
 
+		// the bar shows the box's own volume only
+		if (toCec() != routed)
+		{
+			routed = toCec();
+			hideVolscale();
+			showVolscale();
+		}
 		if (volscale)
 		{
 			if (vol != g_settings.current_volume)

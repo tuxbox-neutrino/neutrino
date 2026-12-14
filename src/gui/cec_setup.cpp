@@ -45,8 +45,6 @@
 
 #include <system/debug.h>
 
-#include <zapit/zapit.h>
-
 #include <cs_api.h>
 #include <video_hal.h>
 
@@ -151,17 +149,6 @@ void CCECSetup::setCECSettings()
 	videoDecoder->SetAudioDestination(g_settings.hdmi_cec_volume);
 #endif
 	CVolume::followCecLink(videoDecoder->SetCECMode((VIDEO_HDMI_CEC_MODE)g_settings.hdmi_cec_mode));
-	/* Called by the start, at once or on leaving the standby of a timer
-	   wakeup. With volume and mute over the link libstb-hal opened, the
-	   device sets the loudness and the box's own volume goes to 100, which
-	   zapit still scales by the volume percentage of the audio stream;
-	   otherwise the box keeps the volume it saved or the configured start
-	   volume. */
-	if (CVolume::toCec())
-	{
-		g_settings.current_volume = 100;
-		CZapit::getInstance()->SetVolume(100);
-	}
 }
 
 bool CCECSetup::changeNotify(const neutrino_locale_t OptionName, void * /*data*/)

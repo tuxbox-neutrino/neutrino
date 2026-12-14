@@ -43,11 +43,17 @@ class CVolume : public CChangeObserver
 		t_channel_id channel_id;
 		int apid;
 		/* what viaCec() said when the CEC settings last reached
-		   libstb-hal, over a link libstb-hal opened; atomic, as a script may
-		   ask from a thread of its own */
+		   libstb-hal, over a link libstb-hal opened, while the device
+		   answers, as libstb-hal last heard it; atomic, as a script may ask
+		   from a thread of its own */
 		static std::atomic<bool> cecRoute;
 		// whether libstb-hal opened the CEC link when the mode last reached it
 		static bool cecLink;
+		// what viaCec() said when the CEC settings last reached libstb-hal
+		static bool cecVia;
+		/* the box's own level while the device takes volume and mute and
+		   the box plays at 100 */
+		static int boxVolume;
 
 	public:
 		CVolume();
@@ -59,16 +65,24 @@ class CVolume : public CChangeObserver
 		static bool viaCec();
 		/* whether volume and mute go over the HDMI CEC link now: viaCec() as
 		   it was when the CEC settings last reached libstb-hal, if libstb-hal
-		   opened the link then */
+		   opened the link then, and the device answers, as libstb-hal last
+		   heard it */
 		static bool toCec();
+		/* the box's own level, which the settings save: kept aside while the
+		   device takes volume and mute */
+		static int ownVolume();
 		/* takes up the CEC mode that has just reached libstb-hal, with its
 		   answer whether the link is open, and then the route as
 		   followCecRoute() does */
 		static void followCecLink(bool open);
 		/* takes up viaCec() where the CEC volume control has just reached
-		   libstb-hal, over the link the mode left, and hands volume and mute
-		   over to the other side when the route changed */
+		   libstb-hal, over the link the mode left, and then the device's
+		   answer as followCecAnswer(true) does */
 		static void followCecRoute();
+		/* takes up whether the device answers, as libstb-hal last heard it,
+		   with wait after asking it if nothing was heard, and hands volume
+		   and mute over to the other side when the route changed */
+		static void followCecAnswer(bool wait);
 
 		void setvol(int vol);
 		void setVolume(const neutrino_msg_t key);
