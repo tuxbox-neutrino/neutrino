@@ -959,6 +959,15 @@ bool screenshotNameOk(const std::string &name)
 	return true;
 }
 
+std::string pluginCfgName(const std::string &file)
+{
+	static const std::string ending(".cfg");
+	if (file.size() <= ending.size()
+	    || file.compare(file.size() - ending.size(), ending.size(), ending) != 0)
+		return std::string();
+	return file.substr(0, file.size() - ending.size());
+}
+
 std::string cutString(const std::string str, int msgFont, const int width)
 {
 	Font *msgFont_ = g_Font[msgFont];

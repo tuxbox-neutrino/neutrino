@@ -153,6 +153,11 @@ std::string typedFileName(const std::string &typed, const std::string &suffix = 
    NUL among them, or 0x7f), which would cut the name short or break the
    lines the capture writes it into. */
 bool screenshotNameOk(const std::string &name);
+/* The plugin a file in a plugin folder describes, by the file's name: the
+   name without its ".cfg" ending. Empty when the name does not end in
+   ".cfg", like a copy such as "x.cfg.bak" or "x.cfg~", or when nothing
+   stands before the ending. */
+std::string pluginCfgName(const std::string &file);
 std::string cutString(const std::string str, int msgFont, const int width);
 std::string strftime(const char *format, const struct tm *tm);
 std::string strftime(const char *format, time_t when, bool gm = false);
