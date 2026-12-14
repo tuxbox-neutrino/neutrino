@@ -412,6 +412,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-bouquet-rename.sh scan/check-zapit-write-checked.sh \
 	scan/check-opkg-menu-items.sh \
 	scan/check-locale-catalog.sh \
+	scan/check-locale-work.sh \
 	scan/check-python-module-surface.sh scan/fixtures/python-import-unknown.py \
 	scan/fixtures/python-import-unknown-bracketed.py \
 	scan/check-bouquet-save-atomic.sh \
@@ -620,6 +621,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-hal-numbering.sh $(top_srcdir) $(STB_HAL_INC)
 	@$(SHELL) $(srcdir)/scan/check-sections.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-locale-catalog.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-locale-work.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-channellist-invalidation.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-web-channel-lists.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-reload-forgets-first.sh $(top_srcdir)
