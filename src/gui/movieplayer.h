@@ -252,9 +252,15 @@ class CMoviePlayerGui : public CMenuTarget
 	/* playback from file */
 	bool is_file_player;
 	bool is_audio_playing;
-	/* a live stream from a UPnP server: its length is only what has been
-	   buffered so far, so there is no position or remaining time to show */
+	/* a live stream from a UPnP server or a script: its length is only
+	   what has been buffered so far, so there is no position or remaining
+	   time to show */
 	bool is_live;
+	/* the programme a script's live stream plays, as the script knows it:
+	   its start and end, 0 for none */
+	time_t live_start;
+	time_t live_end;
+	void updatePercent();
 	bool iso_file;
 	bool stopped;
 	CFileBrowser * filebrowser;
@@ -380,6 +386,12 @@ class CMoviePlayerGui : public CMenuTarget
 	int GetDuration() { return duration; }
 	int getState() { return playstate; }
 	void UpdatePosition();
+	/* the start and end of the programme the next live stream of a
+	   script plays, 0 for none; see is_live */
+	void setLiveProgramme(time_t start, time_t end) { live_start = start; live_end = end; }
+	/* the programme a live stream plays now, false without one or when it
+	   is over */
+	bool getLiveProgramme(time_t &start, time_t &end);
 	tshift_mode timeshift;
 	void deleteTimeshift() { timeshift_deletion = true; }
 	int file_prozent;

@@ -24,6 +24,7 @@
 #ifndef _SCRIPTVIDEO_H
 #define _SCRIPTVIDEO_H
 
+#include <ctime>
 #include <string>
 
 class ScriptVideo
@@ -43,10 +44,14 @@ class ScriptVideo
 		 * on. Unless the script asked for a single play, the player is
 		 * marked as blocked from a plugin first, so that the box is not
 		 * restored between two plays; restoreAfterScript() takes that back.
-		 * The hook may be NULL. */
+		 * The hook may be NULL. A live stream, as v.setLive() marks it, has
+		 * no length of its own: the infobar shows no position or rest for
+		 * it, but the progress of the programme it plays, where liveStart
+		 * and liveEnd name one (seconds since the epoch, 0 for none). */
 		static int playFile(bool singlePlay, const std::string &title, const std::string &file,
 				    const std::string &info1, const std::string &info2,
-				    const std::string &file2, PlayHook *hook);
+				    const std::string &file2, PlayHook *hook,
+				    bool live = false, time_t liveStart = 0, time_t liveEnd = 0);
 
 		/* What both bindings do when a script ends: where a play of it left
 		 * the player blocked, the block is taken off and the box restored.

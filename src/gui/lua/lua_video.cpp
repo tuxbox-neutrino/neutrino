@@ -70,6 +70,7 @@ void CLuaInstVideo::LuaVideoRegister(lua_State *L)
 		{ "createChannelIDfromUrl", CLuaInstVideo::createChannelIDfromUrl },
 		{ "getNeutrinoMode",        CLuaInstVideo::getNeutrinoMode },
 		{ "setSinglePlay",          CLuaInstVideo::setSinglePlay },
+		{ "setLive",                CLuaInstVideo::setLive },
 		{ "__gc",                   CLuaInstVideo::VideoDelete },
 #ifdef SCREENSHOT
 		{ "Screenshot",				CLuaInstVideo::Screenshot },
@@ -194,9 +195,15 @@ int CLuaInstVideo::PlayFile(lua_State *L)
 	}
 
 	bool sp = false;
+	bool live = false;
+	time_t liveStart = 0, liveEnd = 0;
 	if (luaL_testudata(L, 1, LUA_CLASSNAME) == NULL)
-		if (D)
+		if (D) {
 			sp = D->singlePlay;
+			live = D->live;
+			liveStart = D->liveStart;
+			liveEnd = D->liveEnd;
+		}
 	const char *title;
 	const char *info1 = "";
 	const char *info2 = "";
@@ -213,7 +220,7 @@ int CLuaInstVideo::PlayFile(lua_State *L)
 		fname2 = luaL_checkstring(L, 6);
 	printf("CLuaInstVideo::%s: title %s file %s\n", __func__, title, fname);
 	CLuaPlayHook hook(L, D != NULL && !D->infoFunc.empty());
-	int ret = ScriptVideo::playFile(sp, title, fname, info1, info2, fname2, &hook);
+	int ret = ScriptVideo::playFile(sp, title, fname, info1, info2, fname2, &hook, live, liveStart, liveEnd);
 	if (D != NULL && !D->infoFunc.empty())
 		D->infoFunc = "";
 	lua_pushinteger(L, ret);
@@ -339,6 +346,30 @@ int CLuaInstVideo::setSinglePlay(lua_State *L)
 		mode = _luaL_checkbool(L, 2);
 
 	D->singlePlay = mode;
+	return 0;
+}
+
+/* v:setLive(mode=true, start=0, end=0): the plays that follow are of a
+   live stream, which has no length of its own, until v:setLive(false);
+   start and end, in seconds since the epoch, are those of the programme
+   it plays, for the progress the infobar shows */
+int CLuaInstVideo::setLive(lua_State *L)
+{
+	CLuaVideo *D = VideoCheckData(L, 1);
+	if (!D) return 0;
+	bool mode = true;
+	lua_Integer start = 0, end = 0;
+	int numargs = lua_gettop(L);
+	if (numargs > 1)
+		mode = _luaL_checkbool(L, 2);
+	if (numargs > 2 && !lua_isnil(L, 3))
+		start = luaL_checkinteger(L, 3);
+	if (numargs > 3 && !lua_isnil(L, 4))
+		end = luaL_checkinteger(L, 4);
+
+	D->live = mode;
+	D->liveStart = mode ? (time_t)start : 0;
+	D->liveEnd = mode ? (time_t)end : 0;
 	return 0;
 }
 

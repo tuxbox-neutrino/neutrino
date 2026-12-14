@@ -35,8 +35,11 @@ class CPyVideo
 {
 	public:
 		bool singlePlay;
+		bool live;
+		time_t liveStart;
+		time_t liveEnd;
 		PyObject *infoFunc;
-		CPyVideo() { singlePlay = false; infoFunc = NULL; }
+		CPyVideo() { singlePlay = false; live = false; liveStart = 0; liveEnd = 0; infoFunc = NULL; }
 		~CPyVideo() { Py_XDECREF(infoFunc); }
 };
 
@@ -74,6 +77,7 @@ class CPythonInstVideo
 		static PyObject *CreateChannelIDfromUrl(PyObject *self, PyObject *args, PyObject *kwds);
 		static PyObject *GetNeutrinoMode(PyObject *self, PyObject *args, PyObject *kwds);
 		static PyObject *SetSinglePlay(PyObject *self, PyObject *args, PyObject *kwds);
+		static PyObject *SetLive(PyObject *self, PyObject *args, PyObject *kwds);
 };
 
 #endif //_PYVIDEO_H

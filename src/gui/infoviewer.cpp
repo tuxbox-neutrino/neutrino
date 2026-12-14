@@ -835,9 +835,11 @@ void CInfoViewer::showMovieTitle(const int playState, const t_channel_id &Channe
 	const char *unit_short_minute = g_Locale->getText(LOCALE_UNIT_SHORT_MINUTE);
 	char runningRest[32]; // %d can be 10 digits max...
 	/* A live stream's length is what the player has buffered so far, so
-	   there is no position, remaining time or progress to show for it. */
+	   there is no position or remaining time to show for it: only the
+	   progress of the programme it plays, where its script named one. */
 	if (CMoviePlayerGui::getInstance().IsLive()) {
-		display_Info(g_file_epg.c_str(), g_file_epg1.c_str(), false, -1, NULL, NULL);
+		int pb_pos = liveProgress(runningRest, sizeof(runningRest));
+		display_Info(g_file_epg.c_str(), g_file_epg1.c_str(), false, pb_pos, NULL, pb_pos < 0 ? NULL : runningRest);
 	} else {
 		snprintf(runningRest, sizeof(runningRest), "%d / %d %s", (curr_pos + 30000) / 60000, (duration - curr_pos + 30000) / 60000, unit_short_minute);
 		display_Info(g_file_epg.c_str(), g_file_epg1.c_str(), false, CMoviePlayerGui::getInstance().file_prozent, NULL, runningRest);
@@ -1513,7 +1515,11 @@ int CInfoViewer::handleMsg (const neutrino_msg_t msg, neutrino_msg_data_t data)
 				if (fileplay || CMoviePlayerGui::getInstance().timeshift)
 					CMoviePlayerGui::getInstance().UpdatePosition();
 				if (fileplay && CMoviePlayerGui::getInstance().IsLive()) {
-					/* nothing to update: see showMovieTitle() */
+					/* see showMovieTitle() */
+					char runningRest[32];
+					int pb_pos = liveProgress(runningRest, sizeof(runningRest));
+					if (pb_pos > -1)
+						display_Info(NULL, NULL, false, pb_pos, NULL, runningRest);
 				} else if (fileplay) {
 					const char *unit_short_minute = g_Locale->getText(LOCALE_UNIT_SHORT_MINUTE);
 					char runningRest[64]; // %d can be 10 digits max...
@@ -1783,6 +1789,19 @@ void CInfoViewer::showSNR()
 	}
 	if (showButtonBar)
 		infoViewerBB->showSysfsHdd();
+}
+
+/* The progress of the programme a live stream plays, and the minutes since
+   its start and to its end in rest; -1 where its script named none, or it
+   is over. */
+int CInfoViewer::liveProgress(char *rest, size_t size)
+{
+	time_t start, end;
+	if (!CMoviePlayerGui::getInstance().getLiveProgramme(start, end))
+		return -1;
+	time_t now = time(NULL);
+	snprintf(rest, size, "%d / %d %s", (int)((now - start + 30) / 60), (int)((end - now + 30) / 60), g_Locale->getText(LOCALE_UNIT_SHORT_MINUTE));
+	return (int)((now - start) * 100 / (end - start));
 }
 
 void CInfoViewer::display_Info(const char *current, const char *next,

@@ -946,6 +946,8 @@ void CMoviePlayerGui::Init(void)
 	currentOsdResolution = 0;
 	is_audio_playing = false;
 	is_live = false;
+	live_start = 0;
+	live_end = 0;
 
 	frameBuffer = CFrameBuffer::getInstance();
 
@@ -1253,9 +1255,10 @@ int CMoviePlayerGui::exec(CMenuTarget * parent, const std::string & actionKey)
 		is_file_player = true;
 		PlayFile();
 	}
-	else if (actionKey == "http_script") {
+	else if (actionKey == "http_script" || actionKey == "http_script_live") {
 		isHTTP = true;
 		isScriptPlay = true;
+		is_live = (actionKey == "http_script_live");
 		is_file_player = true;
 		PlayFile();
 		haveLuaInfoFunc = false;
@@ -3312,8 +3315,7 @@ void CMoviePlayerGui::PlayFileLoop(void)
 			mutex.unlock();
 			if (posok) {
 			FileTimeOSD->update(position, duration);
-			if (duration > 100)
-				file_prozent = (unsigned char) (position / (duration / 100));
+			updatePercent();
 
 #ifdef ENABLE_GRAPHLCD
 				if (!bgThread) {
@@ -3356,7 +3358,7 @@ void CMoviePlayerGui::PlayFileLoop(void)
 #endif
 #if HAVE_CST_HARDWARE
 				/* in case ffmpeg report incorrect values */
-				if(file_prozent > 89 && (playstate == CMoviePlayerGui::PLAY) && (speed == 1)){
+				if(!is_live && file_prozent > 89 && (playstate == CMoviePlayerGui::PLAY) && (speed == 1)){
 					if(position_tmp != position){
 						position_tmp = position ;
 						eof2 = 0;
@@ -4539,12 +4541,32 @@ void CMoviePlayerGui::UpdatePosition()
 	}
 	while (!playback->GetPosition(position, duration, isWebChannel));
 
-	if (duration > 100)
-		file_prozent = (unsigned char) (position / (duration / 100));
+	updatePercent();
 	FileTimeOSD->update(position, duration);
 #ifdef DEBUG
 	printf("CMoviePlayerGui::%s: spd %d pos %d/%d (%d, %d%%)\n", __func__, speed, position, duration, duration-position, file_prozent);
 #endif
+}
+
+bool CMoviePlayerGui::getLiveProgramme(time_t &start, time_t &end)
+{
+	time_t now = time(NULL);
+	if (!is_live || live_start <= 0 || live_end <= live_start || now < live_start || now >= live_end)
+		return false;
+	start = live_start;
+	end = live_end;
+	return true;
+}
+
+/* How far the play is: a file by its position, a live stream by the time
+   of the programme it plays, or not at all without one. */
+void CMoviePlayerGui::updatePercent()
+{
+	time_t start, end;
+	if (is_live)
+		file_prozent = getLiveProgramme(start, end) ? (int)((time(NULL) - start) * 100 / (end - start)) : 0;
+	else if (duration > 100)
+		file_prozent = (unsigned char) (position / (duration / 100));
 }
 
 void CMoviePlayerGui::showHelp()

@@ -20,6 +20,8 @@
 #ifndef _LUAVIDEO_H
 #define _LUAVIDEO_H
 
+#include <ctime>
+
 #if LUA_COMPAT_5_2
 void lua_rawsetp (lua_State *L, int i, const void *p);
 #endif
@@ -28,8 +30,11 @@ class CLuaVideo
 {
 	public:
 		bool singlePlay;
+		bool live;
+		time_t liveStart;
+		time_t liveEnd;
 		std::string infoFunc;
-		CLuaVideo() { singlePlay=false; infoFunc=""; };
+		CLuaVideo() { singlePlay=false; live=false; liveStart=0; liveEnd=0; infoFunc=""; };
 		~CLuaVideo() {};
 };
 
@@ -64,6 +69,7 @@ class CLuaInstVideo
 		static int createChannelIDfromUrl(lua_State *L);
 		static int getNeutrinoMode(lua_State *L);
 		static int setSinglePlay(lua_State *L);
+		static int setLive(lua_State *L);
 		static int VideoDelete(lua_State *L);
 #ifdef SCREENSHOT
 		static int Screenshot(lua_State *L);

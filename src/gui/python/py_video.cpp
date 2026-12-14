@@ -298,7 +298,7 @@ PyObject *CPythonInstVideo::PlayFile(PyObject *self, PyObject *args, PyObject *k
 		player_in_use = true;
 		bool haveFunc = (D->infoFunc != NULL && D->infoFunc != Py_None);
 		CPyPlayHook hook((PyObject *)self, haveFunc);
-		ret = ScriptVideo::playFile(D->singlePlay, title, file, info1, info2, file2, &hook);
+		ret = ScriptVideo::playFile(D->singlePlay, title, file, info1, info2, file2, &hook, D->live, D->liveStart, D->liveEnd);
 		player_in_use = false;
 		/* a play that outlasts the scripts, as one of a thread whose
 		   script has ended, does what the end of the script did not */
@@ -369,6 +369,31 @@ PyObject *CPythonInstVideo::SetSinglePlay(PyObject *self, PyObject *args, PyObje
 	Py_RETURN_NONE;
 }
 
+/* v.setLive(mode=True, start=0, end=0): the plays that follow are of a
+   live stream, which has no length of its own, until v.setLive(False);
+   start and end, in seconds since the epoch, are those of the programme
+   it plays, for the progress the infobar shows */
+PyObject *CPythonInstVideo::SetLive(PyObject *self, PyObject *args, PyObject *kwds)
+{
+	static const char *kwlist[] = { "mode", "start", "end", NULL };
+	int mode = 1;
+	long long start = 0, end = 0;
+	CPyVideo *D = videoOf(self);
+
+	if (D == NULL)
+	{
+		PyErr_SetString(PyExc_RuntimeError, "video is gone");
+		return NULL;
+	}
+	if (!PyArg_ParseTupleAndKeywords(args, kwds, "|pLL", (char **)kwlist, &mode, &start, &end))
+		return NULL;
+
+	D->live = (mode != 0);
+	D->liveStart = D->live ? (time_t)start : 0;
+	D->liveEnd = D->live ? (time_t)end : 0;
+	Py_RETURN_NONE;
+}
+
 bool CPythonInstVideo::VideoRegister(PyObject *module)
 {
 	static PyMethodDef video_methods[] =
@@ -383,6 +408,7 @@ bool CPythonInstVideo::VideoRegister(PyObject *module)
 		PY_METHODDEF("createChannelIDfromUrl", CPythonInstVideo::CreateChannelIDfromUrl),
 		PY_METHODDEF("getNeutrinoMode",        CPythonInstVideo::GetNeutrinoMode),
 		PY_METHODDEF("setSinglePlay",          CPythonInstVideo::SetSinglePlay),
+		PY_METHODDEF("setLive",                CPythonInstVideo::SetLive),
 		{ NULL, NULL, 0, NULL }
 	};
 
