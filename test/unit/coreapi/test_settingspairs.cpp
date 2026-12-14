@@ -53,13 +53,16 @@ namespace
 /* Keys the program stores but does not load and save in the one pass the map is read
    from, so no pair for them exists to be found. The first two are loaded through a
    conditional rather than an assignment; the third is loaded through one as well and is
-   saved from a value another object holds. Named here rather than left to fail, and
-   short on purpose: a list that grows is a check being talked out of its job. */
+   saved from a value another object holds. The fourth is loaded by an assignment but
+   saved from the volume control, which keeps the box's own level while the volume goes
+   to a CEC device and the field holds that device's. Named here rather than left to
+   fail, and short on purpose: a list that grows is a check being talked out of its job. */
 const char *const kUnpaired[] =
 {
 	"cpufreq",
 	"standby_cpufreq",
-	"osd_resolution"
+	"osd_resolution",
+	"current_volume"
 };
 
 bool isUnpaired(const std::string &key)

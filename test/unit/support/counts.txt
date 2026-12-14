@@ -29,17 +29,17 @@ choices named as unreadable	5
 chooser call sites read	210
 chooser call sites read whole	199
 conditions checked	43
-defaults compared against the program	239
+defaults compared against the program	238
 error codes the header declares	195
 fields the bound scan read	45
 fields the chooser scan read	206
 fields with a stated label	91
 flags compared against a screen	123
-key to field pairs read out of the program	424
+key to field pairs read out of the program	423
 keys an applier lists	36
 keys compared against what the program reads	359
 keys read anywhere in the tree	728
-keys whose default the scan can compare	287
+keys whose default the scan can compare	286
 labels compared against a chooser	188
 labels compared against a number chooser	29
 labels compared against a stated field	81
@@ -55,7 +55,7 @@ refusals the routes declare of their own	310
 refusals the shipped routes were seen to give	413
 routes the document describes	141
 rows an applier acts on	26
-rows compared against the load and save pass	356
+rows compared against the load and save pass	355
 rows in a section with an applier	234
 rows this build links	373
 rows whose set of values the box decides	3
