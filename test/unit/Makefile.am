@@ -181,6 +181,7 @@ coreapi_tests_SOURCES = \
 	timerd/test_timerwake.cpp \
 	timerd/test_timerepg.cpp \
 	lib/timerdclient/test_timerdannounce.cpp \
+	lib/timerdclient/test_timerdclient.cpp \
 	coreapi/test_storage.cpp \
 	coreapi/test_storage_move.cpp \
 	coreapi/test_system_proc.cpp \

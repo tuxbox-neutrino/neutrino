@@ -1,0 +1,332 @@
+/*
+ * test_timerdclient.cpp - tests for what the timer client sends and reads back
+ *
+ * Copyright (C) 2026 Tuxbox-Project (tests)
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+ */
+
+#include "support/catch.hpp"
+
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include <pthread.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+#include <connection/basicmessage.h>
+#include <timerdclient/timerdclient.h>
+#include <timerdclient/timerdmsg.h>
+#include <timerdclient/timerdtypes.h>
+
+namespace
+{
+
+/* An address of this process's own: TIMERD_UDS_NAME is the fixed name the
+   daemon of a running box listens on. */
+std::string socketPath(const char *name)
+{
+	char buf[80];
+	std::snprintf(buf, sizeof(buf), "/tmp/coreapi-timerdclient-%s-%d", name, (int) getpid());
+	return std::string(buf);
+}
+
+/* One request of the client and the daemon's side of it: how many bytes follow
+   the header, and the answer. An empty answer hangs up without a word, which is
+   what a daemon that went away looks like from the client. */
+struct Exchange
+{
+	unsigned char command;
+	size_t        request;
+	std::string   answer;
+};
+
+template <typename T>
+std::string bytesOf(const T &value)
+{
+	return std::string(reinterpret_cast<const char *>(&value), sizeof(value));
+}
+
+/* Speaks the daemon's side of the exchanges given, in order, each on a
+   connection of its own because the client closes after every request. A
+   request with the command its exchange names is kept and answered; any
+   other is hung up on, so it shows as a request missing from what was kept.
+   Both lists are read once finish() has returned. */
+class ScriptedTimerd
+{
+	public:
+		ScriptedTimerd(const std::string &p, const std::vector<Exchange> &s)
+			: path(p), script(s), listen_fd(-1), joined(false)
+		{
+			unlink(path.c_str());
+
+			listen_fd = socket(AF_UNIX, SOCK_STREAM, 0);
+			REQUIRE(listen_fd != -1);
+			sockaddr_un addr;
+			std::memset(&addr, 0, sizeof(addr));
+			addr.sun_family = AF_UNIX;
+			std::strncpy(addr.sun_path, path.c_str(), sizeof(addr.sun_path) - 1);
+			REQUIRE(bind(listen_fd, (sockaddr *) &addr, sizeof(addr)) == 0);
+			REQUIRE(listen(listen_fd, 4) == 0);
+
+			/* An accept nobody satisfies would be joined below and hang the
+			   whole run with nothing to read about why. */
+			struct timeval tv;
+			tv.tv_sec = 30;
+			tv.tv_usec = 0;
+			REQUIRE(setsockopt(listen_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) == 0);
+
+			REQUIRE(pthread_create(&thread, 0, serve, this) == 0);
+		}
+
+		~ScriptedTimerd()
+		{
+			finish();
+			if (listen_fd != -1)
+				close(listen_fd);
+			unlink(path.c_str());
+		}
+
+		void finish()
+		{
+			if (joined)
+				return;
+			joined = true;
+			pthread_join(thread, 0);
+		}
+
+		/* The command of every request that arrived, and the bytes that
+		   followed the header of each one that matched its exchange. */
+		std::vector<unsigned char> commands;
+		std::vector<std::string>   requests;
+
+	private:
+		static void *serve(void *arg)
+		{
+			static_cast<ScriptedTimerd *>(arg)->loop();
+			return 0;
+		}
+
+		void loop()
+		{
+			for (size_t i = 0; i < script.size(); i++)
+			{
+				int fd = accept(listen_fd, 0, 0);
+				if (fd < 0)
+					return;
+				struct timeval tv;
+				tv.tv_sec = 30;
+				tv.tv_usec = 0;
+				setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+
+				CBasicMessage::Header head;
+				if (readAll(fd, &head, sizeof(head)))
+				{
+					commands.push_back(head.cmd);
+					std::string body(script[i].request, '\0');
+					if (head.cmd == script[i].command &&
+					    (body.empty() || readAll(fd, &body[0], body.size())))
+					{
+						requests.push_back(body);
+						writeAll(fd, script[i].answer.data(), script[i].answer.size());
+					}
+				}
+				close(fd);
+			}
+		}
+
+		static bool readAll(int fd, void *into, size_t bytes)
+		{
+			char *at = static_cast<char *>(into);
+			size_t left = bytes;
+			while (left > 0)
+			{
+				ssize_t got = recv(fd, at, left, 0);
+				if (got < 0 && errno == EINTR)
+					continue;
+				if (got <= 0)
+					return false;
+				at += got;
+				left -= (size_t) got;
+			}
+			return true;
+		}
+
+		static void writeAll(int fd, const char *from, size_t bytes)
+		{
+			while (bytes > 0)
+			{
+				ssize_t put = send(fd, from, bytes, MSG_NOSIGNAL);
+				if (put < 0 && errno == EINTR)
+					continue;
+				if (put <= 0)
+					return;
+				from += put;
+				bytes -= (size_t) put;
+			}
+		}
+
+		std::string           path;
+		std::vector<Exchange> script;
+		int                   listen_fd;
+		bool                  joined;
+		pthread_t             thread;
+};
+
+/* The shipped client with its address replaced and nothing else. */
+class ProbeTimerd : public CTimerdClient
+{
+	public:
+		explicit ProbeTimerd(const std::string &p) : path(p) {}
+
+	private:
+		const char *getSocketName() const { return path.c_str(); }
+
+		std::string path;
+};
+
+/* Writes a pattern over 32 KiB of the stack below the caller. Called right
+   before the client from the same frame, the client's frames start where this
+   one did, so a block on its stack lies in the area written as long as its
+   frames take less than that. A byte of such a block the client does not set
+   then holds the pattern rather than a zero an earlier call left there. */
+void __attribute__((noinline)) dirtyStack()
+{
+	volatile unsigned char area[32768];
+	for (size_t i = 0; i < sizeof(area); i++)
+		area[i] = 0x5a;
+}
+
+/* How many bytes of a field behind the end of the string it holds are not zero. */
+size_t strayBytes(const char *field, size_t size)
+{
+	size_t stray = 0;
+	for (size_t i = strnlen(field, size); i < size; i++)
+		if (field[i] != 0)
+			stray++;
+	return stray;
+}
+
+} // namespace
+
+/* A caller may fill the directory field to its last byte, and the daemon
+   reads it as a string: what goes out has to end inside the field. */
+TEST_CASE("a recording directory that fills its field reaches the daemon terminated", "[timerdclient][ipc]")
+{
+	CTimerdMsg::generalInteger none;
+	none.number = 0;
+	CTimerdMsg::responseAddTimer added;
+	added.eventID = 4711;
+
+	std::vector<Exchange> script;
+	// The list the client reads to see whether the timer is already there.
+	script.push_back(Exchange{CTimerdMsg::CMD_GETTIMERLIST, 0, bytesOf(none)});
+	script.push_back(Exchange{CTimerdMsg::CMD_ADDTIMER,
+				  sizeof(CTimerdMsg::commandAddTimer) + sizeof(CTimerd::TransferRecordingInfo),
+				  bytesOf(added)});
+
+	std::string path = socketPath("adddir");
+	ScriptedTimerd peer(path, script);
+	ProbeTimerd client(path);
+
+	CTimerd::RecordingInfo asked;
+	asked.channel_id = 0x2b66;
+	asked.epg_id = 0;
+	asked.epg_starttime = 0;
+	asked.apids = TIMERD_APIDS_CONF;
+	asked.recordingSafety = false;
+	asked.autoAdjustToEPG = false;
+	asked.eventID = 0;
+	std::memset(asked.recordingDir, 'd', sizeof(asked.recordingDir));
+	std::strcpy(asked.epgTitle, "Tatort");
+
+	const int id = client.addTimerEvent(CTimerd::TIMER_RECORD, &asked, 0, 2000, 3000,
+					    CTimerd::TIMERREPEAT_ONCE, 0);
+	peer.finish();
+
+	REQUIRE(id == 4711);
+	REQUIRE(peer.requests.size() == 2);
+	CTimerd::TransferRecordingInfo sent;
+	std::memcpy(&sent, peer.requests[1].data() + sizeof(CTimerdMsg::commandAddTimer), sizeof(sent));
+	CHECK(sent.recordingDir[RECORD_DIR_MAXLEN - 1] == '\0');
+	CHECK(std::string(sent.recordingDir, strnlen(sent.recordingDir, RECORD_DIR_MAXLEN)) ==
+	      std::string(RECORD_DIR_MAXLEN - 1, 'd'));
+}
+
+/* The block for a changed directory is filled on the client's stack, so a byte
+   it does not set would carry whatever lay there to the daemon. */
+TEST_CASE("a changed recording directory reaches the daemon with nothing behind it", "[timerdclient][ipc]")
+{
+	CTimerdMsg::responseStatus done;
+	done.status = true;
+
+	std::vector<Exchange> script;
+	script.push_back(Exchange{CTimerdMsg::CMD_MODIFYTIMER,
+				  sizeof(CTimerdMsg::commandModifyTimer) + sizeof(CTimerdMsg::commandRecordDir),
+				  bytesOf(done)});
+
+	std::string path = socketPath("modifydir");
+	ScriptedTimerd peer(path, script);
+	ProbeTimerd client(path);
+
+	dirtyStack();
+	const bool changed = client.modifyRecordTimerEvent(5, 1000, 2000, 3000, CTimerd::TIMERREPEAT_ONCE, 0,
+							   "/media/hdd/movie");
+	peer.finish();
+
+	REQUIRE(changed);
+	REQUIRE(peer.requests.size() == 1);
+	CTimerdMsg::commandRecordDir sent;
+	std::memcpy(&sent, peer.requests[0].data() + sizeof(CTimerdMsg::commandModifyTimer), sizeof(sent));
+	CHECK(std::string(sent.recDir, strnlen(sent.recDir, RECORD_DIR_MAXLEN)) == "/media/hdd/movie");
+	CHECK(strayBytes(sent.recDir, sizeof(sent.recDir)) == 0);
+}
+
+/* The same for a directory that fills the field: the copy may take all but its
+   last byte, and that byte has to be the end. */
+TEST_CASE("a changed recording directory that fills its field reaches the daemon terminated", "[timerdclient][ipc]")
+{
+	CTimerdMsg::responseStatus done;
+	done.status = true;
+
+	std::vector<Exchange> script;
+	script.push_back(Exchange{CTimerdMsg::CMD_MODIFYTIMER,
+				  sizeof(CTimerdMsg::commandModifyTimer) + sizeof(CTimerdMsg::commandRecordDir),
+				  bytesOf(done)});
+
+	std::string path = socketPath("modifylongdir");
+	ScriptedTimerd peer(path, script);
+	ProbeTimerd client(path);
+
+	const std::string longest(RECORD_DIR_MAXLEN, 'd');
+	dirtyStack();
+	const bool changed = client.modifyRecordTimerEvent(5, 1000, 2000, 3000, CTimerd::TIMERREPEAT_ONCE, 0,
+							   longest.c_str());
+	peer.finish();
+
+	REQUIRE(changed);
+	REQUIRE(peer.requests.size() == 1);
+	CTimerdMsg::commandRecordDir sent;
+	std::memcpy(&sent, peer.requests[0].data() + sizeof(CTimerdMsg::commandModifyTimer), sizeof(sent));
+	CHECK(sent.recDir[RECORD_DIR_MAXLEN - 1] == '\0');
+	CHECK(std::string(sent.recDir, strnlen(sent.recDir, RECORD_DIR_MAXLEN)) ==
+	      std::string(RECORD_DIR_MAXLEN - 1, 'd'));
+}
