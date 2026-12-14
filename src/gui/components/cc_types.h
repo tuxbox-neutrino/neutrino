@@ -218,6 +218,8 @@ typedef struct button_label_cc
 				text(std::string()),
 				locale(NONEXISTANT_LOCALE),
 				directKeys(0, RC_NOKEY /*CRCInput::RC_nokey*/),
+				btn_result(-1),
+				btn_alias(-1),
 				text_color(COL_MENUCONTENTSELECTED_PLUS_0),
 				text_sel_color(COL_MENUCONTENTSELECTED_PLUS_0),
 				sort_id(0),
