@@ -377,3 +377,126 @@ TEST_CASE("a reschedule with one difference reports the daemon's answer", "[time
 	CHECK_FALSE(first);
 	CHECK(second);
 }
+
+namespace
+{
+
+bool zeroBytes(const void *from, size_t size)
+{
+	const unsigned char *at = static_cast<const unsigned char *>(from);
+	for (size_t i = 0; i < size; i++)
+		if (at[i] != 0)
+			return false;
+	return true;
+}
+
+/* What the client hands back for a timer it could not read: every member
+   zero, the answer the daemon gives for an id it does not know. Members are
+   read as bytes, so a bool left from the stack is never read as a bool, and
+   padding is left out, as the copy to the caller need not carry it. */
+bool allZero(const CTimerd::responseGetTimer &t)
+{
+	return zeroBytes(&t.eventID, sizeof(t.eventID)) &&
+	       zeroBytes(&t.eventType, sizeof(t.eventType)) &&
+	       zeroBytes(&t.eventState, sizeof(t.eventState)) &&
+	       zeroBytes(&t.eventRepeat, sizeof(t.eventRepeat)) &&
+	       zeroBytes(&t.repeatCount, sizeof(t.repeatCount)) &&
+	       zeroBytes(&t.alarmTime, sizeof(t.alarmTime)) &&
+	       zeroBytes(&t.announceTime, sizeof(t.announceTime)) &&
+	       zeroBytes(&t.stopTime, sizeof(t.stopTime)) &&
+	       zeroBytes(&t.channel_id, sizeof(t.channel_id)) &&
+	       zeroBytes(&t.epg_id, sizeof(t.epg_id)) &&
+	       zeroBytes(&t.epg_starttime, sizeof(t.epg_starttime)) &&
+	       zeroBytes(&t.apids, sizeof(t.apids)) &&
+	       zeroBytes(&t.standby_on, sizeof(t.standby_on)) &&
+	       zeroBytes(t.message, sizeof(t.message)) &&
+	       zeroBytes(t.pluginName, sizeof(t.pluginName)) &&
+	       zeroBytes(t.recordingDir, sizeof(t.recordingDir)) &&
+	       zeroBytes(t.epgTitle, sizeof(t.epgTitle)) &&
+	       zeroBytes(t.remotebox_name, sizeof(t.remotebox_name)) &&
+	       zeroBytes(&t.rem_pre, sizeof(t.rem_pre)) &&
+	       zeroBytes(&t.rem_post, sizeof(t.rem_post));
+}
+
+} // namespace
+
+/* The answer is read into a block on the client's stack and copied to the
+   caller. The caller's timer is filled with 0xff first, so a client that
+   leaves it alone fails; dirtyStack() makes one that hands back its unset
+   block likely to fail as well. */
+TEST_CASE("a timer the daemon does not answer for comes back zeroed", "[timerdclient][ipc]")
+{
+	std::vector<Exchange> script;
+	script.push_back(Exchange{CTimerdMsg::CMD_GETTIMER, sizeof(unsigned), ""});
+
+	std::string path = socketPath("gettimersilent");
+	ScriptedTimerd peer(path, script);
+	ProbeTimerd client(path);
+
+	CTimerd::responseGetTimer timer;
+	std::memset(&timer, 0xff, sizeof(timer));
+	dirtyStack();
+	client.getTimer(timer, 7);
+	peer.finish();
+
+	REQUIRE(peer.requests.size() == 1);
+	CHECK(allZero(timer));
+}
+
+/* An answer cut off part way has written its first bytes and nothing behind
+   them; a timer made of both is no timer the daemon has. */
+TEST_CASE("a timer whose answer is cut short comes back zeroed", "[timerdclient][ipc]")
+{
+	CTimerd::responseGetTimer known;
+	std::memset(&known, 0, sizeof(known));
+	known.eventID = 7;
+	known.eventType = CTimerd::TIMER_SLEEPTIMER;
+	known.alarmTime = 1790954280;
+
+	std::vector<Exchange> script;
+	script.push_back(Exchange{CTimerdMsg::CMD_GETTIMER, sizeof(unsigned), bytesOf(known).substr(0, sizeof(known) / 2)});
+
+	std::string path = socketPath("gettimershort");
+	ScriptedTimerd peer(path, script);
+	ProbeTimerd client(path);
+
+	CTimerd::responseGetTimer timer;
+	std::memset(&timer, 0xff, sizeof(timer));
+	dirtyStack();
+	client.getTimer(timer, 7);
+	peer.finish();
+
+	REQUIRE(peer.requests.size() == 1);
+	CHECK(allZero(timer));
+}
+
+/* And an answer that arrives whole still reaches the caller, or the two above
+   would be met by a client that zeroes every timer. */
+TEST_CASE("a timer the daemon answers for keeps its id, type and alarm time", "[timerdclient][ipc]")
+{
+	CTimerd::responseGetTimer known;
+	std::memset(&known, 0, sizeof(known));
+	known.eventID = 7;
+	known.eventType = CTimerd::TIMER_SLEEPTIMER;
+	known.alarmTime = 1790954280;
+
+	std::vector<Exchange> script;
+	script.push_back(Exchange{CTimerdMsg::CMD_GETTIMER, sizeof(unsigned), bytesOf(known)});
+
+	std::string path = socketPath("gettimerwhole");
+	ScriptedTimerd peer(path, script);
+	ProbeTimerd client(path);
+
+	CTimerd::responseGetTimer timer;
+	std::memset(&timer, 0xff, sizeof(timer));
+	client.getTimer(timer, 7);
+	peer.finish();
+
+	REQUIRE(peer.requests.size() == 1);
+	CHECK(timer.eventID == 7);
+	CHECK(timer.eventType == CTimerd::TIMER_SLEEPTIMER);
+	CHECK(timer.alarmTime == known.alarmTime);
+	unsigned asked = 0;
+	std::memcpy(&asked, peer.requests[0].data(), sizeof(asked));
+	CHECK(asked == 7);
+}
