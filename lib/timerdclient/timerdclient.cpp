@@ -241,8 +241,7 @@ bool CTimerdClient::modifyRecordTimerEvent(int eventid, time_t announcetime, tim
 
 bool CTimerdClient::rescheduleTimerEvent(int eventid, time_t diff)
 {
-	rescheduleTimerEvent(eventid,diff,diff,diff);
-	return true;
+	return rescheduleTimerEvent(eventid,diff,diff,diff);
 }
 //-------------------------------------------------------------------------
 
@@ -260,7 +259,9 @@ bool CTimerdClient::rescheduleTimerEvent(int eventid, time_t announcediff, time_
 	send(CTimerdMsg::CMD_RESCHEDULETIMER, (char*) &msgModifyTimer, sizeof(msgModifyTimer));
 
 	CTimerdMsg::responseStatus response;
-	receive_data((char*)&response, sizeof(response));
+	/* The status counts only when the answer arrived whole. */
+	if (!receive_data((char*)&response, sizeof(response)))
+		response.status = false;
 
 	close_connection();
 	return response.status;
