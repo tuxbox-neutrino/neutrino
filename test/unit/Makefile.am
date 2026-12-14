@@ -464,6 +464,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-timerd-receive-checked.sh \
 	scan/check-bedit-leave.sh \
 	scan/check-erase-decrement.sh \
+	scan/check-timerd-config-copies.sh \
 	scan/check-api-version.sh scan/fixtures/api-version-other.js scan/fixtures/api-version-host.js \
 	scan/strip-comments.awk scan/blank-if0.awk scan/bounds.awk scan/pairs.awk scan/fields.awk \
 	scan/keyvals.awk scan/choices.awk scan/enums.awk scan/labels.awk scan/branches.awk \
@@ -673,6 +674,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-timerd-receive-checked.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-bedit-leave.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-erase-decrement.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-timerd-config-copies.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-python-module-surface.sh $(top_srcdir)
 	@if $(SHELL) $(srcdir)/scan/check-python-module-surface.sh $(top_srcdir) $(srcdir)/scan/fixtures/python-import-unknown.py >/dev/null 2>&1; then \
 		echo "check-python-module-surface.sh passes a plugin importing a name the module does not carry" >&2; exit 1; fi
