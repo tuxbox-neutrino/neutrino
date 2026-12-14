@@ -128,7 +128,7 @@ if [ "$fail" -ne 0 ]; then
 	exit 1
 fi
 
-echo "settings the struct holds that a row could carry   $carriable"
-echo "declared by a row                                  $declared"
-echo "listed with a reason                               $listed"
+printf '%-52s %s\n' "settings the struct holds that a row could carry" "$carriable"
+printf '%-52s %s\n' "declared by a row" "$declared"
+printf '%-52s %s\n' "listed with a reason" "$listed"
 exit 0

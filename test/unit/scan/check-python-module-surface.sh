@@ -128,6 +128,6 @@ if [ -n "$BAD" ]; then
 fi
 
 in=`wc -l < "$tmp/imported"`
-echo "plugin import names held to the module's own names              $in"
-echo "  of which the module carries                                   $rn"
+printf '%-52s %s\n' "plugin import names held to the module's own names" "$in"
+printf '%-52s %s\n' "  of which the module carries" "$rn"
 exit 0

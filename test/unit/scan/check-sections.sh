@@ -67,5 +67,5 @@ compare "$tmp/walked" "$tmp/declared" "a section accessor a case walks that the 
 
 [ "$fail" -eq 0 ] || exit 1
 
-echo "section accessors                                  $n"
+printf '%-52s %s\n' "section accessors" "$n"
 exit 0

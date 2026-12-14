@@ -99,6 +99,6 @@ if [ -n "$missing" ]; then
 	exit 1
 fi
 
-echo "settings label_key/hint_key/unit_key held to the catalog    $used"
-echo "  of which the choices' own labels                          $ch"
+printf '%-52s %s\n' "settings label/hint/unit keys held to the catalog" "$used"
+printf '%-52s %s\n' "  of which the choices' own labels" "$ch"
 exit 0
