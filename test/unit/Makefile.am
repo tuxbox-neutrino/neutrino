@@ -421,6 +421,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-file-answers.sh \
 	scan/check-web-old-files.sh \
 	scan/check-mute-source.sh \
+	scan/check-cec-volume.sh \
 	scan/check-channel-content-lock.sh \
 	scan/check-bouquet-vector-lock.sh \
 	scan/check-list-reader-lock.sh \
@@ -632,6 +633,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-log-records.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-file-answers.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-mute-source.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-cec-volume.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-channel-content-lock.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-bouquet-vector-lock.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-list-reader-lock.sh $(top_srcdir)
