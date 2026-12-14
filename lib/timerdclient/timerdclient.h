@@ -111,7 +111,7 @@ class CTimerdClient:private CBasicClient
 
 		// returns the id of sleeptimer, 0 of no sleeptimer exists
 		int getSleeptimerID();
-		// returns remaining mins, -1 if no sleeptimer exists
+		// returns remaining mins, 0 if no sleeptimer exists
 		int getSleepTimerRemaining();
 
 

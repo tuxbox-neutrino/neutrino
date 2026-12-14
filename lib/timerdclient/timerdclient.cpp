@@ -122,6 +122,16 @@ int CTimerdClient::getSleepTimerRemaining()
 	{
 		CTimerd::responseGetTimer timer;
 		getTimer( timer, timerID);
+		/* timerd keeps a sleep timer that was stopped or deleted, marked
+		   finished or terminated, until its timer thread reschedules or
+		   removes it, and does the same with an overdue repeating one it
+		   read back at start; its alarm time no longer counts then. For an
+		   id it no longer has it answers with a zeroed timer, which
+		   getTimer() also hands back after a failed read. */
+		if (timer.eventID != timerID
+		    || timer.eventState == CTimerd::TIMERSTATE_HASFINISHED
+		    || timer.eventState == CTimerd::TIMERSTATE_TERMINATED)
+			return 0;
 		int min=(((timer.alarmTime + 1 - time(NULL)) / 60)+1); //aufrunden auf n�chst gr��erere Min.
 		if(min <1)
 			min=1;
