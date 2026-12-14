@@ -145,8 +145,8 @@ esac
 # Presence and line order alone used to be all that was checked, which a dead wrapper
 # around any of these calls satisfies word for word. What is checked below is not a
 # line number but a position inside the one function each call belongs to
-# (CNeutrinoApp::run, brace balanced off its own signature the
-# same way check-legacy-bodygate.sh isolates serve()): nothing may stand between that
+# (CNeutrinoApp::run, brace balanced off its own signature, so that nothing
+# outside it is read): nothing may stand between that
 # function's own opening brace and a call except a bare, always-run block. A for, a
 # while, a switch with no matching case, a do, a catch, a lambda body nothing calls or
 # a block behind a label all read, to a scan that only looks for the call's own text,
@@ -154,8 +154,7 @@ esac
 # this way also catches a call moved into a function CNeutrinoApp::run does not reach.
 #
 # Because none of the calls below are ever meant to sit inside a branch of anything,
-# not even an if is let through here the way check-legacy-bodygate.sh lets one through
-# around its own gate, which is why "if (0)" around a call here is caught. What this
+# not even an if is let through, so "if (0)" around a call here is caught. What this
 # still cannot see is a call folded into an operand a boolean short-circuit never
 # evaluates, or a ternary whose condition never takes the arm naming the call: neither
 # needs an enclosing construct this is built on. Catching that would need a case that
@@ -217,9 +216,7 @@ WEB_MIGRATE="httpd::ensureConfigFile("
 WEB_LOAD="httpd::load("
 
 # The body of the one function named by the pattern given, brace balanced on
-# $CODE (comments and #if 0 already gone, one line kept per input line), the
-# same way check-legacy-bodygate.sh isolates serve() and
-# check-server-credentials.sh isolates credentialsOf().
+# $CODE (comments and #if 0 already gone, one line kept per input line).
 body_of() {
 	printf '%s\n' "$CODE" | awk -v pat="$1" '
 		found == 0 && $0 ~ pat { found = 1 }
@@ -323,10 +320,8 @@ RUNFLAT=$(printf '%s\n' "$RUNBODY" | markdirectives | flatten)
 # whatever keyword heads it, so a keyword around it can be read to end before or
 # after where it does, and an else to belong to an if other than its own.
 #
-# The construct scan is the one check-legacy-bodygate.sh already runs against serve(),
-# with one difference: there the assignment is meant to sit inside an if or its else,
-# so those two are let through. None of the calls this file asks about are meant to sit
-# inside anything at all, so an if counts here exactly like a for.
+# None of the calls this file asks about are meant to sit inside anything at all, so
+# an if counts here exactly like a for.
 reachable() {
 	flat="$1"; anchor="$2"
 	printf '%s' "$flat" | awk -v anchor="$anchor" '
