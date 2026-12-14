@@ -37,10 +37,12 @@ sub read_locale_file
 		$line =~ s/^\s+//; # strip whitespace from start of line
 		next if $line eq "";
 
-		my ($key, $text) = split /\s+/, $line, 2;
+		# split at the first space, the separator Neutrino reads; the value
+		# keeps any space it starts with
+		my ($key, $text) = split / /, $line, 2;
 		defined $key || next;
 		exists $entries{$key} && die("Duplicate locale key '$key' in $filename line $line_number\n");
-		$entries{$key} = $text ? $text : "";
+		$entries{$key} = defined $text ? $text : "";
 	}
 
 	close($fh);
