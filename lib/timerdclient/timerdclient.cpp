@@ -230,7 +230,10 @@ bool CTimerdClient::modifyTimerEvent(int eventid, time_t announcetime, time_t al
 bool CTimerdClient::modifyRecordTimerEvent(int eventid, time_t announcetime, time_t alarmtime, time_t stoptime, CTimerd::CTimerEventRepeat evrepeat, uint32_t repeatcount,
 					   const char * const recordingdir)
 {
+	/* Cleared first: the block goes out whole, and the copy leaves the last
+	   byte of the field for the end of the string. */
 	CTimerdMsg::commandRecordDir rdir;
+	memset(&rdir, 0, sizeof(rdir));
 	strncpy(rdir.recDir,recordingdir,RECORD_DIR_MAXLEN-1);
 	return modifyTimerEvent(eventid,announcetime,alarmtime,stoptime,evrepeat,repeatcount,&rdir,sizeof(rdir));
 }
@@ -408,7 +411,8 @@ int CTimerdClient::addTimerEvent( CTimerd::CTimerEventTypes evType, void* data, 
 		tri.epg_id = ri->epg_id;
 		tri.recordingSafety = ri->recordingSafety;
 		tri.autoAdjustToEPG = ri->autoAdjustToEPG;
-		strncpy(tri.recordingDir, ri->recordingDir, RECORD_DIR_MAXLEN);
+		strncpy(tri.recordingDir, ri->recordingDir, RECORD_DIR_MAXLEN - 1);
+		tri.recordingDir[RECORD_DIR_MAXLEN - 1] = 0;
 		/* The block on the wire has carried a title field all along and
 		   nothing was ever written into it, so the only name a recording
 		   timer could get was the one the daemon looked up in the guide.
