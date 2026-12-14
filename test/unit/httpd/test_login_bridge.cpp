@@ -1272,6 +1272,41 @@ TEST_CASE("behind a proxy the box itself and the addresses let in without a logi
 	setConfigForTest(before);
 }
 
+TEST_CASE("a peer is the box itself only from the loopback and while no proxy is configured", "[login]")
+{
+	Account account;
+	const WebConfig before = config();
+	const char *const lines[] = { "", "trusted_proxies=127.0.0.1/32\n", "trusted_proxies=\n" };
+	const char *const here[] = { "127.0.0.1", "127.0.0.2", "::1" };
+	const char *const away[] = { "198.51.100.23", "", "localhost" };
+
+	for (size_t l = 0; l < sizeof(lines) / sizeof(lines[0]); ++l)
+	{
+		INFO("proxy line \"" << lines[l] << "\"");
+		const std::string path = controlAccount(std::string(), lines[l]);
+		REQUIRE(load(path));
+		REQUIRE(proxiesConfigured(config()) == (l != 0));
+		for (size_t i = 0; i < sizeof(here) / sizeof(here[0]); ++i)
+		{
+			INFO("peer " << here[i]);
+			CHECK(login_bridge::peerIsThisBox(here[i]) == (l == 0));
+		}
+		for (size_t i = 0; i < sizeof(away) / sizeof(away[0]); ++i)
+		{
+			INFO("peer '" << away[i] << "'");
+			CHECK_FALSE(login_bridge::peerIsThisBox(away[i]));
+		}
+		::unlink(path.c_str());
+	}
+
+	// An access file that cannot be read may name a proxy: the same.
+	setConfigForTest(defaultWebConfig());
+	REQUIRE_FALSE(load("/tmp/login-no-such-access-file"));
+	CHECK_FALSE(login_bridge::peerIsThisBox("127.0.0.1"));
+
+	setConfigForTest(before);
+}
+
 namespace
 {
 

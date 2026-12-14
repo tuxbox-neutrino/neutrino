@@ -20,6 +20,7 @@
 #include "support/wireserver.h"
 #include "httpd/webconfig.h"
 #include "httpd/endpoint.h"
+#include "httpd/login_bridge.h"
 #include "httpd/nhttpd_bridge.h"
 #include "coreapi/base/accessfiles.h"
 
@@ -335,6 +336,48 @@ TEST_CASE("the box's raw places: inside a logo folder, or a .png directly in /tm
 	const std::vector<std::string> devices(1, "/dev");
 	CHECK_FALSE(ystatic::rawPlaceAllowed(realOf("/proc/self/status"), kernel, "/nonexistent-tmp"));
 	CHECK_FALSE(ystatic::rawPlaceAllowed(realOf("/dev/null"), devices, "/nonexistent-tmp"));
+}
+
+TEST_CASE("for a client on the box itself also a playlist directly in /tmp", "[nhttpd]")
+{
+	Box b;
+	const std::string tmp = b.root + "/tmp";
+	b.file(tmp + "/list.m3u8", "#EXTM3U");
+	b.file(tmp + "/LIST.M3U", "#EXTM3U");
+	b.file(tmp + "/.play.m3u8", "#EXTM3U");
+	b.file(tmp + "/shot.png", "png");
+	b.file(tmp + "/sub/list.m3u8", "#EXTM3U");
+	b.file(tmp + "/.m3u8", "nameless");
+	b.file(tmp + "/.m3u", "nameless");
+	b.file(tmp + "/list.txt", "text");
+	b.file(tmp + "/list.m3u8.txt", "text");
+	b.file(b.outside + "/list.m3u8", "#EXTM3U");
+	b.link(b.outside + "/list.m3u8", tmp + "/away.m3u8");
+	const std::vector<std::string> none;
+
+	// in any case, and also by a name that starts with a dot
+	const char *const lists[] = { "/list.m3u8", "/LIST.M3U", "/.play.m3u8" };
+	for (size_t i = 0; i < sizeof(lists) / sizeof(lists[0]); i++) {
+		INFO(lists[i]);
+		CHECK(ystatic::rawPlaceAllowed(realOf(tmp + lists[i]), none, tmp, true));
+		// to a client elsewhere none of them, which is also what the rule
+		// answers when nobody says where the client is
+		CHECK_FALSE(ystatic::rawPlaceAllowed(realOf(tmp + lists[i]), none, tmp, false));
+		CHECK_FALSE(ystatic::rawPlaceAllowed(realOf(tmp + lists[i]), none, tmp));
+	}
+	// nor, to the client on the box, one below tmp, a name of the extension
+	// alone, another type, or a link that leads out of tmp, judged by where
+	// it leads
+	const char *const others[] = {
+		"/sub/list.m3u8", "/.m3u8", "/.m3u", "/list.txt", "/list.m3u8.txt", "/away.m3u8"
+	};
+	for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
+		INFO(others[i]);
+		CHECK_FALSE(ystatic::rawPlaceAllowed(realOf(tmp + others[i]), none, tmp, true));
+	}
+	// the pictures of the screens go out to either, as before
+	CHECK(ystatic::rawPlaceAllowed(realOf(tmp + "/shot.png"), none, tmp, true));
+	CHECK(ystatic::rawPlaceAllowed(realOf(tmp + "/shot.png"), none, tmp, false));
 }
 
 TEST_CASE("a name with a .. segment or a NUL is found nowhere", "[nhttpd]")
@@ -835,17 +878,21 @@ struct Left
 	std::string header;
 };
 
-Left left(Box &b, const std::string &url, const char *field = NULL, const std::string &value = std::string())
+Left left(Box &b, const std::string &url, const char *field = NULL, const std::string &value = std::string(),
+	  const std::string &client = std::string())
 {
 	CmodSendfile sendfile;
 	CConfigFile config(',');
 	CStringList list;
 	sendfile.Hook_ReadConfig(&config, list);
-	CStringList none, headers;
+	CStringList none, headers, noted;
 	if (field != NULL)
 		headers[field] = value;
+	// the address the server notes when it takes the connection
+	if (!client.empty())
+		noted["clientaddr"] = client;
 	CStringList settings = b.hh.WebserverConfigList;
-	b.hh.session_init(none, none, headers, settings, M_GET, false);
+	b.hh.session_init(none, noted, headers, settings, M_GET, false);
 	b.ask(url);
 	sendfile.Hook_PrepareResponse(&b.hh);
 	Left l;
@@ -1001,6 +1048,72 @@ TEST_CASE("a logo read by its own path goes out under the picture policy, and no
 	{
 		checkUnderPolicy(left(b, logos + "/one.svg"));
 		checkWithoutPolicy(left(b, "/page.html"));
+	}
+}
+
+namespace {
+
+// tmp as the box's rule takes it, with the client on the box told as the box
+// tells it (login_bridge::peerIsThisBox)
+std::string rawTmp;
+
+bool rawTmpByClient(const std::string &real, const std::string &client)
+{
+	return ystatic::rawPlaceAllowed(real, std::vector<std::string>(), rawTmp, login_bridge::peerIsThisBox(client));
+}
+
+} // namespace
+
+TEST_CASE("a playlist directly in /tmp goes out to a client on the box itself, and to no other", "[nhttpd]")
+{
+	SetBack setBack;
+	Box b;
+	rawTmp = b.root + "/tmp";
+	b.file(rawTmp + "/.play.m3u8", "#EXTM3U\n");
+	b.file(rawTmp + "/list.m3u", "#EXTM3U\n");
+	b.file(rawTmp + "/shot.png", std::string("\x89PNG\r\n\x1a\n", 8));
+	ystatic::setRawPlaceTest(rawTmpByClient);
+	// no proxy in front, behind which no peer would be the box itself
+	REQUIRE_FALSE(login_bridge::proxied());
+
+	const char *const lists[] = { "/.play.m3u8", "/list.m3u" };
+	SECTION("asked from the loopback: under the picture policy, as the screenshots")
+	{
+		const char *const here[] = { "127.0.0.1", "127.0.0.2" };
+		for (size_t i = 0; i < sizeof(lists) / sizeof(lists[0]); i++)
+			for (size_t j = 0; j < sizeof(here) / sizeof(here[0]); j++) {
+				INFO(lists[i] << " from " << here[j]);
+				const Left l = left(b, rawTmp + lists[i], NULL, std::string(), here[j]);
+				CHECK(l.status == HANDLED_SENDFILE);
+				CHECK(l.code == HTTP_OK);
+				checkUnderPolicy(l);
+			}
+		// with the type a player expects of it
+		const Left l = left(b, rawTmp + "/.play.m3u8", NULL, std::string(), "127.0.0.1");
+		const std::vector<std::string> type = fieldValues(l.header, "Content-Type");
+		REQUIRE(type.size() == 1);
+		CHECK(type[0].compare(0, 21, "application/x-mpegURL") == 0);
+		// and the picture of a screen goes out to it as before
+		const Left shot = left(b, rawTmp + "/shot.png", NULL, std::string(), "127.0.0.1");
+		CHECK(shot.status == HANDLED_SENDFILE);
+		CHECK(shot.code == HTTP_OK);
+		checkUnderPolicy(shot);
+	}
+	SECTION("asked from elsewhere, or by a request whose address was not noted")
+	{
+		const char *const away[] = { "192.0.2.20", "" };
+		for (size_t i = 0; i < sizeof(lists) / sizeof(lists[0]); i++)
+			for (size_t j = 0; j < sizeof(away) / sizeof(away[0]); j++) {
+				INFO(lists[i] << " from '" << away[j] << "'");
+				const Left l = left(b, rawTmp + lists[i], NULL, std::string(), away[j]);
+				CHECK(l.code == HTTP_NOT_FOUND);
+				checkWithoutPolicy(l);
+			}
+		// the picture of a screen still goes out to such a client
+		const Left l = left(b, rawTmp + "/shot.png", NULL, std::string(), "192.0.2.20");
+		CHECK(l.status == HANDLED_SENDFILE);
+		CHECK(l.code == HTTP_OK);
+		checkUnderPolicy(l);
 	}
 }
 

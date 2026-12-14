@@ -742,6 +742,33 @@ for f in probe22.png probe22.txt; do
 	if [ "$c" = 404 ] && ! grep -q IN22 "$T/b22"; then pass "a $f in a folder below /tmp does not go out"
 	else fail "a $f below /tmp: $c"; fi
 done
+#     A playlist directly in /tmp goes out as well, but only to a client on
+#     the box itself, which asks from the loopback while no proxy is entered
+#     in front of the server (trusted_proxies): over 127.0.0.1 it comes, over
+#     another address of this host it does not, where a .png still does.
+#     A part the server cannot be reached for is skipped.
+port22=`echo "$BASE" | sed -n 's#^[a-z]*://[^/]*:\([0-9][0-9]*\).*#\1#p'`
+[ -n "$port22" ] || port22=80
+m22="/tmp/check-v1-probe22-$$.m3u8"
+printf '#EXTM3U\n#P22\n' > "$m22"
+printf 'PNG22' > "$p22"
+c=`curl -s -o "$T/b22" -w '%{http_code}' -H "$AUTH_C" "http://127.0.0.1:$port22$m22"`
+if [ "$c" = 000 ]; then echo "SKIP a .m3u8 in /tmp over the loopback: nothing answers at 127.0.0.1:$port22"
+elif [ "$c" = 200 ] && grep -q '^#P22' "$T/b22"; then pass "a .m3u8 directly in /tmp goes out to a client on the box"
+else fail "a .m3u8 directly in /tmp over the loopback: $c"; fi
+other22=
+for a in `hostname -I 2>/dev/null`; do
+	case "$a" in 127.*|*:*) ;; *) other22="$a"; break ;; esac
+done
+c=000
+[ -n "$other22" ] && c=`curl -s -o "$T/b22" -w '%{http_code}' -H "$AUTH_C" "http://$other22:$port22$p22"`
+if [ "$c" != 200 ]; then echo "SKIP a .m3u8 in /tmp from elsewhere: no .png from ${other22:-another address} either ($c)"
+else
+	c=`curl -s -o "$T/b22" -w '%{http_code}' -H "$AUTH_C" "http://$other22:$port22$m22"`
+	if [ "$c" = 404 ] && ! grep -q '^#P22' "$T/b22"; then pass "a .m3u8 directly in /tmp does not go out to a client elsewhere"
+	else fail "a .m3u8 directly in /tmp from elsewhere: $c"; fi
+fi
+rm -f "$m22" "$p22"
 
 # 23. /control/screenshot takes a name and not a path: a name with a slash in
 #     it is refused, and no picture lands outside /tmp. The name below would
