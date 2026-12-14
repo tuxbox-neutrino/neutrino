@@ -23,6 +23,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <string>
 #include <vector>
 
@@ -499,4 +500,140 @@ TEST_CASE("a timer the daemon answers for keeps its id, type and alarm time", "[
 	unsigned asked = 0;
 	std::memcpy(&asked, peer.requests[0].data(), sizeof(asked));
 	CHECK(asked == 7);
+}
+
+namespace
+{
+
+/* The two exchanges of one look at the sleep timer: its id, then that timer. */
+std::vector<Exchange> sleepTimerScript(int id, const std::string &timer)
+{
+	CTimerdMsg::responseGetSleeptimer sleeper;
+	sleeper.eventID = id;
+
+	std::vector<Exchange> script;
+	script.push_back(Exchange{CTimerdMsg::CMD_GETSLEEPTIMER, 0, bytesOf(sleeper)});
+	script.push_back(Exchange{CTimerdMsg::CMD_GETTIMER, sizeof(unsigned), timer});
+	return script;
+}
+
+} // namespace
+
+/* Between the two requests the sleep timer can fire or be deleted; once the
+   daemon has dropped it, it answers for the id with a zeroed timer. */
+TEST_CASE("a sleep timer that is gone by the second request leaves no minutes", "[timerdclient][ipc]")
+{
+	CTimerd::responseGetTimer unknown;
+	std::memset(&unknown, 0, sizeof(unknown));
+
+	std::string path = socketPath("sleepgone");
+	ScriptedTimerd peer(path, sleepTimerScript(7, bytesOf(unknown)));
+	ProbeTimerd client(path);
+
+	const int minutes = client.getSleepTimerRemaining();
+	peer.finish();
+
+	REQUIRE(peer.requests.size() == 2);
+	CHECK(minutes == 0);
+}
+
+/* A deleted sleep timer stays with the daemon, marked terminated, until its
+   timer thread removes it, and is answered for as it is. */
+TEST_CASE("a sleep timer deleted by the second request leaves no minutes", "[timerdclient][ipc]")
+{
+	CTimerd::responseGetTimer deleted;
+	std::memset(&deleted, 0, sizeof(deleted));
+	deleted.eventID = 7;
+	deleted.eventType = CTimerd::TIMER_SLEEPTIMER;
+	deleted.eventState = CTimerd::TIMERSTATE_TERMINATED;
+	deleted.alarmTime = time(NULL) + 600;
+
+	std::string path = socketPath("sleepdeleted");
+	ScriptedTimerd peer(path, sleepTimerScript(7, bytesOf(deleted)));
+	ProbeTimerd client(path);
+
+	const int minutes = client.getSleepTimerRemaining();
+	peer.finish();
+
+	REQUIRE(peer.requests.size() == 2);
+	CHECK(minutes == 0);
+}
+
+/* A stopped sleep timer, and an overdue repeating one the daemon read back
+   at start, stay marked finished until its timer thread reschedules or
+   removes them; the alarm time they carry no longer counts. */
+TEST_CASE("a sleep timer that has finished leaves no minutes", "[timerdclient][ipc]")
+{
+	CTimerd::responseGetTimer finished;
+	std::memset(&finished, 0, sizeof(finished));
+	finished.eventID = 7;
+	finished.eventType = CTimerd::TIMER_SLEEPTIMER;
+	finished.eventState = CTimerd::TIMERSTATE_HASFINISHED;
+	finished.alarmTime = time(NULL) + 600;
+
+	std::string path = socketPath("sleepfinished");
+	ScriptedTimerd peer(path, sleepTimerScript(7, bytesOf(finished)));
+	ProbeTimerd client(path);
+
+	const int minutes = client.getSleepTimerRemaining();
+	peer.finish();
+
+	REQUIRE(peer.requests.size() == 2);
+	CHECK(minutes == 0);
+}
+
+/* Only the answer for the id asked for describes the sleep timer. */
+TEST_CASE("an answer for another timer leaves no sleep timer minutes", "[timerdclient][ipc]")
+{
+	CTimerd::responseGetTimer other;
+	std::memset(&other, 0, sizeof(other));
+	other.eventID = 8;
+	other.eventType = CTimerd::TIMER_SLEEPTIMER;
+	other.eventState = CTimerd::TIMERSTATE_SCHEDULED;
+	other.alarmTime = time(NULL) + 600;
+
+	std::string path = socketPath("sleepother");
+	ScriptedTimerd peer(path, sleepTimerScript(7, bytesOf(other)));
+	ProbeTimerd client(path);
+
+	const int minutes = client.getSleepTimerRemaining();
+	peer.finish();
+
+	REQUIRE(peer.requests.size() == 2);
+	CHECK(minutes == 0);
+}
+
+TEST_CASE("a sleep timer the daemon does not answer for leaves no minutes", "[timerdclient][ipc]")
+{
+	std::string path = socketPath("sleepsilent");
+	ScriptedTimerd peer(path, sleepTimerScript(7, ""));
+	ProbeTimerd client(path);
+
+	const int minutes = client.getSleepTimerRemaining();
+	peer.finish();
+
+	REQUIRE(peer.requests.size() == 2);
+	CHECK(minutes == 0);
+}
+
+/* And one that is there still counts its minutes, or the zero-minute cases
+   above would be met by a client that never reports any. */
+TEST_CASE("a sleep timer that is there counts its remaining minutes", "[timerdclient][ipc]")
+{
+	CTimerd::responseGetTimer sleeper;
+	std::memset(&sleeper, 0, sizeof(sleeper));
+	sleeper.eventID = 7;
+	sleeper.eventType = CTimerd::TIMER_SLEEPTIMER;
+	sleeper.alarmTime = time(NULL) + 600;
+
+	std::string path = socketPath("sleepthere");
+	ScriptedTimerd peer(path, sleepTimerScript(7, bytesOf(sleeper)));
+	ProbeTimerd client(path);
+
+	const int minutes = client.getSleepTimerRemaining();
+	peer.finish();
+
+	REQUIRE(peer.requests.size() == 2);
+	CHECK(minutes >= 10);
+	CHECK(minutes <= 11);
 }
