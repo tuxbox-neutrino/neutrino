@@ -36,19 +36,23 @@ struct Target
 Target resolveName(CyhookHandler *hh, const std::string &path, const std::string &filename);
 
 // Which files outside the web folders a request may read by their own name,
-// asked with the real path after every link is followed. Set once by the
+// asked with the real path after every link is followed and with the
+// address the request came from (UrlData["clientaddr"]). Set once by the
 // program that runs the server; until then, and in a server without one,
 // no such file goes out.
-typedef bool (*RawPlaceTest)(const std::string &real);
+typedef bool (*RawPlaceTest)(const std::string &real, const std::string &client);
 void setRawPlaceTest(RawPlaceTest test);
 
 // The rule the box sets: a file inside one of dirs (each taken by its own
 // real path; an empty one counts for nothing, and so does one rootRefused
 // below refuses as a web folder), or a .png directly in tmp, where the box
-// writes the pictures of its screens. real is a real path, as realpath
-// answers it.
+// writes the pictures of its screens. For a client on the box itself
+// (on_box) also a playlist, .m3u8 or .m3u, directly in tmp: a plugin may
+// write one there and hand its address on to a player that reads only over
+// HTTP. A file named by its extension alone is none of these. real is a
+// real path, as realpath answers it.
 bool rawPlaceAllowed(const std::string &real, const std::vector<std::string> &dirs,
-		     const std::string &tmp = "/tmp");
+		     const std::string &tmp = "/tmp", bool on_box = false);
 
 // Whether the file opened for a RAW target is still one of those places, as
 // /proc/self/fd names it after the open: a link swapped in between the test

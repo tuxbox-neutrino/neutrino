@@ -500,6 +500,18 @@ bool proxied()
 	}
 }
 
+bool peerIsThisBox(const std::string &peer)
+{
+	try
+	{
+		return !proxied() && httpd::isLoopbackPeer(peer);
+	}
+	catch (...)
+	{
+		return false;
+	}
+}
+
 namespace
 {
 

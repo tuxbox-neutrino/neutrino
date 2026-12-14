@@ -166,7 +166,7 @@ namespace {
 // the one folder the test below lets through, by its real path
 std::string rawLogos;
 
-bool rawLogosOnly(const std::string &real)
+bool rawLogosOnly(const std::string &real, const std::string &)
 {
 	return ystatic::rawPlaceAllowed(real, std::vector<std::string>(1, rawLogos), "/nonexistent-tmp");
 }

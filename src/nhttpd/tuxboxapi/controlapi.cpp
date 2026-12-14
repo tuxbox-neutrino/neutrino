@@ -163,16 +163,19 @@ static void sendVersionInfo(CyhookHandler *hh)
 /* The files outside the web folders the old clients read by their own
    name, and no others: the channel logos /control/get_logo and logolist
    name, in the folders the logos are looked up in, and the pictures
-   /control/screenshot writes to /tmp. What this lets through, mod_sendfile
-   sends under the picture policy (CyhookHandler::Sandboxed): a logo can be
-   a drawing, and one opened as a page of its own runs no script that way. */
-static bool boxRawPlace(const std::string &real)
+   /control/screenshot writes to /tmp; to a client on the box itself
+   (login_bridge::peerIsThisBox) also the playlists a plugin writes
+   directly to /tmp for a player that reads only over HTTP. What this lets
+   through, mod_sendfile sends under the picture policy
+   (CyhookHandler::Sandboxed): a logo can be a drawing, and one opened as
+   a page of its own runs no script that way. */
+static bool boxRawPlace(const std::string &real, const std::string &client)
 {
 	std::vector<std::string> dirs;
 	dirs.push_back(settingsText(g_settings.logo_hdd_dir));
 	dirs.push_back(LOGODIR_VAR);
 	dirs.push_back(LOGODIR);
-	return ystatic::rawPlaceAllowed(real, dirs);
+	return ystatic::rawPlaceAllowed(real, dirs, "/tmp", login_bridge::peerIsThisBox(client));
 }
 
 /* The files the web servers of this box keep who may reach it in: the access

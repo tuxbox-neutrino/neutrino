@@ -81,7 +81,7 @@ bool rawAllowed(CyhookHandler *hh, const std::string &real, bool *by_test = NULL
 		*by_test = false;
 	if (real.empty())
 		return false;
-	if (rawPlaceTest && rawPlaceTest(real)) {
+	if (rawPlaceTest && rawPlaceTest(real, hh->UrlData["clientaddr"])) {
 		if (by_test != NULL)
 			*by_test = true;
 		return true;
@@ -181,7 +181,7 @@ bool rawOpenedAllowed(CyhookHandler *hh, int fd, bool *by_test)
 }
 
 bool rawPlaceAllowed(const std::string &real, const std::vector<std::string> &dirs,
-		     const std::string &tmp)
+		     const std::string &tmp, bool on_box)
 {
 	if (real.empty() || real[0] != '/')
 		return false;
@@ -193,8 +193,17 @@ bool rawPlaceAllowed(const std::string &real, const std::vector<std::string> &di
 			return true;
 	const std::string t = realOf(tmp);
 	const size_t slash = real.rfind('/');
-	return !t.empty() && t != "/" && slash == t.size() && real.compare(0, t.size(), t) == 0
-		&& endsWithNoCase(real, ".png") && real.size() > t.size() + 1 + 4;
+	if (t.empty() || t == "/" || slash != t.size() || real.compare(0, t.size(), t) != 0)
+		return false;
+	// the file's own name, after the slash, which has to be more than its extension
+	const size_t name = real.size() - t.size() - 1;
+	if (endsWithNoCase(real, ".png"))
+		return name > 4;
+	if (on_box && endsWithNoCase(real, ".m3u8"))
+		return name > 5;
+	if (on_box && endsWithNoCase(real, ".m3u"))
+		return name > 4;
+	return false;
 }
 
 Target resolve(CyhookHandler *hh)

@@ -282,6 +282,11 @@ bool passwordSet();
    without the login. True where the answer cannot be had. */
 bool proxied();
 
+/* Whether peer, the far end of a socket, is the box itself: a loopback address
+   (httpd::isLoopbackPeer) while no proxy is configured (proxied()). False where
+   the answer cannot be had. */
+bool peerIsThisBox(const std::string &peer);
+
 /* Whether the box still waits for a password of the owner's own: the stored one
    is one these boxes have shipped with, or the first password the box drew for
    itself (httpd::drawFirstPassword). Every place that asks the first login to
