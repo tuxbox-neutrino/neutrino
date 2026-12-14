@@ -1171,7 +1171,29 @@ void CLCD4l::ParseInfo(uint64_t parseID, bool newID, bool firstRun)
 		if (Event.empty())
 			Event = "MOVIE";
 
-		if (!ModeTshift)
+		/* A live stream's length is what the player has buffered so far,
+		   so its progress, duration, start and end are those of the
+		   programme it plays, where its script named one, as in the
+		   infobar; without one they stay empty, as for a channel without
+		   EPG. */
+		bool live = CMoviePlayerGui::getInstance().IsLive();
+		time_t live_start, live_end;
+		if (live && CMoviePlayerGui::getInstance().getLiveProgramme(live_start, live_end))
+		{
+			Progress = CMoviePlayerGui::getInstance().file_prozent;
+
+			int total = (live_end - live_start) / 60;
+			int done = (time(NULL) - live_start) / 60;
+			snprintf(Duration, sizeof(Duration), "%d/%d\n%d\n%d\n%d",
+				done, total, done, total - done, total);
+
+			tm_struct = localtime(&live_start);
+			snprintf(Start, sizeof(Start), "%02d:%02d", tm_struct->tm_hour, tm_struct->tm_min);
+			tm_struct = localtime(&live_end);
+			snprintf(End, sizeof(End), "%02d:%02d", tm_struct->tm_hour, tm_struct->tm_min);
+		}
+
+		if (!ModeTshift && !live)
 		{
 			Progress = CMoviePlayerGui::getInstance().file_prozent;
 
@@ -1185,17 +1207,20 @@ void CLCD4l::ParseInfo(uint64_t parseID, bool newID, bool firstRun)
 				total / (60 * 1000));
 		}
 
-		time_t sTime = time(NULL);
-		sTime -= (CMoviePlayerGui::getInstance().GetPosition() / 1000);
-		tm_struct = localtime(&sTime);
+		if (!live)
+		{
+			time_t sTime = time(NULL);
+			sTime -= (CMoviePlayerGui::getInstance().GetPosition() / 1000);
+			tm_struct = localtime(&sTime);
 
-		snprintf(Start, sizeof(Start), "%02d:%02d", tm_struct->tm_hour, tm_struct->tm_min);
+			snprintf(Start, sizeof(Start), "%02d:%02d", tm_struct->tm_hour, tm_struct->tm_min);
 
-		time_t eTime = time(NULL);
-		eTime += (CMoviePlayerGui::getInstance().GetDuration() / 1000) - (CMoviePlayerGui::getInstance().GetPosition() / 1000);
-		tm_struct = localtime(&eTime);
+			time_t eTime = time(NULL);
+			eTime += (CMoviePlayerGui::getInstance().GetDuration() / 1000) - (CMoviePlayerGui::getInstance().GetPosition() / 1000);
+			tm_struct = localtime(&eTime);
 
-		snprintf(End, sizeof(End), "%02d:%02d", tm_struct->tm_hour, tm_struct->tm_min);
+			snprintf(End, sizeof(End), "%02d:%02d", tm_struct->tm_hour, tm_struct->tm_min);
+		}
 	}
 #if 0
 	else if (parseID == NeutrinoModes::mode_upnp)
