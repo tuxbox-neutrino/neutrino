@@ -25,6 +25,7 @@
 
 #include <cstring>
 #include <cstdio>
+#include <string>
 
 #include <sectionsdclient/sectionsdclient.h>
 
@@ -51,28 +52,24 @@ int main(int argc, char** argv)
 		else
 		if (!strcmp(argv[i], "--saveepg")) {
 			if(argv[i+1]) {
-				char path[255];
-				sprintf(path, "%s/", argv[i+1]);
-				printf("writing epg cache to %s...\n", path);
-				client.writeSI2XML(path);
+				const std::string path = std::string(argv[i+1]) + "/";
+				printf("writing epg cache to %s...\n", path.c_str());
+				client.writeSI2XML(path.c_str());
 			}
 		}
 		else
 		if (!strcmp(argv[i], "--readepg")) {
 			if(argv[i+1]) {
-				char path[255];
-				sprintf(path, "%s/", argv[i+1]);
-				printf("Reading epg cache from %s....\n", path);
-				client.readSIfromXML(path);
+				const std::string path = std::string(argv[i+1]) + "/";
+				printf("Reading epg cache from %s....\n", path.c_str());
+				client.readSIfromXML(path.c_str());
 			}
 		}
 		else
 		if (!strcmp(argv[i], "--readxmltvepg")) {
 			if(argv[i+1]) {
-				char url[255];
-				sprintf(url, "%s", argv[i+1]);
-				printf("Reading xmltv epg from %s....\n", url);
-				client.readSIfromXMLTV(url);
+				printf("Reading xmltv epg from %s....\n", argv[i+1]);
+				client.readSIfromXMLTV(argv[i+1]);
 			}
 		}
 		else
