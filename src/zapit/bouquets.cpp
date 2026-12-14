@@ -1525,8 +1525,9 @@ void CBouquetManager::loadWebchannels(int mode)
 				{
 					infile.getline(cLine, sizeof(cLine));
 					// remove CR
-					if(cLine[strlen(cLine) - 1] == '\r')
-						cLine[strlen(cLine) - 1] = 0;
+					size_t len = strlen(cLine);
+					if (len > 0 && cLine[len - 1] == '\r')
+						cLine[len - 1] = 0;
 					std::string strLine = cLine;
 
 					if (strLine.empty())
