@@ -1343,7 +1343,7 @@ menu.hint_channellist_show_infobox Show or hide bottom infobox of channellist
 menu.hint_channellist_show_res_icon Show or hide the icon to signalize resolution
 menu.hint_channellogos_setup Configure global channel logos options
 menu.hint_channels Open channel list
-menu.hint_ci Conditional access menu\nto setup your CI CAM or embeded Conax card
+menu.hint_ci Conditional access menu\nto set up your CI module or embedded Conax card
 menu.hint_ci_check_live_slot A module that descrambles the channel on screen is kept for it: recordings, streams and picture in picture of other channels do not use it then
 menu.hint_ci_clock Clock of the stream that passes through the module. A higher clock allows higher data rates; not every module copes with it
 menu.hint_ci_delay How long the box waits for the responses of the module. Applies to all slots
