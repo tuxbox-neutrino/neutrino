@@ -1183,13 +1183,14 @@ bool CEventList::findEvents(t_channel_id channel_id, std::string channelname)
 			if(!evtlist.empty()){
 				std::map<t_channel_id, t_channel_id>::iterator map_it;
 				CChannelEventList::iterator e;
-				for ( e=evtlist.begin(); e!=evtlist.end();++e){
+				for ( e=evtlist.begin(); e!=evtlist.end();){
 					map_it = ch_id_map.find(e->channelID);
 					if (map_it != ch_id_map.end()){
 						e->channelID = map_it->second;//map channelID48 to channelID
+						++e;
 					}
 					else{
-						evtlist.erase(e--);// remove event for not found channels in channelList
+						e = evtlist.erase(e);// remove event for not found channels in channelList
 					}
 				}
 			}
