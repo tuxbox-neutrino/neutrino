@@ -153,6 +153,7 @@ coreapi_tests_SOURCES = \
 	system/test_typedname.cpp \
 	system/test_screenshotname.cpp \
 	system/test_plugincfgname.cpp \
+	system/test_safemkdir.cpp \
 	system/test_shellword.cpp \
 	system/test_recordname.cpp \
 	driver/test_postmsg.cpp \
