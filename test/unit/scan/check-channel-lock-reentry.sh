@@ -142,9 +142,12 @@ fail() {
 
 tmp=`mktemp -d`
 trap 'rm -rf "$tmp"' EXIT
+# each stage reads the file the one before wrote, so that a stage that fails
+# fails holds() and its caller
 holds() {
-	awk -v keepstrings=0 -v blockspace=1 -f "$HERE/strip-comments.awk" "$1" | awk -f "$HERE/blank-if0.awk" | \
-		awk -v otherlocked="${2:-0}" -f "$HERE/channel-holds.awk"
+	awk -v keepstrings=0 -v blockspace=1 -f "$HERE/strip-comments.awk" "$1" > "$tmp/holds.strip" &&
+		awk -f "$HERE/blank-if0.awk" "$tmp/holds.strip" > "$tmp/holds.src" &&
+		awk -v otherlocked="${2:-0}" -f "$HERE/channel-holds.awk" "$tmp/holds.src"
 }
 
 # Every function whose body takes the channel lock, by the name it is called
@@ -154,7 +157,7 @@ holds() {
 # channel lock through one it calls (TC), which is what counts for a caller
 # of invalidateChannelLists(true). One line per function and set.
 for f in $DEFINERS; do
-	holds "$SRC/$f" || exit 1
+	holds "$SRC/$f" || fail "cannot read $f"
 done > "$tmp/defined" || fail "cannot read the functions of DEFINERS"
 awk -F '\t' '
 	$4 != "" {
@@ -267,7 +270,8 @@ done
 # The bouquet lists whose addBouquet is exempt (see the top): replaced by
 # channelsInit and declared at file level of src/neutrino.cpp as
 # CBouquetList *, one declaration per line.
-awk -v keepstrings=0 -v blockspace=1 -f "$HERE/strip-comments.awk" "$SRC/src/neutrino.cpp" | awk -f "$HERE/blank-if0.awk" > "$tmp/neutrino" ||
+awk -v keepstrings=0 -v blockspace=1 -f "$HERE/strip-comments.awk" "$SRC/src/neutrino.cpp" > "$tmp/neutrino.strip" &&
+	awk -f "$HERE/blank-if0.awk" "$tmp/neutrino.strip" > "$tmp/neutrino" ||
 	fail "cannot read src/neutrino.cpp"
 awk '
 	found == 0 && /^void CNeutrinoApp::channelsInit[ \t]*\(/ { found = 1 }
@@ -652,7 +656,7 @@ for f in $HOLDERS $OTHER_LOCKED; do
 	*" $f "*) ownlocked=0 ;;
 	*) ownlocked=1 ;;
 	esac
-	holds "$SRC/$f" $((1 - ownlocked)) > "$tmp/marked"
+	holds "$SRC/$f" $((1 - ownlocked)) > "$tmp/marked" || fail "cannot read $f"
 	# the objects of the client class this file declares, in it or in its
 	# header, read with comments, strings and #if 0 blocks blanked: every name
 	# a declaration of that class gives on its line, the class also written
