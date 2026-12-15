@@ -29,6 +29,7 @@
 #include <global.h>
 #include <neutrino.h>
 #include "cc_item_picture.h"
+#include "cc_picture_size.h"
 #include <unistd.h>
 #include <system/debug.h>
 #include <driver/pictureviewer/pictureviewer.h>
@@ -78,24 +79,7 @@ void CCPicture::setPicture(const std::string &name, const int &w, const int &h)
 
 	g_PicViewer->getSize(getBodyBGImage().c_str(), &dx_orig, &dy_orig);
 
-	float dx_ratio = static_cast<float>(dx_orig) / static_cast<float>(std::max(1, w));
-	float dy_ratio = static_cast<float>(dy_orig) / static_cast<float>(std::max(1, h));
-
-	dx_tmp = w;
-	dy_tmp = h;
-
-	if (w == 0 && h == 0)
-	{
-		dx_tmp = dx_orig;
-		dy_tmp = dy_orig;
-	}
-	else
-	{
-		if (w == 0)
-			dx_tmp = static_cast<int>(static_cast<float>(dx_orig) / dy_ratio);
-		if (h == 0)
-			dy_tmp = static_cast<int>(static_cast<float>(dy_orig) / dx_ratio);
-	}
+	ccPictureSize(dx_orig, dy_orig, w, h, &dx_tmp, &dy_tmp);
 
 	CCDraw::setWidth(dx_tmp);
 	CCDraw::setHeight(dy_tmp);
