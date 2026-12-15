@@ -14,11 +14,12 @@
 # One site at a time, because it spans lines and carries parentheses, braces and commas
 # of its own. Depth is counted from the opening bracket and an element is what lies
 # between commas at depth one. Reads the source with its literals already blanked.
-# The argument each takes the setting in, from the declarations in src/gui/widget: the
-# forwarder shows it as its option, and the rest edit it through the pointer that
-# follows the label. Reading a colour needs four.
+# The argument each takes the setting in, from the declarations in src/gui/widget: a
+# forwarder shows it as its option, as does the one that deletes its target with it, and
+# the rest edit it through the pointer that follows the label. Reading a colour needs
+# four.
 BEGIN {
-	n = split("CMenuForwarder:3 CMenuOptionStringChooser:2 CStringInput:2 CKeyboardInput:2 CIntInput:2 CPINChangeWidget:2 CColorChooser:2-5", w, " ")
+	n = split("CMenuForwarder:3 CMenuDForwarder:3 CMenuOptionStringChooser:2 CStringInput:2 CKeyboardInput:2 CIntInput:2 CPINChangeWidget:2 CColorChooser:2-5", w, " ")
 	for (i = 1; i <= n; i++) {
 		split(w[i], part, ":")
 		call[i] = part[1] "("

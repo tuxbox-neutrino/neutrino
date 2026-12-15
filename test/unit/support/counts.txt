@@ -44,7 +44,7 @@ labels compared against a chooser	188
 labels compared against a number chooser	29
 labels compared against a stated field	81
 labels compared against the locale names	339
-labels stated beside a field	98
+labels stated beside a field	101
 listed keys compared against the table	26
 locale names the program has	3148
 memory backed folders tried	1
