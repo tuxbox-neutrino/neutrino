@@ -64,6 +64,22 @@
 namespace
 {
 void (*checkedHook)(int fd) = NULL;
+
+// an extension in lower case: A to Z change, every other byte stays
+std::string lowerExt(std::string ext)
+{
+	for (std::string::size_type i = 0; i < ext.size(); i++)
+		if (ext[i] >= 'A' && ext[i] <= 'Z')
+			ext[i] = ext[i] - 'A' + 'a';
+	return ext;
+}
+
+// the type the list gives ext, read without adding an entry for it
+std::string typeOf(const CStringList &types, const std::string &ext)
+{
+	CStringList::const_iterator it = types.find(ext);
+	return it == types.end() ? std::string() : it->second;
+}
 }
 
 void CmodSendfile::setCheckedForTest(void (*checked)(int fd))
@@ -107,11 +123,21 @@ THandleStatus CmodSendfile::Hook_PrepareResponse(CyhookHandler *hh) {
 	} else
 		target = ystatic::resolve(hh);
 
-	// a page path answered with index.html goes out as the page it is
-	const std::string ext = target.fallback ? std::string("html") : hh->UrlData["fileext"];
-	std::string mime = sendfileTypes[ext];
+	// a page path answered with index.html goes out as the page it is; an
+	// extension the type list does not name as it is written is looked up
+	// in lower case, the case of the list
+	const std::string asked = hh->UrlData["fileext"];
+	std::string ext = target.fallback ? std::string("html") : asked;
+	std::string mime = typeOf(sendfileTypes, ext);
+	if (mime.empty() && !target.fallback) {
+		ext = lowerExt(asked);
+		mime = typeOf(sendfileTypes, ext);
+	}
+	// a template or a script goes out as no file, in whatever case its
+	// extension is written
+	const std::string kind = lowerExt(asked);
 	if (((!mime.empty()) || (hh->WebserverConfigList["mod_sendfile.sendAll"] == "true"))
-			&& !(hh->UrlData["fileext"] == "yhtm" || hh->UrlData["fileext"] == "yjs" || hh->UrlData["fileext"] == "ysh")) {
+			&& !(kind == "yhtm" || kind == "yjs" || kind == "ysh")) {
 		const std::string fullfilename = target.file;
 		// whether the file opened is one of the program's own places
 		// outside the web folders, the channel logos among them
