@@ -207,6 +207,7 @@ coreapi_tests_SOURCES = \
 	gui/test_yaftreap.cpp \
 	gui/test_camtext.cpp \
 	gui/test_cammmi.cpp \
+	gui/test_ccpicturesize.cpp \
 	eitd/test_dvbstring.cpp \
 	nhttpd/test_yhttpd_api.cpp \
 	nhttpd/test_bridge.cpp \
@@ -274,6 +275,8 @@ coreapi_tests_SOURCES = \
 # cam_text.o turns the text fields of a CI module into lines and needs that
 # conversion; cam_mmi.o holds the state of the dialog with a module and needs
 # nothing. Both are linked so the cases drive the objects the program runs.
+# cc_picture_size.o gives the size a picture component takes and needs
+# nothing either; it is linked alone, as the components around it are not.
 # helpers.o carries the spawn helper the shipped program uses, so the case that
 # pins what it does with an ampersand drives that object and not a copy. debug.o,
 # the json archive and the network library are what it needs besides;
@@ -319,6 +322,7 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/gui/widget/yaft/reap.o \
 	$(top_builddir)/src/gui/cam/cam_text.o \
 	$(top_builddir)/src/gui/cam/cam_mmi.o \
+	$(top_builddir)/src/gui/components/cc_picture_size.o \
 	$(top_builddir)/src/eitd/edvbstring.o \
 	$(top_builddir)/src/eitd/SIutils.o \
 	$(top_builddir)/src/timerd/timerwake.o \
