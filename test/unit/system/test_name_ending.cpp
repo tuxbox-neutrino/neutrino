@@ -6,11 +6,12 @@
  * License: GPL-2.0-or-later
  *
  * A picture named by an address is fetched into a file whose name ends as
- * the address does behind its last dot. An address without a dot gives a
- * name without an ending. The cases fetch over http from a server of their
- * own on this machine, with nothing counted as this machine while they do,
- * so they reach no network. The addresses name the server "localhost",
- * which has no dot of its own.
+ * the last part of the address's path does behind its last dot, the query
+ * left out. A last part without a dot gives a name without an ending,
+ * whatever dots the host holds. The cases fetch over http from a server of
+ * their own on this machine, with nothing counted as this machine while
+ * they do, so they reach no network. The addresses name the server
+ * "localhost", or "127.0.0.1" where the dots of the host are the point.
  */
 
 #include "support/catch.hpp"
@@ -130,6 +131,26 @@ TEST_CASE("a logo address that ends in a dot and letters keeps them in the file'
 	CHECK(textOf(got) == "made up");
 }
 
+TEST_CASE("a logo address whose host has dots and whose last part has none is fetched into a file named by the channel alone", "[helpers][name-ending]")
+{
+	Served s;
+	Folder f;
+	s.server.reply("/logos/123", FetchReply("made up"));
+	const std::string got = downloadUrlToLogo(s.server.url("127.0.0.1", "/logos/123"), f.dir, 0x2b66);
+	CHECK(got == f.dir + "/2b66");
+	CHECK(textOf(got) == "made up");
+}
+
+TEST_CASE("a logo address keeps the ending of its path, not one in its query", "[helpers][name-ending]")
+{
+	Served s;
+	Folder f;
+	s.server.reply("/logo.png?size=2.5", FetchReply("made up"));
+	const std::string got = downloadUrlToLogo(s.url("/logo.png?size=2.5"), f.dir, 0x2b66);
+	CHECK(got == f.dir + "/2b66.png");
+	CHECK(textOf(got) == "made up");
+}
+
 TEST_CASE("an address without a dot is fetched into a file whose name has no dot", "[helpers][name-ending]")
 {
 	Served s;
@@ -142,6 +163,15 @@ TEST_CASE("an address without a dot is fetched into a file whose name has no dot
 	CHECK(lastPart(got).find('.') == std::string::npos);
 	CHECK(lastPart(got).size() == 10);
 	CHECK(textOf(got) == "made up");
+
+	// and so is one from a host with dots
+	s.server.reply("/list", FetchReply("made up too"));
+	const std::string dotted = s.server.url("127.0.0.1", "/list");
+	const std::string fetched = downloadUrlToRandomFile(dotted, f.dir);
+	CHECK(fetched != dotted);
+	CHECK(fetched.compare(0, f.dir.size() + 1, f.dir + "/") == 0);
+	CHECK(lastPart(fetched).find('.') == std::string::npos);
+	CHECK(textOf(fetched) == "made up too");
 
 	// and one with an ending keeps it
 	s.server.reply("/logo.png", FetchReply("made up as well"));
