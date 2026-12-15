@@ -1888,7 +1888,7 @@ miscsettings.epg_extendedcache_hint2 popis udalostí (nastavenie v hodinách)
 miscsettings.epg_head Nastavenie EPG
 miscsettings.epg_max_events Maximum udalostí
 miscsettings.epg_max_events_hint1 Koľko udalostí bude uložených?
-miscsettings.epg_max_events_hint2 Normálne 6000, 0 pre zrušenie limitu
+miscsettings.epg_max_events_hint2 Normálne 30000, 0 pre zrušenie limitu
 miscsettings.epg_old_events Odstrániť neaktuálne EPG (hod.)
 miscsettings.epg_old_events_hint1 Ako dlho zapisovať EPG údaje po skončení?
 miscsettings.epg_old_events_hint2 Nastavenie v hodinách.

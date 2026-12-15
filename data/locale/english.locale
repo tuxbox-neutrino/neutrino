@@ -1940,7 +1940,7 @@ miscsettings.epg_extendedcache_hint2 be cached? Set in hours.
 miscsettings.epg_head EPG
 miscsettings.epg_max_events Max. Events
 miscsettings.epg_max_events_hint1 How many events should be stored?
-miscsettings.epg_max_events_hint2 normaly 6000, 0 to disable limit
+miscsettings.epg_max_events_hint2 normally 30000, 0 to disable limit
 miscsettings.epg_old_events EPG remove after (hours)
 miscsettings.epg_old_events_hint1 How long will EPG data be stored after they timed out?
 miscsettings.epg_old_events_hint2 Set in hours.

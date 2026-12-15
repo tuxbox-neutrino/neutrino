@@ -1388,7 +1388,7 @@ miscsettings.epg_extendedcache_hint2 EPG omschrijvingen bewaard (Instellen in ur
 miscsettings.epg_head EPG
 miscsettings.epg_max_events Max. programma's
 miscsettings.epg_max_events_hint1 Hoeveel programma's moeten worden opgeslagen?
-miscsettings.epg_max_events_hint2 normaal 6000, 0 om geen limiet in te stellen.
+miscsettings.epg_max_events_hint2 normaal 30000, 0 om geen limiet in te stellen.
 miscsettings.epg_old_events Verwijder EPG informatie na (std.)
 miscsettings.epg_old_events_hint1 Hoe lang wordt EPG informatie bewaard na time-out?
 miscsettings.epg_old_events_hint2 In uren instellen
