@@ -23,7 +23,7 @@
 /* The size a picture of dx_orig x dy_orig pixels takes when it is asked for
    at w x h: with both asked as 0 the picture keeps its own size; where both
    of its sides are above 0, a side asked as 0 follows its aspect ratio from
-   the other side. */
+   the other side, and otherwise stays 0. */
 void ccPictureSize(int dx_orig, int dy_orig, int w, int h, int *dx, int *dy);
 
 #endif

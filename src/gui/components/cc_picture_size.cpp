@@ -29,12 +29,15 @@ void ccPictureSize(int dx_orig, int dy_orig, int w, int h, int *dx, int *dy)
 	*dx = w;
 	*dy = h;
 
+	/* a picture with a side of 0 or less, as one whose size cannot be read,
+	   has no aspect ratio: a side asked as 0 is derived only where both
+	   sides of the picture are above 0, and stays 0 otherwise */
 	if (w == 0 && h == 0)
 	{
 		*dx = dx_orig;
 		*dy = dy_orig;
 	}
-	else
+	else if (dx_orig > 0 && dy_orig > 0)
 	{
 		if (w == 0)
 			*dx = static_cast<int>(static_cast<float>(dx_orig) / dy_ratio);
