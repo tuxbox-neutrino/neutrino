@@ -80,12 +80,9 @@ jobs:
           mkdir -p build && cd build
           # zapit's headers include libdvbsi++, which configure does not
           # look for; the objects that need its code are not linked here.
-          # LuaJIT's headers are in their own directory; the suite's
-          # remotebox_client includes lua.h (through menue.h) without
-          # LUA_CFLAGS, so they go into CPPFLAGS for every directory
           "$GITHUB_WORKSPACE/neutrino/configure" \
             CC="ccache gcc" CXX="ccache g++" \
-            CPPFLAGS="-I$GITHUB_WORKSPACE/libdvbsi/include $(pkg-config --cflags luajit)" \
+            CPPFLAGS="-I$GITHUB_WORKSPACE/libdvbsi/include" \
             --prefix=/opt/neutrino \
             --with-target=native --with-targetroot=/opt/neutrino \
             --with-boxtype=generic \
