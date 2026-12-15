@@ -827,11 +827,14 @@ namespace {
 
 // What mod_sendfile sends for url, after the login: the body, or "-" where
 // it sends no file. handed, where given, is the descriptor mod_auth handed
-// on for an answer without a login (PublicFd).
-std::string sent(Box &b, const std::string &url, int handed = -1)
+// on for an answer without a login (PublicFd); types, where given, is the
+// configured mod_sendfile.mime_types.
+std::string sent(Box &b, const std::string &url, int handed = -1, const char *types = NULL)
 {
 	CmodSendfile sendfile;
 	CConfigFile config(',');
+	if (types != NULL)
+		config.setString("mod_sendfile.mime_types", types);
 	CStringList list;
 	sendfile.Hook_ReadConfig(&config, list);
 	b.ask(url);
@@ -1186,6 +1189,47 @@ TEST_CASE("a file that holds who may reach the box goes out by no name, link or 
 	CHECK(fd >= 0);
 	if (fd >= 0)
 		close(fd);
+}
+
+TEST_CASE("a file goes out by its type whatever the case of its extension", "[nhttpd]")
+{
+	SetBack setBack;
+	Box b;
+	b.file(b.core + "/PICTURE.PNG", "picture");
+	b.file(b.core + "/List.M3u8", "list");
+	b.file(b.core + "/SHOT.PIC", "upper");
+	b.file(b.core + "/shot.Pic", "mixed");
+	b.hh.WebserverConfigList["mod_sendfile.sendAll"] = "false";
+
+	CHECK(sent(b, "/PICTURE.PNG") == "picture");
+	CHECK(b.hh.ResponseMimeType == "image/png");
+	CHECK(sent(b, "/List.M3u8") == "list");
+	CHECK(b.hh.ResponseMimeType == "application/x-mpegURL");
+
+	// a type configured for the extension as it is written comes first,
+	// the one for its lower case after it
+	const char *const types = "PIC:image/x-upper,pic:image/x-lower";
+	CHECK(sent(b, "/SHOT.PIC", -1, types) == "upper");
+	CHECK(b.hh.ResponseMimeType == "image/x-upper");
+	CHECK(sent(b, "/shot.Pic", -1, types) == "mixed");
+	CHECK(b.hh.ResponseMimeType == "image/x-lower");
+}
+
+TEST_CASE("a template or a script goes out as no file in any case of its extension", "[nhttpd]")
+{
+	SetBack setBack;
+	Box b;
+	b.file(b.core + "/PAGE.YHTM", "template");
+	b.file(b.core + "/code.Yjs", "script");
+	b.file(b.core + "/run.YSH", "shell");
+	const char *const sendAll[] = { "false", "true" };
+	for (size_t s = 0; s < 2; s++) {
+		INFO(sendAll[s]);
+		b.hh.WebserverConfigList["mod_sendfile.sendAll"] = sendAll[s];
+		CHECK(sent(b, "/PAGE.YHTM") == "-");
+		CHECK(sent(b, "/code.Yjs") == "-");
+		CHECK(sent(b, "/run.YSH") == "-");
+	}
 }
 
 TEST_CASE("a file sent by a name it was handed is none that holds who may reach the box", "[nhttpd]")
