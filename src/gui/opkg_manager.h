@@ -206,6 +206,11 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		bool isPermittedPackage(std::string &package_name);
 
 		void showError(const char* local_msg, char* err_msg = NULL, const std::string &additional_text = std::string());
+		/*!
+		* After an install that opkg refused for unsatisfied dependencies: asks opkg in a dry run with the
+		* same options for its report and names the dependencies in a message. Returns whether it did.
+		*/
+		bool showUnsatisfiedDeps(const std::string &pkg_name, const std::string &opts);
 		int doUpdate();
 		void handleShellOutput(std::string* cur_line, int* res, bool* ok);
 
@@ -220,6 +225,10 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		bool checkUpdates(bool show_progress = false);
 		int getNumUpdates();
 		void setUpdateCheckResult(bool enable_message = true);
+		/*!
+		* Installs a package from the feeds by its name, or from a package file by its path, and shows
+		* itself why it failed. Returns false if the install failed.
+		*/
 		bool installPackage(const std::string &pkg_name, std::string options = std::string(), bool force_configure = false);
 
 		/*!

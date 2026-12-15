@@ -2403,6 +2403,7 @@ opkg.failure.update Update fehlgeschlagen
 opkg.failure.upgrade Upgrade fehlgeschlagen
 opkg.feed.addresses Feed-Adressen
 opkg.install.local.package Installiere lokales Paket
+opkg.messagebox.install.missing %s lässt sich nicht installieren, es hängt von Paketen ab, die nicht verfügbar sind:\n%s
 opkg.messagebox.please.wait Bitte warten...!
 opkg.messagebox.reinstall %s erneut installieren?
 opkg.messagebox.remove %s entfernen?
