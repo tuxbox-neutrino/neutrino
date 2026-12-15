@@ -115,12 +115,12 @@ linked=`figure "rows this build links"`
 covered=`figure "rows in a section with an applier"`
 acted=`figure "rows an applier acts on"`
 
-echo "settings sections                                  $sections"
-echo "sections with an applier registered                `expr $sections - $without`"
-echo "sections carrying rows and with none               $without"
+printf '%-52s %s\n' "settings sections" "$sections"
+printf '%-52s %s\n' "sections with an applier registered" "`expr $sections - $without`"
+printf '%-52s %s\n' "sections carrying rows and with none" "$without"
 while read -r name; do
 	printf '  %s\n' "`printf '%s\n' "$WITHOUT" | awk -F'\t' -v n="$name" '$1 == n { printf "%-12s%s", $1, $2 }'`"
 done < "$tmp/without"
-echo "rows a section with an applier declares            $covered of $linked"
-echo "rows an applier acts on                            $acted of $covered"
+printf '%-52s %s\n' "rows a section with an applier declares" "$covered of $linked"
+printf '%-52s %s\n' "rows an applier acts on" "$acted of $covered"
 exit 0

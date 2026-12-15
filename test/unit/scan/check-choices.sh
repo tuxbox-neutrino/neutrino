@@ -70,5 +70,5 @@ fi
 
 [ "$fail" -eq 0 ] || exit 1
 
-echo "sets of values a row asks for                      $asked"
+printf '%-52s %s\n' "sets of values a row asks for" "$asked"
 exit 0
