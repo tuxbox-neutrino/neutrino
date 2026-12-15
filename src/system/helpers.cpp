@@ -607,10 +607,10 @@ int safe_mkdir(const char *path)
 {
 	struct statfs s;
 	size_t l = strlen(path);
-	/* Room up to index l: the copy ends at l - 1 (at 0 for an empty path),
-	   the dot and the terminator appended below at l at most. */
+	/* Room for the whole path and its terminator; the parent with the dot
+	   and the terminator appended below is never longer. */
 	char d[l + 1];
-	safe_strncpy(d, path, l);
+	memcpy(d, path, l + 1);
 
 	// skip trailing slashes
 	while (l > 0 && d[l - 1] == '/')
