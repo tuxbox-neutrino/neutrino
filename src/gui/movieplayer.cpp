@@ -4564,8 +4564,15 @@ int CMoviePlayerGui::liveProgrammeNow()
 	return -1;
 }
 
+void CMoviePlayerGui::setLiveProgrammes(const std::vector<live_programme_t> &programmes)
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(live_mutex);
+	live_programmes = programmes;
+}
+
 bool CMoviePlayerGui::getLiveProgramme(time_t &start, time_t &end)
 {
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(live_mutex);
 	int i = liveProgrammeNow();
 	if (i < 0)
 		return false;
@@ -4585,6 +4592,7 @@ static std::string liveInfoOf(const CMoviePlayerGui::live_programme_t &p)
 
 bool CMoviePlayerGui::getLiveInfo(std::string &info1, std::string &info2)
 {
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(live_mutex);
 	int i = liveProgrammeNow();
 	if (i < 0 || live_programmes[i].title.empty())
 		return false;

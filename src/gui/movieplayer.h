@@ -265,8 +265,12 @@ class CMoviePlayerGui : public CMenuTarget
 	   what has been buffered so far, so there is no position or remaining
 	   time to show */
 	bool is_live;
-	/* the schedule of a script's live stream, as the script knows it */
+	/* the schedule of a script's live stream, as the script knows it;
+	   the lcd4l thread reads it too, so it is only touched under
+	   live_mutex */
 	std::vector<live_programme_t> live_programmes;
+	OpenThreads::Mutex live_mutex;
+	/* the caller holds live_mutex */
 	int liveProgrammeNow();
 	void updatePercent();
 	bool iso_file;
@@ -396,7 +400,7 @@ class CMoviePlayerGui : public CMenuTarget
 	void UpdatePosition();
 	/* the schedule of the next live stream of a script, empty for none;
 	   see is_live */
-	void setLiveProgrammes(const std::vector<live_programme_t> &programmes) { live_programmes = programmes; }
+	void setLiveProgrammes(const std::vector<live_programme_t> &programmes);
 	/* the programme a live stream plays now, false without one */
 	bool getLiveProgramme(time_t &start, time_t &end);
 	/* the programme on air and the next one, as "HH:MM title", for the
