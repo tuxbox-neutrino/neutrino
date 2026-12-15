@@ -976,7 +976,6 @@ record_error_msg_t CRecordInstance::MakeFileName(CZapitChannel * channel)
 	parts.channel = channel->getName();
 	parts.utf8 = g_settings.filesystem_is_utf8;
 	parts.want_folder = !autoshift && g_settings.recording_save_in_channeldir;
-	parts.temp = autoshift;
 
 	if (parts.want_folder) {
 		const std::string folder = recordname::channelFolder(parts.channel, parts.utf8);
@@ -991,12 +990,42 @@ record_error_msg_t CRecordInstance::MakeFileName(CZapitChannel * channel)
 	parts.stem = g_settings.recording_filename_template;
 	MakeExtFileName(channel, parts.stem);
 
-	/* Directory and filename keep what they hold unless a name was made */
-	const std::string path = recordname::recordingPath(parts, FILENAMEBUFFERSIZE);
+	/* Directory and filename keep what they hold unless a name was made.
+	   The path is made without "_temp" first: a name a recording already
+	   has is numbered, then a timeshift file gets "_temp" behind it. */
+	parts.temp = false;
+	std::string path = recordname::recordingPath(parts, FILENAMEBUFFERSIZE);
 	if (path.empty()) {
 		printf("[record] the file name of the recording in %s does not fit %d bytes\n", dir.c_str(), FILENAMEBUFFERSIZE);
 		return RECORD_INVALID_DIRECTORY;
 	}
+
+	// auto change record filename
+	std::string tsfile = path + ".ts";
+	if (access(tsfile, F_OK) == 0) {
+		printf("CRecordInstance::%s: ts file already found: %s\n", __func__, tsfile.c_str());
+		bool changed = false;
+		for (unsigned int i = 2; i < 1000; i++) {
+			char number[8];
+			snprintf(number, sizeof(number), "_%03u", i);
+			const std::string newname = path + number;
+			if (newname.size() + 1 > (size_t) FILENAMEBUFFERSIZE)
+				break;
+			tsfile = newname + ".ts";
+			if (access(tsfile, F_OK) != 0) {
+				path = newname;
+				changed = true;
+				printf("CRecordInstance::%s: ts file changed to: %s\n", __func__, tsfile.c_str());
+				break;
+			}
+		}
+		if (!changed)
+			printf("CRecordInstance::%s: can't change ts file: %s\n", __func__, tsfile.c_str());
+	}
+
+	if (autoshift)
+		path += std::string("_temp").substr(0, (size_t) FILENAMEBUFFERSIZE - 1 - path.size());
+
 	Directory = dir;
 	memcpy(filename, path.c_str(), path.size() + 1);
 
