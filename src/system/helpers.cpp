@@ -859,11 +859,32 @@ std::string getFileName(std::string &file)
 	return _getPathName(file, ".");
 }
 
+// what follows the last dot of a path's last part, nothing without one
+static std::string endingOf(const std::string &part)
+{
+	const std::string::size_type dot = part.find_last_of('.');
+	if (dot == std::string::npos)
+		return "";
+	return part.substr(dot + 1);
+}
+
 std::string getFileExt(std::string &file)
 {
-	std::string f = file;
-	f = _getPathName(f, "?");
-	return _getBaseName(f, ".");
+	// the last part of the path; a '?' ends it, as a file named after an
+	// address keeps the address's query in its name, and a '#' is part of it
+	const std::string name = file.substr(file.find_last_of('/') + 1);
+	return endingOf(name.substr(0, name.find('?')));
+}
+
+std::string getUrlExt(const std::string &url)
+{
+	// the path ends at the first '?' or '#' and starts at the first '/'
+	// behind the host, which follows the scheme's "://" where there is one
+	const std::string address = url.substr(0, url.find_first_of("?#"));
+	const std::string::size_type scheme = address.find("://");
+	if (address.find('/', scheme == std::string::npos ? 0 : scheme + 3) == std::string::npos)
+		return "";
+	return endingOf(address.substr(address.find_last_of('/') + 1));
 }
 
 std::string getBackupSuffix()
@@ -2094,9 +2115,8 @@ std::string downloadUrlToRandomFile(std::string url, std::string directory, unsi
 {
 	if (strstr(url.c_str(), "://"))
 	{
-		// an address without a dot gives a name without an ending
-		const std::string::size_type dot = url.find_last_of(".");
-		std::string file = randomFile(dot == std::string::npos ? std::string() : url.substr(dot + 1), directory, length);
+		// a last path part without a dot gives a name without an ending
+		std::string file = randomFile(getUrlExt(url), directory, length);
 		if (downloadListedUrl(url, file, " ", timeout))
 			return file;
 	}
@@ -2116,11 +2136,11 @@ std::string downloadUrlToLogo(std::string url, std::string directory, t_channel_
 		snprintf(strChnId, 16, "%llx", channel_id & 0xFFFFFFFFFFFFULL);
 		strChnId[15] = '\0';
 
-		// an address without a dot gives a name without an ending
+		// a last path part without a dot gives a name without an ending
 		std::string file = directory + "/" + strChnId;
-		const std::string::size_type dot = url.find_last_of(".");
-		if (dot != std::string::npos)
-			file += url.substr(dot);
+		const std::string ext = getUrlExt(url);
+		if (!ext.empty())
+			file += "." + ext;
 		if (file_exists(file))
 			return file;
 		if (downloadListedUrl(url, file, " ", timeout))

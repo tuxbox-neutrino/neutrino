@@ -135,11 +135,11 @@ CPictureViewer::CFormathandler * CPictureViewer::fh_getsize (const char *name, i
 std::string CPictureViewer::DownloadImage(std::string url)
 {
 	if (strstr(url.c_str(), "://")) {
-		// an address without a dot gives a name without an ending
+		// a last path part without a dot gives a name without an ending
 		std::string tmpname = "/tmp/pictureviewer";
-		const std::string::size_type dot = url.find_last_of(".");
-		if (dot != std::string::npos)
-			tmpname += url.substr(dot);
+		const std::string ext = getUrlExt(url);
+		if (!ext.empty())
+			tmpname += "." + ext;
 		FILE *tmpFile = fopen(tmpname.c_str(), "wb");
 		if (tmpFile) {
 			CURL *ch = curl_easy_init();

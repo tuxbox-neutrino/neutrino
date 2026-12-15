@@ -1320,7 +1320,8 @@ void CBouquetManager::loadWebchannels(int mode)
 			continue;
 		}
 
-		std::string extension = getFileExt(filename);
+		// a list of the box by its file name, any other by its address
+		std::string extension = filename.compare(0, 1, "/") == 0 ? getFileExt(filename) : getUrlExt(filename);
 		std::string tmp_name = randomFile(extension, LOGODIR_TMP);
 		bool remove_tmp = false;
 		bool ok = true;

@@ -725,7 +725,9 @@ void *insertEventsfromXMLTV(void * data)
 	const bool listed = source->listed;
 	free(source->url);
 	delete source;
-	std::string tmp_name = randomFile(getFileExt(url), "/tmp", 8);
+	// a guide of the box by its file name, any other by its address
+	const std::string ext = url.compare(0, 1, "/") == 0 ? getFileExt(url) : getUrlExt(url);
+	std::string tmp_name = randomFile(ext, "/tmp", 8);
 
 	int64_t now = time_monotonic_ms();
 
