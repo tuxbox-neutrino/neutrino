@@ -372,10 +372,11 @@ remotebox_client_SOURCES = \
 	support/helperstubs.cpp
 
 # The progress window the http tool draws on reaches the framebuffer header, and
-# that one the signal library; the json reader the client parses answers with
-# lives in lib. Both flags are the ones src/system compiles the tree's own http
-# tool and json helper with.
-remotebox_client_CPPFLAGS = -I$(srcdir)/interop/peer $(AM_CPPFLAGS) -I$(top_srcdir)/lib/jsoncpp @SIGC_CFLAGS@
+# that one the signal library; the menu header the window includes reads Lua's
+# headers. The json reader the client parses answers with lives in lib. The
+# flags are the ones src/system compiles the tree's own http tool and json
+# helper with.
+remotebox_client_CPPFLAGS = -I$(srcdir)/interop/peer $(AM_CPPFLAGS) -I$(top_srcdir)/lib/jsoncpp @SIGC_CFLAGS@ @LUA_CFLAGS@
 
 # libutil answers the pseudo terminal helpers.o opens; a C library before 2.34
 # keeps it outside libc.
