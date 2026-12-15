@@ -1222,7 +1222,9 @@ static void commandReadSIfromXML(int connfd, char *data, const unsigned dataLeng
 
 	sendEmptyResponse(connfd, NULL, 0);
 
-	if (dataLength > 100)
+	/* an EPG directory of up to 4096 bytes, as the XMLTV commands take for
+	   an address; the buffer holds dataLength + 1 bytes */
+	if (dataLength > 4096)
 		return ;
 	static std::string epg_dir_tmp = "";
 	writeLockMessaging();
@@ -1302,7 +1304,9 @@ static void commandReadSIfromListedXMLTV(int connfd, char *data, const unsigned 
 static void commandWriteSI2XML(int connfd, char *data, const unsigned dataLength)
 {
 	sendEmptyResponse(connfd, NULL, 0);
-	if (mySIeventsOrderUniqueKey.empty() || (!reader_ready) || (dataLength > 100)){
+	/* an EPG directory of up to 4096 bytes, as the XMLTV commands take for
+	   an address; the buffer holds dataLength + 1 bytes */
+	if (mySIeventsOrderUniqueKey.empty() || (!reader_ready) || (dataLength > 4096)){
 		eventServer->sendEvent(CSectionsdClient::EVT_WRITE_SI_FINISHED, CEventServer::INITID_SECTIONSD);
 		return;
 	}
