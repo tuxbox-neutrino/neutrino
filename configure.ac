@@ -933,6 +933,7 @@ src/gui/lua/Makefile
 src/gui/python/Makefile
 src/gui/moviedb/Makefile
 src/gui/moviebrowser/Makefile
+src/gui/opkg/Makefile
 src/gui/widget/Makefile
 src/gui/widget/yaft/Makefile
 src/coreapi/Makefile

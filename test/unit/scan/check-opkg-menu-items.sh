@@ -24,7 +24,7 @@ SRC="$1"
 }
 
 HERE=`dirname "$0"`
-FILE="$SRC/src/gui/opkg_manager.cpp"
+FILE="$SRC/src/gui/opkg/opkg_manager.cpp"
 STRIP="$HERE/strip-comments.awk"
 BLANK="$HERE/blank-if0.awk"
 for f in "$FILE" "$STRIP" "$BLANK"; do

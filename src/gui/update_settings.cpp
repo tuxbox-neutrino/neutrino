@@ -39,7 +39,7 @@
 #include <gui/filebrowser.h>
 #include <gui/update_check.h>
 #if ENABLE_PKG_MANAGEMENT
-#include <gui/opkg_manager.h>
+#include <gui/opkg/opkg_manager.h>
 #include <gui/update_check_packages.h>
 #endif
 #include <gui/update_ext.h>

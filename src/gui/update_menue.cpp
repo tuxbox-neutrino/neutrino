@@ -41,7 +41,7 @@
 #include "update_menue.h"
 #include "update_settings.h"
 #if ENABLE_PKG_MANAGEMENT
-#include "gui/opkg_manager.h"
+#include "gui/opkg/opkg_manager.h"
 #endif
 #include <gui/widget/icons.h>
 #include <driver/screen_max.h>

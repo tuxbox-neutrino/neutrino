@@ -77,6 +77,7 @@ neutrino_LDADD = \
 	gui/bedit/libneutrino_gui_bedit.a \
 	gui/libtimerlist.a \
 	gui/libneutrino_gui.a \
+	gui/opkg/libneutrino_gui_opkg.a \
 	gui/widget/libneutrino_gui_widget.a \
 	gui/widget/libneutrino_gui_widget2.a \
 	driver/pictureviewer/libneutrino_pictureviewer.a \

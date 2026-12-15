@@ -132,12 +132,13 @@ constexpr Descriptor kUpdate[] =
 		.defaultValue("/tmp")
 		.text(kRuleDirectoryUpdate)
 		.field(COREAPI_TEXT_FIELD(update_dir)),
-	/* Where the package manager puts what it downloads. No item anywhere names
-	   it, so the program has no name for it either; the file browser the
-	   manager opens writes it, src/gui/opkg_manager.cpp:139. Its default is the
-	   directory beside it rather than a constant, so the literal below is what
-	   that one falls back to. src/neutrino.cpp:1123 */
-	// src/neutrino.cpp:1124
+	/* The folder "Install local package" of the package manager opens in. No
+	   item anywhere names it, so the program has no name for it either; the
+	   manager stores the folder its file browser was left in,
+	   src/gui/opkg/opkg_manager.cpp:243. Its default is the directory beside
+	   it rather than a constant, so the literal below is what that one falls
+	   back to. src/neutrino.cpp:1224 */
+	// src/neutrino.cpp:1225
 	textRow("update_dir_opkg")
 		.section("update")
 		.defaultValue("/tmp")

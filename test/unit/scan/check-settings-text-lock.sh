@@ -182,7 +182,7 @@ fi
 
 # The one that keeps such a pointer rather than passing it: the package manager
 # holds it in a member and writes through it under the lock in the same file.
-grep '^S	' "$tmp/found" | grep -v '	src/gui/opkg_manager\.cpp	' > "$tmp/stored" || true
+grep '^S	' "$tmp/found" | grep -v '	src/gui/opkg/opkg_manager\.cpp	' > "$tmp/stored" || true
 if [ -s "$tmp/stored" ]; then
 	echo "check-settings-text-lock.sh: these keep a pointer into a text setting" >&2
 	echo "  rather than handing it to a widget as an argument, so what writes" >&2
@@ -228,7 +228,7 @@ fi
 # readers take. A bare write through one of the pointers below is refused. The
 # structured input reads its target through getTarget() and writes only through
 # csd_value; the PIN change writes through value.
-WIDGETS='src/gui/widget/stringinput.cpp src/gui/widget/stringinput_ext.cpp src/gui/widget/keyboard_input.cpp src/gui/widget/menue.cpp src/gui/components/cc_input_dialog.cpp src/gui/components/cc_numeric_input_dialog.cpp src/gui/components/cc_structured_input_dialog.cpp src/gui/filebrowser.cpp src/gui/opkg_manager.cpp'
+WIDGETS='src/gui/widget/stringinput.cpp src/gui/widget/stringinput_ext.cpp src/gui/widget/keyboard_input.cpp src/gui/widget/menue.cpp src/gui/components/cc_input_dialog.cpp src/gui/components/cc_numeric_input_dialog.cpp src/gui/components/cc_structured_input_dialog.cpp src/gui/filebrowser.cpp src/gui/opkg/opkg_manager.cpp'
 RAW='\*(valueString|optionValuePtr|local_dir|cid_value|csd_value|value)[ ]*=[^=]|(valueString|optionValuePtr|local_dir|cid_value|csd_value|value)->(append|assign|insert|erase|resize|swap|push_back|clear)[ ]*\(|(^|[^A-Za-z_.>])setting_dir[ ]*=[^=]|setting_dir\.(append|assign|insert|erase|resize|swap|push_back|clear)[ ]*\(|\*data[ ]*=[^=]'
 published=0
 for f in $WIDGETS; do

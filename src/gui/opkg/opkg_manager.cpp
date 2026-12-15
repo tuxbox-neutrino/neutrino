@@ -34,7 +34,7 @@
 
 #include "opkg_manager.h"
 #include "opkg_deps.h"
-#include "widget/termwindow.h"
+#include "gui/widget/termwindow.h"
 /* hack, so we don't have to change all code below */
 #define CShellWindow CTermWindow
 
@@ -42,11 +42,11 @@
 #include <neutrino.h>
 #include <neutrino_menue.h>
 
-#include "filebrowser.h"
+#include "gui/filebrowser.h"
 
-#include "widget/icons.h"
-#include "widget/keyboard_input.h"
-#include "widget/msgbox.h"
+#include "gui/widget/icons.h"
+#include "gui/widget/keyboard_input.h"
+#include "gui/widget/msgbox.h"
 
 #include <system/debug.h>
 #include <system/helpers.h>

@@ -48,7 +48,7 @@
 #include "settings_manager.h"
 #include "videosettings.h"
 #if ENABLE_PKG_MANAGEMENT
-#include "opkg_manager.h"
+#include "opkg/opkg_manager.h"
 #endif
 #include <zapit/zapit.h>
 #include <system/helpers.h>

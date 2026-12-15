@@ -30,8 +30,8 @@
 #ifndef __OPKG_MANAGER__
 #define __OPKG_MANAGER__
 
-#include "widget/hintbox.h"
-#include "widget/menue.h"
+#include "gui/widget/hintbox.h"
+#include "gui/widget/menue.h"
 
 #include <map>
 #include <mutex>

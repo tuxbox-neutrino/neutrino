@@ -27,7 +27,7 @@
 #endif
 
 #include "update_check_packages.h"
-#include "opkg_manager.h"
+#include "opkg/opkg_manager.h"
 #include "widget/msgbox.h"
 #include <system/debug.h>
 #include <system/helpers.h>
