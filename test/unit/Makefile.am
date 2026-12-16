@@ -467,6 +467,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-webtv-age.sh \
 	scan/check-script-menu-params.sh \
 	scan/check-lua-lookup-defaults.sh \
+	scan/check-lua-row-icon.sh \
 	scan/check-script-text-chars.sh \
 	scan/check-python-call-args.sh \
 	scan/check-python-parse-types.sh \
@@ -686,6 +687,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-webtv-age.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-script-menu-params.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-lua-lookup-defaults.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-lua-row-icon.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-script-text-chars.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-python-call-args.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-python-parse-types.sh $(top_srcdir)
