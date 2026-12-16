@@ -291,6 +291,41 @@ static bool setScriptArgs(const char *fileName, std::vector<std::string> *argv)
 	return disable_abort;
 }
 
+/* sys.exit() and raise SystemExit end a script the way they end a Python
+ * program: without a code or with 0 it ended normally, and its 'result'
+ * counts; another int, True included, is a failure the script reports by
+ * its status, without a message box; any other code, a float or a text,
+ * is a failure with a message, shown as an error of the script is.
+ * Answers whether the script ended normally, and sets msg to what a
+ * failure hands back. */
+static bool scriptExit(std::string *error_string, std::string &msg)
+{
+	PyObject *type = NULL, *value = NULL, *traceback = NULL;
+	PyErr_Fetch(&type, &value, &traceback);
+	PyErr_NormalizeException(&type, &value, &traceback);
+
+	std::string text;
+	int end = (value != NULL) ? pyScriptExit(value, text) : (int)PY_EXIT_OK;
+	Py_XDECREF(type);
+	Py_XDECREF(value);
+	Py_XDECREF(traceback);
+
+	if (end == PY_EXIT_OK)
+		return true;
+
+	if (end == PY_EXIT_FAILED) {
+		msg = "exit status " + text;
+		fprintf(stderr, "[CPythonInstance] script ended with %s\n", msg.c_str());
+	} else {
+		msg = text;
+		fprintf(stderr, "[CPythonInstance] script ended: %s\n", msg.c_str());
+		pyShowError(msg.c_str());
+	}
+	if (error_string != NULL)
+		*error_string = msg;
+	return false;
+}
+
 /* Says what went wrong the way the Lua bindings say it, and answers the
  * message so that a caller can hand it on. */
 static std::string reportScriptError(std::string *error_string)
@@ -438,6 +473,8 @@ void CPythonInstance::runScript(const char *fileName, std::vector<std::string> *
 	std::string msg;
 	if (ok)
 		Py_DECREF(res);
+	else if (PyErr_ExceptionMatches(PyExc_SystemExit))
+		ok = scriptExit(error_string, msg);
 	else
 		msg = reportScriptError(error_string);
 

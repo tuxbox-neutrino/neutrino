@@ -1,8 +1,9 @@
 /*
- * python binding: reading the arguments of a call
+ * python binding: reading the arguments of a call, and the end a script
+ * asked for with sys.exit()
  *
- * The readers here use nothing but the interpreter, so that they can be
- * linked on their own.
+ * What is here uses nothing but the interpreter, so that it can be linked
+ * on its own.
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
@@ -294,4 +295,68 @@ bool pyNoKeywords(const char *func, PyObject *kw)
 		return false;
 	}
 	return true;
+}
+
+int pyScriptExit(PyObject *exc, std::string &message)
+{
+	message.clear();
+	PyObject *code = PyObject_GetAttrString(exc, "code");
+	if (code == NULL) {
+		PyErr_Clear();
+		return PY_EXIT_OK;
+	}
+
+	if (code == Py_None) {
+		Py_DECREF(code);
+		return PY_EXIT_OK;
+	}
+
+	int end = PY_EXIT_MESSAGE;
+	PyObject *text = NULL;
+	if (PyLong_Check(code)) {
+		/* The number the int holds, read past any __int__ of a subclass
+		 * as Python reads it: True is 1. */
+		PyObject *number = PyNumber_Index(code);
+		long status = (number != NULL) ? PyLong_AsLong(number) : -1;
+		if (status == -1 && PyErr_Occurred()) {
+			/* past the range of a long: no 0 either */
+			PyErr_Clear();
+			status = 1;
+		}
+		end = (status == 0) ? PY_EXIT_OK : PY_EXIT_FAILED;
+		if (number != NULL) {
+			/* Python refuses the decimal text of an int past its limit
+			 * on digits; the hexadecimal one has no such limit. */
+			text = PyObject_Str(number);
+			if (text == NULL) {
+				PyErr_Clear();
+				text = PyNumber_ToBase(number, 16);
+			}
+			Py_DECREF(number);
+		}
+	} else
+		text = PyObject_Str(code);
+
+	if (text != NULL) {
+		/* A character UTF-8 cannot carry, a lone surrogate, is written as
+		 * its escape, as Python writes the code to stderr. A NUL is
+		 * written as \x00: the message goes on as a C string, and over
+		 * the client socket, where a NUL ends a field. */
+		PyObject *bytes = PyUnicode_AsEncodedString(text, "utf-8", "backslashreplace");
+		if (bytes != NULL) {
+			const char *b = PyBytes_AS_STRING(bytes);
+			Py_ssize_t n = PyBytes_GET_SIZE(bytes);
+			for (Py_ssize_t i = 0; i < n; i++) {
+				if (b[i] == '\0')
+					message += "\\x00";
+				else
+					message += b[i];
+			}
+			Py_DECREF(bytes);
+		}
+		Py_DECREF(text);
+	}
+	PyErr_Clear();
+	Py_DECREF(code);
+	return end;
 }

@@ -128,6 +128,21 @@ class CPyCallArgs
 		bool is_ok;
 };
 
+/* How a script ended that raised SystemExit, read as Python reads the code
+ * of sys.exit(): None or 0 is a normal end, another int a failure, and
+ * anything else a failure with a message. message is set to the number an
+ * int holds, True as 1, in decimal, or in hexadecimal past the digits
+ * Python writes in decimal, to the text of any other code, a character
+ * UTF-8 cannot carry written as its escape and a NUL as \x00, and left
+ * empty for None. */
+enum
+{
+	PY_EXIT_OK,
+	PY_EXIT_FAILED,
+	PY_EXIT_MESSAGE
+};
+int pyScriptExit(PyObject *exc, std::string &message);
+
 /* A call that takes no arguments raises TypeError for any it is given,
  * keywords included, and answers false then. */
 bool pyNoArgs(const char *func, PyObject *args, PyObject *kw);
