@@ -134,7 +134,7 @@ int CLuaInstProgressWindow::CProgressWindowShowStatusInternal(lua_State *L, bool
 	CLuaCProgressWindow *D = CProgressWindowCheck(L, 1);
 	if (!D) return 0;
 
-	lua_Unsigned prog;
+	lua_Unsigned prog = 0;
 	std::string statusText  = std::string();
 	lua_Integer max 	= 100 ;
 

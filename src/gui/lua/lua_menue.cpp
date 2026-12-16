@@ -554,8 +554,10 @@ int CLuaInstMenu::MenuSetActive(lua_State *L)
 	CLuaMenu *D = MenuCheck(L, 1);
 	if (!D) return 0;
 
-	lua_Integer id;	tableLookup(L, "item", id);
-	bool activ;	tableLookup(L, "activ", activ);
+	/* A key the script leaves out reads as 0 and false: no item has the
+	 * id 0, the ids start at 1. */
+	lua_Integer id = 0;	tableLookup(L, "item", id);
+	bool activ = false;	tableLookup(L, "activ", activ);
 
 	ScriptMenuItem *item = D->item((int)id);
 	if (item)
@@ -569,7 +571,7 @@ int CLuaInstMenu::MenuSetName(lua_State *L)
 	CLuaMenu *D = MenuCheck(L, 1);
 	if (!D) return 0;
 
-	lua_Integer id;		tableLookup(L, "item", id);
+	lua_Integer id = 0;	tableLookup(L, "item", id);
 	std::string name;	tableLookup(L, "name", name);
 
 	ScriptMenuItem *item = D->item((int)id);
@@ -598,7 +600,7 @@ int CLuaInstMenu::MenuSetSelected(lua_State *L)
 	if (!D) return 0;
 	lua_assert(lua_istable(L, 2));
 
-	lua_Integer preselected;	tableLookup(L, "preselected", preselected);
+	lua_Integer preselected = 0;	tableLookup(L, "preselected", preselected);
 
 	D->m->setSelected(preselected);
 	return 0;
@@ -623,7 +625,7 @@ int CLuaInstMenu::MenuSetValue(lua_State *L)
 	CLuaMenu *D = MenuCheck(L, 1);
 	if (!D) return 0;
 
-	lua_Integer id;		tableLookup(L, "item", id);
+	lua_Integer id = 0;	tableLookup(L, "item", id);
 	std::string value;	tableLookup(L, "value", value);
 
 	ScriptMenuItem *item = D->item((int)id);
@@ -680,7 +682,7 @@ int CLuaInstMenu::MenuPaintItem(lua_State *L)
 	CLuaMenu *D = MenuCheck(L, 1);
 	if (!D) return 0;
 
-	lua_Integer id;		tableLookup(L, "item", id);
+	lua_Integer id = 0;	tableLookup(L, "item", id);
 
 	ScriptMenuItem *item = D->item((int)id);
 	if (item)

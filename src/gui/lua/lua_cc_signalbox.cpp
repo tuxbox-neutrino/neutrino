@@ -122,7 +122,7 @@ int CLuaInstCCSignalbox::CCSignalBoxSetCenterPos(lua_State *L)
 	lua_assert(lua_istable(L,1));
 	CLuaCCSignalBox *D = CCSignalBoxCheck(L, 1);
 	if (!D) return 0;
-	lua_Integer  tmp_along_mode, along_mode = CC_ALONG_X | CC_ALONG_Y;
+	lua_Integer  tmp_along_mode = 0, along_mode = CC_ALONG_X | CC_ALONG_Y;
 	tableLookup(L, "along_mode", tmp_along_mode);
 
 	if (tmp_along_mode & CC_ALONG_X || tmp_along_mode & CC_ALONG_Y)
