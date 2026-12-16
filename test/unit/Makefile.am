@@ -105,6 +105,17 @@ UPNP_TESTS = $(UPNP_TEST_SOURCES)
 UPNP_LIBS = $(top_builddir)/lib/libupnpclient/libupnpclient.a
 endif
 
+# The Python binding is only built with --enable-python. Its argument
+# readers use nothing but the interpreter.
+PYTHON_TEST_SOURCES = \
+	gui/python/test_pyargs.cpp
+
+if ENABLE_PYTHON
+PYTHON_TESTS = $(PYTHON_TEST_SOURCES)
+PYTHON_TEST_LIBS = $(top_builddir)/src/gui/python/pyargs.o $(PYTHON_LIBS)
+AM_CPPFLAGS += $(PYTHON_CFLAGS)
+endif
+
 if ENABLE_MCP
 MCP_TESTS = $(MCP_TEST_SOURCES)
 AM_CPPFLAGS += -DCOREAPI_COUNTS_OVERLAY='"$(srcdir)/support/counts-mcp.txt"'
@@ -234,6 +245,7 @@ coreapi_tests_SOURCES = \
 	httpd/test_webtv.cpp \
 	$(MCP_TESTS) \
 	$(UPNP_TESTS) \
+	$(PYTHON_TESTS) \
 	nhttpd/yhttpd_stubs.cpp \
 	support/test_counts.cpp \
 	support/shape.cpp \
@@ -320,6 +332,7 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/nhttpd/yhttpd_mods/libyhttpdmods.a \
 	$(top_builddir)/src/nhttpd/yhttpd_core/libyhttpd.a \
 	$(UPNP_LIBS) \
+	$(PYTHON_TEST_LIBS) \
 	$(top_builddir)/lib/xmltree/libxmltree.a \
 	$(top_builddir)/src/system/helpers.o \
 	$(top_builddir)/src/system/recordname.o \
@@ -455,6 +468,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-script-menu-params.sh \
 	scan/check-lua-lookup-defaults.sh \
 	scan/check-script-text-chars.sh \
+	scan/check-python-call-args.sh \
 	scan/check-script-screenshot.sh \
 	scan/check-xmltv-auto-lock.sh \
 	scan/check-listed-guides.sh \
@@ -624,7 +638,7 @@ check-local: check-TESTS
 		case " $(MCP_TEST_SOURCES) " in *" $$f "*) ;; *) echo $$f;; esac; done`; \
 	test -z "$$stray" || { echo "not in MCP_TEST_SOURCES: $$stray" >&2; exit 1; }
 	@orphan=`cd $(srcdir) && find . -name 'test_*.cpp' | sed 's|^\./||' | sort | while read f; do \
-		case " $(coreapi_tests_SOURCES) $(MCP_TEST_SOURCES) $(UPNP_TEST_SOURCES) " in *" $$f "*) ;; *) echo $$f;; esac; done`; \
+		case " $(coreapi_tests_SOURCES) $(MCP_TEST_SOURCES) $(UPNP_TEST_SOURCES) $(PYTHON_TEST_SOURCES) " in *" $$f "*) ;; *) echo $$f;; esac; done`; \
 	test -z "$$orphan" || { echo "not in coreapi_tests_SOURCES: $$orphan" >&2; exit 1; }
 	@$(SHELL) $(srcdir)/scan/check-hook.sh $(top_srcdir)/src/neutrino.cpp
 	@$(SHELL) $(srcdir)/scan/check-fieldtypes.sh "$(CXX)" $(DEFS) $(AM_CPPFLAGS) $(AM_CXXFLAGS) -I$(top_srcdir)/src/coreapi
@@ -671,6 +685,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-script-menu-params.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-lua-lookup-defaults.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-script-text-chars.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-python-call-args.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-script-screenshot.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-xmltv-auto-lock.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-listed-guides.sh $(top_srcdir)
