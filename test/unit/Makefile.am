@@ -453,6 +453,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-settings-input-open.sh \
 	scan/check-webtv-age.sh \
 	scan/check-script-menu-params.sh \
+	scan/check-lua-lookup-defaults.sh \
 	scan/check-script-screenshot.sh \
 	scan/check-xmltv-auto-lock.sh \
 	scan/check-listed-guides.sh \
@@ -667,6 +668,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-settings-input-open.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-webtv-age.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-script-menu-params.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-lua-lookup-defaults.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-script-screenshot.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-xmltv-auto-lock.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-listed-guides.sh $(top_srcdir)
