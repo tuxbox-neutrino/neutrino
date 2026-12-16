@@ -195,3 +195,53 @@ TEST_CASE("a call that takes no arguments refuses every one", "[python][pyargs]"
 	Py_DECREF(one);
 	Py_DECREF(empty);
 }
+
+TEST_CASE("a flag counts an int as its truth value", "[python][pyargs]")
+{
+	interpreter();
+	PyObject *kw = Py_BuildValue("{s:i,s:i,s:O,s:s,s:d}", "pin", 1, "off", 0, "on", Py_True,
+		"text", "true", "real", 1.0);
+	bool v = false;
+
+	CHECK(pyLookupBool(kw, "pin", v));
+	CHECK(v);
+	v = true;
+	CHECK(pyLookupBool(kw, "off", v));
+	CHECK_FALSE(v);
+	v = false;
+	CHECK(pyLookupBool(kw, "on", v));
+	CHECK(v);
+	/* a text and a float are no flag; the text is pyLookupBoolCompat's */
+	v = false;
+	CHECK_FALSE(pyLookupBool(kw, "text", v));
+	CHECK_FALSE(pyLookupBool(kw, "real", v));
+	CHECK_FALSE(v);
+	CHECK(takeError(PyExc_Exception) == "");
+
+	Py_DECREF(kw);
+}
+
+TEST_CASE("an unsigned value takes a float with its integer part", "[python][pyargs]")
+{
+	interpreter();
+	PyObject *kw = Py_BuildValue("{s:d,s:k,s:i,s:s,s:s,s:d}", "prog", 50.7, "color", 0xff112233UL,
+		"negative", -1, "text", "x", "digits", "12", "small", -0.5);
+	unsigned long v = 0;
+
+	CHECK(pyLookupUnsigned(kw, "prog", v));
+	CHECK(v == 50);
+	CHECK(pyLookupUnsigned(kw, "color", v));
+	CHECK(v == 0xff112233UL);
+	/* int() of the value: a text of digits is its number, -0.5 is 0 */
+	CHECK(pyLookupUnsigned(kw, "digits", v));
+	CHECK(v == 12);
+	CHECK(pyLookupUnsigned(kw, "small", v));
+	CHECK(v == 0);
+	v = 7;
+	CHECK_FALSE(pyLookupUnsigned(kw, "negative", v));
+	CHECK_FALSE(pyLookupUnsigned(kw, "text", v));
+	CHECK(v == 7);
+	CHECK(takeError(PyExc_Exception) == "");
+
+	Py_DECREF(kw);
+}
