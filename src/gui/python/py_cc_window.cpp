@@ -202,8 +202,14 @@ void CPythonInstCCWindow::CCWindowDelete(PyObject *self)
 	Py_TYPE(self)->tp_free(self);
 }
 
-PyObject *CPythonInstCCWindow::CCWindowPaint(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstCCWindow::CCWindowPaint(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "do_save_bg", NULL };
+	CPyCallArgs call("cwindow.paint", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	ScriptWindow *sw = scriptWindowOf(self);
 	if (sw == NULL)
 		Py_RETURN_NONE;
@@ -215,8 +221,14 @@ PyObject *CPythonInstCCWindow::CCWindowPaint(PyObject *self, PyObject * /*args*/
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstCCWindow::CCWindowHide(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstCCWindow::CCWindowHide(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "no_restore", NULL };
+	CPyCallArgs call("cwindow.hide", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	ScriptWindow *sw = scriptWindowOf(self);
 	if (sw == NULL)
 		Py_RETURN_NONE;
@@ -231,8 +243,14 @@ PyObject *CPythonInstCCWindow::CCWindowHide(PyObject *self, PyObject * /*args*/,
 }
 
 
-PyObject *CPythonInstCCWindow::CCWindowSetCaption(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstCCWindow::CCWindowSetCaption(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "name", "alignment", NULL };
+	CPyCallArgs call("cwindow.setCaption", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	ScriptWindow *sw = scriptWindowOf(self);
 	if (sw == NULL)
 		Py_RETURN_NONE;
@@ -247,8 +265,14 @@ PyObject *CPythonInstCCWindow::CCWindowSetCaption(PyObject *self, PyObject * /*a
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstCCWindow::CCWindowSetWindowColor(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstCCWindow::CCWindowSetWindowColor(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "color_frame", "color_body", "color_shadow", NULL };
+	CPyCallArgs call("cwindow.setWindowColor", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	ScriptWindow *sw = scriptWindowOf(self);
 	if (sw == NULL)
 		Py_RETURN_NONE;
@@ -264,8 +288,11 @@ PyObject *CPythonInstCCWindow::CCWindowSetWindowColor(PyObject *self, PyObject *
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstCCWindow::CCWindowPaintHeader(PyObject *self, PyObject * /*args*/, PyObject * /*kwds*/)
+PyObject *CPythonInstCCWindow::CCWindowPaintHeader(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoArgs("cwindow.paintHeader", args, kwds))
+		return NULL;
+
 	ScriptWindow *sw = scriptWindowOf(self);
 	if (sw == NULL)
 		Py_RETURN_NONE;
@@ -274,8 +301,11 @@ PyObject *CPythonInstCCWindow::CCWindowPaintHeader(PyObject *self, PyObject * /*
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstCCWindow::CCWindowGetHeaderHeight(PyObject *self, PyObject * /*args*/, PyObject * /*kwds*/)
+PyObject *CPythonInstCCWindow::CCWindowGetHeaderHeight(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoArgs("cwindow.headerHeight", args, kwds))
+		return NULL;
+
 	ScriptWindow *sw = scriptWindowOf(self);
 	if (sw == NULL)
 		Py_RETURN_NONE;
@@ -283,8 +313,11 @@ PyObject *CPythonInstCCWindow::CCWindowGetHeaderHeight(PyObject *self, PyObject 
 	return PyLong_FromLong(sw->headerHeight());
 }
 
-PyObject *CPythonInstCCWindow::CCWindowGetFooterHeight(PyObject *self, PyObject * /*args*/, PyObject * /*kwds*/)
+PyObject *CPythonInstCCWindow::CCWindowGetFooterHeight(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoArgs("cwindow.footerHeight", args, kwds))
+		return NULL;
+
 	ScriptWindow *sw = scriptWindowOf(self);
 	if (sw == NULL)
 		Py_RETURN_NONE;
@@ -305,8 +338,14 @@ PyObject *CPythonInstCCWindow::CCWindowFooterHeightDep(PyObject *self, PyObject 
 	return CCWindowGetFooterHeight(self, args, kwds);
 }
 
-PyObject *CPythonInstCCWindow::CCWindowSetCenterPos(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstCCWindow::CCWindowSetCenterPos(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "along_mode", NULL };
+	CPyCallArgs call("cwindow.setCenterPos", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	ScriptWindow *sw = scriptWindowOf(self);
 	if (sw == NULL)
 		Py_RETURN_NONE;
@@ -343,8 +382,14 @@ PyObject *CPythonInstCCWindow::CCWindowSetDimensionsAll(PyObject *self, PyObject
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstCCWindow::CCWindowSetBodyImage(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstCCWindow::CCWindowSetBodyImage(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "image_path", NULL };
+	CPyCallArgs call("cwindow.setBodyImage", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	ScriptWindow *sw = scriptWindowOf(self);
 	if (sw == NULL)
 		Py_RETURN_NONE;

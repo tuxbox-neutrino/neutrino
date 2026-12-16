@@ -251,8 +251,11 @@ PyObject *CPythonInstMisc::setVolume(PyObject * /*self*/, PyObject *args, PyObje
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstMisc::getVolume(PyObject * /*self*/, PyObject * /*args*/, PyObject * /*kwds*/)
+PyObject *CPythonInstMisc::getVolume(PyObject * /*self*/, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoArgs("misc.getVolume", args, kwds))
+		return NULL;
+
 	return PyLong_FromLong(g_settings.current_volume);
 }
 
@@ -269,8 +272,11 @@ PyObject *CPythonInstMisc::AudioMute(PyObject * /*self*/, PyObject *args, PyObje
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstMisc::isMuted(PyObject * /*self*/, PyObject * /*args*/, PyObject * /*kwds*/)
+PyObject *CPythonInstMisc::isMuted(PyObject * /*self*/, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoArgs("misc.isMuted", args, kwds))
+		return NULL;
+
 	return PyBool_FromLong(CNeutrinoApp::getInstance()->isMuted() ? 1 : 0);
 }
 
@@ -337,8 +343,11 @@ PyObject *CPythonInstMisc::runScript(PyObject * /*self*/, PyObject *args, PyObje
 
 /* Answers the revision and the hardware, as the Lua binding answers with
  * two values. */
-PyObject *CPythonInstMisc::GetRevision(PyObject * /*self*/, PyObject * /*args*/, PyObject * /*kwds*/)
+PyObject *CPythonInstMisc::GetRevision(PyObject * /*self*/, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoArgs("misc.GetRevision", args, kwds))
+		return NULL;
+
 	std::string hw = "";
 	unsigned int rev = ScriptMisc::getRevision(hw);
 	return Py_BuildValue("(is)", (int)rev, hw.c_str());
@@ -375,8 +384,11 @@ PyObject *CPythonInstMisc::postMsg(PyObject * /*self*/, PyObject *args, PyObject
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstMisc::getTimeOfDay(PyObject * /*self*/, PyObject * /*args*/, PyObject * /*kwds*/)
+PyObject *CPythonInstMisc::getTimeOfDay(PyObject * /*self*/, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoArgs("misc.getTimeOfDay", args, kwds))
+		return NULL;
+
 	return PyFloat_FromDouble(ScriptMisc::getTimeOfDay());
 }
 

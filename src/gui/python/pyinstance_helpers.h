@@ -97,6 +97,37 @@ bool pyLookupList(PyObject *kw, const char *what, PyObject **value);
  * "yes"), which the Lua bindings still take and report. */
 bool pyLookupBoolCompat(PyObject *kw, const char *what, bool &value);
 
+/* The arguments of a call that reads its parameters by name, as a Lua
+ * binding reads the fields of a table: what the call was given by position
+ * is put under the names, in the order names lists them, beside its
+ * keywords. More positional arguments than names, or a name given both by
+ * position and as a keyword, raise TypeError and leave ok() false. A
+ * keyword the call does not read is kept as it is, as a field the Lua
+ * binding does not read. kw() is valid while the object and the call's
+ * own arguments live. */
+class CPyCallArgs
+{
+	public:
+		CPyCallArgs(const char *func, PyObject *args, PyObject *kw, const char *const names[]);
+		~CPyCallArgs();
+		bool ok() const { return is_ok; }
+		PyObject *kw() const { return dict; }
+
+	private:
+		CPyCallArgs(const CPyCallArgs &);
+		CPyCallArgs &operator=(const CPyCallArgs &);
+
+		PyObject *dict;
+		bool own;
+		bool is_ok;
+};
+
+/* A call that takes no arguments raises TypeError for any it is given,
+ * keywords included, and answers false then. */
+bool pyNoArgs(const char *func, PyObject *args, PyObject *kw);
+/* A call that takes its arguments by position only, the same for keywords. */
+bool pyNoKeywords(const char *func, PyObject *kw);
+
 void pyParamBoolDeprecated(const char *val);
 void pyParamDeprecated(const char *oldParam, const char *newParam);
 void pyFunctionDeprecated(const char *oldFunc, const char *newFunc);

@@ -126,8 +126,11 @@ PyObject *CPythonInstConfigFile::SaveConfig(PyObject *self, PyObject *args, PyOb
 	return PyBool_FromLong(c->saveConfig(fname) ? 1 : 0);
 }
 
-PyObject *CPythonInstConfigFile::Clear(PyObject *self, PyObject * /*args*/, PyObject * /*kwds*/)
+PyObject *CPythonInstConfigFile::Clear(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoArgs("configfile.clear", args, kwds))
+		return NULL;
+
 	CConfigFile *c = configFileOf(self);
 	if (c == NULL)
 	{

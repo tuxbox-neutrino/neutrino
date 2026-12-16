@@ -122,8 +122,11 @@ PyObject *CPythonInstCurl::CurlDecodeUri(PyObject * /*self*/, PyObject *args, Py
 }
 
 /* c.setUriData(key, data, key2, data2, ...): the query string they make. */
-PyObject *CPythonInstCurl::CurlSetUriData(PyObject * /*self*/, PyObject *args, PyObject * /*kwds*/)
+PyObject *CPythonInstCurl::CurlSetUriData(PyObject * /*self*/, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoKeywords("curl.setUriData", kwds))
+		return NULL;
+
 	Py_ssize_t numargs = (args != NULL) ? PyTuple_GET_SIZE(args) : 0;
 	if (numargs < 2 || (numargs % 2) != 0)
 	{

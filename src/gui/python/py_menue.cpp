@@ -415,8 +415,14 @@ bool CPyMenuObserver::notify(void *data)
 /* m.addKey(action=callable, id="", directkey=RC[...]), where a direct key is
  * one of the keys the RC table names; the row is made without one, which is
  * what the Lua binding's RC_nokey default is, where none is given. */
-PyObject *CPythonInstMenu::MenuAddKey(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstMenu::MenuAddKey(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "action", "id", "directkey", NULL };
+	CPyCallArgs call("menu.addKey", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CPyMenu *D = menuOf(self);
 	if (D == NULL)
 	{
@@ -586,8 +592,11 @@ PyObject *CPythonInstMenu::MenuAddItem(PyObject *self, PyObject *args, PyObject 
 }
 
 /* m.exec(): shows the menu and waits, as the Lua binding runs it. */
-PyObject *CPythonInstMenu::MenuExec(PyObject *self, PyObject * /*args*/, PyObject * /*kwds*/)
+PyObject *CPythonInstMenu::MenuExec(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoArgs("menu.exec", args, kwds))
+		return NULL;
+
 	CPyMenu *D = menuOf(self);
 	if (D == NULL || D->m == NULL)
 	{
@@ -608,8 +617,11 @@ PyObject *CPythonInstMenu::MenuExec(PyObject *self, PyObject * /*args*/, PyObjec
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstMenu::MenuHide(PyObject *self, PyObject * /*args*/, PyObject * /*kwds*/)
+PyObject *CPythonInstMenu::MenuHide(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoArgs("menu.hide", args, kwds))
+		return NULL;
+
 	CPyMenu *D = menuOf(self);
 	if (D == NULL || D->m == NULL)
 		Py_RETURN_NONE;
@@ -619,8 +631,14 @@ PyObject *CPythonInstMenu::MenuHide(PyObject *self, PyObject * /*args*/, PyObjec
 }
 
 /* m.setActive(item=id, activ=True) */
-PyObject *CPythonInstMenu::MenuSetActive(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstMenu::MenuSetActive(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "item", "activ", NULL };
+	CPyCallArgs call("menu.setActive", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CPyMenu *D = menuOf(self);
 	if (D == NULL)
 	{
@@ -641,8 +659,14 @@ PyObject *CPythonInstMenu::MenuSetActive(PyObject *self, PyObject * /*args*/, Py
 }
 
 /* m.setName(item=id, name="...") */
-PyObject *CPythonInstMenu::MenuSetName(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstMenu::MenuSetName(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "item", "name", NULL };
+	CPyCallArgs call("menu.setName", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CPyMenu *D = menuOf(self);
 	if (D == NULL)
 	{
@@ -663,8 +687,14 @@ PyObject *CPythonInstMenu::MenuSetName(PyObject *self, PyObject * /*args*/, PyOb
 }
 
 /* m.setSelected(preselected=...) */
-PyObject *CPythonInstMenu::MenuSetSelected(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstMenu::MenuSetSelected(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "preselected", NULL };
+	CPyCallArgs call("menu.setSelected", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CPyMenu *D = menuOf(self);
 	if (D == NULL || D->m == NULL)
 	{
@@ -679,8 +709,11 @@ PyObject *CPythonInstMenu::MenuSetSelected(PyObject *self, PyObject * /*args*/, 
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstMenu::MenuGetSelected(PyObject *self, PyObject * /*args*/, PyObject * /*kwds*/)
+PyObject *CPythonInstMenu::MenuGetSelected(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoArgs("menu.getSelected", args, kwds))
+		return NULL;
+
 	CPyMenu *D = menuOf(self);
 	if (D == NULL || D->m == NULL)
 		Py_RETURN_NONE;
@@ -690,8 +723,14 @@ PyObject *CPythonInstMenu::MenuGetSelected(PyObject *self, PyObject * /*args*/, 
 
 /* m.setValue(item=id, value="..."): what the row shows, without telling the
  * script, which is what the Lua binding does with it. */
-PyObject *CPythonInstMenu::MenuSetValue(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstMenu::MenuSetValue(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "item", "value", NULL };
+	CPyCallArgs call("menu.setValue", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CPyMenu *D = menuOf(self);
 	if (D == NULL)
 	{
@@ -752,8 +791,14 @@ PyObject *CPythonInstMenu::MenuSetValue(PyObject *self, PyObject * /*args*/, PyO
 }
 
 /* m.paintItem(item=id): the row is painted again where it stands. */
-PyObject *CPythonInstMenu::MenuPaintItem(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstMenu::MenuPaintItem(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "item", NULL };
+	CPyCallArgs call("menu.paintItem", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CPyMenu *D = menuOf(self);
 	if (D == NULL)
 	{

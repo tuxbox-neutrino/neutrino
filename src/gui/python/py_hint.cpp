@@ -121,8 +121,14 @@ void CPythonInstHint::HintDelete(PyObject *self)
 	Py_TYPE(self)->tp_free(self);
 }
 
-PyObject *CPythonInstHint::HintPaint(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstHint::HintPaint(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "do_save_bg", NULL };
+	CPyCallArgs call("hint.paint", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CHint *h = hintOf(self);
 	if (h == NULL)
 		Py_RETURN_NONE;
@@ -134,8 +140,14 @@ PyObject *CPythonInstHint::HintPaint(PyObject *self, PyObject * /*args*/, PyObje
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstHint::HintHide(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstHint::HintHide(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "no_restore", NULL };
+	CPyCallArgs call("hint.hide", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CHint *h = hintOf(self);
 	if (h == NULL)
 		Py_RETURN_NONE;

@@ -123,8 +123,11 @@ PyObject *CPythonInstVideo::ShowPicture(PyObject * /*self*/, PyObject *args, PyO
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstVideo::StopPicture(PyObject * /*self*/, PyObject * /*args*/, PyObject * /*kwds*/)
+PyObject *CPythonInstVideo::StopPicture(PyObject * /*self*/, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoArgs("video.StopPicture", args, kwds))
+		return NULL;
+
 	CFrameBuffer::getInstance()->stopFrame();
 	Py_RETURN_NONE;
 }
@@ -324,8 +327,11 @@ PyObject *CPythonInstVideo::ZapitStopPlayBack(PyObject * /*self*/, PyObject *arg
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstVideo::ChannelRezap(PyObject * /*self*/, PyObject * /*args*/, PyObject * /*kwds*/)
+PyObject *CPythonInstVideo::ChannelRezap(PyObject * /*self*/, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoArgs("video.channelRezap", args, kwds))
+		return NULL;
+
 	ScriptVideo::channelRezap();
 	Py_RETURN_NONE;
 }
@@ -345,8 +351,11 @@ PyObject *CPythonInstVideo::CreateChannelIDfromUrl(PyObject * /*self*/, PyObject
 	return PyUnicode_FromString(ScriptVideo::channelIdOfUrl(url).c_str());
 }
 
-PyObject *CPythonInstVideo::GetNeutrinoMode(PyObject * /*self*/, PyObject * /*args*/, PyObject * /*kwds*/)
+PyObject *CPythonInstVideo::GetNeutrinoMode(PyObject * /*self*/, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoArgs("video.getNeutrinoMode", args, kwds))
+		return NULL;
+
 	return PyLong_FromLong((long)CNeutrinoApp::getInstance()->getMode());
 }
 

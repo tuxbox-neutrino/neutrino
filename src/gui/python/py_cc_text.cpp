@@ -153,8 +153,14 @@ void CPythonInstCCText::CCTextDelete(PyObject *self)
 	Py_TYPE(self)->tp_free(self);
 }
 
-PyObject *CPythonInstCCText::CCTextPaint(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstCCText::CCTextPaint(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "do_save_bg", NULL };
+	CPyCallArgs call("ctext.paint", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CPyCCText *D = ccTextOf(self);
 	if (D == NULL || D->ct == NULL)
 		Py_RETURN_NONE;
@@ -166,8 +172,14 @@ PyObject *CPythonInstCCText::CCTextPaint(PyObject *self, PyObject * /*args*/, Py
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstCCText::CCTextHide(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstCCText::CCTextHide(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "no_restore", NULL };
+	CPyCallArgs call("ctext.hide", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CPyCCText *D = ccTextOf(self);
 	if (D == NULL || D->ct == NULL)
 		Py_RETURN_NONE;
@@ -182,8 +194,14 @@ PyObject *CPythonInstCCText::CCTextHide(PyObject *self, PyObject * /*args*/, PyO
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstCCText::CCTextKill(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstCCText::CCTextKill(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "color_bg", "corner_radius", NULL };
+	CPyCallArgs call("ctext.kill", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CPyCCText *D = ccTextOf(self);
 	if (D == NULL || D->ct == NULL)
 		Py_RETURN_NONE;
@@ -197,8 +215,14 @@ PyObject *CPythonInstCCText::CCTextKill(PyObject *self, PyObject * /*args*/, PyO
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstCCText::CCTextSetText(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstCCText::CCTextSetText(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "text", "mode", "font_text", NULL };
+	CPyCallArgs call("ctext.setText", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CPyCCText *D = ccTextOf(self);
 	if (D == NULL || D->ct == NULL)
 		Py_RETURN_NONE;
@@ -252,8 +276,14 @@ PyObject *CPythonInstCCText::CCTextGetLines(PyObject *self, PyObject *args, PyOb
 
 
 /* t.scroll(dir="down", pages=1), pages=-1 for all of them */
-PyObject *CPythonInstCCText::CCTextScroll(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstCCText::CCTextScroll(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "dir", "pages", NULL };
+	CPyCallArgs call("ctext.scroll", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CPyCCText *D = ccTextOf(self);
 	if (D == NULL || D->ct == NULL)
 		Py_RETURN_NONE;
@@ -280,8 +310,14 @@ PyObject *CPythonInstCCText::CCTextScroll(PyObject *self, PyObject * /*args*/, P
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstCCText::CCTextSetCenterPos(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstCCText::CCTextSetCenterPos(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "along_mode", NULL };
+	CPyCallArgs call("ctext.setCenterPos", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CPyCCText *D = ccTextOf(self);
 	if (D == NULL || D->ct == NULL)
 		Py_RETURN_NONE;
@@ -297,8 +333,14 @@ PyObject *CPythonInstCCText::CCTextSetCenterPos(PyObject *self, PyObject * /*arg
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstCCText::CCTextEnableUTF8(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstCCText::CCTextEnableUTF8(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "utf8_encoded", NULL };
+	CPyCallArgs call("ctext.enableUTF8", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CPyCCText *D = ccTextOf(self);
 	if (D == NULL || D->ct == NULL)
 		Py_RETURN_NONE;

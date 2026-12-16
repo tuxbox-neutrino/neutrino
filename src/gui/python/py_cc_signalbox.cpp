@@ -118,8 +118,14 @@ void CPythonInstCCSignalbox::CCSignalBoxDelete(PyObject *self)
 	Py_TYPE(self)->tp_free(self);
 }
 
-PyObject *CPythonInstCCSignalbox::CCSignalBoxPaint(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstCCSignalbox::CCSignalBoxPaint(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "do_save_bg", NULL };
+	CPyCallArgs call("signalbox.paint", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CPyCCSignalBox *D = ccSignalBoxOf(self);
 	if (D == NULL || D->s == NULL)
 		Py_RETURN_NONE;
@@ -131,8 +137,14 @@ PyObject *CPythonInstCCSignalbox::CCSignalBoxPaint(PyObject *self, PyObject * /*
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstCCSignalbox::CCSignalBoxSetCenterPos(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstCCSignalbox::CCSignalBoxSetCenterPos(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "along_mode", NULL };
+	CPyCallArgs call("signalbox.setCenterPos", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CPyCCSignalBox *D = ccSignalBoxOf(self);
 	if (D == NULL || D->s == NULL)
 		Py_RETURN_NONE;

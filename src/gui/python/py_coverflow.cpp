@@ -170,16 +170,22 @@ void CPythonInstCoverFlow::CoverFlowDelete(PyObject *self)
 	Py_TYPE(self)->tp_free(self);
 }
 
-PyObject *CPythonInstCoverFlow::CoverFlowPaint(PyObject *self, PyObject * /*args*/, PyObject * /*kwds*/)
+PyObject *CPythonInstCoverFlow::CoverFlowPaint(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoArgs("coverflow.paint", args, kwds))
+		return NULL;
+
 	CPyCoverFlow *D = coverflowOf(self);
 	if (D != NULL)
 		D->paint();
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstCoverFlow::CoverFlowHide(PyObject *self, PyObject * /*args*/, PyObject * /*kwds*/)
+PyObject *CPythonInstCoverFlow::CoverFlowHide(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoArgs("coverflow.hide", args, kwds))
+		return NULL;
+
 	CPyCoverFlow *D = coverflowOf(self);
 	if (D != NULL)
 		D->hide();
@@ -215,8 +221,11 @@ PyObject *CPythonInstCoverFlow::CoverFlowExec(PyObject *self, PyObject *args, Py
 }
 
 /* b.active(): the entry in the middle now, 1..n */
-PyObject *CPythonInstCoverFlow::CoverFlowActive(PyObject *self, PyObject * /*args*/, PyObject * /*kwds*/)
+PyObject *CPythonInstCoverFlow::CoverFlowActive(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoArgs("coverflow.active", args, kwds))
+		return NULL;
+
 	CPyCoverFlow *D = coverflowOf(self);
 	if (D == NULL)
 		return PyLong_FromLong(0);

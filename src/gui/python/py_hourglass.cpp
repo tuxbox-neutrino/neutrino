@@ -136,8 +136,14 @@ void CPythonInstHourGlass::HourGlassDelete(PyObject *self)
 	Py_TYPE(self)->tp_free(self);
 }
 
-PyObject *CPythonInstHourGlass::HourGlassPaint(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstHourGlass::HourGlassPaint(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "do_save_bg", NULL };
+	CPyCallArgs call("hourglass.paint", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	PyHourGlassObject *o = (PyHourGlassObject *)self;
 	if (o->d == NULL || o->d->h == NULL)
 		Py_RETURN_NONE;
@@ -149,8 +155,14 @@ PyObject *CPythonInstHourGlass::HourGlassPaint(PyObject *self, PyObject * /*args
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstHourGlass::HourGlassHide(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstHourGlass::HourGlassHide(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "no_restore", NULL };
+	CPyCallArgs call("hourglass.hide", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	PyHourGlassObject *o = (PyHourGlassObject *)self;
 	if (o->d == NULL || o->d->h == NULL)
 		Py_RETURN_NONE;

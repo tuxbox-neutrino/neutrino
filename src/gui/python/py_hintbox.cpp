@@ -109,16 +109,22 @@ void CPythonInstHintbox::HintboxDelete(PyObject *self)
 	Py_TYPE(self)->tp_free(self);
 }
 
-PyObject *CPythonInstHintbox::HintboxPaint(PyObject *self, PyObject * /*args*/, PyObject * /*kwds*/)
+PyObject *CPythonInstHintbox::HintboxPaint(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoArgs("hintbox.paint", args, kwds))
+		return NULL;
+
 	CPyHintbox *D = hintboxOf(self);
 	if (D != NULL)
 		D->paint();
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstHintbox::HintboxHide(PyObject *self, PyObject * /*args*/, PyObject * /*kwds*/)
+PyObject *CPythonInstHintbox::HintboxHide(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoArgs("hintbox.hide", args, kwds))
+		return NULL;
+
 	CPyHintbox *D = hintboxOf(self);
 	if (D != NULL)
 		D->hide();

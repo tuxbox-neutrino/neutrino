@@ -103,8 +103,14 @@ void CPythonInstProgressWindow::ProgressWindowDelete(PyObject *self)
 	Py_TYPE(self)->tp_free(self);
 }
 
-PyObject *CPythonInstProgressWindow::ProgressWindowPaint(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstProgressWindow::ProgressWindowPaint(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "do_save_bg", NULL };
+	CPyCallArgs call("cprogresswindow.paint", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CPyCProgressWindow *D = progressWindowOf(self);
 	if (D == NULL)
 		Py_RETURN_NONE;
@@ -116,8 +122,14 @@ PyObject *CPythonInstProgressWindow::ProgressWindowPaint(PyObject *self, PyObjec
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstProgressWindow::ProgressWindowHide(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstProgressWindow::ProgressWindowHide(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "no_restore", NULL };
+	CPyCallArgs call("cprogresswindow.hide", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CPyCProgressWindow *D = progressWindowOf(self);
 	if (D == NULL)
 		Py_RETURN_NONE;
@@ -131,8 +143,14 @@ PyObject *CPythonInstProgressWindow::ProgressWindowHide(PyObject *self, PyObject
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstProgressWindow::ProgressWindowSetTitle(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstProgressWindow::ProgressWindowSetTitle(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "name", NULL };
+	CPyCallArgs call("cprogresswindow.setTitle", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CPyCProgressWindow *D = progressWindowOf(self);
 	if (D == NULL)
 		Py_RETURN_NONE;
@@ -146,8 +164,14 @@ PyObject *CPythonInstProgressWindow::ProgressWindowSetTitle(PyObject *self, PyOb
 
 /* w.showStatus(prog=0, max=100, statusText=""), the same for the local and
  * the global status bar, as the Lua binding answers both. */
-PyObject *CPythonInstProgressWindow::ProgressWindowShowStatus(PyObject *self, PyObject * /*args*/, PyObject *kwds, bool local)
+PyObject *CPythonInstProgressWindow::ProgressWindowShowStatus(PyObject *self, PyObject *args, PyObject *kwds, bool local)
 {
+	static const char *const names[] = { "prog", "max", "statusText", NULL };
+	CPyCallArgs call(local ? "cprogresswindow.showStatus" : "cprogresswindow.showGlobalStatus", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CPyCProgressWindow *D = progressWindowOf(self);
 	if (D == NULL)
 		Py_RETURN_NONE;

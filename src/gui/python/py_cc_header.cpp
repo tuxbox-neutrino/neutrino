@@ -135,8 +135,14 @@ void CPythonInstCCHeader::CCHeaderDelete(PyObject *self)
 	Py_TYPE(self)->tp_free(self);
 }
 
-PyObject *CPythonInstCCHeader::CCHeaderPaint(PyObject *self, PyObject * /*args*/, PyObject *kwds)
+PyObject *CPythonInstCCHeader::CCHeaderPaint(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	static const char *const names[] = { "do_save_bg", NULL };
+	CPyCallArgs call("header.paint", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
 	CPyCCHeader *D = ccHeaderOf(self);
 	if (D == NULL || D->ch == NULL)
 		Py_RETURN_NONE;
@@ -148,8 +154,11 @@ PyObject *CPythonInstCCHeader::CCHeaderPaint(PyObject *self, PyObject * /*args*/
 	Py_RETURN_NONE;
 }
 
-PyObject *CPythonInstCCHeader::CCHeaderHide(PyObject *self, PyObject * /*args*/, PyObject * /*kwds*/)
+PyObject *CPythonInstCCHeader::CCHeaderHide(PyObject *self, PyObject *args, PyObject *kwds)
 {
+	if (!pyNoArgs("header.hide", args, kwds))
+		return NULL;
+
 	CPyCCHeader *D = ccHeaderOf(self);
 	if (D == NULL || D->ch == NULL)
 		Py_RETURN_NONE;

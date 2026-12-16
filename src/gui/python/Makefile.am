@@ -19,6 +19,7 @@ noinst_LIBRARIES = libneutrino_gui_python.a
 
 libneutrino_gui_python_a_SOURCES = \
 	pyinstance.cpp \
+	pyargs.cpp \
 	pyinstance_helpers.cpp \
 	py_cc_header.cpp \
 	py_cc_picture.cpp \
