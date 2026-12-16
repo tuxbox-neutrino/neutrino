@@ -67,7 +67,6 @@ static PyObject *pyMiscNew(PyTypeObject *type, PyObject *args, PyObject *kwds)
 	PyMiscObject *self = (PyMiscObject *)type->tp_alloc(type, 0);
 	if (self == NULL)
 	{
-		PyErr_Clear();
 		return NULL;
 	}
 	self->d = new CPyMisc();

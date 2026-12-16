@@ -193,14 +193,12 @@ PyObject *CPythonInstThreads::ThreadNew(PyTypeObject *type, PyObject *args, PyOb
 	PyObject *thread_args = PyTuple_GetSlice(args, 1, numargs);
 	if (thread_args == NULL)
 	{
-		PyErr_Clear();
 		return NULL;
 	}
 
 	PyThreadObject *self = (PyThreadObject *)type->tp_alloc(type, 0);
 	if (self == NULL)
 	{
-		PyErr_Clear();
 		Py_DECREF(thread_args);
 		return NULL;
 	}

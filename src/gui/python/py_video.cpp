@@ -72,7 +72,6 @@ PyObject *CPythonInstVideo::VideoNew(PyTypeObject *type, PyObject *args, PyObjec
 	PyVideoObject *self = (PyVideoObject *)type->tp_alloc(type, 0);
 	if (self == NULL)
 	{
-		PyErr_Clear();
 		return NULL;
 	}
 	self->d = new CPyVideo();

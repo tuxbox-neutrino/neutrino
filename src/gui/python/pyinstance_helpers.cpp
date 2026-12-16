@@ -60,7 +60,10 @@ bool pyLookupShadowMode(PyObject *kw, const char *what, int &mode)
 	{
 		long v = 0;
 		if (!pyArgLong(item, v))
+		{
+			PyErr_Clear();
 			return false;
+		}
 		mode = (int)v;
 		return true;
 	}

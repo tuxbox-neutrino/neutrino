@@ -106,7 +106,6 @@ PyObject *CPythonInstHourGlass::HourGlassNew(PyTypeObject *type, PyObject *args,
 	PyHourGlassObject *self = (PyHourGlassObject *)type->tp_alloc(type, 0);
 	if (self == NULL)
 	{
-		PyErr_Clear();
 		Py_XDECREF(parent_window);
 		return NULL;
 	}

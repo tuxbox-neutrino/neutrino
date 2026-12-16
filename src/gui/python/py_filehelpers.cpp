@@ -80,7 +80,6 @@ PyObject *CPythonInstFileHelpers::FileHelpersNew(PyTypeObject *type, PyObject *a
 	PyFileHelpersObject *self = (PyFileHelpersObject *)type->tp_alloc(type, 0);
 	if (self == NULL)
 	{
-		PyErr_Clear();
 		return NULL;
 	}
 	self->d = new CPyFileHelpers();

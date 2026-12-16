@@ -77,7 +77,6 @@ PyObject *CPythonInstProgressWindow::ProgressWindowNew(PyTypeObject *type, PyObj
 	PyProgressWindowObject *self = (PyProgressWindowObject *)type->tp_alloc(type, 0);
 	if (self == NULL)
 	{
-		PyErr_Clear();
 		return NULL;
 	}
 

@@ -61,7 +61,6 @@ PyObject *CPythonInstCurl::CurlNew(PyTypeObject *type, PyObject *args, PyObject 
 	PyCurlObject *self = (PyCurlObject *)type->tp_alloc(type, 0);
 	if (self == NULL)
 	{
-		PyErr_Clear();
 		return NULL;
 	}
 	self->d = new CPyCurl();

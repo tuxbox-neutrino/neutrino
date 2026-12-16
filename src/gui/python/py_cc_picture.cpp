@@ -118,7 +118,6 @@ PyObject *CPythonInstCCPicture::CCPictureNew(PyTypeObject *type, PyObject *args,
 	PyCCPictureObject *self = (PyCCPictureObject *)type->tp_alloc(type, 0);
 	if (self == NULL)
 	{
-		PyErr_Clear();
 		Py_XDECREF(parent_window);
 		return NULL;
 	}

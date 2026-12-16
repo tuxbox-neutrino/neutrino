@@ -65,7 +65,6 @@ PyObject *CPythonInstConfigFile::ConfigFileNew(PyTypeObject *type, PyObject *arg
 	PyConfigFileObject *self = (PyConfigFileObject *)type->tp_alloc(type, 0);
 	if (self == NULL)
 	{
-		PyErr_Clear();
 		return NULL;
 	}
 

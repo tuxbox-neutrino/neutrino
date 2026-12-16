@@ -68,7 +68,8 @@ static CPyWindowData *windowOf(PyObject *self)
 }
 
 /* The font a call names: a number into the box's own fonts, or one of this
- * window's dynamic fonts where the call said so. */
+ * window's dynamic fonts where the call said so. found is false where there
+ * is no such font, and where the font is no number, with the error set. */
 Font *CPythonInstNeutrino::fontFromArgs(PyObject *self, PyObject *args, Py_ssize_t index,
 		bool isDynFont, bool &found)
 {
@@ -84,7 +85,7 @@ Font *CPythonInstNeutrino::fontFromArgs(PyObject *self, PyObject *args, Py_ssize
 	long value = PyLong_AsLong(item);
 	if (value == -1 && PyErr_Occurred())
 	{
-		PyErr_Clear();
+		/* not a number: the error stays for the caller to hand on */
 		found = false;
 		return NULL;
 	}
@@ -119,7 +120,6 @@ PyObject *CPythonInstNeutrino::WindowNew(PyTypeObject *type, PyObject *args, PyO
 	PyWindowObject *self = (PyWindowObject *)type->tp_alloc(type, 0);
 	if (self == NULL)
 	{
-		PyErr_Clear();
 		return NULL;
 	}
 
@@ -324,7 +324,11 @@ PyObject *CPythonInstNeutrino::RenderString(PyObject *self, PyObject *args, PyOb
 	bool found = true;
 	Font *font = fontFromArgs(self, args, step, isDynFont, found);
 	if (!found)
+	{
+		if (PyErr_Occurred())
+			return NULL;
 		return PyLong_FromLong(0); /* no font found */
+	}
 
 	std::string text = "";
 	long x = 0, y = 0, w = 0, boxh = 0, center = 0;
@@ -341,17 +345,18 @@ PyObject *CPythonInstNeutrino::RenderString(PyObject *self, PyObject *args, PyOb
 		return NULL;
 	}
 	bool sized = false;
-	if (numargs > 4 + step)
-		pyArgUnsigned(PyTuple_GET_ITEM(args, 4 + step), c);
+	if (numargs > 4 + step && !pyArgUnsigned(PyTuple_GET_ITEM(args, 4 + step), c))
+		return NULL;
 	if (numargs > 5 + step)
 	{
-		pyArgLong(PyTuple_GET_ITEM(args, 5 + step), w);
+		if (!pyArgLong(PyTuple_GET_ITEM(args, 5 + step), w))
+			return NULL;
 		sized = true;
 	}
-	if (numargs > 6 + step)
-		pyArgLong(PyTuple_GET_ITEM(args, 6 + step), boxh);
-	if (numargs > 7 + step)
-		pyArgLong(PyTuple_GET_ITEM(args, 7 + step), center);
+	if (numargs > 6 + step && !pyArgLong(PyTuple_GET_ITEM(args, 6 + step), boxh))
+		return NULL;
+	if (numargs > 7 + step && !pyArgLong(PyTuple_GET_ITEM(args, 7 + step), center))
+		return NULL;
 
 	ScriptNeutrino::RenderText params;
 	params.x = (int)x;
@@ -398,7 +403,11 @@ PyObject *CPythonInstNeutrino::GetRenderWidth(PyObject *self, PyObject *args, Py
 	bool found = true;
 	Font *font = fontFromArgs(self, args, step, isDynFont, found);
 	if (!found)
+	{
+		if (PyErr_Occurred())
+			return NULL;
 		return PyLong_FromLong(0); /* no font found */
+	}
 
 	std::string text = "";
 	if (!pyArgString(PyTuple_GET_ITEM(args, 1 + step), text))
@@ -441,7 +450,11 @@ PyObject *CPythonInstNeutrino::FontHeight(PyObject *self, PyObject *args, PyObje
 	bool found = true;
 	Font *font = fontFromArgs(self, args, step, isDynFont, found);
 	if (!found)
+	{
+		if (PyErr_Occurred())
+			return NULL;
 		return PyLong_FromLong(0); /* no font found */
+	}
 
 	return PyLong_FromLong((long)font->getHeight());
 }
@@ -482,10 +495,10 @@ PyObject *CPythonInstNeutrino::GetDynFont(PyObject *self, PyObject *args, PyObje
 		PyErr_SetString(PyExc_TypeError, "getDynFont() takes a height");
 		return NULL;
 	}
-	if (numargs > 2)
-		pyArgString(PyTuple_GET_ITEM(args, 2), text);
-	if (numargs > 3)
-		pyArgLong(PyTuple_GET_ITEM(args, 3), style);
+	if (numargs > 2 && !pyArgString(PyTuple_GET_ITEM(args, 2), text))
+		return NULL;
+	if (numargs > 3 && !pyArgLong(PyTuple_GET_ITEM(args, 3), style))
+		return NULL;
 
 	ScriptNeutrino::DynFontStatus status = ScriptNeutrino::DynFontOk;
 	Font *f = ScriptNeutrino::GetDynFont((int)dx, (int)dy, (int)W->fontmap.size(),

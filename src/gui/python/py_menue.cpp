@@ -192,7 +192,6 @@ PyObject *CPythonInstMenu::MenuNew(PyTypeObject *type, PyObject *args, PyObject 
 	PyMenuObject *self = (PyMenuObject *)type->tp_alloc(type, 0);
 	if (self == NULL)
 	{
-		PyErr_Clear();
 		return NULL;
 	}
 	self->d = new CPyMenu(pars);
@@ -550,7 +549,10 @@ PyObject *CPythonInstMenu::MenuAddItem(PyObject *self, PyObject *args, PyObject 
 				}
 				std::string v = "";
 				if (!pyArgString(val, v))
+				{
+					PyErr_Clear();
 					v = "ERROR";
+				}
 
 				b->options.push_back(std::pair<int, std::string>((int)k, v));
 			}

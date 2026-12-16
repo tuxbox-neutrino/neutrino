@@ -34,21 +34,53 @@ static PyObject *pyLookupKey(PyObject *kw, const char *what)
 	return PyDict_GetItemString(kw, what);
 }
 
-static bool pyToLong(PyObject *item, long &value)
+/* A value read as a number. A key of a call that holds no number counts as
+ * not given, as a field of a Lua table that holds none, so a lookup clears
+ * the error; a positional argument is the call's own, and its error stays
+ * for the caller to hand on. */
+static bool pyToLong(PyObject *item, long &value, bool keep_error)
 {
 	PyObject *num = PyNumber_Long(item);
 	if (num == NULL) {
-		PyErr_Clear();
+		if (!keep_error)
+			PyErr_Clear();
 		return false;
 	}
 	long v = PyLong_AsLong(num);
 	Py_DECREF(num);
 	if ((v == -1) && PyErr_Occurred()) {
-		PyErr_Clear();
+		if (!keep_error)
+			PyErr_Clear();
 		return false;
 	}
 	value = v;
 	return true;
+}
+
+static bool pyToUnsigned(PyObject *item, unsigned long &value, bool keep_error)
+{
+	PyObject *num = PyNumber_Long(item);
+	if (num == NULL) {
+		if (!keep_error)
+			PyErr_Clear();
+		return false;
+	}
+	unsigned long v = PyLong_AsUnsignedLong(num);
+	Py_DECREF(num);
+	if (v == (unsigned long)-1 && PyErr_Occurred()) {
+		if (!keep_error)
+			PyErr_Clear();
+		return false;
+	}
+	value = v;
+	return true;
+}
+
+/* An argument a call is short of: the caller counted wrong. */
+static bool pyArgMissing(void)
+{
+	PyErr_SetString(PyExc_TypeError, "an argument is missing");
+	return false;
 }
 
 
@@ -108,14 +140,14 @@ bool pyLookupInt(PyObject *kw, const char *what, long &value)
 	PyObject *item = pyLookupKey(kw, what);
 	if (item == NULL)
 		return false;
-	return pyToLong(item, value);
+	return pyToLong(item, value, false);
 }
 
 bool pyArgLong(PyObject *item, long &value)
 {
 	if (item == NULL)
-		return false;
-	return pyToLong(item, value);
+		return pyArgMissing();
+	return pyToLong(item, value, true);
 }
 
 /* A colour, a mask and the like are unsigned where a coordinate is not, so a
@@ -125,34 +157,22 @@ bool pyArgLong(PyObject *item, long &value)
 bool pyArgUnsigned(PyObject *item, unsigned long &value)
 {
 	if (item == NULL)
-		return false;
-	PyObject *num = PyNumber_Long(item);
-	if (num == NULL) {
-		PyErr_Clear();
-		return false;
-	}
-	unsigned long v = PyLong_AsUnsignedLong(num);
-	Py_DECREF(num);
-	if (v == (unsigned long)-1 && PyErr_Occurred()) {
-		PyErr_Clear();
-		return false;
-	}
-	value = v;
-	return true;
+		return pyArgMissing();
+	return pyToUnsigned(item, value, true);
 }
 
 bool pyArgString(PyObject *item, std::string &value)
 {
 	if (item == NULL)
-		return false;
-	if (!PyUnicode_Check(item))
-		return false;
-	Py_ssize_t len = 0;
-	const char *s = PyUnicode_AsUTF8AndSize(item, &len);
-	if (s == NULL) {
-		PyErr_Clear();
+		return pyArgMissing();
+	if (!PyUnicode_Check(item)) {
+		PyErr_Format(PyExc_TypeError, "expected str, got %.100s", Py_TYPE(item)->tp_name);
 		return false;
 	}
+	Py_ssize_t len = 0;
+	const char *s = PyUnicode_AsUTF8AndSize(item, &len);
+	if (s == NULL)
+		return false;
 	value.assign(s, (size_t)len);
 	return true;
 }
@@ -162,7 +182,7 @@ bool pyLookupUnsigned(PyObject *kw, const char *what, unsigned long &value)
 	PyObject *item = pyLookupKey(kw, what);
 	if (item == NULL)
 		return false;
-	return pyArgUnsigned(item, value);
+	return pyToUnsigned(item, value, false);
 }
 
 /* A boolean, or an int read as its truth value, so that a flag written

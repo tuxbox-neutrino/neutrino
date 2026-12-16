@@ -144,7 +144,6 @@ PyObject *CPythonInstCoverFlow::CoverFlowNew(PyTypeObject *type, PyObject *args,
 	PyCoverFlowObject *self = (PyCoverFlowObject *)type->tp_alloc(type, 0);
 	if (self == NULL)
 	{
-		PyErr_Clear();
 		return NULL;
 	}
 

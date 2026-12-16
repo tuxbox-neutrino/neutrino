@@ -95,7 +95,6 @@ PyObject *CPythonInstHint::HintNew(PyTypeObject *type, PyObject *args, PyObject 
 	PyHintObject *self = (PyHintObject *)type->tp_alloc(type, 0);
 	if (self == NULL)
 	{
-		PyErr_Clear();
 		return NULL;
 	}
 

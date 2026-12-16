@@ -83,11 +83,13 @@ bool pyLookupInt(PyObject *kw, const char *what, long &value);
 bool pyLookupUnsigned(PyObject *kw, const char *what, unsigned long &value);
 
 /* Reads one value as a number, the way a positional argument of a call is
- * read, which is what the Lua bindings' luaL_checkint does. */
+ * read, which is what the Lua bindings' luaL_checkint does. Where the
+ * answer is false an exception is set, which the caller hands on by
+ * returning NULL or clears where it goes on without the value. */
 bool pyArgLong(PyObject *item, long &value);
 bool pyArgUnsigned(PyObject *item, unsigned long &value);
 
-/* The same for a text. */
+/* The same for a text, which has to be a str. */
 bool pyArgString(PyObject *item, std::string &value);
 bool pyLookupBool(PyObject *kw, const char *what, bool &value);
 bool pyLookupObject(PyObject *kw, const char *what, PyObject **value);
