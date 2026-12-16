@@ -150,7 +150,9 @@ void CFlashUpdate::update_php(std::string &url, const char *type)
 	{
 		url += "?revision=" + to_string(cs_get_revision());
 		url += "&boxname=";
-		url += g_info.hw_caps->boxname;
+		/* the name in full: a '+' as in "OS mio+ 4K" would reach the
+		   server as a space */
+		url += encodeUrl(g_info.hw_caps->boxname);
 		url += "&chip_type=" + to_string(cs_get_chip_type());
 		url += "&image_type=" + (std::string)type;
 
