@@ -97,6 +97,10 @@ bool pyLookupList(PyObject *kw, const char *what, PyObject **value);
  * "yes"), which the Lua bindings still take and report. */
 bool pyLookupBoolCompat(PyObject *kw, const char *what, bool &value);
 
+/* has_shadow of a window or a text: a number is the shadow mode, a
+ * boolean or an old string the full shadow or none. */
+bool pyLookupShadowMode(PyObject *kw, const char *what, int &mode);
+
 /* The arguments of a call that reads its parameters by name, as a Lua
  * binding reads the fields of a table: what the call was given by position
  * is put under the names, in the order names lists them, beside its

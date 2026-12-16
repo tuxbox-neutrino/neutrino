@@ -120,12 +120,19 @@ bool pyArgLong(PyObject *item, long &value)
 
 /* A colour, a mask and the like are unsigned where a coordinate is not, so a
  * value above LONG_MAX is one of those rather than an error: the Lua
- * bindings read them with luaL_checkunsigned. */
+ * bindings read them with luaL_checkunsigned. A float is read as its
+ * integer part. */
 bool pyArgUnsigned(PyObject *item, unsigned long &value)
 {
 	if (item == NULL)
 		return false;
-	unsigned long v = PyLong_AsUnsignedLong(item);
+	PyObject *num = PyNumber_Long(item);
+	if (num == NULL) {
+		PyErr_Clear();
+		return false;
+	}
+	unsigned long v = PyLong_AsUnsignedLong(num);
+	Py_DECREF(num);
 	if (v == (unsigned long)-1 && PyErr_Occurred()) {
 		PyErr_Clear();
 		return false;
@@ -158,16 +165,22 @@ bool pyLookupUnsigned(PyObject *kw, const char *what, unsigned long &value)
 	return pyArgUnsigned(item, value);
 }
 
-/* Only a boolean, as the Lua bindings read a field they are told is one.
- * A script that wrote the old strings is answered by pyLookupBoolCompat. */
+/* A boolean, or an int read as its truth value, so that a flag written
+ * pin=1 as in a Lua table counts. A script that wrote the old strings is
+ * answered by pyLookupBoolCompat. */
 bool pyLookupBool(PyObject *kw, const char *what, bool &value)
 {
 	PyObject *item = pyLookupKey(kw, what);
 	if (item == NULL)
 		return false;
-	if (!PyBool_Check(item))
+	if (!PyLong_Check(item))
 		return false;
-	value = (item == Py_True);
+	int truth = PyObject_IsTrue(item);
+	if (truth < 0) {
+		PyErr_Clear();
+		return false;
+	}
+	value = (truth == 1);
 	return true;
 }
 

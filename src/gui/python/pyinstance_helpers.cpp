@@ -47,6 +47,30 @@ bool pyLookupBoolCompat(PyObject *kw, const char *what, bool &value)
 	return false;
 }
 
+/* has_shadow of a window or a text, as the Lua bindings read it there: a
+ * number is the shadow mode itself, CC["SHADOW_ON"] or the sides and
+ * corners of the shadow ORed together; a boolean switches the full shadow
+ * on or off, and the old strings read as pyLookupBoolCompat reads them. */
+bool pyLookupShadowMode(PyObject *kw, const char *what, int &mode)
+{
+	PyObject *item = NULL;
+	if (pyLookupObject(kw, what, &item) && !PyBool_Check(item) &&
+	    (PyLong_Check(item) || PyFloat_Check(item)))
+	{
+		long v = 0;
+		if (!pyArgLong(item, v))
+			return false;
+		mode = (int)v;
+		return true;
+	}
+
+	bool on = false;
+	if (!pyLookupBoolCompat(kw, what, on))
+		return false;
+	mode = on ? CC_SHADOW_ON : CC_SHADOW_OFF;
+	return true;
+}
+
 /* Where the running script stands, as the Lua bindings name it in a
  * notice: the file of the frame that is calling, and the line in it. */
 std::string pyScriptWhere(void)

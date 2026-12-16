@@ -94,10 +94,8 @@ PyObject *CPythonInstCCText::CCTextNew(PyTypeObject *type, PyObject *args, PyObj
 	pyLookupString(kwds, "mode", tmpMode);
 	pyLookupInt(kwds, "font_text", font_text);
 
-	long shadow_mode = CC_SHADOW_OFF;
-	bool shadow = false;
-	if (pyLookupBoolCompat(kwds, "has_shadow", shadow))
-		shadow_mode = shadow ? CC_SHADOW_ON : CC_SHADOW_OFF;
+	int shadow_mode = CC_SHADOW_OFF;
+	pyLookupShadowMode(kwds, "has_shadow", shadow_mode);
 
 	pyLookupUnsigned(kwds, "color_text", color_text);
 	pyLookupUnsigned(kwds, "color_frame", color_frame);

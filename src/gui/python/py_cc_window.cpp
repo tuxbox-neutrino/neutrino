@@ -126,9 +126,7 @@ PyObject *CPythonInstCCWindow::CCWindowNew(PyTypeObject *type, PyObject *args, P
 	pyLookupString(kwds, "name", pars.name) || pyLookupString(kwds, "title", pars.name) || pyLookupString(kwds, "caption", pars.name);
 	pyLookupString(kwds, "icon", pars.icon);
 
-	bool shadow = false;
-	if (pyLookupBoolCompat(kwds, "has_shadow", shadow))
-		pars.shadow = shadow ? CC_SHADOW_ON : CC_SHADOW_OFF;
+	pyLookupShadowMode(kwds, "has_shadow", pars.shadow);
 
 	pyLookupUnsigned(kwds, "color_frame", pars.color_frame);
 	pyLookupUnsigned(kwds, "color_body", pars.color_body);
