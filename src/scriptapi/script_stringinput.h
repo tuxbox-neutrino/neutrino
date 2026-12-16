@@ -34,6 +34,12 @@
 
 #include <string>
 
+/* The characters a text input takes where a script names none: the
+ * stringinput dialog and a menu row of type stringinput alike. The input
+ * dialogs read the set as UTF-8 characters; the paragraph sign stands as its
+ * two bytes, so that this file stays plain ASCII. */
+#define SCRIPT_STRINGINPUT_CHARS "abcdefghijklmnopqrstuvwxyz0123456789!\"\xc2\xa7$%&/()=?-.@,_: "
+
 class CChangeObserver;
 
 /* The dialog a script asks a value in. */

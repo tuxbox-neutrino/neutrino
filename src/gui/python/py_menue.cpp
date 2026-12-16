@@ -489,7 +489,7 @@ PyObject *CPythonInstMenu::MenuAddItem(PyObject *self, PyObject *args, PyObject 
 		pyLookupString(kwds, "help2", pars.help2);
 
 		/* the characters a stringinput takes, unless a script narrows them */
-		std::string valid_chars = "abcdefghijklmnopqrstuvwxyz0123456789!\"$%&/()=?-.@,_: ";
+		std::string valid_chars = SCRIPT_STRINGINPUT_CHARS;
 		pyLookupString(kwds, "valid_chars", valid_chars);
 		pars.valid_chars = valid_chars;
 

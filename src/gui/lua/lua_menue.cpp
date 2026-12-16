@@ -446,7 +446,7 @@ int CLuaInstMenu::MenuAddItem(lua_State *L)
 		tableLookup(L, "help2", pars.help2);
 
 		/* the characters a stringinput takes, unless a script narrows them */
-		std::string valid_chars = "abcdefghijklmnopqrstuvwxyz0123456789!\"Ã‚Â§$%&/()=?-.@,_: ";
+		std::string valid_chars = SCRIPT_STRINGINPUT_CHARS;
 		tableLookup(L, "valid_chars", valid_chars);
 		pars.valid_chars = valid_chars;
 

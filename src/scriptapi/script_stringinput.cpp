@@ -28,12 +28,6 @@
 #include <gui/widget/stringinput.h>
 #include <neutrino.h>
 
-/* The characters a value may hold, as the lua binding had them. The python
- * binding carried the same line without the paragraph sign behind the
- * exclamation mark; it stands here as the two bytes of utf-8 it is, so that
- * this file stays plain ascii. */
-#define SCRIPT_STRINGINPUT_CHARS "abcdefghijklmnopqrstuvwxyz0123456789!\"\xc2\xa7$%&/()=?-.@,_: "
-
 /* How long a value is when a script names no size. */
 #define SCRIPT_STRINGINPUT_SIZE 30
 
