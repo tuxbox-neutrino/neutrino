@@ -2861,6 +2861,33 @@ int getActivePartition()
 			fclose(f);
 		}
 	}
+#if BOXMODEL_OSMINI4K || BOXMODEL_OSMIO4K || BOXMODEL_OSMIO4KPLUS
+	/* the Edision boxes boot root=/dev/mmcblk1p3, p5, p7 or p9 for the
+	   slots 1 to 4 (the STARTUP files the image writes into /boot), in
+	   case the device tree names no kernel device */
+	if (c < 0)
+	{
+		f = fopen("/proc/cmdline", "r");
+		if (f)
+		{
+			char line[1024];
+			if (fgets(line, sizeof(line), f) != NULL)
+			{
+				const char *root = strstr(line, "root=/dev/mmcblk1p");
+				if (root)
+				{
+					int part = atoi(root + strlen("root=/dev/mmcblk1p"));
+					if (part == 3 || part == 5 || part == 7 || part == 9)
+					{
+						c = (part - 1) / 2;
+						dprintf(DEBUG_NORMAL, "Current partition from root: %d\n", c);
+					}
+				}
+			}
+			fclose(f);
+		}
+	}
+#endif
 #endif
 
 	return c;
