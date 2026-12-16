@@ -66,7 +66,9 @@ PyObject *CPythonInstCCHeader::CCHeaderNew(PyTypeObject *type, PyObject *args, P
 	}
 
 	PyObject *parent_window = NULL;
-	CComponentsForm *pw = pyLookupParentForm(kwds, "parent", &parent_window);
+	CComponentsForm *pw = NULL;
+	if (!pyLookupParentForm(kwds, "parent", &pw, &parent_window))
+		return NULL;
 
 	long x = 10, y = 10, dx = 100, dy = 100, buttons = 0;
 	long shadow_mode = CC_SHADOW_OFF;

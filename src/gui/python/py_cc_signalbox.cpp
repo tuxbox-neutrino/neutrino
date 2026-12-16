@@ -66,7 +66,9 @@ PyObject *CPythonInstCCSignalbox::CCSignalBoxNew(PyTypeObject *type, PyObject *a
 	}
 
 	PyObject *parent_window = NULL;
-	CComponentsForm *pw = pyLookupParentForm(kwds, "parent", &parent_window);
+	CComponentsForm *pw = NULL;
+	if (!pyLookupParentForm(kwds, "parent", &pw, &parent_window))
+		return NULL;
 
 	long x = 110, y = 150, dx = 430, dy = 150;
 	bool vertical = true;

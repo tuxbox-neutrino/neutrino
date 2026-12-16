@@ -53,6 +53,7 @@ class CPythonInstCCWindow
 		~CPythonInstCCWindow() {};
 		static CPythonInstCCWindow *getInstance();
 		static bool CCWindowRegister(PyObject *module);
+		static bool isWindow(PyObject *o);
 
 	private:
 		static PyObject *CCWindowNew(PyTypeObject *type, PyObject *args, PyObject *kwds);

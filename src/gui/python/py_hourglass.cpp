@@ -74,7 +74,9 @@ PyObject *CPythonInstHourGlass::HourGlassNew(PyTypeObject *type, PyObject *args,
 	pyLookupInt(kwds, "interval", interval);
 
 	PyObject *parent_window = NULL;
-	CComponentsForm *parent_container = pyLookupParentForm(kwds, "parent", &parent_window);
+	CComponentsForm *parent_container = NULL;
+	if (!pyLookupParentForm(kwds, "parent", &parent_container, &parent_window))
+		return NULL;
 
 	long shadow_mode = CC_SHADOW_OFF;
 	pyLookupInt(kwds, "shadow_mode", shadow_mode);

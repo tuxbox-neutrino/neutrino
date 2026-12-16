@@ -71,7 +71,9 @@ PyObject *CPythonInstCCPicture::CCPictureNew(PyTypeObject *type, PyObject *args,
 	}
 
 	PyObject *parent_window = NULL;
-	CComponentsForm *pw = pyLookupParentForm(kwds, "parent", &parent_window);
+	CComponentsForm *pw = NULL;
+	if (!pyLookupParentForm(kwds, "parent", &pw, &parent_window))
+		return NULL;
 
 	long x = 10, y = 10, dx = 100, dy = 100;
 	std::string image_name = "";

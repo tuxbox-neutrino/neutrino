@@ -47,6 +47,13 @@ CPythonInstCCWindow *CPythonInstCCWindow::getInstance()
 	return PythonInstCCWindow;
 }
 
+/* Whether o is a cwindow. The type is no base type, so no instance of
+ * another type is one. */
+bool CPythonInstCCWindow::isWindow(PyObject *o)
+{
+	return ccwindow_type != NULL && Py_TYPE(o) == ccwindow_type;
+}
+
 static ScriptWindow *scriptWindowOf(PyObject *self)
 {
 	PyCCWindowObject *o = (PyCCWindowObject *)self;

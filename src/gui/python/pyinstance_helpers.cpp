@@ -17,6 +17,7 @@
 
 #include "pyinstance_helpers.h"
 #include "pyinstance.h"
+#include "py_cc_window.h"
 
 #include <config.h>
 #include <cstdio>
@@ -108,44 +109,56 @@ std::string pyScriptWhere(void)
 }
 
 
-/* The form and its owner come out of one capsule, read once: the object kw
- * names may have been handed the capsule by the owner, and a second read
- * of its attribute could give the capsule of another one. A capsule that
- * holds no owner gives no form. */
-CComponentsForm *pyLookupParentForm(PyObject *kw, const char *what, PyObject **owner)
+/* A parent that is no cwindow raises TypeError, as the Lua bindings raise
+ * an error for a parent that is not the userdata of one. The form and its
+ * owner come out of the capsule the window hands on; a cwindow that has no
+ * body hands on None, which gives no form. */
+bool pyLookupParentForm(PyObject *kw, const char *what, CComponentsForm **form, PyObject **owner)
 {
+	*form = NULL;
 	*owner = NULL;
 
 	PyObject *item = NULL;
 	if (!pyLookupObject(kw, what, &item))
-		return NULL;
+		return true;
+
+	if (!CPythonInstCCWindow::isWindow(item))
+	{
+		PyErr_Format(PyExc_TypeError, "%s: a cwindow expected, not %.100s",
+			what, Py_TYPE(item)->tp_name);
+		return false;
+	}
 
 	PyObject *capsule = PyObject_GetAttrString(item, PY_FORM_ATTRIBUTE);
 	if (capsule == NULL)
+		return false;
+	if (capsule == Py_None)
 	{
-		PyErr_Clear();
-		return NULL;
+		Py_DECREF(capsule);
+		return true;
 	}
 
-	CComponentsForm *form = NULL;
+	CComponentsForm *body = NULL;
 	PyObject *holder = NULL;
-	if (PyCapsule_CheckExact(capsule))
+	if (PyCapsule_IsValid(capsule, PY_FORM_CAPSULE))
 	{
-		form = (CComponentsForm *)PyCapsule_GetPointer(capsule, PY_FORM_CAPSULE);
-		if (form != NULL)
-			holder = (PyObject *)PyCapsule_GetContext(capsule);
+		body = (CComponentsForm *)PyCapsule_GetPointer(capsule, PY_FORM_CAPSULE);
+		holder = (PyObject *)PyCapsule_GetContext(capsule);
 	}
-	if (form == NULL || holder == NULL)
+	if (body == NULL || holder == NULL)
 	{
 		PyErr_Clear();
 		Py_DECREF(capsule);
-		return NULL;
+		PyErr_Format(PyExc_TypeError, "%s: a cwindow expected, not %.100s",
+			what, Py_TYPE(item)->tp_name);
+		return false;
 	}
 
 	Py_INCREF(holder);
 	Py_DECREF(capsule);
+	*form = body;
 	*owner = holder;
-	return form;
+	return true;
 }
 
 
