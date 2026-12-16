@@ -630,7 +630,8 @@ if test "$enable_python" = "yes"; then
 	if test "x$HPYTHON" != "xyes"; then
 		AC_MSG_ERROR([requested Python support, but python3-embed was not found])
 	fi
-	AC_MSG_NOTICE([Using Python provider: $HPYTHON_PROVIDER])
+	HPYTHON_VERSION=`$PKG_CONFIG --modversion python3-embed 2>/dev/null`
+	AC_MSG_NOTICE([Using Python: python3-embed $HPYTHON_VERSION])
 fi
 AM_CONDITIONAL(ENABLE_PYTHON, test "$enable_python" = "yes")
 
