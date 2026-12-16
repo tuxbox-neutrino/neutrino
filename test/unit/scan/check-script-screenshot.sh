@@ -20,6 +20,18 @@
 #     parameter is const std::string &name;
 #  4. no .cpp under src/scriptapi names CScreenShot elsewhere, other than as
 #     CScreenShot::.
+# and the two bindings to taking their picture through it:
+#  5. no .cpp under src/gui/lua or src/gui/python names CScreenShot at all,
+#     lua_video.cpp and py_video.cpp each hold the literal "Screenshot" once,
+#     as the name of an entry, read across lines, of the table that holds
+#     the methods of a video object, above the entry that ends the table
+#     (its first field NULL, nullptr or 0), and such an entry stands below
+#     it: the luaL_Reg table that luaL_setfuncs(L, <table>, 0) puts into the
+#     metatable luaL_newmetatable made right before it, of the class whose
+#     metatable luaL_getmetatable fetches for lua_setmetatable(L, -2)
+#     somewhere in the file (which function does that is not read), and the
+#     PyMethodDef table that Py_tp_methods gives the type. The function that
+#     entry names, defined in the same file, calls ScriptVideo::screenshot(.
 # Another form that is as right, such as the check before the #ifdef, its
 # answer kept in a variable or a backslash in a comment in the arm, fails it
 # too and changes together with it.
@@ -227,5 +239,91 @@ if [ "`cat "$tmp/ctors"`" != "$VIDEO 1" ]; then
 	fail=1
 fi
 
+# 5. The bindings.
+for d in src/gui/lua src/gui/python; do
+	for f in "$SRC/$d"/*.cpp; do
+		[ -r "$f" ] || { echo "check-script-screenshot.sh: no .cpp in $d; the scan has stopped matching" >&2; exit 1; }
+		if awk -v keepstrings=0 -f "$STRIP" "$f" | grep -q 'CScreenShot'; then
+			echo "${f#$SRC/}: names CScreenShot; a binding takes its picture through ScriptVideo::screenshot" >&2
+			fail=1
+		fi
+	done
+done
+for b in "src/gui/lua/lua_video.cpp" "src/gui/python/py_video.cpp"; do
+	[ -r "$SRC/$b" ] || { echo "check-script-screenshot.sh: cannot read $SRC/$b" >&2; exit 1; }
+	awk -v keepstrings=0 -f "$STRIP" "$SRC/$b" > "$tmp/code"
+	# the file as one line, so that an entry reads the same whether its
+	# handler stands on the line of its name or on the next
+	awk -v keepstrings=1 -f "$STRIP" "$SRC/$b" | awk '{ printf "%s ", $0 } END { print "" }' > "$tmp/text"
+	n=`awk '{ n += gsub(/"Screenshot"/, "") } END { print n + 0 }' "$tmp/text"`
+	sed -n -e 's/.*{[ 	]*"Screenshot"[ 	]*,[ 	]*\([A-Za-z_][A-Za-z0-9_:]*\).*/\1/p' \
+		-e 's/.*PY_METHODDEF[ 	]*([ 	]*"Screenshot"[ 	]*,[ 	]*\([A-Za-z_][A-Za-z0-9_:]*\).*/\1/p' \
+		"$tmp/text" > "$tmp/handler"
+	if [ "$n" -ne 1 ] || [ `wc -l < "$tmp/handler"` -ne 1 ]; then
+		echo "$b: registers not one method \"Screenshot\" with a handler (the literal stands $n times)" >&2
+		fail=1
+		continue
+	fi
+	h=`cat "$tmp/handler"`
+	# the table the entry stands in: the last one declared before it, and
+	# not closed before it; with " end" where an entry that ends the table,
+	# its first field NULL, nullptr or 0, stands before it, and with " open"
+	# where none stands after it before the table closes. Other literals are
+	# blanked first, so that a brace in one is no entry.
+	t=`awk '{
+		p = index($0, "\"Screenshot\"")
+		if (p == 0) exit
+		rest = substr($0, 1, p - 1); after = substr($0, p + 12); name = ""
+		gsub(/"([^"\\\\]|\\\\.)*"/, "\"\"", rest); gsub(/"([^"\\\\]|\\\\.)*"/, "\"\"", after)
+		while (match(rest, /(PyMethodDef|luaL_Reg)[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\[[ \t]*\]/)) {
+			m = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH)
+			sub(/[ \t]*\[.*/, "", m); sub(/.*[ \t]/, "", m); name = m
+		}
+		if (name == "" || rest ~ /}[ \t]*;/) exit
+		end = "[{][ \t]*((NULL|nullptr|0)[ \t]*)?[,}]"
+		if (match(after, /}[ \t]*;/)) after = substr(after, 1, RSTART - 1)
+		if (rest ~ end) print name " end"
+		else if (after !~ end) print name " open"
+		else print name
+	}' "$tmp/text"`
+	# Lua: the table goes into the metatable of a class right after
+	# luaL_newmetatable, and the new of a video object sets that metatable
+	case $t in
+	"")
+		echo "$b: \"Screenshot\" is no entry of a table that holds the methods of a video object" >&2
+		fail=1 ;;
+	*" end")
+		echo "$b: \"Screenshot\" stands below the entry that ends ${t% end}, where registration stops" >&2
+		fail=1 ;;
+	*" open")
+		echo "$b: no entry ends ${t% open} after \"Screenshot\", so registration does not stop at the table's end" >&2
+		fail=1 ;;
+	*)
+		case $b in
+		*lua*)
+			cls=`sed -n "s/.*luaL_newmetatable[ 	]*([ 	]*L[ 	]*,[ 	]*\([A-Za-z_][A-Za-z0-9_]*\)[ 	]*)[ 	]*;[ 	]*luaL_setfuncs[ 	]*([ 	]*L[ 	]*,[ 	]*$t[ 	]*,[ 	]*0[ 	]*).*/\1/p" "$tmp/text"`
+			[ "`echo "$cls" | grep -c .`" -eq 1 ] || cls=
+			reg="luaL_getmetatable[ 	]*([ 	]*L[ 	]*,[ 	]*$cls[ 	]*)[ 	]*;[ 	]*lua_setmetatable[ 	]*([ 	]*L[ 	]*,[ 	]*-2[ 	]*)" ;;
+		*)
+			cls=-
+			reg="Py_tp_methods[ 	]*,[ 	]*\(([ 	]*void[ 	]*\*[ 	]*)[ 	]*\)\{0,1\}$t[ 	]*}" ;;
+		esac
+		if [ -z "$cls" ] || ! grep -q "$reg" "$tmp/text"; then
+			echo "$b: \"Screenshot\" is no entry of the table that holds the methods of a video object (it stands in $t)" >&2
+			fail=1
+		fi ;;
+	esac
+	# the definition of the handler: at the start of a line, not a
+	# declaration, its body up to the brace that closes it there
+	if ! awk -v h="$h" '
+		!inb && $0 ~ /^[A-Za-z]/ && $0 ~ ("(^|[^A-Za-z0-9_:])" h "[ \t]*[(]") && $0 !~ /;[ \t]*$/ { inb = 1; found++; next }
+		inb && /^}/ { inb = 0; next }
+		inb && /ScriptVideo[ \t]*::[ \t]*screenshot[ \t]*[(]/ { calls = 1 }
+		END { exit !(found == 1 && calls) }' "$tmp/code"; then
+		echo "$b: $h, the handler of \"Screenshot\", does not call ScriptVideo::screenshot" >&2
+		fail=1
+	fi
+done
+
 [ $fail = 0 ] || exit 1
-echo "check-script-screenshot.sh: ScriptVideo::screenshot asks screenshotNameOk before it builds its path in /tmp"
+echo "check-script-screenshot.sh: ScriptVideo::screenshot asks screenshotNameOk before it builds its path in /tmp, and both bindings take their picture through it"
