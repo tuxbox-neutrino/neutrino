@@ -231,7 +231,7 @@ PyObject *CPythonInstNeutrino::PaintBox(PyObject *self, PyObject *args, PyObject
 {
 	static const char *kwlist[] = { "x", "y", "w", "h", "color", "radius", "corner", NULL };
 	CPyWindowData *W = windowOf(self);
-	long x = 0, y = 0, w = 0, h = 0, radius = 0, corner = CORNER_ALL;
+	int x = 0, y = 0, w = 0, h = 0, radius = 0, corner = CORNER_ALL;
 	unsigned long c = 0;
 
 	if (W == NULL || W->fbwin == NULL)
@@ -242,7 +242,7 @@ PyObject *CPythonInstNeutrino::PaintBox(PyObject *self, PyObject *args, PyObject
 	if (!PyArg_ParseTupleAndKeywords(args, kwds, "iiiik|ii", (char **)kwlist, &x, &y, &w, &h, &c, &radius, &corner))
 		return NULL;
 
-	ScriptNeutrino::PaintBox(W->fbwin, (int)x, (int)y, (int)w, (int)h, c, (int)radius, (int)corner);
+	ScriptNeutrino::PaintBox(W->fbwin, x, y, w, h, c, radius, corner);
 
 	Py_RETURN_NONE;
 }
@@ -252,7 +252,7 @@ PyObject *CPythonInstNeutrino::PaintHLineRel(PyObject *self, PyObject *args, PyO
 {
 	static const char *kwlist[] = { "x", "dx", "y", "color", NULL };
 	CPyWindowData *W = windowOf(self);
-	long x = 0, dx = 0, y = 0;
+	int x = 0, dx = 0, y = 0;
 	unsigned long c = 0;
 
 	if (W == NULL || W->fbwin == NULL)
@@ -263,7 +263,7 @@ PyObject *CPythonInstNeutrino::PaintHLineRel(PyObject *self, PyObject *args, PyO
 	if (!PyArg_ParseTupleAndKeywords(args, kwds, "iiik", (char **)kwlist, &x, &dx, &y, &c))
 		return NULL;
 
-	ScriptNeutrino::PaintHLineRel(W->fbwin, (int)x, (int)dx, (int)y, c);
+	ScriptNeutrino::PaintHLineRel(W->fbwin, x, dx, y, c);
 
 	Py_RETURN_NONE;
 }
@@ -273,7 +273,7 @@ PyObject *CPythonInstNeutrino::PaintVLineRel(PyObject *self, PyObject *args, PyO
 {
 	static const char *kwlist[] = { "x", "y", "dy", "color", NULL };
 	CPyWindowData *W = windowOf(self);
-	long x = 0, y = 0, dy = 0;
+	int x = 0, y = 0, dy = 0;
 	unsigned long c = 0;
 
 	if (W == NULL || W->fbwin == NULL)
@@ -284,7 +284,7 @@ PyObject *CPythonInstNeutrino::PaintVLineRel(PyObject *self, PyObject *args, PyO
 	if (!PyArg_ParseTupleAndKeywords(args, kwds, "iiik", (char **)kwlist, &x, &y, &dy, &c))
 		return NULL;
 
-	ScriptNeutrino::PaintVLineRel(W->fbwin, (int)x, (int)y, (int)dy, c);
+	ScriptNeutrino::PaintVLineRel(W->fbwin, x, y, dy, c);
 
 	Py_RETURN_NONE;
 }
@@ -505,7 +505,7 @@ PyObject *CPythonInstNeutrino::PaintIcon(PyObject *self, PyObject *args, PyObjec
 	static const char *kwlist[] = { "fname", "x", "y", "h", "o", NULL };
 	CPyWindowData *W = windowOf(self);
 	const char *fname = "";
-	long x = 0, y = 0, h = 0, o = 0;
+	int x = 0, y = 0, h = 0, o = 0;
 
 	if (W == NULL || W->fbwin == NULL)
 	{
@@ -515,7 +515,7 @@ PyObject *CPythonInstNeutrino::PaintIcon(PyObject *self, PyObject *args, PyObjec
 	if (!PyArg_ParseTupleAndKeywords(args, kwds, "siiii", (char **)kwlist, &fname, &x, &y, &h, &o))
 		return NULL;
 
-	W->fbwin->paintIcon(fname, (int)x, (int)y, (int)h, (unsigned int)o);
+	W->fbwin->paintIcon(fname, x, y, h, (unsigned int)o);
 	Py_RETURN_NONE;
 }
 
@@ -525,7 +525,7 @@ PyObject *CPythonInstNeutrino::DisplayImage(PyObject *self, PyObject *args, PyOb
 	static const char *kwlist[] = { "fname", "x", "y", "w", "h", "trans", NULL };
 	CPyWindowData *W = windowOf(self);
 	const char *fname = "";
-	long x = 0, y = 0, w = 0, h = 0, trans = 0;
+	int x = 0, y = 0, w = 0, h = 0, trans = 0;
 
 	if (W == NULL)
 	{
@@ -535,7 +535,7 @@ PyObject *CPythonInstNeutrino::DisplayImage(PyObject *self, PyObject *args, PyOb
 	if (!PyArg_ParseTupleAndKeywords(args, kwds, "siiii|i", (char **)kwlist, &fname, &x, &y, &w, &h, &trans))
 		return NULL;
 
-	g_PicViewer->DisplayImage(fname, (int)x, (int)y, (int)w, (int)h, (int)trans);
+	g_PicViewer->DisplayImage(fname, x, y, w, h, trans);
 	Py_RETURN_NONE;
 }
 
@@ -565,7 +565,7 @@ PyObject *CPythonInstNeutrino::SaveScreen(PyObject *self, PyObject *args, PyObje
 {
 	static const char *kwlist[] = { "x", "y", "w", "h", NULL };
 	CPyWindowData *W = windowOf(self);
-	long x = 0, y = 0, w = 0, h = 0;
+	int x = 0, y = 0, w = 0, h = 0;
 
 	if (W == NULL || W->fbwin == NULL)
 	{
@@ -575,7 +575,7 @@ PyObject *CPythonInstNeutrino::SaveScreen(PyObject *self, PyObject *args, PyObje
 	if (!PyArg_ParseTupleAndKeywords(args, kwds, "iiii", (char **)kwlist, &x, &y, &w, &h))
 		return NULL;
 
-	long id = ScriptNeutrino::ScreenSave(W->fbwin, W->screenmap, (int)x, (int)y, (int)w, (int)h);
+	long id = ScriptNeutrino::ScreenSave(W->fbwin, W->screenmap, x, y, w, h);
 
 	return PyLong_FromLong(id);
 }
@@ -587,7 +587,8 @@ PyObject *CPythonInstNeutrino::RestoreScreen(PyObject *self, PyObject *args, PyO
 {
 	static const char *kwlist[] = { "x", "y", "w", "h", "id", "del", NULL };
 	CPyWindowData *W = windowOf(self);
-	long x = 0, y = 0, w = 0, h = 0, id = 0;
+	int x = 0, y = 0, w = 0, h = 0;
+	long id = 0;
 	int del = 0;
 	fb_pixel_t *buf = NULL;
 
@@ -616,14 +617,14 @@ PyObject *CPythonInstNeutrino::RestoreScreen(PyObject *self, PyObject *args, PyO
 		}
 		kwds = renamed;
 	}
-	int parsed = PyArg_ParseTupleAndKeywords(args, kwds, "iiiiip", (char **)kwlist, &x, &y, &w, &h, &id, &del);
+	int parsed = PyArg_ParseTupleAndKeywords(args, kwds, "iiiilp", (char **)kwlist, &x, &y, &w, &h, &id, &del);
 	Py_XDECREF(renamed);
 	if (!parsed)
 		return NULL;
 
 	buf = ScriptNeutrino::ScreenTake(W->screenmap, id, del ? true : false);
 	if (buf != NULL)
-		W->fbwin->restoreScreen((int)x, (int)y, (int)w, (int)h, buf, del ? true : false);
+		W->fbwin->restoreScreen(x, y, w, h, buf, del ? true : false);
 
 	Py_RETURN_NONE;
 }
@@ -640,7 +641,7 @@ PyObject *CPythonInstNeutrino::DeleteSavedScreen(PyObject *self, PyObject *args,
 		PyErr_SetString(PyExc_RuntimeError, "window is gone");
 		return NULL;
 	}
-	if (!PyArg_ParseTupleAndKeywords(args, kwds, "i", (char **)kwlist, &id))
+	if (!PyArg_ParseTupleAndKeywords(args, kwds, "l", (char **)kwlist, &id))
 		return NULL;
 
 	ScriptNeutrino::ScreenDrop(W->screenmap, id);
@@ -653,7 +654,7 @@ PyObject *CPythonInstNeutrino::Scale2Res(PyObject *self, PyObject *args, PyObjec
 {
 	static const char *kwlist[] = { "value", NULL };
 	CPyWindowData *W = windowOf(self);
-	long value = 0;
+	int value = 0;
 
 	if (W == NULL || W->fbwin == NULL)
 	{
@@ -663,7 +664,7 @@ PyObject *CPythonInstNeutrino::Scale2Res(PyObject *self, PyObject *args, PyObjec
 	if (!PyArg_ParseTupleAndKeywords(args, kwds, "i", (char **)kwlist, &value))
 		return NULL;
 
-	return PyLong_FromLong(CFrameBuffer::getInstance()->scale2Res((int)value));
+	return PyLong_FromLong(CFrameBuffer::getInstance()->scale2Res(value));
 }
 
 
