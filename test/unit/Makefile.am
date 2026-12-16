@@ -470,6 +470,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-script-text-chars.sh \
 	scan/check-python-call-args.sh \
 	scan/check-python-parse-types.sh \
+	scan/check-python-error-kept.sh \
 	scan/check-script-screenshot.sh \
 	scan/check-xmltv-auto-lock.sh \
 	scan/check-listed-guides.sh \
@@ -688,6 +689,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-script-text-chars.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-python-call-args.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-python-parse-types.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-python-error-kept.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-script-screenshot.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-xmltv-auto-lock.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-listed-guides.sh $(top_srcdir)

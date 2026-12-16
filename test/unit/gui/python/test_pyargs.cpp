@@ -69,6 +69,15 @@ std::string takeError(PyObject *type)
 	return msg;
 }
 
+/* Whether the last call set an error of exactly this class, which is then
+ * cleared. */
+bool raised(PyObject *type)
+{
+	bool same = (PyErr_Occurred() == type);
+	PyErr_Clear();
+	return same;
+}
+
 const char *const kill_names[] = { "color_bg", "corner_radius", NULL };
 const char *const text_names[] = { "text", "mode", "font_text", NULL };
 const char *const no_names[] = { NULL };
@@ -244,4 +253,162 @@ TEST_CASE("an unsigned value takes a float with its integer part", "[python][pya
 	CHECK(takeError(PyExc_Exception) == "");
 
 	Py_DECREF(kw);
+}
+
+TEST_CASE("a positional argument that is no number keeps its error", "[python][pyargs]")
+{
+	interpreter();
+	PyObject *text = PyUnicode_FromString("a");
+	PyObject *list = Py_BuildValue("[i]", 1);
+	PyObject *negative = PyLong_FromLong(-1);
+	PyObject *number = PyLong_FromLong(5);
+	long l = 7;
+	unsigned long u = 7;
+	std::string s = "kept";
+
+	CHECK_FALSE(pyArgLong(text, l));
+	CHECK(raised(PyExc_ValueError));
+	CHECK_FALSE(pyArgLong(list, l));
+	CHECK(raised(PyExc_TypeError));
+	CHECK_FALSE(pyArgLong(NULL, l));
+	CHECK(takeError(PyExc_TypeError) == "an argument is missing");
+	CHECK_FALSE(pyArgUnsigned(negative, u));
+	CHECK(raised(PyExc_OverflowError));
+	CHECK_FALSE(pyArgString(number, s));
+	CHECK(takeError(PyExc_TypeError) == "expected str, got int");
+	CHECK(l == 7);
+	CHECK(u == 7);
+	CHECK(s == "kept");
+
+	/* a keyword of the wrong kind counts as not given, without an error */
+	PyObject *kw = Py_BuildValue("{s:s}", "x", "a");
+	CHECK_FALSE(pyLookupInt(kw, "x", l));
+	CHECK_FALSE(pyLookupUnsigned(kw, "x", u));
+	CHECK(takeError(PyExc_Exception) == "");
+
+	Py_DECREF(kw);
+	Py_DECREF(number);
+	Py_DECREF(negative);
+	Py_DECREF(list);
+	Py_DECREF(text);
+}
+
+namespace
+{
+
+/* The end a script raising SystemExit(code) asks for; code NULL for none. */
+int exitOf(PyObject *code, std::string &message)
+{
+	PyObject *exc = (code == NULL)
+		? PyObject_CallFunctionObjArgs(PyExc_SystemExit, NULL)
+		: PyObject_CallFunctionObjArgs(PyExc_SystemExit, code, NULL);
+	REQUIRE(exc != NULL);
+	int end = pyScriptExit(exc, message);
+	Py_DECREF(exc);
+	return end;
+}
+
+/* Puts back the limit on the digits of an int that a case set in its
+ * globals, also where a failed assertion ends the case early. */
+struct DigitLimit
+{
+	PyObject *globals;
+	explicit DigitLimit(PyObject *g) : globals(g) { Py_INCREF(globals); }
+	~DigitLimit()
+	{
+		PyObject *type, *value, *traceback;
+		PyErr_Fetch(&type, &value, &traceback);
+		PyObject *ran = PyRun_String(
+			"if globals().get('limited'):\n"
+			"    sys.set_int_max_str_digits(old_limit)\n", Py_file_input, globals, globals);
+		if (ran == NULL)
+			PyErr_Clear();
+		Py_XDECREF(ran);
+		Py_DECREF(globals);
+		PyErr_Restore(type, value, traceback);
+	}
+};
+
+} // namespace
+
+TEST_CASE("sys.exit() ends a script as it ends a Python program", "[python][pyargs]")
+{
+	interpreter();
+	std::string message = "old";
+	PyObject *zero = PyLong_FromLong(0);
+	PyObject *two = PyLong_FromLong(2);
+	PyObject *text = PyUnicode_FromString("bye");
+	PyObject *huge = PyLong_FromString("1180591620717411303424", NULL, 10);
+	PyObject *real = PyFloat_FromDouble(2.0);
+	PyObject *surrogate = PyUnicode_FromOrdinal(0xd800);
+	PyObject *nul = PyUnicode_FromStringAndSize("left\0right", 10);
+	PyObject *globals = PyDict_New();
+	REQUIRE(huge != NULL);
+	REQUIRE(surrogate != NULL);
+	REQUIRE(nul != NULL);
+	REQUIRE(globals != NULL);
+	PyDict_SetItemString(globals, "__builtins__", PyEval_GetBuiltins());
+	DigitLimit limit(globals);
+	/* an int whose __int__ answers another number */
+	PyObject *ran = PyRun_String(
+		"class Three(int):\n"
+		"    def __int__(self):\n"
+		"        return 0\n"
+		"three = Three(3)\n"
+		"import sys\n"
+		"limited = hasattr(sys, 'set_int_max_str_digits')\n"
+		"if limited:\n"
+		"    old_limit = sys.get_int_max_str_digits()\n"
+		"    sys.set_int_max_str_digits(4300)\n"
+		"big = 10 ** 5000\n"
+		"big_text = hex(big) if limited else str(big)\n", Py_file_input, globals, globals);
+	REQUIRE(ran != NULL);
+	Py_DECREF(ran);
+	PyObject *three = PyDict_GetItemString(globals, "three");
+	PyObject *big = PyDict_GetItemString(globals, "big");
+	PyObject *big_text = PyDict_GetItemString(globals, "big_text");
+	REQUIRE(three != NULL);
+	REQUIRE(big != NULL);
+	REQUIRE(big_text != NULL);
+	const char *expected = PyUnicode_AsUTF8(big_text);
+	REQUIRE(expected != NULL);
+
+	CHECK(exitOf(NULL, message) == PY_EXIT_OK);
+	CHECK(message == "");
+	CHECK(exitOf(Py_None, message) == PY_EXIT_OK);
+	CHECK(exitOf(zero, message) == PY_EXIT_OK);
+	CHECK(exitOf(Py_False, message) == PY_EXIT_OK);
+	CHECK(exitOf(two, message) == PY_EXIT_FAILED);
+	CHECK(message == "2");
+	CHECK(exitOf(Py_True, message) == PY_EXIT_FAILED);
+	CHECK(message == "1");
+	/* the number the int holds, not what its __int__ answers */
+	CHECK(exitOf(three, message) == PY_EXIT_FAILED);
+	CHECK(message == "3");
+	/* past the range of a long: a failure, with the number as it was */
+	CHECK(exitOf(huge, message) == PY_EXIT_FAILED);
+	CHECK(message == "1180591620717411303424");
+	/* past the digits Python writes in decimal, a limit since 3.10.7:
+	 * the number in hexadecimal; without the limit, in decimal */
+	CHECK(exitOf(big, message) == PY_EXIT_FAILED);
+	CHECK(message == expected);
+	CHECK(exitOf(text, message) == PY_EXIT_MESSAGE);
+	CHECK(message == "bye");
+	CHECK(exitOf(real, message) == PY_EXIT_MESSAGE);
+	CHECK(message == "2.0");
+	CHECK(exitOf(surrogate, message) == PY_EXIT_MESSAGE);
+	CHECK(message == "\\ud800");
+	/* a NUL would end the message on its way to the client */
+	CHECK(exitOf(nul, message) == PY_EXIT_MESSAGE);
+	CHECK(message == "left\\x00right");
+	CHECK(takeError(PyExc_Exception) == "");
+
+	Py_DECREF(globals);
+	Py_DECREF(nul);
+	Py_DECREF(surrogate);
+	Py_DECREF(real);
+	Py_DECREF(huge);
+	Py_DECREF(text);
+	Py_DECREF(two);
+	Py_DECREF(zero);
 }
