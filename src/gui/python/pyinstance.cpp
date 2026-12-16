@@ -197,6 +197,59 @@ static void setGlobalString(PyObject *dict, const char *key, const char *value)
 	Py_DECREF(v);
 }
 
+/* The directory of the running script goes in front of sys.path for as
+ * long as the script runs, as python puts the directory of the script it
+ * was started with there, symbolic links resolved, so that a script
+ * imports the modules that lie beside it. The entry is answered, so that
+ * this one is taken out again and not an entry of the same text that was
+ * there before; NULL where none was put in. sys.path belongs to the one
+ * interpreter, as sys.argv and sys.modules do: while two pyclient scripts
+ * run at once, each finds the directory of the other in it as well. */
+static PyObject *addScriptDirPath(const char *fileName)
+{
+	char *real = realpath(fileName, NULL);
+	if (real == NULL)
+		return NULL;
+	std::string dir = real;
+	free(real);
+	size_t slash = dir.rfind('/');
+	if (slash == std::string::npos)
+		return NULL;
+	dir.erase((slash == 0) ? 1 : slash);
+
+	PyObject *entry = PyUnicode_DecodeFSDefault(dir.c_str());
+	if (entry == NULL) {
+		PyErr_Clear();
+		return NULL;
+	}
+	PyObject *path = PySys_GetObject("path");	/* borrowed */
+	if (path == NULL || !PyList_Check(path) || PyList_Insert(path, 0, entry) < 0) {
+		PyErr_Clear();
+		Py_DECREF(entry);
+		return NULL;
+	}
+	return entry;
+}
+
+/* Takes the entry addScriptDirPath() put in out of sys.path again, where
+ * the script left it, and drops it. */
+static void removeScriptDirPath(PyObject *entry)
+{
+	if (entry == NULL)
+		return;
+	PyObject *path = PySys_GetObject("path");	/* borrowed */
+	if (path != NULL && PyList_Check(path)) {
+		for (Py_ssize_t i = 0; i < PyList_GET_SIZE(path); i++) {
+			if (PyList_GET_ITEM(path, i) != entry)
+				continue;
+			if (PySequence_DelItem(path, i) < 0)
+				PyErr_Clear();
+			break;
+		}
+	}
+	Py_DECREF(entry);
+}
+
 /* The directories a script may import from, next to the ones the
  * interpreter finds for itself: the places a plugin stands in, so that a
  * script next to it can be imported by name. */
@@ -445,6 +498,7 @@ void CPythonInstance::runScript(const char *fileName, std::vector<std::string> *
 	if (setScriptArgs(fileName, argv))
 		DisableAbort = false;
 	addPythonCompatPaths();
+	PyObject *dir_entry = addScriptDirPath(fileName);
 
 	/* The thread the script runs on, so that abortScript() can raise in
 	 * it, and 0 while none runs. */
@@ -468,6 +522,12 @@ void CPythonInstance::runScript(const char *fileName, std::vector<std::string> *
 	pthread_mutex_lock(&running_mutex);
 	running_thread_ident = 0;
 	pthread_mutex_unlock(&running_mutex);
+
+	/* the error the script ended with is kept aside while the entry goes */
+	PyObject *err_type = NULL, *err_value = NULL, *err_tb = NULL;
+	PyErr_Fetch(&err_type, &err_value, &err_tb);
+	removeScriptDirPath(dir_entry);
+	PyErr_Restore(err_type, err_value, err_tb);
 
 	bool ok = (res != NULL);
 	std::string msg;
