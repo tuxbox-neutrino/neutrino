@@ -580,7 +580,9 @@ PyObject *CPythonInstNeutrino::SaveScreen(PyObject *self, PyObject *args, PyObje
 	return PyLong_FromLong(id);
 }
 
-/* w.restoreScreen(x, y, w, h, id, del) */
+/* w.restoreScreen(x, y, w, h, id, del), where del can be written delete=
+ * as well: del is a keyword of Python, which a call can give only by
+ * position or as **{"del": ...}. */
 PyObject *CPythonInstNeutrino::RestoreScreen(PyObject *self, PyObject *args, PyObject *kwds)
 {
 	static const char *kwlist[] = { "x", "y", "w", "h", "id", "del", NULL };
@@ -594,7 +596,29 @@ PyObject *CPythonInstNeutrino::RestoreScreen(PyObject *self, PyObject *args, PyO
 		PyErr_SetString(PyExc_RuntimeError, "window is gone");
 		return NULL;
 	}
-	if (!PyArg_ParseTupleAndKeywords(args, kwds, "iiiiip", (char **)kwlist, &x, &y, &w, &h, &id, &del))
+	PyObject *renamed = NULL;
+	PyObject *delete_arg = pyHaveKeywords(kwds) ? PyDict_GetItemString(kwds, "delete") : NULL;
+	if (delete_arg != NULL)
+	{
+		if (PyDict_GetItemString(kwds, "del") != NULL)
+		{
+			PyErr_SetString(PyExc_TypeError, "restoreScreen() takes del or delete, not both");
+			return NULL;
+		}
+		renamed = PyDict_Copy(kwds);
+		if (renamed == NULL)
+			return NULL;
+		if (PyDict_SetItemString(renamed, "del", delete_arg) < 0 ||
+		    PyDict_DelItemString(renamed, "delete") < 0)
+		{
+			Py_DECREF(renamed);
+			return NULL;
+		}
+		kwds = renamed;
+	}
+	int parsed = PyArg_ParseTupleAndKeywords(args, kwds, "iiiiip", (char **)kwlist, &x, &y, &w, &h, &id, &del);
+	Py_XDECREF(renamed);
+	if (!parsed)
 		return NULL;
 
 	buf = ScriptNeutrino::ScreenTake(W->screenmap, id, del ? true : false);
