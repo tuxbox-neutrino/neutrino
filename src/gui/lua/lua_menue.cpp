@@ -276,7 +276,9 @@ int CLuaMenuStringinput::exec(CMenuTarget* /*parent*/, const std::string & /*act
 	pars.value       = *value;
 	pars.size        = size;
 	pars.valid_chars = valid_chars;
-	pars.icon        = icon;
+	/* icon is NULL for a row the script gave no icon; the dialog then
+	 * shows the edit icon, as the input dialogs do for none. */
+	pars.icon        = icon ? icon : NEUTRINO_ICON_EDIT;
 	pars.observ      = observ;
 	*value = ScriptStringinput::exec(pars);
 	if (!luaAction.empty()) {
