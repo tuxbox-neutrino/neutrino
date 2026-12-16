@@ -91,7 +91,7 @@ std::string CLuaInstCurl::CurlUriInternal(std::string data, bool decode)
  *	data, post-data string      empty
  *	v, verbose    bool          false
  *	s, silent     bool          false
- *	h, header     bool          false
+ *	header        bool          false
  *	connectTimeout number       20
  *	ipv4, ipv6    bool          false
  *	useProxy      bool          true
