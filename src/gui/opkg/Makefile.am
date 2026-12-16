@@ -31,5 +31,6 @@ libneutrino_gui_opkg_a_SOURCES = \
 
 if ENABLE_PKG_MANAGEMENT
 libneutrino_gui_opkg_a_SOURCES += \
+	opkg_companions.cpp \
 	opkg_manager.cpp
 endif

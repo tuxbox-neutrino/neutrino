@@ -2407,6 +2407,8 @@ opkg.messagebox.install.missing %s can not be installed, it depends on packages 
 opkg.messagebox.please.wait Please wait...!
 opkg.messagebox.reinstall Re-install %s?
 opkg.messagebox.remove Remove %s?
+opkg.messagebox.remove.plugins %s is needed by these plugins, which are removed with it: %s\nRemove them all?
+opkg.messagebox.remove.plugins.recommended %s is needed by these plugins, which are removed with it: %s\nThey are only recommended by: %s\nNo other installed package needs them. Remove them all?
 opkg.messagebox.remove.recommended %s is only recommended by: %s\nNo installed package needs it. Remove it?
 opkg.messagebox.remove.required %s can not be removed, it is needed by: %s
 opkg.messagebox.size.error Not enough free memory available for this package!

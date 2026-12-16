@@ -354,8 +354,23 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 				if (parent)
 					parent->hide();
 
-				// Install package
-				installPackage(actionKey);
+				/* The plugins that go with the package come along, and a
+				   plugin brings the package it goes with: opkg leaves out
+				   what a package only recommends. Named in the command,
+				   each counts as requested and stays when another is
+				   removed. */
+				opkgcompanions::Lookup lookup = [this](const std::string &name, opkgcompanions::Package &package)
+				{
+					map<string, struct pkg>::const_iterator p = pkg_map.find(name);
+					if (p == pkg_map.end())
+						return false;
+					package.section = p->second.section;
+					package.depends = p->second.depends;
+					package.recommends = p->second.recommends;
+					package.installed = p->second.installed;
+					return true;
+				};
+				installPackage(actionKey, std::string(), false, opkgcompanions::installAlong(actionKey, lookup));
 			}
 		}
 		else if (msg_result == CMsgBox::mbrYes || msg_result == CMsgBox::mbrNo)
@@ -366,47 +381,52 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 				// reading the dependents takes several opkg runs
 				loadBox->setMsgText(LOCALE_OPKG_MESSAGEBOX_PLEASE_WAIT);
 				loadBox->paint();
-				std::string required, recommending;
-				getRemovalDependents(pkg_name, required, recommending);
+				opkgcompanions::Removal removal = getRemoval(pkg_name);
 				loadBox->hide();
 
 				bool confirmed = false;
-				if (required.empty())
+				while (removal.blocking.empty() && askRemoval(pkg_name, removal))
 				{
-					// the question names the packages that recommend this one
-					std::string info = g_Locale->getText(recommending.empty() ? LOCALE_OPKG_MESSAGEBOX_REMOVE : LOCALE_OPKG_MESSAGEBOX_REMOVE_RECOMMENDED);
-					size_t max_size = info.size() + pkg_name.size() + recommending.size() + 1;
-					char loc[max_size];
-					snprintf(loc, max_size, info.c_str(), pkg_name.c_str(), recommending.c_str());
-
-					confirmed = ShowMsg(LOCALE_OPKG_TITLE, loc, CMsgBox::mbrCancel, CMsgBox::mbYes | CMsgBox::mbCancel) != CMsgBox::mbrCancel;
-
-					if (confirmed && !recommending.empty())
+					// opkg itself refuses when a package that needs this one came in meanwhile
+					if (removal.plugins.empty() && removal.recommending.empty())
 					{
-						// a package that needs this one may have been installed while the question was open
-						loadBox->paint();
-						getRemovalDependents(pkg_name, required, recommending);
-						loadBox->hide();
+						confirmed = true;
+						break;
 					}
+
+					// a package that needs one of them may have been installed while the question was open
+					loadBox->paint();
+					opkgcompanions::Removal now = getRemoval(pkg_name);
+					loadBox->hide();
+					confirmed = now.plugins == removal.plugins;
+					removal = now;
+					if (confirmed || !removal.blocking.empty())
+						break;
+					// other plugins need it now: ask again with them
 				}
 
-				if (!required.empty())
+				if (!removal.blocking.empty())
 				{
 					// opkg would refuse, so name the packages that need this one
+					std::string required;
+					for (size_t i = 0; i < removal.blocking.size(); i++)
+						required += (i ? ", " : "") + removal.blocking[i];
 					std::string info = g_Locale->getText(LOCALE_OPKG_MESSAGEBOX_REMOVE_REQUIRED);
-					size_t max_size = info.size() + pkg_name.size() + required.size() + 1;
-					char loc[max_size];
-					snprintf(loc, max_size, info.c_str(), pkg_name.c_str(), required.c_str());
+					std::vector<char> loc(info.size() + pkg_name.size() + required.size() + 1);
+					snprintf(loc.data(), loc.size(), info.c_str(), pkg_name.c_str(), required.c_str());
 
-					ShowMsg(LOCALE_OPKG_TITLE, loc, CMsgBox::mbrBack, CMsgBox::mbBack, NEUTRINO_ICON_INFO);
+					ShowMsg(LOCALE_OPKG_TITLE, loc.data(), CMsgBox::mbrBack, CMsgBox::mbBack, NEUTRINO_ICON_INFO);
 				}
 				else if (confirmed)
 				{
 					if (parent)
 						parent->hide();
 
-					// opkg takes a recommendation for a dependency and removes the package only when told to ignore it
-					std::string opts = recommending.empty() ? "" : "--force-depends ";
+					/* opkg takes a recommendation for a dependency and removes the package only when told to
+					   ignore it; so it does with the plugins that need the package and go in the same command */
+					std::string opts = removal.plugins.empty() && removal.recommending.empty() ? "" : "--force-depends ";
+					for (size_t i = removal.plugins.size(); i > 0; i--)
+						opts += removal.plugins[i - 1] + " ";
 					/* --autoremove takes along what the package alone needed,
 					   but only one step deep; the image's opkg-autoremove
 					   goes on until nothing unneeded is left. It runs whatever
@@ -1029,10 +1049,16 @@ void COPKGManager::pullPkgData()
 		if (field("Package:"))
 		{
 			name = line.substr(9);
+			/* A package installed in another version than the feeds have
+			   comes twice, the installed one last. Its record from the
+			   status file has no Section. */
+			map<string, struct pkg>::const_iterator known = pkg_map.find(name);
+			const std::string section = known != pkg_map.end() ? known->second.section : std::string();
 			// Add a new package to the map
 			pkg_map[name] = pkg(name);
 			pkg_map[name].installed = false;
 			pkg_map[name].upgradable = false;
+			pkg_map[name].section = section;
 		}
 		// Add details to pkg_map
 		else if (field("Version: "))
@@ -1052,6 +1078,8 @@ void COPKGManager::pullPkgData()
 			pkg_map[name].section = line.substr(9);
 		else if (field("Priority: "))
 			pkg_map[name].priority = line.substr(10);
+		else if (field("Depends: "))
+			pkg_map[name].depends = line.substr(9);
 		else if (field("Recommends: "))
 			pkg_map[name].recommends = line.substr(12);
 		else if (field("Status: "))
@@ -1405,10 +1433,9 @@ static bool getDependentsFromOutput(const string &output, const string &pkg_name
 	return complete;
 }
 
-void COPKGManager::getRemovalDependents(const string &pkg_name, string &required, string &recommending)
+opkgcompanions::Dependents COPKGManager::getRemovalDependents(const string &pkg_name)
 {
-	required.clear();
-	recommending.clear();
+	opkgcompanions::Dependents ret;
 
 	// The answers of opkg are read through a pipe: the lines arrive as opkg wrote them, and what the
 	// last command in the window left as output and error state of this object stays as it is.
@@ -1419,8 +1446,15 @@ void COPKGManager::getRemovalDependents(const string &pkg_name, string &required
 	// package as it is or says itself why it does not.
 	vector<string> dependents;
 	const int refused = readCommand(pm_cmd[CMD_REMOVE] + "--noaction " + pkg_name + " 2>&1", output);
+	// opkg could not be asked: it did not end as opkg ends, could not take its lock, or its answer could
+	// not be read
+	if ((refused != 0 && refused != 255) || output.find("failed to capture privilege lock") != string::npos)
+	{
+		ret.known = false;
+		return ret;
+	}
 	if (!getDependentsFromOutput(output, pkg_name, dependents) || refused != 255)
-		return;
+		return ret;
 
 	// The records of all packages tell which of them need the package and which only recommend it. They
 	// include the packages opkg counts as dependents without naming them: unpacked, but not yet configured.
@@ -1487,11 +1521,47 @@ void COPKGManager::getRemovalDependents(const string &pkg_name, string &required
 		// package that names this one under both Pre-Depends and Recommends passes as recommending it.
 		const bool recommends = hasName(recommenders, dependents[i]) && !hasName(needing, dependents[i])
 			&& ambiguous.find(dependents[i]) == ambiguous.end();
-		string &list = recommends ? recommending : required;
-		if (!list.empty())
-			list += ", ";
-		list += dependents[i];
+		(recommends ? ret.recommending : ret.required).push_back(dependents[i]);
 	}
+	return ret;
+}
+
+opkgcompanions::Removal COPKGManager::getRemoval(const string &pkg_name)
+{
+	return opkgcompanions::removal(pkg_name,
+		[this](const string &name) { return getRemovalDependents(name); },
+		[this](const string &name)
+		{
+			map<string, struct pkg>::const_iterator p = pkg_map.find(name);
+			return p != pkg_map.end() && p->second.section == opkgcompanions::kPluginSection;
+		});
+}
+
+bool COPKGManager::askRemoval(const string &pkg_name, const opkgcompanions::Removal &removal)
+{
+	string plugins, recommending;
+	for (size_t i = 0; i < removal.plugins.size(); i++)
+		plugins += (i ? ", " : "") + removal.plugins[i];
+	for (size_t i = 0; i < removal.recommending.size(); i++)
+		recommending += (i ? ", " : "") + removal.recommending[i];
+
+	// the question names the plugins that go along and the packages that only recommend what goes
+	string info;
+	vector<char> text;
+	if (plugins.empty())
+	{
+		info = g_Locale->getText(recommending.empty() ? LOCALE_OPKG_MESSAGEBOX_REMOVE : LOCALE_OPKG_MESSAGEBOX_REMOVE_RECOMMENDED);
+		text.resize(info.size() + pkg_name.size() + recommending.size() + 1);
+		snprintf(text.data(), text.size(), info.c_str(), pkg_name.c_str(), recommending.c_str());
+	}
+	else
+	{
+		info = g_Locale->getText(recommending.empty() ? LOCALE_OPKG_MESSAGEBOX_REMOVE_PLUGINS : LOCALE_OPKG_MESSAGEBOX_REMOVE_PLUGINS_RECOMMENDED);
+		text.resize(info.size() + pkg_name.size() + plugins.size() + recommending.size() + 1);
+		snprintf(text.data(), text.size(), info.c_str(), pkg_name.c_str(), plugins.c_str(), recommending.c_str());
+	}
+
+	return ShowMsg(LOCALE_OPKG_TITLE, text.data(), CMsgBox::mbrCancel, CMsgBox::mbYes | CMsgBox::mbCancel) != CMsgBox::mbrCancel;
 }
 
 int COPKGManager::execCmd(const char *cmdstr, int verbose_mode)
@@ -1664,11 +1734,17 @@ bool COPKGManager::showUnsatisfiedDeps(const string &pkg_name, const string &opt
 	return true;
 }
 
-bool COPKGManager::installPackage(const string &pkg_name, string options, bool force_configure)
+bool COPKGManager::installPackage(const string &pkg_name, string options, bool force_configure, const opkgcompanions::Companions &along)
 {
 	string opts = " " + options + " ";
+	string names;
+	for (size_t i = 0; i < along.before.size(); i++)
+		names += along.before[i] + " ";
+	names += pkg_name;
+	for (size_t i = 0; i < along.after.size(); i++)
+		names += " " + along.after[i];
 
-	int r = execCmd(pm_cmd[CMD_INSTALL] + opts + pkg_name, CShellWindow::VERBOSE | CShellWindow::ACKNOWLEDGE_EVENT | CShellWindow::ACKNOWLEDGE);
+	int r = execCmd(pm_cmd[CMD_INSTALL] + opts + names, CShellWindow::VERBOSE | CShellWindow::ACKNOWLEDGE_EVENT | CShellWindow::ACKNOWLEDGE);
 	if (r)
 	{
 		/* The exit status does not tell why opkg failed. The text of the
@@ -1679,7 +1755,7 @@ bool COPKGManager::installPackage(const string &pkg_name, string options, bool f
 		   A dry run with the same options gives the report as opkg writes
 		   it. It runs only after such a report: with --force-reinstall,
 		   opkg fetches a package from the feed even in a dry run. */
-		if (opkgdeps::reported(terminal_str) && showUnsatisfiedDeps(pkg_name, opts))
+		if (opkgdeps::reported(terminal_str) && showUnsatisfiedDeps(names, opts))
 			return false;
 
 		bool done = false;
@@ -1716,7 +1792,7 @@ bool COPKGManager::installPackage(const string &pkg_name, string options, bool f
 							}
 						}
 						else
-							showError(g_Locale->getText(LOCALE_OPKG_FAILURE_INSTALL), NULL, pm_cmd[CMD_INSTALL] + opts + pkg_name);
+							showError(g_Locale->getText(LOCALE_OPKG_FAILURE_INSTALL), NULL, pm_cmd[CMD_INSTALL] + opts + names);
 					}
 				/* errno / strerror considered useless here
 				showError(g_Locale->getText(LOCALE_OPKG_FAILURE_INSTALL), strerror(errno), pm_cmd[CMD_INSTALL] + opts + pkg_name);

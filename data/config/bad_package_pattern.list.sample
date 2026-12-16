@@ -1,5 +1,7 @@
 ^locale-base-
 ^perl-module-
+^webmin-module-
+^webmin-theme-
 acl
 alsa-utils-
 attr
@@ -103,7 +105,7 @@ usbutils-
 util-linux-
 util-macros
 wayland-
-webmin-
+webmin-minimal
 weston-
 wiper
 wpa-supplicant-
