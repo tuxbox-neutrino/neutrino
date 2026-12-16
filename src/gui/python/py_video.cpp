@@ -445,6 +445,43 @@ PyObject *CPythonInstVideo::SetLive(PyObject *self, PyObject *args, PyObject *kw
 	Py_RETURN_NONE;
 }
 
+/* v.Screenshot(name="screenshot", osd=True, video=True): a picture of the
+ * screen in /tmp/<name>.png, as the Lua binding takes it, and whether it
+ * was written. The name is a name and not a path: the script API refuses
+ * one that is empty or holds a '/' or a control byte. The interpreter is
+ * let go while the picture is taken, which waits for the frame buffer and
+ * the encoder. */
+PyObject *CPythonInstVideo::Screenshot(PyObject *self, PyObject *args, PyObject *kwds)
+{
+	static const char *const names[] = { "name", "osd", "video", NULL };
+	CPyCallArgs call("video.Screenshot", args, kwds, names);
+	if (!call.ok())
+		return NULL;
+	kwds = call.kw();
+
+	CPyVideo *D = videoOf(self);
+	if (D == NULL)
+	{
+		PyErr_SetString(PyExc_RuntimeError, "video is gone");
+		return NULL;
+	}
+
+	std::string name = "screenshot";
+	bool osd = true;
+	bool video = true;
+	pyLookupString(kwds, "name", name);
+	pyLookupBool(kwds, "osd", osd);
+	pyLookupBool(kwds, "video", video);
+
+	bool written = false;
+	Py_BEGIN_ALLOW_THREADS
+	written = ScriptVideo::screenshot(name, osd, video);
+	Py_END_ALLOW_THREADS
+	if (!written)
+		printf("CPythonInstVideo::%s: Error\n", __func__);
+	return PyBool_FromLong(written ? 1 : 0);
+}
+
 bool CPythonInstVideo::VideoRegister(PyObject *module)
 {
 	static PyMethodDef video_methods[] =
@@ -460,6 +497,9 @@ bool CPythonInstVideo::VideoRegister(PyObject *module)
 		PY_METHODDEF("getNeutrinoMode",        CPythonInstVideo::GetNeutrinoMode),
 		PY_METHODDEF("setSinglePlay",          CPythonInstVideo::SetSinglePlay),
 		PY_METHODDEF("setLive",                CPythonInstVideo::SetLive),
+#ifdef SCREENSHOT
+		PY_METHODDEF("Screenshot",             CPythonInstVideo::Screenshot),
+#endif
 		{ NULL, NULL, 0, NULL }
 	};
 

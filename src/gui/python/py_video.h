@@ -81,6 +81,7 @@ class CPythonInstVideo
 		static PyObject *GetNeutrinoMode(PyObject *self, PyObject *args, PyObject *kwds);
 		static PyObject *SetSinglePlay(PyObject *self, PyObject *args, PyObject *kwds);
 		static PyObject *SetLive(PyObject *self, PyObject *args, PyObject *kwds);
+		static PyObject *Screenshot(PyObject *self, PyObject *args, PyObject *kwds);
 };
 
 #endif //_PYVIDEO_H
