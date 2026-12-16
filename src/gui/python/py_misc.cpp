@@ -276,33 +276,54 @@ PyObject *CPythonInstMisc::isMuted(PyObject * /*self*/, PyObject * /*args*/, PyO
 
 
 /* M.runScript(script, *args): runs another script, with what follows the
- * name handed to it, as the Lua binding hands its arguments on. */
+ * name handed to it, as the Lua binding hands its arguments on: a text, or
+ * a number as its text; an empty text is left out. The name may be given
+ * as script= as well. */
 PyObject *CPythonInstMisc::runScript(PyObject * /*self*/, PyObject *args, PyObject *kwds)
 {
 	static const char *kwlist[] = { "script", NULL };
 	const char *script = NULL;
 
-	if (!PyArg_ParseTupleAndKeywords(args, kwds, "s", (char **)kwlist, &script))
+	Py_ssize_t count = (args != NULL) ? PyTuple_GET_SIZE(args) : 0;
+	/* The name is parsed on its own, so that the arguments after it do not
+	 * count as too many. It stays valid while args or kwds hold it. */
+	PyObject *head = PyTuple_GetSlice(args, 0, (count > 0) ? 1 : 0);
+	if (head == NULL)
+		return NULL;
+	int parsed = PyArg_ParseTupleAndKeywords(head, kwds, "s", (char **)kwlist, &script);
+	Py_DECREF(head);
+	if (!parsed)
 		return NULL;
 
 	std::vector<std::string> script_args;
-	Py_ssize_t count = (args != NULL) ? PyTuple_GET_SIZE(args) : 0;
 	for (Py_ssize_t i = 1; i < count; i++)
 	{
-		PyObject *str = PyObject_Str(PyTuple_GET_ITEM(args, i));
-		if (str == NULL)
+		PyObject *item = PyTuple_GET_ITEM(args, i);
+		PyObject *str = NULL;
+		if (PyUnicode_Check(item))
 		{
-			PyErr_Clear();
-			continue;
+			str = item;
+			Py_INCREF(str);
 		}
-		const char *s = PyUnicode_AsUTF8(str);
-		if (s != NULL)
-		{
-			if (s[0] != '\0')
-				script_args.push_back(s);
-		}
+		else if ((PyLong_Check(item) && !PyBool_Check(item)) || PyFloat_Check(item))
+			str = PyObject_Str(item);
 		else
-			PyErr_Clear();
+		{
+			PyErr_Format(PyExc_TypeError,
+				"runScript() argument %zd must be str, int or float, not %.100s",
+				i + 1, Py_TYPE(item)->tp_name);
+			return NULL;
+		}
+		if (str == NULL)
+			return NULL;
+		const char *s = PyUnicode_AsUTF8(str);
+		if (s == NULL)
+		{
+			Py_DECREF(str);
+			return NULL;
+		}
+		if (s[0] != '\0')
+			script_args.push_back(s);
 		Py_DECREF(str);
 	}
 
