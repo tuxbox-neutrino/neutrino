@@ -632,7 +632,7 @@ PyObject *CPythonInstMenu::MenuHide(PyObject *self, PyObject *args, PyObject *kw
 	Py_RETURN_NONE;
 }
 
-/* m.setActive(item=id, activ=True) */
+/* m.setActive(item=id, activ=False) */
 PyObject *CPythonInstMenu::MenuSetActive(PyObject *self, PyObject *args, PyObject *kwds)
 {
 	static const char *const names[] = { "item", "activ", NULL };

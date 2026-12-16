@@ -558,10 +558,10 @@ void CPythonInstance::runScript(const char *fileName, std::vector<std::string> *
 			*result_string = msg;
 	}
 
-	/* The same recovery the Lua bindings do around a script that failed
-	 * or that took the screen, unless a play still runs. What they add
-	 * where the video is blank, the rezap of the channel, belongs to the
-	 * video binding and comes with it. */
+	/* The same recovery the Lua binding does around a script that failed
+	 * or that took the screen, unless a play still runs. The rezap of the
+	 * channel it adds after a failed script where the video is blank is
+	 * not done here. */
 	CPythonInstVideo::scriptEnds();
 
 	PyGILState_Release(gstate);
@@ -679,8 +679,7 @@ static void setPythonVariables(PyObject *module)
 	else
 		PyErr_Clear();
 
-	/* The directories, read as DIR['CONFIGDIR'], and with them the two a
-	 * python plugin lies in. */
+	/* The directories, read as DIR['CONFIGDIR']. */
 	std::vector<ScriptConstants::Text> directories;
 	ScriptConstants::directories(directories);
 	PyObject *dirs = PyDict_New();
@@ -688,8 +687,6 @@ static void setPythonVariables(PyObject *module)
 	{
 		for (size_t i = 0; i < directories.size(); i++)
 			addConst(dirs, directories[i].name, PyUnicode_FromString(directories[i].value));
-		addConst(dirs, "PYCLIENTSCRIPTDIR", PyUnicode_FromString(PYCLIENTSCRIPTDIR));
-		addConst(dirs, "PYCLIENTSCRIPTDIR_VAR", PyUnicode_FromString(PYCLIENTSCRIPTDIR_VAR));
 		addConstTable(module, "DIR", dirs);
 	}
 	else

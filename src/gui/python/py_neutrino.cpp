@@ -149,9 +149,11 @@ void CPythonInstNeutrino::WindowDelete(PyObject *self)
 
 	if (W != NULL)
 	{
-		/* Where the Lua binding also rezaps the channel on a blank video, the
-		 * video binding does it; that one is not here yet, so whether a movie
-		 * was taken up again is not asked here. */
+		/* The Lua binding also rezaps the channel where no movie was taken
+		 * up again and the video is blank. This binding does not, so the
+		 * answer of WindowDrop() goes unused: a script that blanks the
+		 * video shows it again itself, with video.setBlank(False) or
+		 * video.channelRezap(). */
 		/* while a play of a script runs, as where a thread drops a window
 		 * during the play's info function, the box is not restored under
 		 * it: the end of the script does that, or the end of the play
@@ -226,7 +228,9 @@ PyObject *CPythonInstNeutrino::GetLanguage(PyObject * /*self*/, PyObject *args, 
 	return PyUnicode_FromStringAndSize(lang.c_str(), (Py_ssize_t)lang.length());
 }
 
-/* w.PaintBox(x, y, w, h, color, radius=0, corner=CORNER["ALL"]) */
+/* w.PaintBox(x, y, w, h, color, radius=0, corner=...): corner is a sum of
+ * CORNER["TOP_LEFT"], ["TOP_RIGHT"], ["BOTTOM_LEFT"] and ["BOTTOM_RIGHT"],
+ * all four where it is left out. */
 PyObject *CPythonInstNeutrino::PaintBox(PyObject *self, PyObject *args, PyObject *kwds)
 {
 	static const char *kwlist[] = { "x", "y", "w", "h", "color", "radius", "corner", NULL };

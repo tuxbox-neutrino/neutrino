@@ -130,8 +130,9 @@ PyObject *CPythonInstHintbox::HintboxHide(PyObject *self, PyObject *args, PyObje
 	Py_RETURN_NONE;
 }
 
-/* b.exec(timeout=5): shows the box and waits for a key, with the loop the box
- * runs when a menu of the program shows it, which is the script API's. */
+/* b.exec(timeout=-1): shows the box and waits for a key, with the loop the
+ * box runs when a menu of the program shows it, which is the script API's.
+ * The timeout counts seconds; -1 means the box's own five seconds. */
 PyObject *CPythonInstHintbox::HintboxExec(PyObject *self, PyObject *args, PyObject *kwds)
 {
 	static const char *kwlist[] = { "timeout", NULL };

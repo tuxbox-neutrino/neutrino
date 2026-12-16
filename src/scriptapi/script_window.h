@@ -50,7 +50,8 @@ class ScriptWindow : public CCHeaderTypes
 			std::string		name;
 			std::string		icon;
 			int			x, y, dx, dy;
-			int			shadow;		/* CC_SHADOW_OFF or CC_SHADOW_ON */
+			int			shadow;		/* a sum of CC_SHADOW_* flags: CC_SHADOW_OFF
+								   for none, CC_SHADOW_ON for all */
 			unsigned long		color_frame;
 			unsigned long		color_body;
 			unsigned long		color_shadow;
