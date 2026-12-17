@@ -81,6 +81,9 @@ jobs:
           mkdir -p build && cd build
           # zapit's headers include libdvbsi++, which configure does not
           # look for; the objects that need its code are not linked here.
+          # --enable-python and --enable-mcp bring in the suite's tests of
+          # the Python binding's argument readers and of the MCP server,
+          # which are only built with them.
           "$GITHUB_WORKSPACE/neutrino/configure" \
             CC="ccache gcc" CXX="ccache g++" \
             CPPFLAGS="-I$GITHUB_WORKSPACE/libdvbsi/include" \
@@ -90,6 +93,7 @@ jobs:
             --with-stb-hal-includes="$GITHUB_WORKSPACE/libstb-hal/include" \
             --with-stb-hal-build="$GITHUB_WORKSPACE/libstb-hal" \
             --enable-pugixml \
+            --enable-python \
             --enable-mcp
 
       - name: Build what the tests link against
