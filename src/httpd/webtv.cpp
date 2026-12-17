@@ -314,8 +314,15 @@ curl_socket_t openSocket(void *cls, curlsocktype purpose, struct curl_sockaddr *
    only be answered on an address that passed the check above, because that check is
    made on the address and not on the name or the certificate. What it costs is that
    the bytes of a channel are not proof against being changed on the way, which is what
-   they already were on the box's own player. */
-void configure(CURL *h, const std::string &url, bool *refused)
+   they already were on the box's own player.
+
+   No proxy is taken, not even one the environment names, and Neutrino puts
+   the proxy of its settings there: through a proxy the address checked would
+   be the proxy's, and the proxy would connect wherever the list says. A curl
+   built without proxies refuses the option as unknown or not built in, and
+   has none to go through. False where the address check or that rule could
+   not be set; the fetch is then not made. */
+bool configure(CURL *h, const std::string &url, bool *refused)
 {
 	curl_easy_setopt(h, CURLOPT_URL, url.c_str());
 	curl_easy_setopt(h, CURLOPT_NOSIGNAL, 1L);
@@ -325,8 +332,8 @@ void configure(CURL *h, const std::string &url, bool *refused)
 	curl_easy_setopt(h, CURLOPT_SSL_VERIFYPEER, 0L);
 	curl_easy_setopt(h, CURLOPT_SSL_VERIFYHOST, 0L);
 	curl_easy_setopt(h, CURLOPT_USERAGENT, kUserAgent);
-	curl_easy_setopt(h, CURLOPT_OPENSOCKETFUNCTION, &openSocket);
-	curl_easy_setopt(h, CURLOPT_OPENSOCKETDATA, refused);
+	const bool checked = curl_easy_setopt(h, CURLOPT_OPENSOCKETFUNCTION, &openSocket) == CURLE_OK
+			     && curl_easy_setopt(h, CURLOPT_OPENSOCKETDATA, refused) == CURLE_OK;
 
 #if defined(CURL_AT_LEAST_VERSION) && CURL_AT_LEAST_VERSION(7, 85, 0)
 	curl_easy_setopt(h, CURLOPT_PROTOCOLS_STR, "http,https");
@@ -335,6 +342,8 @@ void configure(CURL *h, const std::string &url, bool *refused)
 	curl_easy_setopt(h, CURLOPT_PROTOCOLS, (long) (CURLPROTO_HTTP | CURLPROTO_HTTPS));
 	curl_easy_setopt(h, CURLOPT_REDIR_PROTOCOLS, (long) (CURLPROTO_HTTP | CURLPROTO_HTTPS));
 #endif
+	const CURLcode proxy = curl_easy_setopt(h, CURLOPT_PROXY, "");
+	return checked && (proxy == CURLE_OK || proxy == CURLE_UNKNOWN_OPTION || proxy == CURLE_NOT_BUILT_IN);
 }
 
 // -------------------------------------------------------------- the document
@@ -764,7 +773,11 @@ Reached fetchBounded(const std::string &url, size_t cap, Document &out, carry::J
 	sink.body = &out.body;
 	sink.cap = cap;
 
-	configure(h, url, &refused);
+	if (!configure(h, url, &refused))
+	{
+		curl_easy_cleanup(h);
+		return Reached::Unreachable;
+	}
 	curl_easy_setopt(h, CURLOPT_TIMEOUT, kDocumentSeconds);
 	// A document is small and every one of these servers offers it packed.
 	curl_easy_setopt(h, CURLOPT_ACCEPT_ENCODING, "");
@@ -1019,7 +1032,11 @@ void relay(carry::Job &job)
 	p.ceiling = byteCeilingOf((RelayKind) carry::answerOf(job).relay_kind);
 	bool refused = false;
 
-	configure(h.h, url, &refused);
+	if (!configure(h.h, url, &refused))
+	{
+		carry::refuse(job, upstreamProblem("the server this channel is played from could not be reached"));
+		return;
+	}
 	/* Bytes as the far server holds them. They are passed on and not read, and
 	   a browser told no encoding would take packed bytes for the media. */
 	h.ask = curl_slist_append(NULL, "Accept-Encoding: identity");
