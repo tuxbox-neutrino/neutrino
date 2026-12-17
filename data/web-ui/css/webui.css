@@ -2775,11 +2775,6 @@ audio.webui-player-media {
 	font-weight: 600;
 }
 
-@keyframes webui-pulse {
-	0%, 100% { opacity: 1; }
-	50% { opacity: 0.75; }
-}
-
 /* ============================================
    Quick Actions
    ============================================ */
