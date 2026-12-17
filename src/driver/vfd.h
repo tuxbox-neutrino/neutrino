@@ -25,15 +25,10 @@
 #ifndef __vfd__
 #define __vfd__
 
-//#define VFD_UPDATE
-
 #ifdef HAVE_CONFIG_H
 #include <config.h>
 #endif
 
-#ifdef VFD_UPDATE
-#include "driver/file.h"
-#endif // VFD_UPDATE
 #include "display.h"
 #include <pthread.h>
 #include <string>
@@ -52,13 +47,6 @@ class CVFD : public CDisplay
 			MODE_STANDBY,
 			MODE_MENU_UTF8,
 			MODE_AUDIO
-#ifdef VFD_UPDATE
-                ,       MODE_FILEBROWSER,
-                        MODE_PROGRESSBAR,
-                        MODE_PROGRESSBAR2,
-                        MODE_INFOBOX
-#endif // VFD_UPDATE
-
 		};
 		enum AUDIOMODES
 		{
@@ -158,30 +146,6 @@ class CVFD : public CDisplay
 		void wake_up();
 		MODES getMode(void) { return mode; };
 		std::string getServicename(void) { return servicename; }
-#ifdef VFD_UPDATE
-        private:
-                CFileList* m_fileList;
-                int m_fileListPos;
-                std::string m_fileListHeader;
-
-                std::string m_infoBoxText;
-                std::string m_infoBoxTitle;
-                int m_infoBoxTimer;   // for later use
-                bool m_infoBoxAutoNewline;
-
-                bool m_progressShowEscape;
-                std::string  m_progressHeaderGlobal;
-                std::string  m_progressHeaderLocal;
-                int m_progressGlobal;
-                int m_progressLocal;
-        public:
-
-                void showFilelist(int flist_pos = -1,CFileList* flist = NULL,const char * const mainDir=NULL);
-                void showInfoBox(const char * const title = NULL,const char * const text = NULL,int autoNewline = -1,int timer = -1);
-                void showProgressBar(int global = -1,const char * const text = NULL,int show_escape = -1,int timer = -1);
-                void showProgressBar2(int local = -1,const char * const text_local = NULL,int global = -1,const char * const text_global = NULL,int show_escape = -1);
-#endif // VFD_UPDATE
-
 };
 
 

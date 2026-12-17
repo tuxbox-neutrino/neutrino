@@ -538,11 +538,6 @@ int CFlashUpdate::exec(CMenuTarget *parent, const std::string &actionKey)
 		return menu_return::RETURN_REPAINT;
 	}
 
-#ifdef VFD_UPDATE
-	CVFD::getInstance()->showProgressBar2(0, "checking", 0, "Update Neutrino");
-	CVFD::getInstance()->setMode(CLCD::MODE_PROGRESSBAR2);
-#endif // VFD_UPDATE
-
 	paint();
 	showGlobalStatus(UPDATE_PROGRESS_LIST);
 
@@ -1064,10 +1059,6 @@ void CFlashExpert::writemtd(const std::string &filename, int mtdNumber)
 
 	if (ShowMsg(LOCALE_MESSAGEBOX_INFO, message, CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo, NEUTRINO_ICON_UPDATE) != CMsgBox::mbrYes)
 		return;
-#ifdef VFD_UPDATE
-	CVFD::getInstance()->showProgressBar2(0, "checking", 0, "Update Neutrino");
-	CVFD::getInstance()->setMode(CLCD::MODE_PROGRESSBAR2);
-#endif // VFD_UPDATE
 
 	setTitle(LOCALE_FLASHUPDATE_TITLEWRITEFLASH);
 	paint();

@@ -168,10 +168,6 @@ void CProgressWindow::showGlobalStatus(const unsigned int prog, const unsigned i
 		return;
 	global_progress = prog;
 	initStatus(prog, max, statusText, global_bar);
-
-#ifdef VFD_UPDATE
-	CVFD::getInstance()->showProgressBar2(-1,NULL,global_progress);
-#endif // VFD_UPDATE
 }
 
 void CProgressWindow::showLocalStatus(const unsigned int prog, const unsigned int max, const string &statusText)
@@ -180,12 +176,7 @@ void CProgressWindow::showLocalStatus(const unsigned int prog, const unsigned in
 		return;
 	local_progress = prog;
 	initStatus(prog, max, statusText, local_bar);
-
-#ifdef VFD_UPDATE
-	CVFD::getInstance()->showProgressBar2(local_progress);
-#else
 	CVFD::getInstance()->showPercentOver((uint8_t)local_progress);
-#endif // VFD_UPDATE
 }
 
 void CProgressWindow::showStatusMessageUTF(const string & text)
@@ -196,10 +187,6 @@ void CProgressWindow::showStatusMessageUTF(const string & text)
 	status_txt->setText(txt, CTextBox::CENTER, *CNeutrinoFonts::getInstance()->getDynFont(w_txt, h_txt, txt, CNeutrinoFonts::FONT_STYLE_BOLD), COL_MENUCONTENT_TEXT);
 
 	status_txt->paint(false);
-
-#ifdef VFD_UPDATE
-	CVFD::getInstance()->showProgressBar2(-1,text.c_str()); // set local text in VFD
-#endif // VFD_UPDATE
 }
 
 
@@ -233,19 +220,11 @@ void CProgressWindow::paint(const bool &do_save_bg)
 void CProgressWindow::setTitle(const neutrino_locale_t title)
 {
 	setWindowCaption(title);
-
-#ifdef VFD_UPDATE
-	CVFD::getInstance()->showProgressBar2(-1,NULL,-1,g_Locale->getText(ccw_caption)); // set global text in VFD
-#endif // VFD_UPDATE
 }
 
 void CProgressWindow::setTitle(const string & title)
 {
 	setWindowCaption(title);
-
-#ifdef VFD_UPDATE
-	CVFD::getInstance()->showProgressBar2(-1,NULL,-1,g_Locale->getText(ccw_caption)); // set global text in VFD
-#endif // VFD_UPDATE
 }
 
 //if header is disabled we need new position for body items

@@ -31,9 +31,6 @@
 #include <config.h>
 #endif
 
-#ifdef LCD_UPDATE
-#include <driver/file.h>
-#endif // LCD_UPDATE
 #include "display.h"
 #include <configfile.h>
 #include <pthread.h>

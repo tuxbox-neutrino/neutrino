@@ -374,9 +374,7 @@ bool CFlashTool::program( const std::string & filename, int globalProgressEndEra
 		statusViewer->showLocalStatus(0);
 		statusViewer->showStatusMessageUTF(g_Locale->getText(LOCALE_FLASHUPDATE_PROGRAMMINGFLASH)); // UTF-8
 	}
-#ifndef VFD_UPDATE
 	CVFD::getInstance()->ShowText("Write Flash");
-#endif
 
 	if( (fd = open( mtdDevice.c_str(), O_WRONLY )) < 0 ) {
 		ErrorMessage = g_Locale->getText(LOCALE_FLASHUPDATE_CANTOPENMTD);
@@ -489,9 +487,7 @@ bool CFlashTool::erase(int globalProgressEnd)
 		return false;
 	}
 
-#ifndef VFD_UPDATE
 	CVFD::getInstance()->ShowText("Erase Flash");
-#endif
 
 	if(statusViewer) {
 		globalProgressBegin = statusViewer->getGlobalStatus();
