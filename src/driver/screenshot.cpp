@@ -30,6 +30,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <png.h>
 #include <zlib.h>
@@ -409,9 +410,28 @@ bool CScreenShot::SaveFile()
 /* try to open file, return true if success, or false */
 bool CScreenShot::OpenFile()
 {
-	fd = fopen(filename.c_str(), "w");
+	/* The name may lie in a folder others can write to, such as /tmp, and
+	   this process writes as root. A link in its last part is not followed,
+	   the open of a named pipe does not wait for a reader, and only a
+	   regular file that no other name shares is written over. */
+	const int fdn = open(filename.c_str(), O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0666);
+	if (fdn < 0) {
+		printf("CScreenShot::OpenFile: failed to open %s\n", filename.c_str());
+		return false;
+	}
+	struct stat st;
+	const int flags = fcntl(fdn, F_GETFL);
+	if (fstat(fdn, &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink > 1
+	    || flags == -1 || fcntl(fdn, F_SETFL, flags & ~O_NONBLOCK) != 0
+	    || ftruncate(fdn, 0) != 0) {
+		printf("CScreenShot::OpenFile: %s is not a regular file of its own\n", filename.c_str());
+		close(fdn);
+		return false;
+	}
+	fd = fdopen(fdn, "w");
 	if (!fd) {
 		printf("CScreenShot::OpenFile: failed to open %s\n", filename.c_str());
+		close(fdn);
 		return false;
 	}
 	return true;
