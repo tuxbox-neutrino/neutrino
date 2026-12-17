@@ -173,7 +173,7 @@ PyObject *CPythonInstHourGlass::HourGlassHide(PyObject *self, PyObject *args, Py
 	if (pyLookupBool(kwds, "no_restore", tmp1) || pyLookupString(kwds, "no_restore", tmp2))
 		pyObsoleteHideParameter();
 
-	o->d->h->hide();
+	o->d->hide();
 	Py_RETURN_NONE;
 }
 

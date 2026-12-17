@@ -35,6 +35,13 @@ ScriptHourglass::ScriptHourglass(const params_t &pars)
 		(fb_pixel_t)ScriptColorResolve(pars.color_shadow));
 }
 
+void ScriptHourglass::hide()
+{
+	/* stop() waits for a tick that is being painted */
+	h->stop();
+	h->hide();
+}
+
 ScriptHourglass::~ScriptHourglass()
 {
 	/* The hourglass paints itself, and the agent behind that has to be

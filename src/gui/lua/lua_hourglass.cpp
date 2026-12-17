@@ -146,7 +146,7 @@ int CLuaInstHourGlass::HourGlassHide(lua_State *L)
 	if ((tableLookup(L, "no_restore", tmp1)) || (tableLookup(L, "no_restore", tmp2)))
 		obsoleteHideParameter(L);
 
-	D->h->hide();
+	D->hide();
 	return 0;
 }
 

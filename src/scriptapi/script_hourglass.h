@@ -52,6 +52,10 @@ class ScriptHourglass
 		explicit ScriptHourglass(const params_t &pars);
 		virtual ~ScriptHourglass();
 
+		/* Takes the hourglass off the screen and stops its timer, which
+		 * would paint it again on its next tick; paint() starts it again. */
+		void hide();
+
 		/* the hourglass itself, for a binding that has a call of its own */
 		CHourGlass		*h;
 		/* the form it went into, if any: a form deletes what it holds */
