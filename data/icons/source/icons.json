@@ -1,14 +1,14 @@
 {
 	"groups": ["buttons", "hints", "headers", "status/markers", "movieplayer", "slider", "filetypes",
 		"various", "status/various", "hourglass", "radar"],
-	"keep": ["hints/hint_imagelogo.png", "filetypes/mp3.png",
+	"keep": ["hints/hint_imagelogo.png",
 		"various/audioplay.png", "various/blank.png", "various/border_lr.png", "various/border_ul.png",
 		"various/imdb.png", "various/key_space.png", "various/numericpad.png", "various/star-off.png",
 		"various/star-on.png", "various/tmdb.png", "various/tux.svg",
 		"status/various/ats.png", "status/various/ats_gray.png", "status/various/rclock.png",
 		"status/various/rec.png", "status/various/rec_gray.png"],
-	"duplicates": {"mp3.png": "headers/mp3.png"},
-	"retired": ["radar/radar.pal", "radar/radar_red.pal",
+	"duplicates": {},
+	"retired": ["filetypes/mp3.png", "radar/radar.pal", "radar/radar_red.pal",
 		"radar/radar0.raw", "radar/radar1.raw", "radar/radar2.raw", "radar/radar3.raw", "radar/radar4.raw",
 		"radar/radar5.raw", "radar/radar6.raw", "radar/radar7.raw", "radar/radar8.raw", "radar/radar9.raw"],
 	"icons": [

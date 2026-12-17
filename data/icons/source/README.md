@@ -6,7 +6,7 @@ together with the source change that produced them.
 
 | File | Content |
 |---|---|
-| `icons.json` | One entry per drawn PNG, see [Manifest](#manifest). `keep` names installed files of the drawn folders that stay as they are, `duplicates` the copy that wins when two folders install the same name, `retired` the files of the base revision that drawn PNGs replace under new names. |
+| `icons.json` | One entry per drawn PNG, see [Manifest](#manifest). `keep` names installed files of the drawn folders that stay as they are, `duplicates` the copy that wins when two folders install the same name, `retired` the files of the base revision that are no longer installed: those drawn PNGs replace under new names, and `filetypes/mp3.png`, a second copy of `mp3.png` that `headers/mp3.png` shadowed. |
 | `style.json` | Palette and proportions shared by all shapes. |
 | `glyphs/phosphor/` | The glyphs in use, from Phosphor Icons 2.1.1: fill weight, and bold weight where the manifest asks for it. MIT licence, see `LICENSE-phosphor`. |
 | `glyphs/custom/` | Drawings of our own in the same 256x256 format. `neutrino-logo.svg` is the Neutrino "n", traced from the avatar of the tuxbox-neutrino organisation on GitHub. |
