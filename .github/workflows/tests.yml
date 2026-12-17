@@ -12,8 +12,9 @@ name: tests
 # libdvbsi++ are only needed for their headers.
 #
 # Not covered: the comparison of doc/api/openapi.json with the description the
-# code writes. That is src/httpd's own check, which make -C test check does not
-# reach and which a build with --enable-mcp, as this one, leaves out.
+# code writes. make -C test check runs it (src/httpd, check-api-doc), but a
+# build with --enable-mcp, as this one, writes the document with the AI routes:
+# the check then says that it did not compare the file and passes.
 
 on:
   push:
