@@ -2120,12 +2120,19 @@ std::string convertDVBUTF8(const char *data, int len, int table, int tsidonid)
 		}
 
 #ifdef BOXMODEL_CST_HD2
-		// GB2312 -> Unicode
-		if (gb2312 && !code) {
-			if (data[i] >= 0xA1) {
-				code = cGB2312UNI[((data[i] << 8) | data[i + 1]) - 0xA100];
-				i += 2;
-			}
+		// GB2312 -> Unicode: a lead byte from 0xA1 takes the next byte with it
+		if (gb2312 && !code && (unsigned char)data[i] >= 0xA1) {
+			// a lead byte at the end of the text has no second byte
+			if (i + 1 >= len)
+				break;
+			const size_t index = (((unsigned char)data[i] << 8) | (unsigned char)data[i + 1]) - 0xA100;
+			i += 2;
+			// the table ends with the lead byte 0xF7; a pair past it, or one
+			// without an entry, is dropped like an unmapped single byte, and
+			// the byte after it is not read as a character of its own
+			if (index >= sizeof(cGB2312UNI) / sizeof(cGB2312UNI[0]) || !cGB2312UNI[index])
+				continue;
+			code = cGB2312UNI[index];
 		}
 #endif
 
