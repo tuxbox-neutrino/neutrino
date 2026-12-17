@@ -1,0 +1,13 @@
+menu.hint_bad_capital Return to previous menu\nPress menu key to close all menus
+menu.hint_bad_umlaut Wählen Sie eine Option\nÄndern Sie danach die Werte
+menu.hint_bad_space Write service names to bouquets \nnever or always
+menu.hint_bad_second First sentence.\nSecond part\nThird part
+menu.hint_bad_space_after Enter network mask.\n If unsure, use 255.255.255.0
+menu.hint_bad_accent Rýchlosť opakovania diaľkového ovládača\nÚprava väzieb tlačidiel
+menu.hint_good_stop Return to previous menu.\nPress menu key to close all menus
+menu.hint_good_colon Switch between styles:\nDefault, User defined
+menu.hint_good_comma Audio output, DD,\nSRS options
+menu.hint_good_lower Test network connection: ping gateway,\nname server and external IP
+menu.hint_good_continue Assign button for fast switch\nto previous subchannel
+menu.hint_good_none A hint without a break
+other.key Not a hint\nSo not checked

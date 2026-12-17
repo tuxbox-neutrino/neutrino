@@ -443,6 +443,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-opkg-menu-items.sh \
 	scan/check-locale-catalog.sh \
 	scan/check-locale-work.sh \
+	scan/check-locale-hint-breaks.sh scan/fixtures/locale-hint-breaks.locale \
 	scan/check-python-module-surface.sh scan/fixtures/python-import-unknown.py \
 	scan/fixtures/python-import-unknown-bracketed.py \
 	scan/check-bouquet-save-atomic.sh \
@@ -658,6 +659,13 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-sections.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-locale-catalog.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-locale-work.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-locale-hint-breaks.sh $(top_srcdir)
+	@fx=$(srcdir)/scan/fixtures/locale-hint-breaks.locale; want=`grep -c '^menu\.hint_bad_' $$fx`; rc=0; \
+	out=`$(SHELL) $(srcdir)/scan/check-locale-hint-breaks.sh $(top_srcdir) $$fx 2>/dev/null` || rc=$$?; \
+	got=`printf '%s\n' "$$out" | grep -c ': menu\.hint_bad_'`; \
+	other=`printf '%s\n' "$$out" | grep -c -e ': menu\.hint_good_' -e ': other\.'`; \
+	[ $$rc = 1 ] && [ "$$got" = "$$want" ] && [ "$$other" = 0 ] || { \
+		echo "check-locale-hint-breaks.sh names $$got of the $$want menu.hint_bad_ lines and $$other others in locale-hint-breaks.locale and ends with $$rc; all of them, no other and 1 are due" >&2; exit 1; }
 	@$(SHELL) $(srcdir)/scan/check-channellist-invalidation.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-web-channel-lists.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-reload-forgets-first.sh $(top_srcdir)
