@@ -90,6 +90,13 @@ bool COSDSlider::StartSlideOut()
 {
 	bool ret = false;
 
+	/* no slide out either when sliding is off: the caller hides at once */
+	if (!g_settings.widget_fade)
+	{
+		StopSlide();
+		return false;
+	}
+
 	if (slideIn)
 	{
 		g_RCInput->killTimer(slideTimer);
