@@ -124,6 +124,15 @@ void CPictureViewer::init_handlers (void)
 
 CPictureViewer::CFormathandler * CPictureViewer::fh_getsize (const char *name, int *x, int *y, int width_wanted, int height_wanted)
 {
+	/* The handlers open the file to tell its format or, for SVG, to
+	   measure it, and the open of a named pipe nobody writes to, or of a
+	   device, need not come back. A channel list can name any file as a
+	   logo, so only a regular file is read; stat() itself does not wait
+	   on either. */
+	struct stat st;
+	if (stat(name, &st) != 0 || !S_ISREG(st.st_mode))
+		return (NULL);
+
 	CFormathandler *fh;
 	for (fh = fh_root; fh != NULL; fh = fh->next) {
 		if (fh->id_pic (name))
