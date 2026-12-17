@@ -785,7 +785,7 @@ void CDirMenu::updateDirState(void)
 			{
 				if (statfs((*dirList)[i].name.c_str(), &s) >= 0)
 				{
-					drivefree = (s.f_bfree * s.f_bsize)>>30;
+					drivefree = (s.f_bfree * statfs_block_unit(s))>>30;
 					char tmp[20];
 					snprintf(tmp, 19,"%3d GB free",drivefree);
 					dirOptionText[i] = tmp;

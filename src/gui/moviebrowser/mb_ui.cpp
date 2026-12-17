@@ -553,8 +553,8 @@ void CMovieBrowser::refreshHDDLevel(bool show)
 		{
 			if (s.f_blocks > 0)
 			{
-				uint64_t bytes_total = s.f_blocks * s.f_bsize;
-				uint64_t bytes_free  = s.f_bfree  * s.f_bsize;
+				uint64_t bytes_total = s.f_blocks * statfs_block_unit(s);
+				uint64_t bytes_free  = s.f_bfree  * statfs_block_unit(s);
 				uint64_t bytes_used = bytes_total - bytes_free;
 				percent_used = (bytes_used * 200 + bytes_total) / 2 / bytes_total;
 			}

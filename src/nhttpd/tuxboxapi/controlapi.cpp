@@ -1364,8 +1364,8 @@ void CControlAPI::SysInfoCGI(CyhookHandler *hh)
 	struct statfs sfs;
 	if (statfs("/", &sfs) == 0)
 	{
-		disk_total = (long)((sfs.f_blocks * sfs.f_bsize) / 1024);
-		disk_free = (long)((sfs.f_bavail * sfs.f_bsize) / 1024);
+		disk_total = (long)((sfs.f_blocks * statfs_block_unit(sfs)) / 1024);
+		disk_free = (long)((sfs.f_bavail * statfs_block_unit(sfs)) / 1024);
 		disk_used = disk_total - disk_free;
 		disk_percent = (disk_total > 0) ? (int)((disk_used * 100) / disk_total) : 0;
 	}
@@ -1411,8 +1411,8 @@ void CControlAPI::SysInfoCGI(CyhookHandler *hh)
 			d.device = fsname;
 			d.mount = mnt->mnt_dir;
 			d.fstype = fstype;
-			d.total = (long long)(((unsigned long long)dfs.f_blocks * dfs.f_bsize) / 1024);
-			d.free = (long long)(((unsigned long long)dfs.f_bavail * dfs.f_bsize) / 1024);
+			d.total = (long long)(((unsigned long long)dfs.f_blocks * statfs_block_unit(dfs)) / 1024);
+			d.free = (long long)(((unsigned long long)dfs.f_bavail * statfs_block_unit(dfs)) / 1024);
 			d.used = d.total - d.free;
 			d.percent = (d.total > 0) ? (int)((d.used * 100) / d.total) : 0;
 			disks.push_back(d);

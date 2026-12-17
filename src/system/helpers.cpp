@@ -664,11 +664,18 @@ bool get_fs_usage(const char *dir, uint64_t &btotal, uint64_t &bused, long *bsiz
 		btotal = s.f_blocks;
 		bused = s.f_blocks - s.f_bfree;
 		if (bsize != NULL)
-			*bsize = s.f_bsize;
+			*bsize = (long) statfs_block_unit(s);
 		//printf("fs (%s): total %llu used %llu\n", dir, btotal, bused);
 		return true;
 	}
 	return false;
+}
+
+uint64_t statfs_block_unit(const struct statfs &s)
+{
+	if (s.f_frsize > 0)
+		return (uint64_t) s.f_frsize;
+	return s.f_bsize > 0 ? (uint64_t) s.f_bsize : 0;
 }
 
 bool get_mem_usage(unsigned long &kbtotal, unsigned long &kbfree)

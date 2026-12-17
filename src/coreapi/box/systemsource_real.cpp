@@ -187,10 +187,10 @@ class RealSystemSource : public SystemSource
 			   counts (coreapi/storage.cpp), so the two count one filesystem
 			   the same way. */
 			struct statfs root;
-			if (::statfs("/", &root) == 0 && root.f_blocks > 0 && root.f_bsize > 0)
+			if (::statfs("/", &root) == 0 && root.f_blocks > 0 && statfs_block_unit(root) > 0)
 			{
-				out.root_total = (unsigned long long) root.f_blocks * (unsigned long long) root.f_bsize;
-				out.root_free = (unsigned long long) root.f_bavail * (unsigned long long) root.f_bsize;
+				out.root_total = (unsigned long long) root.f_blocks * statfs_block_unit(root);
+				out.root_free = (unsigned long long) root.f_bavail * statfs_block_unit(root);
 			}
 
 			// the readers of the process list's module, which a case can point at a tree
