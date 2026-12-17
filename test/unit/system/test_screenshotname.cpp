@@ -20,7 +20,8 @@
  * A picture of the screen is written to /tmp/<name>.png, with the name a
  * script or a web request gives. A name that names a file directly in /tmp
  * is taken; one with a slash or an ASCII control character in it, or an
- * empty one, is refused.
+ * empty one, is refused, and so is one beginning with neutrino- and the
+ * name lcd4linux, the names of the pictures the box takes or reads itself.
  */
 
 #include "support/catch.hpp"
@@ -69,6 +70,24 @@ TEST_CASE("every other byte may stand in a picture name", "[helpers][screenshotn
 		INFO("byte " << c);
 		CHECK(screenshotNameOk(std::string("a") + (char) c + "b"));
 	}
+}
+
+TEST_CASE("the names of the box's own pictures are refused", "[helpers][screenshotname]")
+{
+	// the pictures of REST and MCP, the one being taken, and a display's
+	CHECK_FALSE(screenshotNameOk("neutrino-screenshot"));
+	CHECK_FALSE(screenshotNameOk("neutrino-screenshot-taking"));
+	CHECK_FALSE(screenshotNameOk("neutrino-display-lcd4linux"));
+	CHECK_FALSE(screenshotNameOk("neutrino-display-graphlcd"));
+	CHECK_FALSE(screenshotNameOk("neutrino-"));
+	// the picture LCD4Linux draws, which the display capture copies
+	CHECK_FALSE(screenshotNameOk("lcd4linux"));
+	// only the beginning counts, and lcd4linux only as the whole name
+	CHECK(screenshotNameOk("lcd4linux2"));
+	CHECK(screenshotNameOk("my-lcd4linux"));
+	CHECK(screenshotNameOk("neutrino"));
+	CHECK(screenshotNameOk("my-neutrino-screenshot"));
+	CHECK(screenshotNameOk("Neutrino-screenshot"));
 }
 
 TEST_CASE("a picture name of dots alone names a file in /tmp", "[helpers][screenshotname]")
