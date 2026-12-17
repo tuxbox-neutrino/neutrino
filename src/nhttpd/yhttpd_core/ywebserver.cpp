@@ -292,6 +292,7 @@ int CWebserver::AcceptNewConnectionSocket() {
 	slot = SL_GetFreeSlot();
 	if (slot < 0) {
 		connectionSock->close();
+		delete connectionSock;
 		aprintf("No free Slot in SocketList found. Open:%d\n", open_connections);
 	} else {
 		SocketList[slot] = connectionSock; // put it to list
