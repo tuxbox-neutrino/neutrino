@@ -56,9 +56,13 @@ echo "`hdr $T/h1 content-type`" | grep -q '^application/json' && pass "system/in
 [ "`hdr $T/h1 content-length`" = "`wc -c < $T/b1`" ] && pass "Content-Length == body bytes" || fail "Content-Length `hdr $T/h1 content-length` vs `wc -c < $T/b1`"
 head -1 "$T/h1" | grep -q '^HTTP/1.0 ' && pass "HTTP/1.0 status line" || fail "status line `head -1 $T/h1`"
 
-# 2. HEAD: same headers, no body
-curl -s -I -o "$T/h2" "$BASE/api/v1/system/info"
-[ "`hdr $T/h2 content-length`" = "`hdr $T/h1 content-length`" ] && pass "HEAD states the GET length" || fail "HEAD length `hdr $T/h2 content-length`"
+# 2. HEAD: answered 200 with the length the GET has. Asked of the key table,
+#    which is built into the binary: system/info carries live values (load,
+#    uptime, free memory), and its length can change between the GET and
+#    the HEAD.
+curl -s -D "$T/h2g" -o /dev/null "$BASE/api/v1/osd/remote/keys"
+curl -s -I -o "$T/h2" "$BASE/api/v1/osd/remote/keys"
+[ "`status $T/h2g`" = 200 ] && [ "`status $T/h2`" = 200 ] && [ -n "`hdr $T/h2 content-length`" ] && [ "`hdr $T/h2 content-length`" = "`hdr $T/h2g content-length`" ] && pass "HEAD states the GET length" || fail "HEAD `status $T/h2` length `hdr $T/h2 content-length` vs GET `status $T/h2g` `hdr $T/h2g content-length`"
 
 # 3. 404 problem with body and true length
 curl -s -D "$T/h3" -o "$T/b3" "$BASE/api/v1/nothing"
