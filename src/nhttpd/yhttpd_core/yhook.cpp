@@ -673,18 +673,20 @@ void CyhookHandler::SendOk() {
 //-----------------------------------------------------------------------------
 void CyhookHandler::SendError(std::string error) {
 	std::string result = "";
+	/* the text can carry values of the request: written as text, never
+	   as markup or as part of the JSON around it */
 	switch (outType) {
 	case xml:
 		if (error.empty())
 			result = "<success>false</success>";
 		else
-			result = "<success>false<error>" + error + "</error></success>";
+			result = "<success>false<error>" + outValue(error, false) + "</error></success>";
 		break;
 	case json:
 		if (error.empty())
 			result = "{\"success\": \"false\"}";
 		else
-			result = "{\"success\": \"false\", \"error\":{\"msg\": \"" + error + "\"}}";
+			result = "{\"success\": \"false\", \"error\":{\"msg\": \"" + json_convert_string(error) + "\"}}";
 		break;
 	default:
 		if (error.empty())

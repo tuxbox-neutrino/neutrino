@@ -5290,8 +5290,7 @@ void CControlAPI::ConfigCGI(CyhookHandler *hh)
 	{
 		// json: answer once, through SendResult or SendError; the historic
 		// double output (a bare outObject line, then a SendResult block) was
-		// no parseable json at all. SendError writes its message unescaped,
-		// so a config name with a quote in it still breaks the error answer.
+		// no parseable json at all.
 		if (error.empty())
 			hh->SendResult(hh->outObject("config", result));
 		else
