@@ -2437,7 +2437,7 @@ options.stop stoppen
 osd.preset_screen_a Bildschirm 1
 osd.preset_screen_b Bildschirm 2
 parentallock.bedit_pin_hint Danach öffnet sich die Bouquet-Verwaltung
-parentallock.bouquetmode Bouquets sind standardmässig
+parentallock.bouquetmode Bouquets sind standardmäßig
 parentallock.bouquetmode_confirm Das Umstellen kehrt die Wirkung aller Sperren um: Gesperrte Sender und Bouquets werden frei, freie gesperrt.\nVorgabe wirklich umstellen?
 parentallock.changepin PIN-Code festlegen
 parentallock.changepin_hint1 Geben Sie hier Ihren neuen PIN-Code ein!
@@ -2486,7 +2486,7 @@ personalize.notvisible nicht sichtbar
 personalize.pin PIN
 personalize.pin_in_use PIN-Zugang für Personalisierung
 personalize.pincode Personalisierungs-PIN
-personalize.pinhint Personalisierungs PIN Code eingeben
+personalize.pinhint Personalisierungs-PIN eingeben
 personalize.pinprotect ja
 personalize.pinstatus mit PIN
 personalize.plugins Plugins

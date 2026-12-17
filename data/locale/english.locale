@@ -2439,26 +2439,26 @@ osd.preset_screen_b Screen 2
 parentallock.bedit_pin_hint The bouquet editor opens afterwards
 parentallock.bouquetmode Bouquets are default
 parentallock.bouquetmode_confirm Switching reverses the effect of every lock: locked channels and bouquets become free, free ones locked.\nReally switch the default?
-parentallock.changepin change PIN code
-parentallock.changepin_hint1 Enter your new parental lock pin code here!
+parentallock.changepin Change PIN code
+parentallock.changepin_hint1 Enter your new parental lock PIN code here!
 parentallock.changetolocked On locked channels and bouquets
 parentallock.defaultlocked locked
 parentallock.defaultunlocked unlocked
 parentallock.head Parental PIN of the box
 parentallock.listedit_pin_hint The channel list can be edited afterwards
-parentallock.lockage lock program
+parentallock.lockage Lock program
 parentallock.lockage12 from 12 years up
 parentallock.lockage16 from 16 years up
 parentallock.lockage18 from 18 years up
-parentallock.lockedchannel Locked sender
+parentallock.lockedchannel Locked channel
 parentallock.lockedprogram Locked program (from %d years up)
 parentallock.menu Menu Security
 parentallock.menu_pin_hint The parental lock menu opens afterwards
 parentallock.moviebrowser_pin_hint The parental lock of the movie browser opens afterwards
-parentallock.never never
+parentallock.never Never
 parentallock.onsignal On broadcasted lock
 parentallock.parentallock Parental lock
-parentallock.prompt prompt for PIN
+parentallock.prompt Prompt for PIN
 parentallock.zaptime Zap time for locked bouquets (minutes)
 personalize.access Access options
 personalize.apply_settings Apply changes?
@@ -2486,7 +2486,7 @@ personalize.notvisible Not Visible
 personalize.pin PIN
 personalize.pin_in_use PIN access for personalize setup
 personalize.pincode Personalization PIN
-personalize.pinhint Enter the Personalization PIN Code
+personalize.pinhint Enter the personalization PIN
 personalize.pinprotect Yes
 personalize.pinstatus Require PIN
 personalize.plugins Plugins
