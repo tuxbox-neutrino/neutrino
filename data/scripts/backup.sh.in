@@ -88,9 +88,13 @@ trap cleanup EXIT HUP INT TERM
 : > "${EXCLUDE_LIST}"
 
 if [ -e "${USRF}" ]; then
+	ENTRY_COUNT=0
+	ENTRY_LAST=
 	while IFS= read -r LINE || [ -n "${LINE}" ]; do
 		LINE="$(trimmed_line "${LINE}")"
 		[ -n "${LINE}" ] || continue
+		ENTRY_COUNT=$((ENTRY_COUNT + 1))
+		ENTRY_LAST="${LINE}"
 
 		case "${LINE}" in
 			-*)
@@ -101,6 +105,15 @@ if [ -e "${USRF}" ]; then
 				;;
 		esac
 	done < "${USRF}"
+
+	# A list whose only entry is /var/tuxbox/config/ names the default
+	# configuration directory. Where the configuration lives elsewhere,
+	# that list would leave every setting out of the archive.
+	if [ "${ENTRY_COUNT}" -eq 1 ] && \
+	   [ "$(normalize_path "${ENTRY_LAST}")" = "var/tuxbox/config" ] && \
+	   [ "$(normalize_path "@CONFIGDIR@")" != "var/tuxbox/config" ]; then
+		add_include_path "@CONFIGDIR@/"
+	fi
 
 	USRF_REL="$(normalize_path "${USRF}")"
 	if ! path_is_covered "${USRF_REL}" "${INCLUDE_LIST}" && \
