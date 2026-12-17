@@ -248,8 +248,12 @@ bool CWebserver::run(void) {
 		log_level_printf(3, "Socket connect from %s\n",
 				(listenSocket.get_client_ip()).c_str());
 #ifdef Y_CONFIG_USE_OPEN_SSL
-		if(Cyhttpd::ConfigList["SSL"]=="true")
-		newConnectionSock->initAsSSL(); // make it a SSL-socket
+		if (Cyhttpd::ConfigList["SSL"] == "true" && !newConnectionSock->initAsSSL()) // make it a SSL-socket
+		{
+			newConnectionSock->close();
+			delete newConnectionSock;
+			continue;
+		}
 #endif
 		handle_connection(newConnectionSock);
 	}
@@ -274,8 +278,12 @@ int CWebserver::AcceptNewConnectionSocket() {
 		return -1;
 	}
 #ifdef Y_CONFIG_USE_OPEN_SSL
-	if(Cyhttpd::ConfigList["SSL"]=="true")
-	connectionSock->initAsSSL(); // make it a SSL-socket
+	if (Cyhttpd::ConfigList["SSL"] == "true" && !connectionSock->initAsSSL()) // make it a SSL-socket
+	{
+		connectionSock->close();
+		delete connectionSock;
+		return -1;
+	}
 #endif
 	log_level_printf(2, "FD: new con fd:%d on port:%d\n",
 			connectionSock->get_socket(), connectionSock->get_accept_port());

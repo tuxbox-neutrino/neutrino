@@ -88,21 +88,24 @@ void CySocket::init(void) {
 //-----------------------------------------------------------------------------
 #ifdef Y_CONFIG_USE_OPEN_SSL
 
+// On failure the socket stays a plain one without an SSL object, and the
+// caller has to drop the connection.
 bool CySocket::initAsSSL(void)
 {
-	isSSLSocket = true;
 	if (NULL == (ssl = SSL_new(CySocket::SSL_ctx))) // create SSL-socket
 	{
 		aprintf("ySocket:SSL Error: Create SSL_new : %s\n", ERR_error_string(ERR_get_error(), NULL) );
 		return false;
 	}
 	SSL_set_accept_state(ssl); // accept connection
-	if((SSL_set_fd(ssl, sock)) != 1) // associate socket descriptor
-	if (NULL == (ssl = SSL_new(CySocket::SSL_ctx)))
+	if (SSL_set_fd(ssl, sock) != 1) // associate socket descriptor
 	{
-		aprintf("ySocket:SSL Error: Create SSL_new : %s\n", ERR_error_string(ERR_get_error(), NULL) );
+		aprintf("ySocket:SSL Error: SSL_set_fd : %s\n", ERR_error_string(ERR_get_error(), NULL) );
+		SSL_free(ssl);
+		ssl = NULL;
 		return false;
 	}
+	isSSLSocket = true;
 	return true;
 }
 //-----------------------------------------------------------------------------
