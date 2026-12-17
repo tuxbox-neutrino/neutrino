@@ -22,6 +22,8 @@
 # the size of the file it replaces and is written as 8-bit RGBA. --check
 # verifies that, and the installed file names, against the install lists
 # of data/icons and a base revision; it needs only the standard library.
+# The base revision is the last commit before the drawn icons: "new",
+# "retired" and "base_size" in icons.json describe the difference to it.
 #
 # Drawing needs Pillow, cairosvg and fontTools.
 
@@ -40,6 +42,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ICONS = HERE.parent
 REPO = ICONS.parent.parent
+# the revision --check compares with unless --base names another one
+BASE_REVISION = 'f6699368113b2df0ad3bb31a23174d2d3c418262'
 VIEWBOX = 256.0
 
 
@@ -705,7 +709,7 @@ def main():
 	ap.add_argument('--sheet', metavar='OUT', help='write a contact sheet instead of the icons')
 	ap.add_argument('--vendor', metavar='ASSETS', help='copy the used glyphs from a Phosphor assets folder')
 	ap.add_argument('--check', action='store_true', help='verify the icons, do not draw')
-	ap.add_argument('--base', default='origin/master', help='revision for --check (default: origin/master)')
+	ap.add_argument('--base', default=BASE_REVISION, help='revision for --check (default: the last commit before the drawn icons)')
 	args = ap.parse_args()
 	if args.check:
 		return check(args.base)

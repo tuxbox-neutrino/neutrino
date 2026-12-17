@@ -95,8 +95,10 @@ alone.
 
     python3 -B data/icons/source/render-icons.py --check
 
-This needs only the standard library. It compares the tree with
-`origin/master`, or with the commit given by `--base`, and fails when
+This needs only the standard library. It compares the tree with the
+base revision, the last commit before the drawn icons (`f669936811`),
+which `new`, `retired` and `base_size` refer to, or with the commit
+given by `--base`; a shallow clone lacks it. It fails when
 
 - an install list in `data/icons` changed beyond the `new` and `retired`
   files, or its folder or install prefix changed (an `installdir` outside
