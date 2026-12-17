@@ -51,6 +51,13 @@ namespace
 
 typedef Result<std::vector<FileEntry> > Listing;
 
+/* statfs() counts blocks in the fragment size, and in the block size only
+   where a filesystem reports no fragment size. */
+uint64_t blockUnit(const struct statfs &s)
+{
+	return s.f_frsize ? (uint64_t) s.f_frsize : (uint64_t) s.f_bsize;
+}
+
 bool writeFile(const std::string &path, const std::string &body)
 {
 	int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
@@ -1279,14 +1286,14 @@ TEST_CASE("the room is the kernel's numbers in bytes", "[storage]")
 	REQUIRE(r.ok());
 	const FsUsage &u = r.value();
 
-	REQUIRE(u.total == (uint64_t) before.f_blocks * (uint64_t) before.f_bsize);
+	REQUIRE(u.total == (uint64_t) before.f_blocks * blockUnit(before));
 	// Available and not unallocated, the same way a mount is described, so the
 	// reserve the superuser keeps is not offered as room for a recording.
 	REQUIRE(between64(u.free,
-			  (uint64_t) before.f_bavail * (uint64_t) before.f_bsize,
-			  (uint64_t) after.f_bavail * (uint64_t) after.f_bsize));
+			  (uint64_t) before.f_bavail * blockUnit(before),
+			  (uint64_t) after.f_bavail * blockUnit(after)));
 	if (before.f_bavail != before.f_bfree)
-		REQUIRE(u.free != (uint64_t) before.f_bfree * (uint64_t) before.f_bsize);
+		REQUIRE(u.free != (uint64_t) before.f_bfree * blockUnit(before));
 }
 
 TEST_CASE("a mount's size is its blocks and what is left of them", "[storage]")
@@ -1307,16 +1314,16 @@ TEST_CASE("a mount's size is its blocks and what is left of them", "[storage]")
 			root = &all[i];
 	}
 	REQUIRE(root != NULL);
-	REQUIRE(root->total == (uint64_t) direct.f_blocks * (uint64_t) direct.f_bsize);
+	REQUIRE(root->total == (uint64_t) direct.f_blocks * blockUnit(direct));
 	// What is available and not what is unallocated: the reserve a filesystem
 	// keeps for the superuser is not room a recording can use. Pinned between a
 	// reading taken before and one after, because the box writes while the
 	// suite runs and an exact match against one of them is a coin toss.
 	REQUIRE(between64(root->free,
-			  (uint64_t) direct.f_bavail * (uint64_t) direct.f_bsize,
-			  (uint64_t) after.f_bavail * (uint64_t) after.f_bsize));
+			  (uint64_t) direct.f_bavail * blockUnit(direct),
+			  (uint64_t) after.f_bavail * blockUnit(after)));
 	if (direct.f_bavail != direct.f_bfree)
-		REQUIRE(root->free != (uint64_t) direct.f_bfree * (uint64_t) direct.f_bsize);
+		REQUIRE(root->free != (uint64_t) direct.f_bfree * blockUnit(direct));
 }
 
 TEST_CASE("the roots a fresh layer starts with are the media, the plugins and the web channel lists", "[storage]")
