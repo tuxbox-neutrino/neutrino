@@ -38,6 +38,7 @@
 #include FT_CACHE_SMALL_BITMAPS_H
 
 #include <asm/types.h>
+#include <pthread.h>
 
 class LcdFontRenderClass;
 class LcdFont
