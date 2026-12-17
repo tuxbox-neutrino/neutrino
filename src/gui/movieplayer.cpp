@@ -4134,17 +4134,22 @@ void CMoviePlayerGui::getCurrentAudioName(bool file_player, std::string &audiona
 
 void CMoviePlayerGui::selectAudioPid()
 {
-	CMenuWidget APIDSelector(LOCALE_APIDSELECTOR_HEAD, NEUTRINO_ICON_AUDIO);
-	APIDSelector.addIntroItems();
-
-	int select = -1;
-	CMenuSelectorTarget * selector = new CMenuSelectorTarget(&select);
-
 	if (is_file_player && !numpida) {
 		playback->FindAllPids(apids, ac3flags, &numpida, language);
 		if (numpida)
 			currentapid = playerAudioPid();
 	}
+	/* No track known yet, as while a stream is still starting: an empty
+	 * menu would stay open over the playback, and the key that opened it
+	 * would switch the analog output inside it. */
+	if (!numpida)
+		return;
+
+	CMenuWidget APIDSelector(LOCALE_APIDSELECTOR_HEAD, NEUTRINO_ICON_AUDIO);
+	APIDSelector.addIntroItems();
+
+	int select = -1;
+	CMenuSelectorTarget * selector = new CMenuSelectorTarget(&select);
 
 	unsigned int count = 0;
 	for (count = 0; count < numpida; count++) {
