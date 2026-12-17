@@ -952,7 +952,9 @@ const Endpoint kRecordingEndpoints[] = {
 	{ Method::Get, "/api/v1/recordings/archive/{id}/file", AuthLevel::Read,
 	  "the bytes of one finished recording, for a player",
 	  "Sends the transport stream of one finished recording straight from the disk. A `Range` header asks "
-	  "for part of it and is answered `206`, which is how a player jumps. A reader on the home network is "
+	  "for part of it, which is how a player jumps: it answers `206` with only that stretch, or `416` when "
+	  "the range names no byte of the file; one that names several stretches, or that cannot be read, "
+	  "gets the whole recording with `200`. A reader on the home network is "
 	  "answered by address alone, with no token. Anyone else, or a player that can carry nothing else, puts "
 	  "the media token of `POST /api/v1/token/media`, which only a login draws, in its query.\n\n"
 	  "**Refusals:**\n"

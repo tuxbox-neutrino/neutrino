@@ -1928,7 +1928,7 @@ const Endpoint kChannelEndpoints[] = {
 	  Answers200, HTTPD_REFUSALS(kGetChannelRefusals) },
 	{ Method::Get, "/api/v1/channels/{id}/logo", AuthLevel::Read,
 	  "the picture the box shows that channel with, as the file it is",
-	  "Answers the channel's picture (logo) file itself, with the media type its name ends in: `image/svg+xml`, `image/png`, `image/jpeg`, `image/gif` or `image/webp`, otherwise `application/octet-stream`. Byte ranges (`Range` header) are answered with `206`.\n\n"
+	  "Answers the channel's picture (logo) file itself, with the media type its name ends in: `image/svg+xml`, `image/png`, `image/jpeg`, `image/gif` or `image/webp`, otherwise `application/octet-stream`. A `Range` header asks for part of the file, which answers `206` with only that stretch, or `416` when the range names no byte of the file; one that names several stretches, or that cannot be read, gets the whole file with `200`.\n\n"
 	  "The file goes out with `Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'` and `X-Content-Type-Options: nosniff`: a browser that opens it as a page of its own runs no script in it and loads nothing for it, and an `img` element shows it as before.\n\n"
 	  "**Preconditions:** this server is set to hand channel pictures out (`channel_logos` of `GET /api/v1/system/webserver`).\n\n"
 	  "**Refusals:**\n"

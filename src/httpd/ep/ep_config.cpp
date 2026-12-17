@@ -154,8 +154,10 @@ const Endpoint kConfigEndpoints[] = {
 	  "one of the documents the box keeps its own configuration in, as it stands on the box",
 	  "Sends the raw XML file this box keeps one of its configuration documents in, exactly as it "
 	  "stands on disk, as `application/xml`. The file is streamed straight off disk rather than read "
-	  "into this process first, since a full channel list can run to megabytes; a `Range` header is "
-	  "honoured and answered `206` for the part asked for.\n"
+	  "into this process first, since a full channel list can run to megabytes; a `Range` header asks "
+	  "for part of it, which answers `206` with only that stretch, or `416` when the range names "
+	  "no byte of the file; one that names several stretches, or that cannot be read, gets the whole "
+	  "file with `200`.\n"
 	  "\n"
 	  "**Refusals:**\n"
 	  "- `404 config-document-unreadable`: the box has never written that document, for instance "
