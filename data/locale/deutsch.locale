@@ -1513,7 +1513,7 @@ menu.hint_key_subchannelup Weisen Sie eine Taste für das Weiterschalten in den 
 menu.hint_key_timeshift Weisen Sie eine Taste für das Starten von Timeshift zu
 menu.hint_key_transponder Weisen Sie eine Taste für das Anzeigen der Transponder in der Kanalliste zu
 menu.hint_key_tvradiomode Wählen Sie eine Taste für das Umschalten zwischen TV- und Radio-Modus
-menu.hint_key_unlock Weisen Sie eine Taste zum Entriegeln zu, \nbetätigen Sie die Taste 'Rot' für 5 Sekunden
+menu.hint_key_unlock Weisen Sie eine Taste zum Entriegeln zu,\nbetätigen Sie die Taste 'Rot' für 5 Sekunden
 menu.hint_key_volumedown Weisen Sie eine Taste für die Reduzierung der Lautstärke zu
 menu.hint_key_volumeup Weisen Sie eine Taste für die Erhöhung der Lautstärke zu
 menu.hint_keys Tastenbelegungen und Fernbedienungs-Abstimmung bearbeiten
@@ -1530,9 +1530,9 @@ menu.hint_lcd4l_display_type Wählen Sie den Typ des externen Displays
 menu.hint_lcd4l_display_type_setup Einstellungen für den Typ des externen Displays
 menu.hint_lcd4l_logodir Verzeichnis für eigene Senderlogos. Bei ungültigem Eintrag werden die Standard-Logos benutzt.
 menu.hint_lcd4l_screenshots Erzeugt Screenshots des externen Displays in /tmp/lcd4linux.png
-menu.hint_lcd4l_skin Auswahl der verfügbaren Darstellungsarten\nStandard, Benutzerdefiniert, etc.
+menu.hint_lcd4l_skin Auswahl der verfügbaren Darstellungsarten:\nStandard, Benutzerdefiniert, etc.
 menu.hint_lcd4l_skin_radio Wechselt die Darstellungsart, wenn der Radio-Modus aktiviert wird
-menu.hint_lcd4l_support LCD4Linux aktivieren/deaktivieren\nUnterstützte Displays: Pearl DPF, Samsung SPF
+menu.hint_lcd4l_support LCD4Linux aktivieren/deaktivieren.\nUnterstützte Displays: Pearl DPF, Samsung SPF
 menu.hint_lcd4l_weather Zeigt Wetterdaten auf dem Display an
 menu.hint_leds_blink Die Power-LEDs blinken, wenn sich der Receiver im Deep-Standby befindet und ein Timer aktiv ist
 menu.hint_leds_deepstandby Definiert den Status der Power-LEDs im Deep-Standby
@@ -1597,7 +1597,7 @@ menu.hint_net_if Wählen Sie die Schnittstelle zur Konfiguration
 menu.hint_net_ipaddress Geben Sie die IP-Adresse für die Box ein
 menu.hint_net_mount Bearbeiten Sie NFS- und CIFS-Netzwerkfreigaben
 menu.hint_net_nameserver Geben Sie die IP-Adresse eines Routers oder eines DNS-Servers ein
-menu.hint_net_netmask Geben Sie eine Netzwerkmaske ein\nStandart ist 255.255.255.0
+menu.hint_net_netmask Geben Sie eine Netzwerkmaske ein.\nStandard ist 255.255.255.0
 menu.hint_net_nfs_mount Bearbeiten Sie die Netzwerkfreigaben und deren Einhängepunkte
 menu.hint_net_nfs_umount Hängen Sie eingehängte Netzwerkfreigaben wieder aus
 menu.hint_net_ntp Ändern Sie den Zeitserver für die Zeitsynchronisation via Internet
@@ -1670,11 +1670,11 @@ menu.hint_progressbar_timescale_green Hier können Sie den grünen Farbanteil bu
 menu.hint_progressbar_timescale_invert Wählen Sie den Farbverlauf
 menu.hint_progressbar_timescale_red Hier können Sie den roten Farbanteil bunter Fortschrittsbalken anpassen
 menu.hint_progressbar_timescale_yellow Hier können Sie den gelben Farbanteil bunter Fortschrittsbalken anpassen
-menu.hint_protection Schützen Sie Inhalte per PIN-Code\nStandard-PIN ist 0000
+menu.hint_protection Schützen Sie Inhalte per PIN-Code.\nStandard-PIN ist 0000
 menu.hint_python Python-Plugins ausführen
 menu.hint_quadpip QuadPiP aktivieren
 menu.hint_radiomode Schaltet zum Radio-Modus
-menu.hint_reboot Startet die Box neu\nDer Neustart erfolgt ohne Bestätigung!
+menu.hint_reboot Startet die Box neu.\nDer Neustart erfolgt ohne Bestätigung!
 menu.hint_record_already_found_check Prüft vor dem Setzen eines neues Aufnahmetimers, ob ein gleichnamiger Titel bereits vorhanden ist
 menu.hint_record_apid_ac3 Schließt bei einer Aufnahme die durch den Sender definierte Tonspur 'Dolby Digital' in die Aufnahme ein, sofern diese vorhanden ist
 menu.hint_record_apid_alt Sind weitere Tonspuren verfügbar, dann können diese hiermit bei einer Aufnahme entsprechend ein- bzw. ausgeschlossen werden
@@ -1694,8 +1694,8 @@ menu.hint_record_startstop_msg Schaltet die Meldung bei Aufnahmestart/ende ein o
 menu.hint_record_tdir Wählen Sie ein Verzeichnis für Ihre Timeshift-Aufnahmen im temporären Timeshift-Modus
 menu.hint_record_time Aufzeichnungsdauer vor dem Stopp bei der Verwendung von Direktaufzeichnung mit Record-Taste.
 menu.hint_record_time_ts Timeshiftdauer vor dem Stopp, wenn temporäres Timeshift aktiviert.
-menu.hint_record_timeafter Stellen Sie die Nachlaufzeit für Timer-Aufnahmen ein\nEin Wert von 2 beendet die Aufnahme 2 Minuten nach dem Sendungsende
-menu.hint_record_timebefore Stellen Sie die Vorlaufzeit für Timer-Aufnahmen ein\nEin Wert von 2 startet die Aufnahme 2 Minuten vor dem Sendungsbeginn
+menu.hint_record_timeafter Stellen Sie die Nachlaufzeit für Timer-Aufnahmen ein.\nEin Wert von 2 beendet die Aufnahme 2 Minuten nach dem Sendungsende
+menu.hint_record_timebefore Stellen Sie die Vorlaufzeit für Timer-Aufnahmen ein.\nEin Wert von 2 startet die Aufnahme 2 Minuten vor dem Sendungsbeginn
 menu.hint_record_timer Konfigurieren Sie Optionen für Timer-Aufnahmen
 menu.hint_record_timeshift Konfigurieren Sie Optionen für Timeshift-Aufnahmen
 menu.hint_record_timeshift_auto Stellen Sie die Zeit in Sekunden ein, nach der Timeshift nach dem Umschalten automatisch startet
@@ -1718,7 +1718,7 @@ menu.hint_scan_auto Automatischer Suchlauf ausgewählter Anbieter
 menu.hint_scan_autoall Automatischer Suchlauf aller ausgewählten Anbieter
 menu.hint_scan_autoall_select Suchlauf nur in ausgewählten Satelliten
 menu.hint_scan_bouquet erneuern: hinzufügen zu den Bouquets, löschen: entfernt alte Bouquets, nicht ändern: neue werden in 'Andere' angefügt
-menu.hint_scan_bouquet_writenames Originale Programmnamen in Bouquets speichern \nNie > nur Favoriten > nur Anbieter > Beide
+menu.hint_scan_bouquet_writenames Originale Programmnamen in Bouquets speichern:\nNie > nur Favoriten > nur Anbieter > Beide
 menu.hint_scan_bw Wählen Sie die Bandbreite
 menu.hint_scan_cable Wählen Sie ihr Kabelnetz für den Suchlauf
 menu.hint_scan_cable_simple Kabel-Suchlauf mit optionaler Anbieter- und Kanal-Nummerierung
@@ -1727,8 +1727,8 @@ menu.hint_scan_delsys Wählen Sie das Empfangssystem für diesen Kanal/Transpond
 menu.hint_scan_diseqc Wählen Sie das DiSEqC-Schalter-Eingangssignal für diesen Satelliten
 menu.hint_scan_diseqcorder Wählen Sie die Reihenfolge für committed und uncommitted Kommandos
 menu.hint_scan_diseqcrepeat DiSEqC-Wiederholungen für kaskadierte Schaltungen
-menu.hint_scan_diseqctype Wählen Sie Ihre DiSEqC / Unicable Auswahl\nMit 'Erweitert' können Sie ihre Anlage einbinden
-menu.hint_scan_fast Schnell-Suchlauf eines ausgewählten Anbieters\nWARNUNG: DiSEqC-Einstellung wird überschrieben
+menu.hint_scan_diseqctype Wählen Sie Ihre DiSEqC / Unicable Auswahl.\nMit 'Erweitert' können Sie Ihre Anlage einbinden
+menu.hint_scan_fast Schnell-Suchlauf eines ausgewählten Anbieters.\nWARNUNG: DiSEqC-Einstellung wird überschrieben
 menu.hint_scan_fastdiseqc Start DiSEqC-Autokonfiguration
 menu.hint_scan_fastprov Wählen Sie einen Anbieter (Provider) für den Suchlauf
 menu.hint_scan_fasttype Wählen Sie das Sendeformat
@@ -1787,7 +1787,7 @@ menu.hint_scan_usals USALS Optionen
 menu.hint_scan_usals_repeat Geben Sie die USALS-Wiederholungen für den Rotor ein
 menu.hint_scan_usalsall Verwenden Sie USALS für alle Satelliten an diesem Tuner
 menu.hint_scan_useusals Verwenden Sie USALS für diesen Satelliten,\nwenn aktiv, wird Rotorposition ignoriert
-menu.hint_scart_osd_fix Anzeigefix für ältere Monitore\nPAL bzw. PAL-Breitbild Auflösung
+menu.hint_scart_osd_fix Anzeigefix für ältere Monitore:\nPAL bzw. PAL-Breitbild Auflösung
 menu.hint_scrambled_message Bei aktivierter Option erscheint eine Meldung, wenn ein verschlüsselter Sender nicht entschlüsselt werden kann
 menu.hint_screen Konfigurieren Sie Bildschirme und Bildschirmbereiche
 menu.hint_screensaver_delay Legen sie die Zeit (in Minuten) fest, nach der der Bildschirmschoner starten soll oder schaltet ihn aus

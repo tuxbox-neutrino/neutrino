@@ -1278,16 +1278,16 @@ menu.hint_adzap_writedata Write data according to adzap status to /tmp/adzap.dat
 menu.hint_adzap_zap Zap to last viewed channel or to start channel during timer activation
 menu.hint_aplay Audio player
 menu.hint_aplay_setup Change title display, start directory, screen saver etc.
-menu.hint_audio Audio output, DD\nSRS True volume options
+menu.hint_audio Audio output, DD,\nSRS True volume options
 menu.hint_audio_ac3 Pass AC3 audio tracks unchanged
 menu.hint_audio_adjust_vol_ac3 Channel specific volume adjustment for AC3 streams
 menu.hint_audio_adjust_vol_clear Clear all saved values for PCM and AC3 streams
 menu.hint_audio_adjust_vol_pcm Channel specific volume adjustment for PCM streams
-menu.hint_audio_analog_mode Select audio channel to use\nstereo, mono-left, mono-right
+menu.hint_audio_analog_mode Select audio channel to use:\nstereo, mono-left, mono-right
 menu.hint_audio_avsync A/V sync
 menu.hint_audio_dd Auto-switch to DolbyDigital audio pid,\nif available
 menu.hint_audio_dts Pass DTS audio tracks unchanged
-menu.hint_audio_hdmi_dd DolbyDigital over HDMI: off - decoded\nauto  if supported by device, force
+menu.hint_audio_hdmi_dd DolbyDigital over HDMI: off - decoded,\nauto - if supported by device, force
 menu.hint_audio_spdif_dd DolbyDigital over optical output
 menu.hint_audio_srs SRS TruVolume control volume jumps\nat content changes
 menu.hint_audio_srs_algo Amount of control, light or normal
@@ -1310,7 +1310,7 @@ menu.hint_auto_subs Auto-start subtitles for preferred language
 menu.hint_auto_update_check Set interval mode for update checks.
 menu.hint_avinputmode Use AV input of your receiver
 menu.hint_avinputmode_pip Use AV input of your receiver in PiP mode
-menu.hint_back Return to previous menu\nPress menu key to close all menus
+menu.hint_back Return to previous menu.\nPress menu key to close all menus
 menu.hint_back_brief Return to previous menu
 menu.hint_backlight Configure buttons backlight
 menu.hint_backup Backup configs and channels to selected dir
@@ -1377,7 +1377,7 @@ menu.hint_epg_cache Maximum days to cache for future events
 menu.hint_epg_dir Select directory on harddisk or usb flash\nto save EPG.
 menu.hint_epg_extendedcache Maximum hours to cache extended\nevents descriptions
 menu.hint_epg_fonts Change EPG details window font sizes
-menu.hint_epg_max_events Maximum events to cache. After reaching limit\nEPG cache will remove future events
+menu.hint_epg_max_events Maximum events to cache. After reaching limit,\nEPG cache will remove future events
 menu.hint_epg_old_events Hours after event end time to consider\nevent old and remove it from cache
 menu.hint_epg_read Read saved EPG data after boot from an external device
 menu.hint_epg_read_frequently Read cached EPG data in frequently intervals from an external device
@@ -1392,8 +1392,8 @@ menu.hint_eventlist_additional Show additional informations\nin main box
 menu.hint_eventlist_epgplus Show EPG Plus (EPG-Timelines) when pressing EPG key
 menu.hint_eventlist_fonts Change event list font sizes
 menu.hint_eventlist_setup Configure event list GUI options
-menu.hint_extended Power saving, EPG save/load options\nHDMI-CEC, Start channel, zap options
-menu.hint_factory Reset box to factory state\nBox will reboot after reset
+menu.hint_extended Power saving, EPG save/load options,\nHDMI-CEC, Start channel, zap options
+menu.hint_factory Reset box to factory state.\nBox will reboot after reset
 menu.hint_fade Fade GUI windows
 menu.hint_fan_speed Control fan speed
 menu.hint_filebrowser_denydirectoryleave Deny filebrowser to leave initial directory
@@ -1402,7 +1402,7 @@ menu.hint_fileplay_audio Play various audio files
 menu.hint_fileplay_video Play various video files
 menu.hint_filesystem_is_utf8 Filebrowser filesystem encoding
 menu.hint_font_gui Select font file to use for GUI
-menu.hint_font_scaling Set global vertical and horizontal\nGUI font scaling
+menu.hint_font_scaling Set global vertical and horizontal GUI font scaling
 menu.hint_font_ttx Select font file to use for teletext
 menu.hint_fonts Configure GUI fonts and font sizes
 menu.hint_foot_back Change GUI footer background color
@@ -1419,7 +1419,7 @@ menu.hint_hdd_format Create HDD partition and format it
 menu.hint_hdd_format_on_mount_failed Format HDD device when mount failed?
 menu.hint_hdd_info Device information about capacity, temperature etc.
 menu.hint_hdd_label Enter device label
-menu.hint_hdd_noise Set Automatic Acoustic Management\nnot all drives support this
+menu.hint_hdd_noise Set Automatic Acoustic Management.\nNot all drives support this
 menu.hint_hdd_power Activate internal HDD power for Coolstream HD1 boxes
 menu.hint_hdd_sleep Select time to stop hdd on inactivity
 menu.hint_hdd_statfs Specify when the recording directory fill level in infoviewer and, if available, on VFD, may be updated
@@ -1487,7 +1487,7 @@ menu.hint_key_mpplugin Assign button to start selected plugin\nwhile playing rec
 menu.hint_key_mprewind Assign button to rewind record playback
 menu.hint_key_mpstop Assign button to stop record/file playback
 menu.hint_key_mpsubtitle Assign button to show subtitle selection
-menu.hint_key_mptime Assign button to show play time\nleft time
+menu.hint_key_mptime Assign button to show play time\nor remaining time
 menu.hint_key_pagedown Assign button to show next items page
 menu.hint_key_pageup Assign button to show previous items page
 menu.hint_key_pic_mode_active Disable/enable key for the screen format
@@ -1496,7 +1496,7 @@ menu.hint_key_pip_close Assign button to stop PiP\nor start it for current chann
 menu.hint_key_pip_rotate_ccw Assign button to move PiP counter clockwise
 menu.hint_key_pip_rotate_cw Assign button to move PiP clockwise
 menu.hint_key_pip_setup Assign button to configure PiP
-menu.hint_key_poweroff Assign button to switch power state\n (Standby/Deep-standby <-> Running)
+menu.hint_key_poweroff Assign button to switch power state\n(Standby/Deep-standby <-> Running)
 menu.hint_key_quickzap Configure keybingdings for quick\nchannel switch
 menu.hint_key_record Assign button to start a recording
 menu.hint_key_repeatblock Delay after button press and before\nfirst key repeat
@@ -1508,17 +1508,17 @@ menu.hint_key_sleep Assign button to set a sleeptimer
 menu.hint_key_sort Assign button to change channel list sort order
 menu.hint_key_special_active Disable or enable some special keys
 menu.hint_key_standbyoff_add Assign additional button to leave standby mode
-menu.hint_key_subchanneldown Assign button for fast switch\n to previous subchannel
-menu.hint_key_subchannelup Assign button for fast switch\n to next subchannel
+menu.hint_key_subchanneldown Assign button for fast switch\nto previous subchannel
+menu.hint_key_subchannelup Assign button for fast switch\nto next subchannel
 menu.hint_key_timeshift Assign button to start timeshift
 menu.hint_key_transponder Assign button to show channel list\nfor current transponder
 menu.hint_key_tvradiomode Assign button to switch TV <> Radio mode
-menu.hint_key_unlock Assign button to unlock box if locked\nTo unlock press 'red', then in next 5 seconds this key
+menu.hint_key_unlock Assign button to unlock box if locked.\nTo unlock press 'red', then in next 5 seconds this key
 menu.hint_key_volumedown Assign button to decrease volume
 menu.hint_key_volumeup Assign button to increase volume
-menu.hint_keys Remote control repeat rate\nEdit key bindings
+menu.hint_keys Remote control repeat rate.\nEdit key bindings
 menu.hint_lang_pref Configure preferred audio, EPG\nand subtitle languages
-menu.hint_language OSD language, timezone\nPrefered audio and subtitles languages
+menu.hint_language OSD language, timezone.\nPreferred audio and subtitle languages
 menu.hint_last_radio Start box on selected channel\nif last mode is Radio
 menu.hint_last_tv Start box on selected channel\nif last mode is TV
 menu.hint_last_use Start box on last used channel
@@ -1530,9 +1530,9 @@ menu.hint_lcd4l_display_type Choose type of external display
 menu.hint_lcd4l_display_type_setup Settings for the type of external display
 menu.hint_lcd4l_logodir Directory for own channel logos. Fallback to default logos when entry is invalid.
 menu.hint_lcd4l_screenshots Create screenshots from external display in /tmp/lcd4linux.png
-menu.hint_lcd4l_skin Switch between styles\nDefault, User defined, etc.
+menu.hint_lcd4l_skin Switch between styles:\nDefault, User defined, etc.
 menu.hint_lcd4l_skin_radio Switch style when Radio-Mode is activated
-menu.hint_lcd4l_support Activate/deactivate LCD4Linux\nSupported displays: Pearl DPF, Samsung SPF
+menu.hint_lcd4l_support Activate/deactivate LCD4Linux.\nSupported displays: Pearl DPF, Samsung SPF
 menu.hint_lcd4l_weather Shows weather data
 menu.hint_leds_blink Blinking LEDs in deep-standby
 menu.hint_leds_deepstandby LEDs state in deep-standby mode
@@ -1547,10 +1547,10 @@ menu.hint_make_newlist Create list of recently added channels
 menu.hint_make_removedlist Create list of recently removed channels
 menu.hint_make_webradiolist Auto-create WebRadio channel list based on\nchannel type and name
 menu.hint_make_webtvlist Auto-create WebTV channel list based on\nchannel type and name
-menu.hint_manage_settings Backup, restore, revert to defaults\nFactory box reset
+menu.hint_manage_settings Backup, restore, revert to defaults.\nFactory box reset
 menu.hint_mb Your recordings
 menu.hint_mbkey_cover Assign button to create movie cover while playback or delete it in moviebrowser
-menu.hint_media Play movies, audio files\nWatch pictures
+menu.hint_media Play movies, audio files.\nWatch pictures
 menu.hint_menu_fonts Change menu font sizes
 menu.hint_menu_hints Show this hints. Also you can switch\nit any time using 'help' button
 menu.hint_menu_hints_line Activates/deactivates the visualization of hints on relevant menu items using a line (depending on the theme).
@@ -1558,11 +1558,11 @@ menu.hint_menu_pos Select menu position
 menu.hint_menus Configure menu options
 menu.hint_message_fonts Change message text font sizes
 menu.hint_misc_cec HDMI-CEC Options
-menu.hint_misc_channellist HD/New/Removed channel lists\nZap cycle
+menu.hint_misc_channellist HD/New/Removed channel lists.\nZap cycle
 menu.hint_misc_cpufreq Set the CPU frequency
-menu.hint_misc_energy Enable soft-standby, delayed shutdown\ninactivity timers
-menu.hint_misc_epg Save/load EPG options, EPG cache options\nEPG save directory
-menu.hint_misc_filebrowser Filesystem encoding, file rights\ndeny directory leave
+menu.hint_misc_energy Enable soft-standby, delayed shutdown,\ninactivity timers
+menu.hint_misc_epg Save/load EPG options, EPG cache options.\nEPG save directory
+menu.hint_misc_filebrowser Filesystem encoding, file rights,\ndeny directory leave
 menu.hint_misc_general Standby-, teletext- and debuglevel-settings
 menu.hint_misc_hal_debug Debug output of libstb-hal by component. Takes effect after Neutrino is restarted
 menu.hint_misc_onlineservices Configure and control online services like Weather, TMDb, OMDb, SHOUTCast and YouTube
@@ -1572,7 +1572,7 @@ menu.hint_moviebrowser_fonts Change moviebrowser (My recordings) font sizes
 menu.hint_moviebrowser_setup Set selection and display options.
 menu.hint_movieplayer_display_playtime While playback show playtime instead of movietitle on VFD/LCD
 menu.hint_movieplayer_plugin Choose a plugin that's executed with the one touch key in movieplayer mode
-menu.hint_net_broadcast Enter broadcast address\nif unsure, use IP address with last .255
+menu.hint_net_broadcast Enter broadcast address.\nIf unsure, use IP address with last .255
 menu.hint_net_dhcp Use DHCP server to auto-configure
 menu.hint_net_djmount Mount UPnP devices as filesystem\nunder /media/00upnp
 menu.hint_net_dropbear Enable ssh access to the box
@@ -1595,13 +1595,13 @@ menu.hint_net_httpd_threading On: several requests at once; off: one after the o
 menu.hint_net_httpd_user User for the sign-in to the web interface and the API (mostly root)
 menu.hint_net_if Select interface to config
 menu.hint_net_ipaddress Enter your box IP address
-menu.hint_net_mount Configure, mount and un-mount network shares\nNFS and CIFS supported
+menu.hint_net_mount Configure, mount and un-mount network shares.\nNFS and CIFS supported
 menu.hint_net_nameserver Enter name server (DNS) IP address
-menu.hint_net_netmask Enter network mask\nif unsure, use 255.255.255.0
+menu.hint_net_netmask Enter network mask.\nIf unsure, use 255.255.255.0
 menu.hint_net_nfs_mount Configure and mount network shares
 menu.hint_net_nfs_umount Un-mount mounted shares
 menu.hint_net_ntp Configure time sync
-menu.hint_net_ntpenable Enable time sync using NTP protocol\nIf NTP sync not successfull, DVB will be used
+menu.hint_net_ntpenable Enable time sync using NTP protocol.\nIf NTP sync not successful, DVB will be used
 menu.hint_net_ntprefresh Time sync interval
 menu.hint_net_ntpserver Enter NTP server name
 menu.hint_net_pass Enter passkey (WPA-PSK)
@@ -1616,12 +1616,12 @@ menu.hint_net_show Show current network settings
 menu.hint_net_ssid Enter SSID of wireless network\nyou want to connect to
 menu.hint_net_ssid_scan Scan for available WLAN networks
 menu.hint_net_telnet Enable telnet login to your box
-menu.hint_net_test Test network connection: ping gateway,\n name server and external IP
+menu.hint_net_test Test network connection: ping gateway,\nname server and external IP
 menu.hint_net_ushare Share connected HDD over uPnp
 menu.hint_net_xupnpd Share live channels over UPNP
-menu.hint_network IP address, gateway, DNS, Time sync\nNetwork shares and services
+menu.hint_network IP address, gateway, DNS, Time sync.\nNetwork shares and services
 menu.hint_new_zap_mode Allow channel switch while browsing\n(toggle mode with 'mute' in channel list)
-menu.hint_next Continue to next menu\nPress menu key to close all menus
+menu.hint_next Continue to next menu.\nPress menu key to close all menus
 menu.hint_next_brief Continue to next menu
 menu.hint_numeric_adjust Adjust channel list mode on numeric zap
 menu.hint_omdb_api_key Type your OMDb API key. An empty input disables OMDb support
@@ -1630,7 +1630,7 @@ menu.hint_opkg Install or update software packages
 menu.hint_opkg_feed_addresses_edit Edit feed addresses
 menu.hint_opkg_install_local_package Install package from USB, SD, share or local directory.
 menu.hint_opkg_upgrade Updates all installed packages to the most recent version available
-menu.hint_osd Colors, fonts, screen size\nGUI look and feel options
+menu.hint_osd Colors, fonts, screen size.\nGUI look and feel options
 menu.hint_osd_behavior_infobar Show infobar depending on time set or manually on or off.
 menu.hint_osd_language Select OSD language
 menu.hint_osd_preset Choose between screen A and B for different screen setup
@@ -1643,7 +1643,7 @@ menu.hint_parentallock_lockage Age from which a programme asks for the PIN. Appl
 menu.hint_parentallock_menu Lock menus with pin code
 menu.hint_parentallock_prompt Never: no prompt. On locked: PIN when switching to a locked channel, in every list. On broadcasted lock: the programme's age rating decides, without one the lock
 menu.hint_parentallock_zaptime For this many minutes a locked channel stays open after the PIN without a new prompt, in a locked bouquet all of its channels
-menu.hint_personalize Enable, disable or Protect menu items\nConfigure color-buttons user menus
+menu.hint_personalize Enable, disable or protect menu items.\nConfigure color-buttons user menus
 menu.hint_pictureviewer_defdir Default picture viewer directory
 menu.hint_pictureviewer_scaling Picture scaling algorithm
 menu.hint_pictureviewer_setup Configure pictureviewer behavior
@@ -1657,8 +1657,8 @@ menu.hint_plugin_type_tools Show tools in usermenu at selection 'Plugin types'
 menu.hint_plugins_hdd_dir Select directory to load\nplugins from
 menu.hint_power_leds Configure power-button LEDs behavior
 menu.hint_poweroff_menu Opens a submenu with power options: shutdown, standby, reboot, sleeptimer, energy settings and plugins.
-menu.hint_pref_lang Select preferred audio and EPG language\nselect 'none' to disable
-menu.hint_pref_subs Select preferred subtitle language\nselect 'none' to disable
+menu.hint_pref_lang Select preferred audio and EPG language.\nSelect 'none' to disable
+menu.hint_pref_subs Select preferred subtitle language.\nSelect 'none' to disable
 menu.hint_progressbar Select the options for the progressbar
 menu.hint_progressbar_active Change color of active progress bar part
 menu.hint_progressbar_color Change appearance of progress bars
@@ -1670,11 +1670,11 @@ menu.hint_progressbar_timescale_green Choose the green portion of colored progre
 menu.hint_progressbar_timescale_invert Select your preferred color gradient
 menu.hint_progressbar_timescale_red Choose the red portion of colored progressbars
 menu.hint_progressbar_timescale_yellow Choose the yellow portion of colored progressbars
-menu.hint_protection Protect content by PIN code\nDefault PIN 0000
+menu.hint_protection Protect content by PIN code.\nDefault PIN 0000
 menu.hint_python Run Python Plugins
 menu.hint_quadpip Activate QuadPiP
 menu.hint_radiomode Switch box to radio mode
-menu.hint_reboot Reboot box\nNo confirmation
+menu.hint_reboot Reboot box.\nNo confirmation
 menu.hint_record_already_found_check Checks before setting a new record timer if an eponymous title already exists
 menu.hint_record_apid_ac3 Record AC3 audio pids
 menu.hint_record_apid_alt Record alternative non-AC3 audio pids
@@ -1704,10 +1704,10 @@ menu.hint_record_timeshift_pause Start timeshift playback in paused mode
 menu.hint_record_timeshift_temp If off, timeshift started as\nany direct record
 menu.hint_record_zap Switch to channel to be recorded\nat record announce
 menu.hint_record_zap_pre_time For Zap-to timers, switch channel\nbefore event start, in minutes
-menu.hint_recording Recording and timeshift options\nTimers safety, audio pids options
+menu.hint_recording Recording and timeshift options.\nTimers safety, audio pids options
 menu.hint_reload_channels Reload channels from flash
 menu.hint_reload_plugins Reload plugins from flash
-menu.hint_reset Reset GUI settings to defaults\nTuner config and channels not affected
+menu.hint_reset Reset GUI settings to defaults.\nTuner config and channels not affected
 menu.hint_restore Restore files from selected backup
 menu.hint_rotor_swap Swap rotor east/west directions\nin motor control
 menu.hint_rounded_corners Draw round or rectangular windows corners
@@ -1718,7 +1718,7 @@ menu.hint_scan_auto Auto-scan selected provider
 menu.hint_scan_autoall Scan several selected providers at once
 menu.hint_scan_autoall_select Add selected satellites to scan
 menu.hint_scan_bouquet Update: add to current bouquets, erase:\nremove old bouquets, leave: dont add or change
-menu.hint_scan_bouquet_writenames Write services names to bouquets \n never > fovourites only > providers only > both
+menu.hint_scan_bouquet_writenames Write service names to bouquets:\nnever > favourites only > providers only > both
 menu.hint_scan_bw Select the channel bandwidth
 menu.hint_scan_cable Select cable network to scan
 menu.hint_scan_cable_simple Cable scan with optional\nprovider channel numbering
@@ -1727,8 +1727,8 @@ menu.hint_scan_delsys Select delivery system for this channel/TP.
 menu.hint_scan_diseqc Select diseqc switch input for\nthis satellite
 menu.hint_scan_diseqcorder Diseqc command order for cascaded switches
 menu.hint_scan_diseqcrepeat Diseqc repeat for cascaded switches
-menu.hint_scan_diseqctype Select your diseqc / unicable choice\nwith 'advanced' you can use uncommited switches
-menu.hint_scan_fast CanalDigitaal/TéléSAT/TV Vlaanderen provider scan\nWARNING: diseqc config will be overwritten
+menu.hint_scan_diseqctype Select your diseqc / unicable choice.\nWith 'advanced' you can use uncommitted switches
+menu.hint_scan_fast CanalDigitaal/TéléSAT/TV Vlaanderen provider scan.\nWARNING: diseqc config will be overwritten
 menu.hint_scan_fastdiseqc Start diseqc auto-configuration
 menu.hint_scan_fastprov Select provider to scan
 menu.hint_scan_fasttype Select fast scan type
@@ -1775,7 +1775,7 @@ menu.hint_scan_satfind_start Start Satellite finder
 menu.hint_scan_satscan Scan selected satellite
 menu.hint_scan_satselect Select satellite
 menu.hint_scan_satsetup Configure satellites options
-menu.hint_scan_savesettings Save tuner config and scan settings\nAlso saved, if you start service scan
+menu.hint_scan_savesettings Save tuner config and scan settings.\nAlso saved, if you start service scan
 menu.hint_scan_scantype Select, which channel types to scan
 menu.hint_scan_setup_fe Configure selected frontend options
 menu.hint_scan_start Start scan. You can use 'exit' button to stop
@@ -1787,7 +1787,7 @@ menu.hint_scan_usals USALS options
 menu.hint_scan_usals_repeat Repeat usals move rotor commands\nif you expirience unstable rotor move
 menu.hint_scan_usalsall Use USALS for all satellites on this frontend
 menu.hint_scan_useusals Use USALS for this satellite,\nif ON, rotor position ignored
-menu.hint_scart_osd_fix Screen-fix for some older TVs\nPAL/PAL widescreen resolution
+menu.hint_scart_osd_fix Screen-fix for some older TVs:\nPAL/PAL widescreen resolution
 menu.hint_scrambled_message Show scrambled message, when channel cannot be decoded
 menu.hint_screen Configure screens and screen margins
 menu.hint_screensaver_delay Set the time (in minutes) after which the screensaver has to start or turn it off
@@ -1811,7 +1811,7 @@ menu.hint_selected_back Change selected item background color
 menu.hint_selected_text Change selected item text color
 menu.hint_service Tuner setup, service scan,\nbouquet editor, software upgrade
 menu.hint_service_scan Auto and manual service scan
-menu.hint_settings Configure System\nNetwork, audio, video, OSD etc.
+menu.hint_settings Configure System:\nNetwork, audio, video, OSD etc.
 menu.hint_shoutcast_dev_id Type your SHOUTcast Developer ID. An empty input disables SHOUTcast support
 menu.hint_shoutcast_enabled Enable or disable SHOUTcast support
 menu.hint_show_mute_icon Show mute icon, when volume set to 0
@@ -1819,7 +1819,7 @@ menu.hint_shutdown Fully shuts down the box (deep-standby, lowest power use). No
 menu.hint_shutdown_block_recording Do not fully power down while a recording is running or scheduled. The box switches off once no recording is pending.
 menu.hint_shutdown_count Time to put box in deep-standby\nfrom soft-standby mode
 menu.hint_shutdown_rcdelay Enable deep-standby, if power button\npressed more than 1 second
-menu.hint_shutdown_real Enable soft-standby mode\nIf disabled, power button put box to deep-standby
+menu.hint_shutdown_real Enable soft-standby mode.\nIf disabled, power button put box to deep-standby
 menu.hint_sleeptimer Switches the box to standby once after a set number of minutes.\n000 = off
 menu.hint_sleeptimer_min Default value (minutes) used to pre-fill the sleeptimer dialog. Does not arm anything itself.
 menu.hint_sms_channel If enabled, numeric buttons in channel list used to search channel in SMS style
@@ -1834,11 +1834,11 @@ menu.hint_softupdate_expert_write Separate partitions (Splash, Kernel, SystemFS)
 menu.hint_softupdate_settings The local update directory and the configuration file to set
 menu.hint_standby Puts the box into standby immediately. Quick power-on possible.
 menu.hint_start_tostandby Enter standby mode after boot
-menu.hint_streaminfo Current channel info: pids, signal and noise ratio\nBitrate graphs
+menu.hint_streaminfo Current channel info: pids, signal and noise ratio.\nBitrate graphs
 menu.hint_streaming_switch_picture Without a free tuner, a stream of another channel switches the TV picture to that channel and ends a PiP showing it; never while the box records or keeps a timeshift, nor when the new or the current channel asks for the PIN
 menu.hint_subchannel_pos Select subchannels menu position
 menu.hint_sw_update Update software
-menu.hint_theme Select pre-defined color theme\nSave or load theme from files
+menu.hint_theme Select pre-defined color theme.\nSave or load theme from files
 menu.hint_timeouts Customize display behavior and timeouts for messages, windows, menus, infobar, etc.
 menu.hint_timeouts_static_messages Timeout for specific messages with user interaction
 menu.hint_timer_followscreenings Show selection with followscreenings for timer programming. "Always" shows selection even if just one event is found.
@@ -1862,8 +1862,8 @@ menu.hint_vfd_dimtime Auto-dim time in seconds for normal mode
 menu.hint_vfd_infoline Choose what to display in main VFD/LCD line
 menu.hint_vfd_notify_rclock Displays a notification when a key is pressed while remote control is locked
 menu.hint_vfd_scroll Enable or disable text scrolling on VFD
-menu.hint_vfd_statusline Choose what to display in short\nVFD/LCD status line
-menu.hint_video Video output, resolution, format\nAspect ratio, fast mode switch options
+menu.hint_vfd_statusline Choose what to display in short VFD/LCD status line
+menu.hint_video Video output, resolution, format.\nAspect ratio, fast mode switch options
 menu.hint_video_43mode Display mode for 4:3 content\non 16:9 TV
 menu.hint_video_analog_mode Select analog output mode\nfor SCART and CINCH connectors
 menu.hint_video_brightness Change picture brightness
