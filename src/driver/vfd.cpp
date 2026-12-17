@@ -519,12 +519,6 @@ void CVFD::showAudioTrack(const std::string & /*artist*/, const std::string & ti
 printf("CVFD::showAudioTrack: %s\n", title.c_str());
 	ShowText(title.c_str());
 	wake_up();
-
-#ifdef HAVE_LCD
-	fonts.menu->RenderString(0,22, 125, artist.c_str() , CLCDDisplay::PIXEL_ON);
-	fonts.menu->RenderString(0,35, 125, album.c_str() , CLCDDisplay::PIXEL_ON);
-	fonts.menu->RenderString(0,48, 125, title.c_str() , CLCDDisplay::PIXEL_ON);
-#endif
 }
 
 void CVFD::showAudioPlayMode(AUDIOMODES m)
