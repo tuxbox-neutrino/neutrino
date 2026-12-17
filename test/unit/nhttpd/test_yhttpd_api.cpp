@@ -13,12 +13,15 @@
  * that leaks into it is caught here rather than on a box. So is what an exact
  * target registered with rules of its own is asked before its body: the Host,
  * its admission, its limit, and the slot its admission leaves on the handler.
+ * The legacy answers that carry values of a request are checked as well: a
+ * JSON string and an error answer keep such a value as text.
  */
 
 #include "support/catch.hpp"
 #include "support/headerlines.h"
 #include "support/wireserver.h"
 
+#include "helper.h"
 #include "yconnection.h"
 #include "yhook.h"
 #include "yrequest.h"
@@ -3202,5 +3205,69 @@ TEST_CASE("a refusal before the body reaches a caller that is still sending it",
 		CHECK(sent_all.load());
 		CHECK(answer.compare(0, 13, cases[i].status) == 0);
 		CHECK(probe.over_limit);
+	}
+}
+
+TEST_CASE("a JSON string of a legacy answer keeps its characters", "[nhttpd]")
+{
+	/* every byte of a value can come from a request; whatever it is, the
+	   string stays one JSON string, ASCII only, and ends where the value
+	   ends */
+	struct Case
+	{
+		std::string in;
+		const char *out;
+	};
+	const Case cases[] = {
+		{ "abc", "abc" },
+		{ "a\"b\\c/", "a\\\"b\\\\c/" },
+		{ "a\tb\nc\rd", "a\\u0009b\\u000ac\\u000dd" },
+		{ std::string("a\0b", 3), "a\\u0000b" },
+		{ "a\x7f", "a\\u007f" },
+		{ "\xc3\xa4\xe2\x82\xac", "\\u00e4\\u20ac" },
+		{ "\xf0\x9f\x98\x80", "\\ud83d\\ude00" },
+		/* a sequence cut short by the end of the string, or by the next byte */
+		{ "x\xf0", "x\\ufffd" },
+		{ "x\xe2\x82", "x\\ufffd" },
+		{ "\xe4hm", "\\ufffdhm" },
+		/* a byte that starts no sequence, overlong forms, a surrogate, a code
+		   point above U+10FFFF */
+		{ "\x80z", "\\ufffdz" },
+		{ "\xc0\xaf", "\\ufffd\\ufffd" },
+		{ "\xe0\x80\xaf", "\\ufffd" },
+		{ "\xed\xa0\x80", "\\ufffd" },
+		{ "\xf4\x90\x80\x80", "\\ufffd" },
+	};
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+	{
+		INFO("case " << i);
+		CHECK(json_convert_string(cases[i].in) == cases[i].out);
+	}
+}
+
+TEST_CASE("a legacy error answer carries its text as text", "[nhttpd]")
+{
+	/* getchannel and config put values of the request into the error */
+	const std::string text = "x\"<b>&'\\";
+	struct Case
+	{
+		const char *format;
+		const char *answer;
+	};
+	const Case cases[] = {
+		{ "xml", "<success>false<error>x&quot;&lt;b&gt;&amp;&apos;\\</error></success>" },
+		{ "json", "{\"success\": \"false\", \"error\":{\"msg\": \"x\\\"<b>&'\\\\\"}}" },
+		{ "plain", "error=x\"<b>&'\\" },
+	};
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+	{
+		INFO(cases[i].format);
+		CyhookHandler hh;
+		CStringList params, none, config;
+		params["format"] = cases[i].format;
+		hh.session_init(params, none, none, config, M_GET, false);
+		hh.outStart();
+		hh.SendError(text);
+		CHECK(hh.yresult == cases[i].answer);
 	}
 }
