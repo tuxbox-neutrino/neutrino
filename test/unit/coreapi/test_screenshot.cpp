@@ -441,6 +441,65 @@ class LateWriter
 		LateWriter &operator=(const LateWriter &);
 };
 
+/* The reader that a call opening a pipe for writing waits for, let in as
+   LateWriter lets its writer in. It keeps its end open until the call is
+   back, so what the call writes stays in the pipe and no write meets a pipe
+   without a reader. */
+class LateReader
+{
+	public:
+		explicit LateReader(const std::string &path)
+			: path_(path), back_(false), released_(false), thread_(), started_(false)
+		{
+			started_ = pthread_create(&thread_, NULL, &run, this) == 0;
+		}
+
+		~LateReader()
+		{
+			back();
+			if (started_)
+				pthread_join(thread_, NULL);
+		}
+
+		bool started() const { return started_; }
+
+		bool back()
+		{
+			back_ = true;
+			return released_;
+		}
+
+	private:
+		const std::string path_;
+		std::atomic<bool> back_;
+		std::atomic<bool> released_;
+		pthread_t thread_;
+		bool started_;
+
+		static void *run(void *arg)
+		{
+			LateReader *r = static_cast<LateReader *>(arg);
+			for (int waited = 0; waited < kHeldMs && !r->back_; waited += 10)
+				restFor(10);
+			if (r->back_)
+				return NULL;
+			r->released_ = true;
+			int fd = -1;
+			while (!r->back_)
+			{
+				if (fd < 0)
+					fd = ::open(r->path_.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+				restFor(10);
+			}
+			if (fd >= 0)
+				::close(fd);
+			return NULL;
+		}
+
+		LateReader(const LateReader &);
+		LateReader &operator=(const LateReader &);
+};
+
 } // namespace
 
 /* The lock is given back before the caller reads the picture, and the next capture,
@@ -818,6 +877,53 @@ TEST_CASE("a display picture that is a pipe is refused, not waited on", "[screen
 	}
 
 	unlink(source.c_str());
+}
+
+/* The copy is written under a name beside its own before it gets that name,
+   in a folder others can write to. A link left there is not written through
+   into the file it names, and a pipe left there is not waited on for a
+   reader. Either is refused and taken away, so the next copy is made. */
+TEST_CASE("a link or a pipe where the display copy is written aside is not written through", "[screenshot]")
+{
+	const std::string tag = std::to_string((long) getpid());
+	const std::string source = "/tmp/test-lcd4l-aside-" + tag + ".png";
+	const std::string target = "/tmp/test-lcd4l-aside-copy-" + tag + ".png";
+	const std::string aside = target + ".tmp";
+	const std::string other = "/tmp/test-lcd4l-aside-other-" + tag;
+	PipesGone gone;
+	gone.paths.push_back(aside);
+	gone.paths.push_back(target);
+	unlink(target.c_str());
+	unlink(aside.c_str());
+	const std::string body = pngOf(6000, 'b');
+	writeText(source, body);
+
+	writeText(other, "not the display");
+	REQUIRE(::symlink(other.c_str(), aside.c_str()) == 0);
+	CHECK(copyDisplayPicture(source.c_str(), target) == Status::Internal);
+	CHECK(readText(other) == "not the display");
+	CHECK(nothingAt(target));
+	CHECK(nothingAt(aside));
+	CHECK(copyDisplayPicture(source.c_str(), target) == Status::Ok);
+	CHECK(readText(target) == body);
+
+	unlink(target.c_str());
+	REQUIRE(pipeAt(aside));
+	{
+		LateReader reader(aside);
+		REQUIRE(reader.started());
+		const Status copied = copyDisplayPicture(source.c_str(), target);
+		CHECK_FALSE(reader.back());
+		CHECK(copied == Status::Internal);
+		CHECK(nothingAt(target));
+		CHECK(nothingAt(aside));
+	}
+	CHECK(copyDisplayPicture(source.c_str(), target) == Status::Ok);
+	CHECK(readText(target) == body);
+
+	unlink(source.c_str());
+	unlink(target.c_str());
+	unlink(other.c_str());
 }
 
 TEST_CASE("the display is a capture of its own", "[screenshot]")
