@@ -909,7 +909,7 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 					trkey = KEY_POWER;
 					break;
 				case 's':
-					trkey = KEY_SETUP;
+					trkey = KEY_MENU;
 					break;
 				case 'h':
 					trkey = KEY_HELP;
