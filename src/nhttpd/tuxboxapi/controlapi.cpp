@@ -908,24 +908,36 @@ void CControlAPI::GetTimeCGI(CyhookHandler *hh)
 		hh->SendError();
 }
 //-----------------------------------------------------------------------------
+/* A channel list goes out as XML under the picture policy
+   (CyhookHandler::Sandboxed): a list can come from a settings package or a
+   list editor, and a browser that opens its address as a page runs nothing
+   written in it. No charset is named, so the encoding the file declares
+   counts. */
+static void sendChannelList(CyhookHandler *hh, const char *file)
+{
+	hh->SetHeader(HTTP_OK, "text/xml");
+	hh->Sandboxed = true;
+	hh->SendFile(file);
+}
+
 // send services.xml
 void CControlAPI::GetServicesxmlCGI(CyhookHandler *hh)
 {
-	hh->SendFile(ZAPITDIR "/services.xml");
+	sendChannelList(hh, ZAPITDIR "/services.xml");
 }
 
 //-----------------------------------------------------------------------------
 // send bouquets.xml
 void CControlAPI::GetBouquetsxmlCGI(CyhookHandler *hh)
 {
-	hh->SendFile(ZAPITDIR "/bouquets.xml");
+	sendChannelList(hh, ZAPITDIR "/bouquets.xml");
 }
 //-----------------------------------------------------------------------------
 
 // send ubouquets.xml
 void CControlAPI::GetUBouquetsxmlCGI(CyhookHandler *hh)
 {
-	hh->SendFile(ZAPITDIR "/ubouquets.xml");
+	sendChannelList(hh, ZAPITDIR "/ubouquets.xml");
 }
 
 //-------------------------------------------------------------------------
