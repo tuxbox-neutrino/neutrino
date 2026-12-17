@@ -807,5 +807,8 @@ void CComponentsHeader::kill(const fb_pixel_t& bg_color, const int& corner_radiu
 	if (corner_radius == -1)
 		rad = corner_rad;
 
-	CComponentsForm::kill(bg_color, rad, fblayer_type);
+	/* CComponentsForm inherits CComponentsItem::kill(), whose second
+	 * parameter is the bool ignore_parent and which hides the overload with
+	 * a radius, so the radius and colour are handed to CCDraw directly. */
+	CCDraw::kill(bg_color, rad, fblayer_type);
 }

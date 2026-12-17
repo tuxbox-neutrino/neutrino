@@ -942,7 +942,7 @@ void CCTextInputDialog::setSaveButtonText(const neutrino_locale_t text)
 	 * own colour first and painted again afterwards. */
 	const bool painted = getFooterObject() && getFooterObject()->isPainted();
 	if (painted)
-		getFooterObject()->kill(COL_MENUFOOT_PLUS_0, true);
+		getFooterObject()->kill(COL_MENUFOOT_PLUS_0);
 	initFooterButtons(cid_keyboard ? cid_keyboard->getLayoutName() : std::string());
 	if (painted && getFooterObject())
 		getFooterObject()->paint(false);
@@ -1206,11 +1206,9 @@ int CCTextInputDialog::exec(CMenuTarget *parent, const std::string & /*actionKey
 							 * old container drops without its
 							 * pixels; a plain repaint would skip
 							 * paintInit() on the painted footer.
-							 * Kill it first, in its own colour -
-							 * a parented kill() would flash the
-							 * window body colour instead. */
+							 * Kill it first, in its own colour. */
 							if (getFooterObject())
-								getFooterObject()->kill(COL_MENUFOOT_PLUS_0, true);
+								getFooterObject()->kill(COL_MENUFOOT_PLUS_0);
 							initFooterButtons(cid_keyboard->getLayoutName());
 							if (getFooterObject())
 								getFooterObject()->paint(false);
