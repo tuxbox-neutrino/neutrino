@@ -119,7 +119,7 @@ jobs:
           exit 1
 
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # No tags are involved, so the tip is enough.
           fetch-depth: 1
