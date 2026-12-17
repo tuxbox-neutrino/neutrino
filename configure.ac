@@ -210,11 +210,14 @@ AC_ARG_ENABLE(lcd,
 	AC_DEFINE(ENABLE_LCD, 1, [enable internal lcd support]))
 AM_CONDITIONAL(ENABLE_LCD, test "$enable_lcd" = "yes")
 
-# lcd update
-if test "$enable_lcd" = "yes"; then
+# lcd update: a progress bar of the CST front display (driver/vfd.h);
+# CLCD of --enable-lcd has none
+AC_ARG_ENABLE(lcd-update,
+	AS_HELP_STRING([--enable-lcd-update], [enable internal lcd update support @<:@default=no@:>@]))
+if test "$enable_lcd_update" = "yes"; then
 	AC_DEFINE(LCD_UPDATE, 1, [include internal lcd update support])
 fi
-AM_CONDITIONAL(LCD_UPDATE, test "$enable_lcd" = "yes")
+AM_CONDITIONAL(LCD_UPDATE, test "$enable_lcd_update" = "yes")
 
 AC_ARG_ENABLE(graphlcd,
 	AS_HELP_STRING([--enable-graphlcd], [enable GraphLCD support @<:@default=no@:>@]),
