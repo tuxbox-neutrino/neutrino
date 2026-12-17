@@ -167,6 +167,7 @@ coreapi_tests_SOURCES = \
 	system/test_safemkdir.cpp \
 	system/test_fileext.cpp \
 	system/test_statfsunit.cpp \
+	system/test_tostring.cpp \
 	system/test_shellword.cpp \
 	system/test_recordname.cpp \
 	driver/test_postmsg.cpp \
