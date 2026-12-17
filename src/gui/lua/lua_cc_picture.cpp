@@ -182,9 +182,12 @@ int CLuaInstCCPicture::CCPictureSetDoPaintBG(lua_State *L)
 	if (!D) return 0;
 
 	bool paint_bg = false;
-	std::string tmp = "false";
-	if (tableLookup(L, "paint_bg", tmp))
+	if (!tableLookup(L, "paint_bg", paint_bg)) {
+		std::string tmp = "false";
+		if (tableLookup(L, "paint_bg", tmp))
+			paramBoolDeprecated(L, tmp.c_str());
 		paint_bg = (tmp == "true" || tmp == "1" || tmp == "yes");
+	}
 
 	D->cp->doPaintBg(paint_bg);
 	return 0;
