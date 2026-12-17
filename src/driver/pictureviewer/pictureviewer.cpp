@@ -724,7 +724,11 @@ bool CPictureViewer::GetLogoName(const uint64_t &ChannelID, const std::string &C
 	}
 
 	// add neccessary file masks to v_file
-	if (!ChannelName.empty())
+	/* The raw name is a file name in the logo folders: one with a '/' in it
+	   would name a file in another folder, "../x" one outside them. Such a
+	   channel is still found under the form GetSpecialName() makes of it,
+	   which has no '/'. */
+	if (!ChannelName.empty() && ChannelName.find('/') == std::string::npos)
 		v_file.push_back(ChannelName);
 	if (!SpecialChannelName.empty())
 		v_file.push_back(SpecialChannelName);
