@@ -82,9 +82,9 @@ class LcdFontRenderClass
 
 		FTC_FaceID getFaceID(const char *family, const char *style);
 #if FREETYPE_MAJOR >= 2 && FREETYPE_MINOR >= 3
-		FT_Error getGlyphBitmap(FTC_ImageType font, FT_ULong glyph_index, FTC_SBit *sbit);
+		FT_Error getGlyphBitmap(FTC_ImageType type, FT_ULong glyph_index, FTC_SBit *sbit);
 #else
-		FT_Error getGlyphBitmap(FTC_Image_Desc *font, FT_ULong glyph_index, FTC_SBit *sbit);
+		FT_Error getGlyphBitmap(FTC_Image_Desc *type, FT_ULong glyph_index, FTC_SBit *sbit);
 #endif
 
 	public:

@@ -287,10 +287,9 @@ void CLCDDisplay::resume()
 void CLCDDisplay::convert_data()
 {
 #ifndef PLATFORM_GENERIC
+#if 0
 	unsigned int x, y, z;
 	char tmp;
-
-#if 0
 	unsigned int height = yres;
 	unsigned int width = xres;
 
@@ -316,9 +315,9 @@ void CLCDDisplay::update()
 #ifndef PLATFORM_GENERIC
 	if ((fd >= 0) && (last_brightness > 0))
 	{
-		for (unsigned int y = 0; y < yres; y++)
+		for (int y = 0; y < yres; y++)
 		{
-			for (unsigned int x = 0; x < xres; x++)
+			for (int x = 0; x < xres; x++)
 			{
 				surface_fill_rect(x, y, x + 1, y + 1, _buffer[y * xres + x]);
 			}
@@ -326,7 +325,6 @@ void CLCDDisplay::update()
 
 		if (is_oled == 0 || is_oled == 2)
 		{
-			unsigned int height = yres;
 			unsigned int width = xres;
 
 
@@ -443,7 +441,6 @@ void CLCDDisplay::update()
 void CLCDDisplay::surface_fill_rect(int area_left, int area_top, int area_right, int area_bottom, int color)
 {
 	int area_width  = area_right - area_left;
-	int area_height = area_bottom - area_top;
 
 	if (surface_bpp == 8)
 	{
@@ -718,7 +715,7 @@ void CLCDDisplay::dump_screen(raw_display_t *screen)
 
 void CLCDDisplay::load_screen_element(const raw_lcd_element_t *element, int left, int top)
 {
-	unsigned int i;
+	int i;
 
 	//if (element->buffer)
 	//	for (i = 0; i < element->header.height; i++)
@@ -754,7 +751,7 @@ bool CLCDDisplay::load_png_element(const char *const filename, raw_lcd_element_t
 	png_uint_32  height;
 	png_byte    *fbptr;
 	FILE        *fh;
-	bool         ret_value = false;
+	volatile bool ret_value = false; /* kept over a longjmp of libpng */
 
 	if ((fh = fopen(filename, "rb")))
 	{
@@ -812,7 +809,7 @@ bool CLCDDisplay::load_png_element(const char *const filename, raw_lcd_element_t
 #if (PNG_LIBPNG_VER < 10200)
 							png_set_rgb_to_gray(png_ptr);
 #else
-							png_set_rgb_to_gray(png_ptr, 1, NULL, NULL);
+							png_set_rgb_to_gray(png_ptr, 1, -1, -1); /* the default weights */
 #endif
 
 						number_passes = png_set_interlace_handling(png_ptr);
@@ -864,7 +861,7 @@ bool CLCDDisplay::dump_png_element(const char *const filename, raw_lcd_element_t
 	unsigned int i;
 	png_byte    *fbptr;
 	FILE        *fp;
-	bool         ret_value = false;
+	volatile bool ret_value = false; /* kept over a longjmp of libpng */
 
 	/* create file */
 	fp = fopen(filename, "wb");
@@ -888,7 +885,6 @@ bool CLCDDisplay::dump_png_element(const char *const filename, raw_lcd_element_t
 					printf("[CLCDDisplay] Error during init_io\n");
 				else
 				{
-					unsigned int lcd_height = yres;
 					unsigned int lcd_width = xres;
 
 					png_init_io(png_ptr, fp);

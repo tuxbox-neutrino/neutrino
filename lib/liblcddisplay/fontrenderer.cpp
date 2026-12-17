@@ -47,7 +47,7 @@
 #include <fribidi/fribidi.h>
 #endif
 
-FT_Error LcdFontRenderClass::myFTC_Face_Requester(FTC_FaceID  face_id, FT_Library library, FT_Pointer request_data, FT_Face *aface)
+FT_Error LcdFontRenderClass::myFTC_Face_Requester(FTC_FaceID  face_id, FT_Library /*library*/, FT_Pointer request_data, FT_Face *aface)
 {
 	return ((LcdFontRenderClass *)request_data)->FTC_Face_Requester(face_id, aface);
 }
@@ -105,14 +105,14 @@ void LcdFontRenderClass::InitFontCache()
 
 FT_Error LcdFontRenderClass::FTC_Face_Requester(FTC_FaceID  face_id, FT_Face    *aface)
 {
-	fontListEntry *font = (fontListEntry *)face_id;
-	if (!font)
+	fontListEntry *entry = (fontListEntry *)face_id;
+	if (!entry)
 		return -1;
 
-	dprintf(DEBUG_NORMAL, "LcdFontRenderClass::FTC_Face_Requester: FTC_Face_Requester (%s/%s)\n", font->family, font->style);
+	dprintf(DEBUG_NORMAL, "LcdFontRenderClass::FTC_Face_Requester: FTC_Face_Requester (%s/%s)\n", entry->family, entry->style);
 
 	int error;
-	if ((error = FT_New_Face(library, font->filename, 0, aface)))
+	if ((error = FT_New_Face(library, entry->filename, 0, aface)))
 	{
 		dprintf(DEBUG_NORMAL, "LcdFontRenderClass::FTC_Face_Requester: failed: %i\n", error);
 		return error;
@@ -136,14 +136,14 @@ FTC_FaceID LcdFontRenderClass::getFaceID(const char *family, const char *style)
 }
 
 #ifdef FT_NEW_CACHE_API
-FT_Error LcdFontRenderClass::getGlyphBitmap(FTC_ImageType font, FT_ULong glyph_index, FTC_SBit *sbit)
+FT_Error LcdFontRenderClass::getGlyphBitmap(FTC_ImageType type, FT_ULong glyph_index, FTC_SBit *sbit)
 {
-	return FTC_SBitCache_Lookup(sbitsCache, font, glyph_index, sbit, NULL);
+	return FTC_SBitCache_Lookup(sbitsCache, type, glyph_index, sbit, NULL);
 }
 #else
-FT_Error LcdFontRenderClass::getGlyphBitmap(FTC_Image_Desc *font, FT_ULong glyph_index, FTC_SBit *sbit)
+FT_Error LcdFontRenderClass::getGlyphBitmap(FTC_Image_Desc *type, FT_ULong glyph_index, FTC_SBit *sbit)
 {
-	return FTC_SBit_Cache_Lookup(sbitsCache, font, glyph_index, sbit);
+	return FTC_SBit_Cache_Lookup(sbitsCache, type, glyph_index, sbit);
 }
 #endif
 
