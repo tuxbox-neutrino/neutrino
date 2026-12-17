@@ -1250,7 +1250,7 @@ menu.hint_adzap_writedata Zapísanie dát na základe stavu funkcie automatické
 menu.hint_adzap_zap Zapnutie na naposledy sledovaný kanál alebo na spustenie kanálu počas aktivácie časovača
 menu.hint_aplay Prehrávanie zvukových súborov
 menu.hint_aplay_setup Zmena zobrazenia titulu, predvolený priečinok, šetrič obrazovky a ďaľšie
-menu.hint_audio Zvukový výstup,\n Dolby Digital, SRS TrueVolume voľby a iné
+menu.hint_audio Zvukový výstup,\nDolby Digital, SRS TrueVolume voľby a iné
 menu.hint_audio_ac3 Prechod zvukových AC3 stôp bez zmeny
 menu.hint_audio_adjust_vol_ac3 Špecifické nastavenie hlasitosti pre AC3 prúdy
 menu.hint_audio_adjust_vol_clear Vyčistenie všetkých uložených hodnôt pre PCM a AC3 prúdy
@@ -1261,7 +1261,7 @@ menu.hint_audio_dd Automatické prepnutie na DolbyDigital zvukový pid,\nak je d
 menu.hint_audio_dts Prechod zvukových DTS stôp bez zmeny
 menu.hint_audio_hdmi_dd DolbyDigital cez HDMI:\nnie - automatické dekódovanie ak je podporované zariadením, nútene - ...
 menu.hint_audio_spdif_dd DolbyDigital cez optický výstup
-menu.hint_audio_srs SRS TruVolume ovládanie hlasitosti \npoužitím zmien obsahu
+menu.hint_audio_srs SRS TruVolume ovládanie hlasitosti\npoužitím zmien obsahu
 menu.hint_audio_srs_algo Účinnosť ovládania, jemná alebo klasická
 menu.hint_audio_srs_nmgr Potlačovač šumu
 menu.hint_audio_srs_volume Referenčná úroveň citlivosti
@@ -1288,7 +1288,7 @@ menu.hint_backlight Nastavenie podsvietených tlačidiel
 menu.hint_backup Záloha konfigurácie a kanálov do vybraného priečinka
 menu.hint_bedit Úprava obľúbených a buketov
 menu.hint_buildinfo Informácie o kompiléroch, kompilácii, jadre
-menu.hint_ca_init Konfigurácia hardvéru CA-systému\n CA-modulu a čítačiek
+menu.hint_ca_init Konfigurácia hardvéru CA-systému,\nCA-modulu a čítačiek
 menu.hint_cache_txt Spustenie vyrovnávacej pamäte teletextu po prepnutí kanálu
 menu.hint_cec_mode CEC režim
 menu.hint_cec_sleep (((T))) Die Box geht in Standby, wenn der Fernseher auf einen anderen Eingang umschaltet oder sich ausschaltet
@@ -1334,10 +1334,10 @@ menu.hint_dboxinfo Informácia o procesore a úložisku
 menu.hint_delete_channels Odstránenie všetkých kanálov
 menu.hint_delete_removed Vymazanie kanálov v bukete "Odstránené kanaly"
 menu.hint_epg_cache Maximálny počet dní pre ukladanie ďalších udalostí
-menu.hint_epg_dir Výber priečinka na disku alebo usb \npre uloženie EPG.
+menu.hint_epg_dir Výber priečinka na disku alebo usb\npre uloženie EPG.
 menu.hint_epg_extendedcache Maximálny čas ukladania\npopisov doplňujúcich udalostí
 menu.hint_epg_fonts Zmena veľkosti písma okna EPG podrobností
-menu.hint_epg_max_events Maximálny počet uložených udalostí. Po dosiahnutí hranice\nEPG cache odstráni nasledujúce udalosti
+menu.hint_epg_max_events Maximálny počet uložených udalostí. Po dosiahnutí hranice EPG cache odstráni nasledujúce udalosti
 menu.hint_epg_old_events Hodiny po skončení udalosti, kedy sa označí\nako staré a odstráni sa z uložených
 menu.hint_epg_read Načíta uložené EPG údaje po zavedení z externého zariadenia
 menu.hint_epg_read_frequently Prečíta si uložené EPG údaje vo viacerých intervaloch z externého zariadenia
@@ -1352,7 +1352,7 @@ menu.hint_eventlist_additional Zobrazí podrobnejšie informácie\nv hlavnom okn
 menu.hint_eventlist_epgplus Zobrazenie EPG Plus (prehľad zoznamu udalostí) pri stlačení klávesy EPG
 menu.hint_eventlist_fonts Zmena veľkosti písma zoznamu udalostí
 menu.hint_eventlist_setup Konfigurácia GUI volieb zoznamu udalostí v EPG
-menu.hint_extended Správa napájania, voľby ukladania/nahrania EPG \nHDMI-CEC, štartovací kanál, voľby prepínania
+menu.hint_extended Správa napájania, voľby ukladania/nahrania EPG,\nHDMI-CEC, štartovací kanál, voľby prepínania
 menu.hint_factory Reset prijímača do výrobného stavu. Prijímač sa musí po resete zreštartovať.
 menu.hint_fade Postupné miznutie GUI okien
 menu.hint_fan_speed Kontrola rýchlosti ventilátora
@@ -1396,7 +1396,7 @@ menu.hint_inetradio_autostart Automatické spustenie prehrávania prvej položky
 menu.hint_info Informácia o softvéri, systéme, streame a podmienenom prístupe
 menu.hint_infobar_back Zmena farby podkladu informačnej lišty
 menu.hint_infobar_buttons_usertitle Vynúti užívateľom definované názvy farebných tlačidiel
-menu.hint_infobar_casys áno: zobrazí všetko farebne,\n CA mini: jedna ikona zámku, CA mód: len aktívne systémy, nie: nezobrazí
+menu.hint_infobar_casys áno: zobrazí všetko farebne,\nCA mini: jedna ikona zámku, CA mód: len aktívne systémy, nie: nezobrazí
 menu.hint_infobar_casys_color Zmena pozadia farby CA-Systému
 menu.hint_infobar_casys_dotmatrix zap: CA-Systém s bodmi v pozadí
 menu.hint_infobar_casys_frame zap: CA-Systém s rámom
@@ -1453,7 +1453,7 @@ menu.hint_key_pip_close Priradenie klávesy pre ukončenie  PiP\nalebo spustenia
 menu.hint_key_pip_rotate_ccw Priradenie klávesy pre pohyb PiP proti smeru hodinových ručičiek
 menu.hint_key_pip_rotate_cw Priradenie klávesy pre pohyb PiP v smere hodinových ručičiek
 menu.hint_key_pip_setup Priradenie klávesy pre konfiguráciu PiP
-menu.hint_key_poweroff Priradenie klávesy pre zmenu stavu napájania\n (pohotovostný režim/vypnutie <-> práca)
+menu.hint_key_poweroff Priradenie klávesy pre zmenu stavu napájania\n(pohotovostný režim/vypnutie <-> práca)
 menu.hint_key_quickzap Konfigurácia klávesových skratiek pre rýchlu\nzmenu kanálu
 menu.hint_key_record Priradenie klávesy pre spustenie nahrávania
 menu.hint_key_repeatblock Oneskorenie po stlačení klávesy a pred\nprvým opakovním povelu
@@ -1465,17 +1465,17 @@ menu.hint_key_sleep Priradenie klávesy pre nastavenie časovača vypnutia
 menu.hint_key_sort Priradenie klávesy pre zmenu triedenia zoznamu kanálov
 menu.hint_key_special_active Povolenie/zakázanie niektorých špeciálnych kláves
 menu.hint_key_standbyoff_add Priradenie klávesy pre opustenie pohotovstného režimu
-menu.hint_key_subchanneldown Priradenie klávesy pre rýchlu zmenu\n do predchádzajúceho subkanálu
-menu.hint_key_subchannelup Priradenie klávesy pre rýchlu zmenu\n do nasledujúceho subkanálu
+menu.hint_key_subchanneldown Priradenie klávesy pre rýchlu zmenu\ndo predchádzajúceho subkanálu
+menu.hint_key_subchannelup Priradenie klávesy pre rýchlu zmenu\ndo nasledujúceho subkanálu
 menu.hint_key_timeshift Priradiť tlačidlo na spustenie časového nahrávania (timeshift)
 menu.hint_key_transponder Priradenie klávesy pre zobrazenie zoznamu kanálov\nz aktuálneho transpondéra
 menu.hint_key_tvradiomode Priradenie klávesy pre zmenu TV <> Rádio režimu
-menu.hint_key_unlock Priradenie klávesy pre odomknutie poľa ak je zamknuté\nPre odomknutie stlačiť 'RED', potom počas 5 sekúnd to tlačidlo
+menu.hint_key_unlock Priradenie klávesy pre odomknutie poľa ak je zamknuté.\nPre odomknutie stlačiť 'RED', potom počas 5 sekúnd to tlačidlo
 menu.hint_key_volumedown Priradenie klávesy pre zníženie hlasitosti
 menu.hint_key_volumeup Priradenie klávesy pre zvýšenie hlasitosti
-menu.hint_keys Rýchlosť opakovania diaľkového ovládača\nÚprava väzieb tlačidiel
+menu.hint_keys Rýchlosť opakovania diaľkového ovládača.\nÚprava väzieb tlačidiel
 menu.hint_lang_pref Konfigurácia preferovaného zvuku, EPG a jazyka titulkov
-menu.hint_language OSD jazyk, časové pásmo\nPreferovaný zvuk a jazyk titulkov
+menu.hint_language OSD jazyk, časové pásmo.\nPreferovaný zvuk a jazyk titulkov
 menu.hint_last_radio Spustenie prijímača na vybranom kanáli\nak posledný režim je Rádio
 menu.hint_last_tv Spustenie prijímača na vybranom kanáli\nak posledný režim je TV
 menu.hint_last_use Spustenie prijímača na poslednom použitom kanáli
@@ -1487,9 +1487,9 @@ menu.hint_lcd4l_display_type Výber typu externého zobrazovača
 menu.hint_lcd4l_display_type_setup Nastavenia typu externého displeja
 menu.hint_lcd4l_logodir Priečinok pre logá.\nNúdzovo prednastavené na chybnom vstupe.
 menu.hint_lcd4l_screenshots Vytvorenie snímky obrazovky z externého displeja v /tmp/lcd4linux.png
-menu.hint_lcd4l_skin Prepnúť medzi módmi\nPrednastavené, Veľké, SysInfo, d-box2, Užívateľské
+menu.hint_lcd4l_skin Prepnúť medzi módmi:\nPrednastavené, Veľké, SysInfo, d-box2, Užívateľské
 menu.hint_lcd4l_skin_radio Prepnúť mód, ak je aktivovaný Rádiový mód
-menu.hint_lcd4l_support Aktivovať/deaktivovať LCD4Linux\npodporovaný display: Pearl DPF
+menu.hint_lcd4l_support Aktivovať/deaktivovať LCD4Linux.\nPodporovaný display: Pearl DPF
 menu.hint_lcd4l_weather Zobrazí najprv obľúbené tuxwetter na displeji v pohotovostnom stave
 menu.hint_leds_blink Blikanie LED v režime spánku
 menu.hint_leds_deepstandby Stav LED v režime spánku
@@ -1517,7 +1517,7 @@ menu.hint_message_fonts Zmena veľkosti písma textu správ
 menu.hint_misc_cec HDMI-CEC voľby
 menu.hint_misc_channellist HD/Nové/Odstránené zoznamy kanálov, cyklické prepnutie
 menu.hint_misc_cpufreq Nastavte frekvenciu procesora
-menu.hint_misc_energy Použitie pohotovostného režimu, oneskorené vypnutie\nčasovače neaktivity
+menu.hint_misc_energy Použitie pohotovostného režimu, oneskorené vypnutie,\nčasovače neaktivity
 menu.hint_misc_epg Voľby uloženia/načítania EPG, voľby ukladania EPG,\nEPG priečinok uloženia
 menu.hint_misc_filebrowser Kódovanie súborového systemu, oprávnenia súboru,\nzákaz odstrániť priečinok
 menu.hint_misc_general Spustenie do pohotovostného režimu, vyrovnávacia pamäť teletextu, hdd priečinok doplnkov,\núroveň debugovania
@@ -1555,7 +1555,7 @@ menu.hint_net_netmask Zadanie sieťovej masky, ak netušíte použite 255.255.25
 menu.hint_net_nfs_mount Konfigurácia a pripojenie sieťových zdielaní
 menu.hint_net_nfs_umount Odpojenie sieťových zdielaných pripojení
 menu.hint_net_ntp Konfigurácia synchronizácie času / hodín
-menu.hint_net_ntpenable Použije synchronizáciu času pomocou NTP protokolu\nAk nebude NTP synchronizácia úspešná, použije sa sychronicácia cez DVB.
+menu.hint_net_ntpenable Použije synchronizáciu času pomocou NTP protokolu.\nAk nebude NTP synchronizácia úspešná, použije sa synchronizácia cez DVB.
 menu.hint_net_ntprefresh Časový interval synchronizácie
 menu.hint_net_ntpserver Vloženie názvu NTP servera
 menu.hint_net_pass Vloženie kryptovacieho kľúča (WPA-PSK)
@@ -1570,12 +1570,12 @@ menu.hint_net_show Zobrazenie aktuálneho sieťového nastavenia
 menu.hint_net_ssid Zadanie SSID wireless siete\npre pripojenie sa k
 menu.hint_net_ssid_scan Vyhľadanie dostupných WLAN sietí
 menu.hint_net_telnet Použitie telnet prihlásenia do vášho prijímača
-menu.hint_net_test Test sieťového pripojenia: ping brány,\n názov servera a externé IP
+menu.hint_net_test Test sieťového pripojenia: ping brány,\nnázov servera a externé IP
 menu.hint_net_ushare Zdielanie pripojeného HDD cez uPnp
 menu.hint_net_xupnpd Zdielanie "Živých kanálov" cez uPnp
-menu.hint_network IP adresa, brána, DNS, Synch. času\nSieťové zdielanie a služby
+menu.hint_network IP adresa, brána, DNS, Synch. času.\nSieťové zdieľanie a služby
 menu.hint_new_zap_mode Povoliť prepnutie kanálu počas prehliadania\n(mód prepnutia tlačidlom 'MUTE' v zozname kanálov)
-menu.hint_next Pokračovanie na ďalšie menu\nStlačte tlačidlo menu pre ukončenie
+menu.hint_next Pokračovanie na ďalšie menu.\nStlačte tlačidlo menu pre ukončenie
 menu.hint_next_brief Pokračovanie na ďalšie menu
 menu.hint_numeric_adjust Nastavenie režimu zoznamu kanálov na číselné prepnutie
 menu.hint_omdb_api_key Zadanie kľúča OMDb API. Prázdny vstup deaktivuje podporu OMDb.
@@ -1584,7 +1584,7 @@ menu.hint_opkg Inštalovať alebo aktualizovať programové balíčky
 menu.hint_opkg_feed_addresses_edit Upraviť adresy zdrojov
 menu.hint_opkg_install_local_package Inštalácia balíka z USB, SD, zdieľaného alebo lokálneho priečinka.
 menu.hint_opkg_upgrade Aktualizuje všetky inštalované balíčky na poslednú dostupnú verziu
-menu.hint_osd Farby, písma, veľkosť obrazu\nvzhľad a možnosti GUI
+menu.hint_osd Farby, písma, veľkosť obrazu.\nVzhľad a možnosti GUI
 menu.hint_osd_behavior_infobar Zobraziť infobar v závislosti od nastaveného času alebo ručne zapnúť či vypnúť
 menu.hint_osd_language Výber OSD jazyka
 menu.hint_osd_preset Prekonfigurovanie okrajov obrazovky pre CRT a LCD TV
@@ -1595,7 +1595,7 @@ menu.hint_parentallock_changepin Zmena PIN kódu
 menu.hint_parentallock_lockage Výber povoleného veku pre sledovanie
 menu.hint_parentallock_menu Zamknutie ponúk s pin kódom
 menu.hint_parentallock_prompt Konfigurácia keď sa Neutrino-HD opýta na PIN kód
-menu.hint_personalize Povolenie/zakázanie alebo Položky menu zabezpečenia\nKonfigurácia farebných tlačidiel užívateľských ponúk
+menu.hint_personalize Povolenie/zakázanie alebo Položky menu zabezpečenia.\nKonfigurácia farebných tlačidiel užívateľských ponúk
 menu.hint_pictureviewer_defdir Predvolený priečinok prehliadača obrázkov
 menu.hint_pictureviewer_scaling Algoritmus mierky obrázku
 menu.hint_pictureviewer_setup Konfigurácia správania prehliadača obrázkov
@@ -1608,8 +1608,8 @@ menu.hint_plugin_type_scripts Zobrazí skripty v užívateľskom menu pri výber
 menu.hint_plugin_type_tools Zobrazí nástroje v užívateľskom menu pri výbere 'Typy doplnkov'
 menu.hint_plugins_hdd_dir Výber priečinka pre načítanie doplnkov
 menu.hint_power_leds Konfigurácia správania LED podsvietenia tlačidla napájania
-menu.hint_pref_lang Výber preferovaných jayzkov zvuku a EPG\nvýber 'none' pre nepoužitie
-menu.hint_pref_subs Výber preferovaných jazykov titulkov\nvýber 'none' pre nepoužitie
+menu.hint_pref_lang Výber preferovaných jazykov zvuku a EPG.\nVýber 'none' pre nepoužitie
+menu.hint_pref_subs Výber preferovaných jazykov titulkov.\nVýber 'none' pre nepoužitie
 menu.hint_progressbar Výber volieb ukazateľa
 menu.hint_progressbar_active Zmena farby aktívnej časti stavového ukazateľa
 menu.hint_progressbar_color Zobrazenie farebného ukazateľa
@@ -1621,7 +1621,7 @@ menu.hint_progressbar_timescale_green Výber množstva zelenej vo farebnosti inf
 menu.hint_progressbar_timescale_invert Výber preferovaného farebného prechodu
 menu.hint_progressbar_timescale_red Výber množstva červenej vo farebnosti infobaru
 menu.hint_progressbar_timescale_yellow Výber množstva žltej vo farebnosti infobaru
-menu.hint_protection Ochrana obsahu PIN kódom\nVýchodzí PIN 0000
+menu.hint_protection Ochrana obsahu PIN kódom.\nVýchodzí PIN 0000
 menu.hint_python Spustenie Python doplnkov
 menu.hint_quadpip Aktivácia QuadPiP
 menu.hint_radiomode Prepne prijímač do režimu Rádio
@@ -1667,8 +1667,8 @@ menu.hint_saveas Uloženie Neutrino-HD nastavení grafického užívateľského 
 menu.hint_scan_auto Prehľadanie vybraného satelitu
 menu.hint_scan_autoall Prehľadanie niektorých vybraných satelitov
 menu.hint_scan_autoall_select Pridá vybrané satelity do prehľadávania
-menu.hint_scan_bouquet aktualizácia: pridá aktuálne bukety\nzmazať všetky:odstráni staré bukety, bez zmien: nepridá alebo nezmení
-menu.hint_scan_bouquet_writenames Zapísanie názvov služieb do buketov \n nikdy -> len obľúbené -> len poskytovateľ -> oba
+menu.hint_scan_bouquet aktualizácia: pridá aktuálne bukety,\nzmazať všetky: odstráni staré bukety, bez zmien: nepridá alebo nezmení
+menu.hint_scan_bouquet_writenames Zapísanie názvov služieb do buketov:\nnikdy -> len obľúbené -> len poskytovateľ -> oba
 menu.hint_scan_bw Výber šírky pásma kanálu
 menu.hint_scan_cable Výber káblovej siete na prehľadanie
 menu.hint_scan_cable_simple Káblové prehľadávanie s možnosťou\nčíslovania kanálov poskytovateľom
@@ -1677,7 +1677,7 @@ menu.hint_scan_delsys Výber odbavovacieho systému pre tento kanál/TP
 menu.hint_scan_diseqc Výber vstupu DiSEqC prepínača pre\ntento satelit
 menu.hint_scan_diseqcorder Vykoná príkaz DiSEqC pre kaskádne prepínače
 menu.hint_scan_diseqcrepeat DiSEqC opakovania pre kaskádne prepínače
-menu.hint_scan_diseqctype Výber protokolu 'rozšírené' pre DiSEqC prepínač\n môžete použiť na nepotvrdené prepínače
+menu.hint_scan_diseqctype Výber protokolu DiSEqC / Unicable.\nS voľbou 'Rozšírené' môžete použiť nepotvrdené prepínače
 menu.hint_scan_fast CanalDigitaal/TéléSAT/TV Vlaanderen/M7 Group vyhľadanie poskytovateľa. POZOR: nastavenie DiSEqC bude prepísané.
 menu.hint_scan_fastdiseqc Spustiť automatickú konfiguráciu DiSEqC
 menu.hint_scan_fastprov Výber poskytovateľa pre vyhľadávanie
@@ -1725,7 +1725,7 @@ menu.hint_scan_satfind_start Spustenie Satelitného vyhľadávača
 menu.hint_scan_satscan Prehľadávanie vybraného satelitu
 menu.hint_scan_satselect Výber satelitu
 menu.hint_scan_satsetup Konfigurácia volieb satelitu
-menu.hint_scan_savesettings Uloženie konfigurácie tunera a natavení prehľadania\nTaktiež uložiť, ak spustíte hľadanie služieb
+menu.hint_scan_savesettings Uloženie konfigurácie tunera a nastavení prehľadania.\nTaktiež uložiť, ak spustíte hľadanie služieb
 menu.hint_scan_scantype Výber, aké typy kanálov hľadať
 menu.hint_scan_setup_fe Konfigurácia volieb vybraného vstupného dielu
 menu.hint_scan_start Spustenie hľadania. Môžete použiť 'EXIT' tlačidlo na zastavenie
@@ -1734,10 +1734,10 @@ menu.hint_scan_tpselect Výber transpondéra pre prehľadanie
 menu.hint_scan_transmit_mode Výber režimu prenosu pre tento pozemný kanál
 menu.hint_scan_uncommited Výber nepotvrdeného vstupu pre\ntento satelit
 menu.hint_scan_usals USALS možnosti
-menu.hint_scan_usals_repeat Opakuje príkazy pohybu motora USALS \nak si myslíte, že pohyb je nestabilný
+menu.hint_scan_usals_repeat Opakuje príkazy pohybu motora USALS\nak si myslíte, že pohyb je nestabilný
 menu.hint_scan_usalsall Nastavenie USALS označenia pre všetky satelity
 menu.hint_scan_useusals Použije USALS pre\ntento satelit
-menu.hint_scart_osd_fix Obrazová oprava pre niektoré staršie televízory\nPAL/PAL širokouhlé rozlíšenie
+menu.hint_scart_osd_fix Obrazová oprava pre niektoré staršie televízory:\nPAL/PAL širokouhlé rozlíšenie
 menu.hint_scrambled_message Zobrazenie správy kódovania, pokiaľ kanál nebol dekódovaný
 menu.hint_screen Nakonfiguruje obrazovky a okraje obrazovky
 menu.hint_screensaver_delay Nastaví čas (v minútach) po ktorom sa spustí šetrič obrazovky
@@ -1769,7 +1769,7 @@ menu.hint_shutdown Vypnutie zariadenia - bez potvrdzovania
 menu.hint_shutdown_block_recording Prijímač sa úplne nevypne, kým prebieha nahrávanie alebo je naplánovaný časovač nahrávania. Vypne sa až vtedy, keď nečaká žiadne nahrávanie.
 menu.hint_shutdown_count Čas prepnutia prijímača z pohotovostného režimu do stavu vypnutia
 menu.hint_shutdown_rcdelay Aktivuje vypnutie prijímača, ak je tlačidlo zapnutia\nstlačené viac ako 1 sekundu
-menu.hint_shutdown_real Aktivuje pohotovostný režim\nAk je zakázané, tlačidlo zapnutia vypne prístroj
+menu.hint_shutdown_real Aktivuje pohotovostný režim.\nAk je zakázané, tlačidlo zapnutia vypne prístroj
 menu.hint_sleeptimer Nastavenie časovača pre prechod prijímača do pohotovostného režimu
 menu.hint_sleeptimer_min Prednastavené nastavenia pre časovač vypnutia
 menu.hint_sms_channel Ak povolené, číselné klávesy v zozname kanálov budú použité pre vyhľadávanie kanálu v štýle SMS
@@ -1787,7 +1787,7 @@ menu.hint_start_tostandby Zostane po spustení v pohotovostnom režime
 menu.hint_streaminfo Aktuálna informácia kanálu: pidy, signál a kvalita,\nBitrate graf
 menu.hint_subchannel_pos Pozícia menu výberu sub-kanálov
 menu.hint_sw_update Aktualizácia softvéru
-menu.hint_theme Výber prednastavených farebných vzhľadov\nUloženie alebo nahranie vzhľadu zo súborov
+menu.hint_theme Výber prednastavených farebných vzhľadov.\nUloženie alebo nahranie vzhľadu zo súborov
 menu.hint_timeouts Konfigurácia času zmiznutia GUI okien\nv sekundách
 menu.hint_timeouts_static_messages Časový limit pre konkrétne správy s interakciou používateľa
 menu.hint_timer_followscreenings Zobrazenie výberu s nasledujúcimi zobrazeniami pre programovanie časovača. "Vždy" zobrazuje výber, aj keď je nájdená len jedna udalosť
@@ -1811,8 +1811,8 @@ menu.hint_vfd_dimtime Čas automatického stmavnutia, v sekundách
 menu.hint_vfd_infoline Vybrať si zobrazenie na hlavnom riadku VFD
 menu.hint_vfd_notify_rclock Zobrazí upozornenie v prípade, že je stlačená klávesa a diaľkové ovládanie je v uzamknutom režime
 menu.hint_vfd_scroll Povolí alebo zakáže pohyb textu na VFD
-menu.hint_vfd_statusline Vybrať si krátke zobrazenie na \nstavovom riadku VFD
-menu.hint_video Obrazový výstup, rozlíšenie, formát\nPomer strán, voľby režimu rýchleho prepnutia
+menu.hint_vfd_statusline Vybrať si krátke zobrazenie na stavovom riadku VFD
+menu.hint_video Obrazový výstup, rozlíšenie, formát.\nPomer strán, voľby režimu rýchleho prepnutia
 menu.hint_video_43mode Režim obrazovky pre 4:3 obsah na 16:9 TV
 menu.hint_video_analog_mode Výber režimu analógového výstupu\npre SCART a CINCH konektory
 menu.hint_video_brightness Zmena jasu obrazu
