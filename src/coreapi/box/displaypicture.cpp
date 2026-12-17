@@ -98,6 +98,30 @@ bool wholeImageData(const std::vector<std::pair<const unsigned char *, uint32_t>
 	return ok && r == Z_STREAM_END;
 }
 
+/* The file a copy is written to before it gets its name. It lies where
+   others may write, such as /tmp, and this process writes as root: a link
+   there is not followed, a named pipe is not waited on, and only a regular
+   file that no other name shares is written over. */
+FILE *openAside(const std::string &aside)
+{
+	const int fd = ::open(aside.c_str(), O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0666);
+	if (fd < 0)
+		return NULL;
+	struct stat st;
+	const int flags = ::fcntl(fd, F_GETFL);
+	if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink > 1
+	    || flags == -1 || ::fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) != 0
+	    || ::ftruncate(fd, 0) != 0)
+	{
+		::close(fd);
+		return NULL;
+	}
+	FILE *out = fdopen(fd, "wb");
+	if (out == NULL)
+		::close(fd);
+	return out;
+}
+
 } // namespace
 
 bool wholePng(const std::string &bytes)
@@ -186,9 +210,13 @@ Status copyDisplayPicture(const char *from, const std::string &to)
 		   picture, whenever it is opened, and an answer still sending the last
 		   copy keeps its own file. */
 		const std::string aside = to + ".tmp";
-		FILE *out = fopen(aside.c_str(), "wb");
+		FILE *out = openAside(aside);
 		if (out == NULL)
+		{
+			// what stood there goes, so the next copy can be written
+			remove(aside.c_str());
 			return Status::Internal;
+		}
 		bool written = fwrite(bytes.data(), 1, bytes.size(), out) == bytes.size();
 		written = (fclose(out) == 0) && written;
 		if (!written || rename(aside.c_str(), to.c_str()) != 0)
