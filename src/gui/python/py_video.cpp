@@ -448,7 +448,8 @@ PyObject *CPythonInstVideo::SetLive(PyObject *self, PyObject *args, PyObject *kw
 /* v.Screenshot(name="screenshot", osd=True, video=True): a picture of the
  * screen in /tmp/<name>.png, as the Lua binding takes it, and whether it
  * was written. The name is a name and not a path: the script API refuses
- * one that is empty or holds a '/' or a control byte. The interpreter is
+ * one that is empty or holds a '/' or a control byte, and the names of the
+ * box's own pictures (screenshotNameOk()). The interpreter is
  * let go while the picture is taken, which waits for the frame buffer and
  * the encoder. */
 PyObject *CPythonInstVideo::Screenshot(PyObject *self, PyObject *args, PyObject *kwds)

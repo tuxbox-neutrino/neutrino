@@ -294,7 +294,10 @@ namespace
 /* Where a picture lands. One name per kind and per form, for the reason the
    header gives. The suffix is the form the file is in and not decoration: a name
    saying one thing while holding the other is the one way this can be wrong that
-   nobody looking at the answer would catch. */
+   nobody looking at the answer would catch. Every picture of this file is named
+   /tmp/neutrino-*: screenshotNameOk() keeps the captures of /control and the
+   script API, which take any other name in /tmp, out of those, and out of the
+   picture LCD4Linux draws. */
 const char SCREEN_PICTURE_PNG[] = "/tmp/neutrino-screenshot.png";
 const char SCREEN_PICTURE_JPEG[] = "/tmp/neutrino-screenshot.jpg";
 // Where a capture is written before it replaces the name above.

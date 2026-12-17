@@ -154,7 +154,8 @@ Result<void> setLocked(bool on);
    screen, under the name the moment this one has let go. That holds against
    every capture that takes the lock these calls take. The /control/screenshot
    and /control/glcdscreenshot handlers and the screenshot of the script API
-   take none: they write a name their caller chooses, which may be this one.
+   take none: they write a name their caller chooses, and screenshotNameOk()
+   (system/helpers.h) refuses this one and the box's other pictures.
 
    Only a plain file under the name is a picture. Anything else there, a pipe
    say, is refused as a picture that could not be read, and never waited on. */

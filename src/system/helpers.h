@@ -152,7 +152,9 @@ std::string typedFileName(const std::string &typed, const std::string &suffix = 
 /* A picture's name names a file directly in /tmp: no slash, which would
    lead out of it, and no ASCII control character (a byte below 0x20, a
    NUL among them, or 0x7f), which would cut the name short or break the
-   lines the capture writes it into. */
+   lines the capture writes it into. A name beginning with neutrino- and
+   the name lcd4linux are refused as well: those are the box's own
+   pictures. */
 bool screenshotNameOk(const std::string &name);
 /* The plugin a file in a plugin folder describes, by the file's name: the
    name without its ".cfg" ending. Empty when the name does not end in

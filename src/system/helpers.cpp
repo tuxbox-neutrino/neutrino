@@ -974,6 +974,13 @@ bool screenshotNameOk(const std::string &name)
 {
 	if (name.empty() || name.find('/') != std::string::npos)
 		return false;
+	/* /tmp/neutrino-* are the pictures the box takes itself and hands on
+	   while they are written and sent (coreapi/osd.cpp), and
+	   /tmp/lcd4linux.png is the one LCD4Linux draws, which they copy. A
+	   capture under such a name would write into a picture those answers
+	   read or send. */
+	if (name.compare(0, 9, "neutrino-") == 0 || name == "lcd4linux")
+		return false;
 	for (size_t i = 0; i < name.size(); i++)
 		if ((unsigned char) name[i] < 0x20 || name[i] == 0x7f)
 			return false;
