@@ -10,7 +10,9 @@ AM_CPPFLAGS = \
 	-I$(top_srcdir)/src \
 	-I$(top_srcdir)/src/include \
 	-I$(top_srcdir)/src/system/mtdutils/include \
-	@HWLIB_CFLAGS@
+	@HWLIB_CFLAGS@ \
+	@LUA_CFLAGS@ \
+	@SIGC_CFLAGS@
 
 noinst_LIBRARIES = libneutrino_system_mtdutils.a
 
