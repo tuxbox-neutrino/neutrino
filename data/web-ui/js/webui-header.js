@@ -3693,21 +3693,6 @@ function webuiGetTimerIconHtml(type, cssPrefix) {
 	return '<div class="' + cls + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg></div>';
 }
 
-// Parse timer list from API JSON response — shared across all pages
-// Handles: {data: {timer: {timer: [{timer_list: [...]}]}}}, {timer: [...]}, etc.
-function webuiParseTimerList(data) {
-	var root = data.data || data;
-	var timerRoot = root.timer ? (root.timer.timer || root.timer) : null;
-	if (!timerRoot) return [];
-	if (Array.isArray(timerRoot) && timerRoot.length > 0 && timerRoot[0].timer_list)
-		return timerRoot[0].timer_list;
-	if (Array.isArray(timerRoot))
-		return timerRoot;
-	if (timerRoot.timer_list)
-		return Array.isArray(timerRoot.timer_list) ? timerRoot.timer_list : [];
-	return [];
-}
-
 // Confirm dialog — shared across all pages
 // onConfirm: async function(btn) — called when user clicks confirm, btn shows loading state
 // opts.variant 'ok': Akzent-Knopf fuer nicht-destruktive Rueckfragen
