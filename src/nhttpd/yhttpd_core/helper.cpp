@@ -390,58 +390,67 @@ std::string json_out_error(std::string _error) {
 // JSON: convert string to JSON-String
 //-----------------------------------------------------------------------------
 
-// Robust JSON string escaping with proper UTF-8 and control character handling
+// The body of a JSON string: printable ASCII as it is, '"' and '\' with a
+// backslash, control characters and every character beyond ASCII as \uXXXX
+// (above U+FFFF as a surrogate pair), so the result is ASCII whatever the
+// input. A byte that starts no valid UTF-8 sequence, a sequence cut short by
+// the next byte or by the end of the string, an overlong form and a surrogate
+// each become U+FFFD; no byte past the end of the string is read.
 std::string json_convert_string(std::string s) {
-	std::stringstream ss;
-	for (size_t i = 0; i < s.length(); ) {
-		unsigned char ch = unsigned(s[i]);
-		if(ch == 0x0d){
-			ss << "\\u000d";
+	std::ostringstream ss;
+	ss << std::hex << std::setfill('0');
+	const size_t len = s.length();
+	for (size_t i = 0; i < len; ) {
+		const unsigned char ch = (unsigned char) s[i];
+		if (ch == '"' || ch == '\\') {
+			ss << '\\' << (char) ch;
 			i++;
 			continue;
 		}
-		if(ch == 0x0a){
-			ss << "\\u000a";
+		if (ch < 0x20 || ch == 0x7F) {
+			ss << "\\u" << std::setw(4) << (unsigned int) ch;
+			i++;
+			continue;
+		}
+		if (ch < 0x80) {
+			ss << (char) ch;
 			i++;
 			continue;
 		}
 
-		if(ch < '\x20' || ch == '\\' || ch == '"' || ch >= '\x80') {
-			unsigned long unicode = 0;
-			size_t todo = 0;
-			if (ch <= 0xBF) {
-			}
-			else if (ch <= 0xDF) {
-				unicode = ch & 0x1F;
-				todo = 1;
-			}
-			else if (ch <= 0xEF) {
-				unicode = ch & 0x0F;
-				todo = 2;
-			}
-			else if (ch <= 0xF7) {
-				unicode = ch & 0x07;
-				todo = 3;
-			}
-			for (size_t j = 0; j < todo; ++j){
-				++i;
-				unicode <<= 6;
-				unicode += unsigned(s[i]) & 0x3F;
-			}
-			if (unicode <= 0xFFFF)
-			{
-				ss << "\\u" << std::setfill('0') << std::setw(4) << std::hex << unicode;
-			}else
-			{
-				unicode -= 0x10000;
-				ss << "\\u" << std::setfill('0') << std::setw(4) << std::hex << ((unicode >> 10) + 0xD800);
-				ss << "\\u" << std::setfill('0') << std::setw(4) << std::hex << ((unicode & 0x3FF) + 0xDC00);
-			}
+		unsigned long unicode = 0;
+		unsigned long least = 0;
+		size_t todo = 0;
+		if (ch >= 0xC2 && ch <= 0xDF) {
+			unicode = ch & 0x1F;
+			least = 0x80;
+			todo = 1;
+		} else if (ch >= 0xE0 && ch <= 0xEF) {
+			unicode = ch & 0x0F;
+			least = 0x800;
+			todo = 2;
+		} else if (ch >= 0xF0 && ch <= 0xF4) {
+			unicode = ch & 0x07;
+			least = 0x10000;
+			todo = 3;
 		}
+		size_t used = 1;
+		while (used <= todo && i + used < len && (((unsigned char) s[i + used]) & 0xC0) == 0x80) {
+			unicode = (unicode << 6) | (((unsigned char) s[i + used]) & 0x3F);
+			used++;
+		}
+		i += used;
+		if (todo == 0 || used <= todo || unicode < least || unicode > 0x10FFFF
+				|| (unicode >= 0xD800 && unicode <= 0xDFFF))
+			unicode = 0xFFFD;
+
+		if (unicode <= 0xFFFF)
+			ss << "\\u" << std::setw(4) << unicode;
 		else {
-			ss << s[i];
+			unicode -= 0x10000;
+			ss << "\\u" << std::setw(4) << ((unicode >> 10) + 0xD800);
+			ss << "\\u" << std::setw(4) << ((unicode & 0x3FF) + 0xDC00);
 		}
-		++i;
 	}
 	return ss.str();
 }
