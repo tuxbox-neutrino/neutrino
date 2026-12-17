@@ -83,8 +83,10 @@ else
 fi
 
 AC_ARG_ENABLE(ffmpegdec,
-	AS_HELP_STRING([--enable-ffmpegdec], [enable ffmpeg decoder support @<:@default=no@:>@]),
-	AC_DEFINE(ENABLE_FFMPEGDEC, 1, [include ffmpeg decoder support]))
+	AS_HELP_STRING([--enable-ffmpegdec], [enable ffmpeg decoder support @<:@default=no@:>@]))
+if test "$enable_ffmpegdec" = "yes"; then
+	AC_DEFINE(ENABLE_FFMPEGDEC, 1, [include ffmpeg decoder support])
+fi
 AM_CONDITIONAL(ENABLE_FFMPEGDEC, test "$enable_ffmpegdec" = "yes")
 
 if test "$enable_ffmpegdec" != "yes"; then
@@ -200,14 +202,18 @@ if test "$BOXTYPE" = "generic" ||
 fi
 
 AC_ARG_ENABLE(lcd4linux,
-	AS_HELP_STRING([--enable-lcd4linux], [enable LCD4Linux support @<:@default=no@:>@]),
-	AC_DEFINE(ENABLE_LCD4LINUX, 1, [enable LCD4Linux support]))
+	AS_HELP_STRING([--enable-lcd4linux], [enable LCD4Linux support @<:@default=no@:>@]))
+if test "$enable_lcd4linux" = "yes"; then
+	AC_DEFINE(ENABLE_LCD4LINUX, 1, [enable LCD4Linux support])
+fi
 AM_CONDITIONAL(ENABLE_LCD4LINUX, test "$enable_lcd4linux" = "yes")
 
 # lcd
 AC_ARG_ENABLE(lcd,
-	AS_HELP_STRING([--enable-lcd], [enable internal lcd support @<:@default=no@:>@]),
-	AC_DEFINE(ENABLE_LCD, 1, [enable internal lcd support]))
+	AS_HELP_STRING([--enable-lcd], [enable internal lcd support @<:@default=no@:>@]))
+if test "$enable_lcd" = "yes"; then
+	AC_DEFINE(ENABLE_LCD, 1, [enable internal lcd support])
+fi
 AM_CONDITIONAL(ENABLE_LCD, test "$enable_lcd" = "yes")
 
 # lcd update: a progress bar of the CST front display (driver/vfd.h);
@@ -220,8 +226,10 @@ fi
 AM_CONDITIONAL(LCD_UPDATE, test "$enable_lcd_update" = "yes")
 
 AC_ARG_ENABLE(graphlcd,
-	AS_HELP_STRING([--enable-graphlcd], [enable GraphLCD support @<:@default=no@:>@]),
-	AC_DEFINE(ENABLE_GRAPHLCD, 1, [enable GraphLCD support]))
+	AS_HELP_STRING([--enable-graphlcd], [enable GraphLCD support @<:@default=no@:>@]))
+if test "$enable_graphlcd" = "yes"; then
+	AC_DEFINE(ENABLE_GRAPHLCD, 1, [enable GraphLCD support])
+fi
 AM_CONDITIONAL(ENABLE_GRAPHLCD, test "$enable_graphlcd" = "yes")
 
 ## OpenWeather API key
@@ -479,12 +487,16 @@ AC_DEFINE_UNQUOTED([ONLINE_SERVICE_KEY], ["$ONLINE_SERVICE_KEY"], [Online Flash 
 ## END: Online Flash Service Key
 
 AC_ARG_ENABLE(keyboard-no-rc,
-	AS_HELP_STRING([--enable-keyboard-no-rc], [enable keyboard control, disable rc control @<:@default=no@:>@]),
-	AC_DEFINE(KEYBOARD_INSTEAD_OF_REMOTE_CONTROL, 1, [enable keyboard control, disable rc control]))
+	AS_HELP_STRING([--enable-keyboard-no-rc], [enable keyboard control, disable rc control @<:@default=no@:>@]))
+if test "$enable_keyboard_no_rc" = "yes"; then
+	AC_DEFINE(KEYBOARD_INSTEAD_OF_REMOTE_CONTROL, 1, [enable keyboard control, disable rc control])
+fi
 
 AC_ARG_ENABLE(mdev,
-	AS_HELP_STRING([--enable-mdev], [use mdev instead of broken neutrino mount hack @<:@default=no@:>@]),
-	AC_DEFINE(ASSUME_MDEV, 1, [use mdev instead of broken neutrino mount hack]))
+	AS_HELP_STRING([--enable-mdev], [use mdev instead of broken neutrino mount hack @<:@default=no@:>@]))
+if test "$enable_mdev" = "yes"; then
+	AC_DEFINE(ASSUME_MDEV, 1, [use mdev instead of broken neutrino mount hack])
+fi
 
 AC_ARG_WITH([network-backend],
 	AS_HELP_STRING([--with-network-backend=NAME], [what configures the wired interfaces: ifupdown or networkd @<:@default=ifupdown@:>@]),
@@ -504,16 +516,22 @@ esac
 AM_CONDITIONAL(NETWORK_BACKEND_NETWORKD, test "$network_backend" = "networkd")
 
 AC_ARG_ENABLE(freesatepg,
-	AS_HELP_STRING([--enable-freesatepg], [enable Freesat EPG code @<:@default=no@:>@]),
-	AC_DEFINE(ENABLE_FREESATEPG, 1, [enable Freesat EPG code]))
+	AS_HELP_STRING([--enable-freesatepg], [enable Freesat EPG code @<:@default=no@:>@]))
+if test "$enable_freesatepg" = "yes"; then
+	AC_DEFINE(ENABLE_FREESATEPG, 1, [enable Freesat EPG code])
+fi
 
 AC_ARG_ENABLE(viasatepg,
-	AS_HELP_STRING([--enable-viasatepg], [enable ViaSat EPG code @<:@default=no@:>@]),
-	AC_DEFINE(ENABLE_VIASATEPG, 1, [enable ViaSat EPG code]))
+	AS_HELP_STRING([--enable-viasatepg], [enable ViaSat EPG code @<:@default=no@:>@]))
+if test "$enable_viasatepg" = "yes"; then
+	AC_DEFINE(ENABLE_VIASATEPG, 1, [enable ViaSat EPG code])
+fi
 
 AC_ARG_ENABLE(fastscan,
-	AS_HELP_STRING([--enable-fastscan], [enable fastscan code @<:@default=no@:>@]),
-	AC_DEFINE(ENABLE_FASTSCAN, 1, [enable fastscan code]))
+	AS_HELP_STRING([--enable-fastscan], [enable fastscan code @<:@default=no@:>@]))
+if test "$enable_fastscan" = "yes"; then
+	AC_DEFINE(ENABLE_FASTSCAN, 1, [enable fastscan code])
+fi
 AM_CONDITIONAL(ENABLE_FASTSCAN, test "$enable_fastscan" = "yes")
 
 AC_ARG_ENABLE(aitscan,
@@ -527,18 +545,24 @@ fi
 AM_CONDITIONAL(ENABLE_AITSCAN, test "$enable_aitscan" = "yes")
 
 AC_ARG_ENABLE(giflib,
-	AS_HELP_STRING([--enable-giflib], [use giflib instead of libungif @<:@default=no@:>@]),
-	AC_DEFINE(ENABLE_GIFLIB, 1, [use giflib instead of libungif]))
+	AS_HELP_STRING([--enable-giflib], [use giflib instead of libungif @<:@default=no@:>@]))
+if test "$enable_giflib" = "yes"; then
+	AC_DEFINE(ENABLE_GIFLIB, 1, [use giflib instead of libungif])
+fi
 AM_CONDITIONAL(ENABLE_GIFLIB, test "$enable_giflib" = "yes")
 
 AC_ARG_ENABLE(pugixml,
-	AS_HELP_STRING([--enable-pugixml], [use pugixml instead of xmltree @<:@default=no@:>@]),
-	AC_DEFINE(USE_PUGIXML, 1, [use pugixml instead of xmltree]))
+	AS_HELP_STRING([--enable-pugixml], [use pugixml instead of xmltree @<:@default=no@:>@]))
+if test "$enable_pugixml" = "yes"; then
+	AC_DEFINE(USE_PUGIXML, 1, [use pugixml instead of xmltree])
+fi
 AM_CONDITIONAL(USE_PUGIXML, test "$enable_pugixml" = "yes")
 
 AC_ARG_ENABLE(flac,
-	AS_HELP_STRING([--enable-flac], [enable FLAC support @<:@default=no@:>@]),
-	AC_DEFINE(ENABLE_FLAC, 1, [enable FLAC support]))
+	AS_HELP_STRING([--enable-flac], [enable FLAC support @<:@default=no@:>@]))
+if test "$enable_flac" = "yes"; then
+	AC_DEFINE(ENABLE_FLAC, 1, [enable FLAC support])
+fi
 AM_CONDITIONAL(ENABLE_FLAC, test "$enable_flac" = "yes")
 
 AC_ARG_ENABLE(upnp,
@@ -572,13 +596,17 @@ fi
 AM_CONDITIONAL(ENABLE_MIPS_ACC, test "$enable_mips_acc" = "yes")
 
 AC_ARG_ENABLE(extupdate,
-	AS_HELP_STRING([--enable-extupdate], [enable extended update routine @<:@default=no@:>@]),
-	AC_DEFINE(ENABLE_EXTUPDATE, 1, [enable extended update routine]))
+	AS_HELP_STRING([--enable-extupdate], [enable extended update routine @<:@default=no@:>@]))
+if test "$enable_extupdate" = "yes"; then
+	AC_DEFINE(ENABLE_EXTUPDATE, 1, [enable extended update routine])
+fi
 AM_CONDITIONAL(ENABLE_EXTUPDATE, test "$enable_extupdate" = "yes")
 
 AC_ARG_ENABLE(pkg-management,
-	AS_HELP_STRING([--enable-pkg-management], [enable gui package management @<:@default=no@:>@]),
-	AC_DEFINE(ENABLE_PKG_MANAGEMENT, 1, [enable package management]))
+	AS_HELP_STRING([--enable-pkg-management], [enable gui package management @<:@default=no@:>@]))
+if test "$enable_pkg_management" = "yes"; then
+	AC_DEFINE(ENABLE_PKG_MANAGEMENT, 1, [enable package management])
+fi
 AM_CONDITIONAL(ENABLE_PKG_MANAGEMENT, test "$enable_pkg_management" = "yes")
 
 AC_ARG_ENABLE(lua,
@@ -666,19 +694,25 @@ fi
 AM_CONDITIONAL(ENABLE_PYTHON, test "$enable_python" = "yes")
 
 AC_ARG_ENABLE(cleanup,
-	AS_HELP_STRING([--enable-cleanup], [enable cleanup on exit @<:@default=no@:>@]),
-	AC_DEFINE(EXIT_CLEANUP, 1, [enable cleanup on exit]))
+	AS_HELP_STRING([--enable-cleanup], [enable cleanup on exit @<:@default=no@:>@]))
+if test "$enable_cleanup" = "yes"; then
+	AC_DEFINE(EXIT_CLEANUP, 1, [enable cleanup on exit])
+fi
 
 AC_ARG_ENABLE(pip,
-	AS_HELP_STRING([--enable-pip], [enable picture in picture support @<:@default=no@:>@]),
-	AC_DEFINE(ENABLE_PIP, 1, [enable picture in picture support]))
+	AS_HELP_STRING([--enable-pip], [enable picture in picture support @<:@default=no@:>@]))
+if test "$enable_pip" = "yes"; then
+	AC_DEFINE(ENABLE_PIP, 1, [enable picture in picture support])
+fi
 AM_CONDITIONAL(ENABLE_PIP, test "$enable_pip" = "yes")
 
 case "$BOXMODEL" in
 	vusolo4k|vuduo4k|vuduo4kse|vuultimo4k|vuuno4k|vuuno4kse)
 		AC_ARG_ENABLE(quadpip,
-			AS_HELP_STRING([--enable-quadpip], [enable quad picture in picture support @<:@default=no@:>@]),
-			AC_DEFINE(ENABLE_QUADPIP, 1, [enable quad picture in picture support]))
+			AS_HELP_STRING([--enable-quadpip], [enable quad picture in picture support @<:@default=no@:>@]))
+		if test "$enable_quadpip" = "yes"; then
+			AC_DEFINE(ENABLE_QUADPIP, 1, [enable quad picture in picture support])
+		fi
 
 		AS_IF(test "$enable_quadpip" = "yes" -a "$enable_pip" != "yes",
 			AC_MSG_ERROR([--enable-quadpip depends on --enable-pip]))
@@ -687,8 +721,10 @@ esac
 AM_CONDITIONAL(ENABLE_QUADPIP, test "$enable_quadpip" = "yes")
 
 AC_ARG_ENABLE(dynamicdemux,
-	AS_HELP_STRING([--enable-dynamicdemux], [enable dynamic demux @<:@default=no@:>@]),
-	AC_DEFINE(DYNAMIC_DEMUX, 1, [enable dynamic demux]))
+	AS_HELP_STRING([--enable-dynamicdemux], [enable dynamic demux @<:@default=no@:>@]))
+if test "$enable_dynamicdemux" = "yes"; then
+	AC_DEFINE(DYNAMIC_DEMUX, 1, [enable dynamic demux])
+fi
 
 AC_ARG_ENABLE(testing,
 	AS_HELP_STRING([--enable-testing], [enable development code @<:@default=no@:>@]),
@@ -696,8 +732,10 @@ AC_ARG_ENABLE(testing,
 AM_CONDITIONAL(ENABLE_TESTING, test "$enable_testing" = "yes")
 
 AC_ARG_ENABLE(fribidi,
-	AS_HELP_STRING([--enable-fribidi], [enable fribidi support @<:@default=no@:>@]),
-	AC_DEFINE(ENABLE_FRIBIDI, 1, [enable fribidi support]))
+	AS_HELP_STRING([--enable-fribidi], [enable fribidi support @<:@default=no@:>@]))
+if test "$enable_fribidi" = "yes"; then
+	AC_DEFINE(ENABLE_FRIBIDI, 1, [enable fribidi support])
+fi
 AM_CONDITIONAL(ENABLE_FRIBIDI, test "$enable_fribidi" = "yes")
 
 AC_ARG_ENABLE(unit-tests,
