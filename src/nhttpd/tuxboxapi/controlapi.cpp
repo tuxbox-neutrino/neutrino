@@ -53,6 +53,7 @@
 #include <coreapi/backup.h>
 #include <coreapi/channels.h>
 #include <coreapi/base/accessfiles.h>
+#include <coreapi/base/settingswrites.h>
 #include <coreapi/websources.h>
 #include <coreapi/webui.h>
 #include <mod_auth.h>
@@ -5214,6 +5215,11 @@ void CControlAPI::ConfigCGI(CyhookHandler *hh)
 			Config->loadConfig(config_filename);
 	}
 
+	/* Settings put back from an archive wait for the restart that reads them,
+	   and a submit is not written then. Held to the end, so a restore waits for
+	   a write under way; nhttpd's own file asks in httpd::saveServerFile. */
+	coreapi::SettingsWrite may;
+
 	if (Config && !config_filename.empty()) {
 		if (load) {	// get and output list
 			ConfigDataMap conf = Config->getConfigDataMap();
@@ -5243,6 +5249,9 @@ void CControlAPI::ConfigCGI(CyhookHandler *hh)
 				result += hh->outNext();
 				result += hh->outPair("mod_auth_dot_password_default", login_bridge::passwordOwed() ? "true" : "false", false);
 			}
+		}
+		else if (!refused && configFileName != "nhttpd" && !may.allowed()) {
+			error = "the settings were not written: settings put back from a backup wait for the restart";
 		}
 		else if (!refused) { // set values and save list
 			// neutrino: saveSetup() rewrites every g_settings-backed key
