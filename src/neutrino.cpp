@@ -6914,9 +6914,18 @@ void CNeutrinoApp::saveEpg(int _mode)
 
 		neutrino_msg_t msg;
 		neutrino_msg_data_t data;
+		// 120 s for the whole wait, however many messages come meanwhile
+		uint64_t timeoutEnd = CRCInput::calcTimeoutEnd(120);
 		while(true)
 		{
-			g_RCInput->getMsg(&msg, &data, 1200); // 120 secs..
+			/* Checked before each read: past its end getMsgAbsoluteTimeout()
+			   still waits a moment and hands out what is queued, so a steady
+			   flow of messages would keep the wait going. A read begun just
+			   before the end can still return one message after it; what is
+			   queued then stays for the next loop to read the queue. */
+			if (time_monotonic_us() >= timeoutEnd)
+				break;
+			g_RCInput->getMsgAbsoluteTimeout(&msg, &data, &timeoutEnd);
 			if ((msg == CRCInput::RC_timeout) || (msg == NeutrinoMessages::EVT_SI_FINISHED))
 			{
 				//printf("Msg %x timeout %d EVT_SI_FINISHED %x\n", msg, CRCInput::RC_timeout, NeutrinoMessages::EVT_SI_FINISHED);
