@@ -192,6 +192,11 @@ bool CMovieBrowser::onDelete(bool cursor_only)
 			bool toDelete = true;
 			CRecordInstance* inst = CRecordManager::getInstance()->getRecordInstance(movieinfo->file.Name);
 			if (inst != NULL) {
+				/* Read before the question: while it is open the message loop
+				   runs, and a recording that ends meanwhile is freed. */
+				CTimerd::RecordingStopInfo recinfo;
+				recinfo.channel_id = inst->GetChannelId();
+				recinfo.eventID = inst->GetRecordingId();
 				std::string delName = movieinfo->epgTitle;
 				if (delName.empty())
 					delName = movieinfo->file.getFileName();
@@ -201,9 +206,6 @@ bool CMovieBrowser::onDelete(bool cursor_only)
 						CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo, NULL, 450, 30, false) == CMsgBox::mbrNo)
 					toDelete = false;
 				else {
-					CTimerd::RecordingStopInfo recinfo;
-					recinfo.channel_id = inst->GetChannelId();
-					recinfo.eventID = inst->GetRecordingId();
 					CRecordManager::getInstance()->Stop(&recinfo);
 					g_Timerd->removeTimerEvent(recinfo.eventID);
 					movieinfo->delAsk = false; //delete this file w/o any more question
