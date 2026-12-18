@@ -904,6 +904,15 @@ void CCTextInputDialog::enableOnScreenKeyboard(bool enable)
 		cid_keyboard->kill();
 	getBodyObject()->removeCCItem(cid_keyboard);
 	cid_keyboard = NULL;
+	/* Blue and setup named keys of the keyboard: the footer goes back to
+	 * the buttons of a dialog without one. A painted footer is killed in
+	 * its own colour and painted again, as for a new save caption. */
+	const bool footer_painted = getFooterObject() && getFooterObject()->isPainted();
+	if (footer_painted)
+		getFooterObject()->kill(COL_MENUFOOT_PLUS_0);
+	initFooterButtons();
+	if (footer_painted && getFooterObject())
+		getFooterObject()->paint(false);
 	layoutDialogItems();
 }
 
