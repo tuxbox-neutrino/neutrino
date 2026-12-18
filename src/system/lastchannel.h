@@ -37,7 +37,7 @@ class CLastChannel
 
 		std::list<_LastCh> lastChannels;
 
-		unsigned long secs_diff_before_store;
+		int64_t secs_diff_before_store;
 		unsigned int maxSize;
 		bool shallRemoveEqualChannel;
 
