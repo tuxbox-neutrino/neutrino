@@ -40,6 +40,10 @@
 /var/tuxbox/flex/flex_usr.conf
 /var/tuxbox/plugins/*.cfg
 /var/tuxbox/plugins/*.conf
+@PLUGINDIR_VAR@/*.cfg
+@PLUGINDIR_VAR@/*.conf
+@LUACLIENTSCRIPTDIR_VAR@/
+@PYCLIENTSCRIPTDIR_VAR@/
 /etc/exports
 /etc/hostname
 /etc/hosts
