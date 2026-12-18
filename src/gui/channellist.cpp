@@ -2435,7 +2435,8 @@ void CChannelList::paintHead()
 	header->setDimensionsAll(x, y, full_width, theight);
 	header->setCorner(RADIUS_LARGE, CORNER_TOP);
 
-	if ((g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_CHANGETOLOCKED) &&
+	/* as the rows through asksPin(): in every mode that asks for the PIN */
+	if ((g_settings.parentallock_prompt != PARENTALLOCK_PROMPT_NEVER) &&
 	    bouquet && bouquet->zapitBouquet &&
 	    (bouquet->zapitBouquet->bLocked != g_settings.parentallock_defaultlocked))
 		header->setIcon(NEUTRINO_ICON_LOCK);
