@@ -91,13 +91,8 @@ endif
 
 endif
 if BOXTYPE_ARMBOX
-if ENABLE_LCD
 libneutrino_driver_a_SOURCES += \
 	fb_accel_arm.cpp
-else
-libneutrino_driver_a_SOURCES += \
-	fb_accel_arm.cpp
-endif
 endif
 
 if BOXTYPE_MIPSBOX
