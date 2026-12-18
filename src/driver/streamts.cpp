@@ -96,6 +96,7 @@ CStreamInstance::CStreamInstance(int clientfd, t_channel_id chid, stream_pids_t 
 	buf = NULL;
 	frontend = NULL;
 	uses_ca = true;
+	raw_ts = false;
 }
 
 CStreamInstance::~CStreamInstance()
@@ -247,6 +248,13 @@ void CStreamInstance::run()
 {
 	printf("CStreamInstance::run: %" PRIx64 "\n", channel_id);
 	set_threadname("n:streaminstance");
+
+#ifdef CS_DMX_HAVE_DESCRAMBLE_CTL
+	/* Without CA here, or for an e2 client on the box, the client descrambles: it needs the
+	 * packets as received. A descrambler on the stream channels would apply the key
+	 * left from the last CA session and clear the TSC bits. */
+	dmx->SetDescramble(uses_ca && !raw_ts);
+#endif
 
 	/* pids here cannot be empty */
 	stream_pids_t::iterator it = pids.begin();
@@ -472,13 +480,34 @@ void CStreamManager::PreparePids(CZapitChannel *channel, stream_pids_t &pids, bo
 
 }
 
+/* Whether the client of fd runs on this box: its address is one of ours
+   (the same as the socket's own) or a loopback address. */
+static bool peerIsLocal(int fd)
+{
+	struct sockaddr_storage peer, self;
+	socklen_t plen = sizeof(peer), slen = sizeof(self);
+	if (getpeername(fd, (struct sockaddr *) &peer, &plen) || getsockname(fd, (struct sockaddr *) &self, &slen))
+		return false;
+	if (peer.ss_family == AF_INET && self.ss_family == AF_INET) {
+		const in_addr_t p = ((struct sockaddr_in *) &peer)->sin_addr.s_addr;
+		const in_addr_t s = ((struct sockaddr_in *) &self)->sin_addr.s_addr;
+		return p == s || (ntohl(p) >> 24) == 127;
+	}
+	if (peer.ss_family == AF_INET6 && self.ss_family == AF_INET6) {
+		const struct in6_addr *p = &((struct sockaddr_in6 *) &peer)->sin6_addr;
+		const struct in6_addr *s = &((struct sockaddr_in6 *) &self)->sin6_addr;
+		return !memcmp(p, s, sizeof(*p)) || IN6_IS_ADDR_LOOPBACK(p);
+	}
+	return false;
+}
+
 /* The setup's steps over this manager, zapit and the hold register. The
    picture, a PiP and a recording are left as they are: the frontend is the
    one zapit held for the stream, or there is none. */
 class CStreamManager::SetupOps : public streamsetup::Ops
 {
 	public:
-		explicit SetupOps(CStreamManager &m) : sm(m), uses_ca(true) {}
+		explicit SetupOps(CStreamManager &m) : sm(m), uses_ca(true), raw_ts(false) {}
 
 		/* Whether the box will descramble the stream, an e2 stream only with
 		   streaming_decryptmode: read once, told to zapit with the hold and
@@ -487,6 +516,9 @@ class CStreamManager::SetupOps : public streamsetup::Ops
 		{
 			const Read r = sm.Parse(fd, t);
 			uses_ca = !t.e2 || g_settings.streaming_decryptmode;
+			raw_ts = t.e2 && peerIsLocal(fd);
+			if (raw_ts)
+				printf("CStreamManager: e2 request from this box, stream without descrambler\n");
 			return r;
 		}
 		bool writeOk(int fd) { return streamsetup::writeOk(fd); }
@@ -554,6 +586,7 @@ class CStreamManager::SetupOps : public streamsetup::Ops
 				stream = new CStreamInstance(fd, t.channel, pids);
 				stream->frontend = static_cast<CFrontend *>(fe);
 				stream->uses_ca = uses_ca;
+				stream->raw_ts = raw_ts;
 				stream->hold_id = hold_id;
 			}
 			streamsetup::setSendBuffer(fd, SEND_BUFFER_SIZE);
@@ -586,6 +619,7 @@ class CStreamManager::SetupOps : public streamsetup::Ops
 		CStreamManager &sm;
 		stream_pids_t pids;
 		bool uses_ca;
+		bool raw_ts;
 
 		/* The steps of a hold over zapit, the GUI and the client. */
 		struct HoldSteps : public streamsetup::HoldOps

@@ -91,6 +91,10 @@ class CStreamInstance : public OpenThreads::Thread
 		   told it with, so the CA is started and stopped on what zapit
 		   admitted. */
 		bool uses_ca;
+		/* An e2 request from the box itself: the client descrambles with
+		   the control words the CA hands it and needs the packets as
+		   received, also while the CA runs for it. */
+		bool raw_ts;
 };
 
 class CStreamStream : public CStreamInstance, private tsgrid::Out
