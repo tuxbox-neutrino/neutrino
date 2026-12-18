@@ -1145,6 +1145,18 @@ void CBouquetManager::deletePosition(t_satellite_position satellitePosition)
 	Bouquets = tmplist;
 }
 
+/* One hold of the channel lock from the question to the new bouquet: a
+   reinit of the channels from another client asks no edit gate and frees
+   the bouquets under this lock. */
+bool CBouquetManager::addFavoritesIfMissing()
+{
+	CServiceManager::ChannelGuard guard;
+	if (existsUBouquet(DEFAULT_BQ_NAME_FAV, true) != -1)
+		return false;
+	addBouquetLocked(DEFAULT_BQ_NAME_FAV, true, true);
+	return true;
+}
+
 /* The web channel bouquet of that name, a provider bouquet that carries it or
    one made new, marked as web TV or web radio in the same hold of the channel
    lock that finds or adds it. Threads other than this one walk the bouquets

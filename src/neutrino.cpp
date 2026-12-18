@@ -3213,10 +3213,7 @@ bool CNeutrinoApp::beginListEdit()
 // Under a hold the caller has; true when the bouquet was made.
 bool CNeutrinoApp::createFavoritesBouquet()
 {
-	if (g_bouquetManager->existsUBouquet(DEFAULT_BQ_NAME_FAV, true) != -1)
-		return false;
-	g_bouquetManager->addBouquet(DEFAULT_BQ_NAME_FAV, true, true);
-	return true;
+	return g_bouquetManager->addFavoritesIfMissing();
 }
 
 void CNeutrinoApp::ensureFavoritesBouquet()

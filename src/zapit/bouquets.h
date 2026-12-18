@@ -232,6 +232,8 @@ class CBouquetManager : public OpenThreads::Thread
 
 		CZapitBouquet* addBouquet(const std::string & name, bool ub = false, bool myfav = false, bool to_begin = false);
 		CZapitBouquet* addBouquetIfNotExist(const std::string & name, bool webtv);
+		/* Makes the favourites bouquet unless there is one; whether it did. */
+		bool addFavoritesIfMissing();
 		void deleteBouquet(const unsigned int id);
 		void deleteBouquet(const CZapitBouquet* bouquet);
 		int  existsBouquet(char const * const name, bool ignore_user = false);
