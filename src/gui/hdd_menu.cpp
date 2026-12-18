@@ -1288,6 +1288,7 @@ int CHDDMenuHandler::checkDevice(std::string dev)
 	char buf[256] = { 0 };
 
 	bool loop;
+	bool exit_all = false;
 	uint64_t timeoutEnd;
 	neutrino_msg_t      msg;
 	neutrino_msg_data_t data;
@@ -1318,10 +1319,8 @@ int CHDDMenuHandler::checkDevice(std::string dev)
 
 	printf("CHDDMenuHandler::checkDevice: Executing %s\n", cmd.c_str());
 	f=popen(cmd.c_str(), "r");
-	if(!f) {
-		showError(LOCALE_HDD_CHECK_FAILED);
+	if(!f)
 		goto ret1;
-	}
 
 	progress = new CProgressWindow();
 	progress->setTitle(LOCALE_HDD_CHECK);
@@ -1356,6 +1355,15 @@ int CHDDMenuHandler::checkDevice(std::string dev)
 	}
 //printf("CHDDChkExec: %s\n", buf);
 	res = pclose(f);
+
+	/* The mount, and Samba's start where the check stopped it, are asked
+	   for before anything waits for an answer, not after it, so a
+	   recording, a restart or a reboot that comes meanwhile does not find
+	   them left off until the answer. A mount that fails is only logged,
+	   as before. */
+	printf("CHDDMenuHandler::checkDevice: mount res %d\n", mount_dev(dev));
+	if (!srun) my_system(1, "smbd");
+
 	if(res)
 		showError(LOCALE_HDD_CHECK_FAILED);
 
@@ -1369,16 +1377,21 @@ int CHDDMenuHandler::checkDevice(std::string dev)
 		g_RCInput->getMsgAbsoluteTimeout(&msg, &data, &timeoutEnd);
 		if (msg == CRCInput::RC_timeout || msg == CRCInput::RC_ok || CNeutrinoApp::getInstance()->backKey(msg))
 			loop = false;
+		/* a timer, a recording or a standby that comes meanwhile still runs */
+		else if (CNeutrinoApp::getInstance()->handleMsg(msg, data) & messages_return::cancel_all) {
+			loop = false;
+			exit_all = true;
+		}
 	}
 
 	progress->hide();
 	delete progress;
+	return exit_all ? menu_return::RETURN_EXIT_ALL : menu_return::RETURN_REPAINT;
 
 ret1:
-	res = mount_dev(dev);
-	printf("CHDDMenuHandler::checkDevice: mount res %d\n", res);
-
+	printf("CHDDMenuHandler::checkDevice: mount res %d\n", mount_dev(dev));
 	if (!srun) my_system(1, "smbd");
+	showError(LOCALE_HDD_CHECK_FAILED);
 	return menu_return::RETURN_REPAINT;
 }
 
