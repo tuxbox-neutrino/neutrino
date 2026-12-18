@@ -6148,6 +6148,7 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 	else if( msg == NeutrinoMessages::ANNOUNCE_SHUTDOWN) {
 		if( mode != NeutrinoModes::mode_avinput )
 			skipShutdownTimer = (ShowMsg(LOCALE_MESSAGEBOX_INFO, LOCALE_SHUTDOWNTIMER_ANNOUNCE, CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo, NULL, 450, 30) == CMsgBox::mbrYes);
+		return messages_return::handled;
 	}
 	else if( msg == NeutrinoMessages::SHUTDOWN ) {
 		if(CStreamManager::getInstance()->StreamStatus())
@@ -6174,13 +6175,19 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 	}
 	else if( msg == NeutrinoMessages::RESTART ) {
 		CNeutrinoApp::getInstance()->exec(NULL, "restart");
+		return messages_return::handled;
 	}
 	else if( msg == NeutrinoMessages::REBOOT ) {
 		ExitRun(CNeutrinoApp::EXIT_REBOOT);
+		return messages_return::handled;
 	}
 	else if( msg == NeutrinoMessages::POWER_MENU ) {
 		CPowerOffMenu powerMenu;
-		powerMenu.exec(NULL, "");
+		/* A chosen action or the menu key asks to close every window,
+		   including the one this menu came up over. */
+		if (powerMenu.exec(NULL, "") == menu_return::RETURN_EXIT_ALL)
+			return messages_return::handled | messages_return::cancel_all;
+		return messages_return::handled;
 	}
 	else if (msg == NeutrinoMessages::EVT_POPUP || msg == NeutrinoMessages::EVT_EXTMSG) {
 		if (mode != NeutrinoModes::mode_avinput && mode != NeutrinoModes::mode_standby) {
