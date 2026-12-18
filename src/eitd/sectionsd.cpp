@@ -1104,9 +1104,13 @@ static void commandRegisterEventClient(int /*connfd*/, char *data, const unsigne
 {
 	if (dataLength == sizeof(CEventServer::commandRegisterEvent))
 	{
-		eventServer->registerEvent2(((CEventServer::commandRegisterEvent*)data)->eventID, ((CEventServer::commandRegisterEvent*)data)->clientID, ((CEventServer::commandRegisterEvent*)data)->udsName);
+		CEventServer::commandRegisterEvent msg;
+		memcpy(&msg, data, sizeof(msg));
+		// a name that fills its field has no end of its own
+		msg.udsName[sizeof(msg.udsName) - 1] = '\0';
+		eventServer->registerEvent2(msg.eventID, msg.clientID, msg.udsName);
 
-		if (((CEventServer::commandRegisterEvent*)data)->eventID == CSectionsdClient::EVT_TIMESET)
+		if (msg.eventID == CSectionsdClient::EVT_TIMESET)
 			messaging_neutrino_sets_time = true;
 	}
 }
