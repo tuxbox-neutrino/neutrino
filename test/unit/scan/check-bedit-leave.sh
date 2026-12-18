@@ -46,9 +46,11 @@
 #    at one place in its loop; in the pass in which the file ends it handles
 #    the message it has read only if the editors hold such a message, drops a
 #    key and puts any other message from RC_Events up back at the front of the
-#    queue with its payload, with a check at the top level of the loop, and
-#    right after the handling ends the play list, repeat and the loop; no
-#    other way leads out of a pass between the read and that end.
+#    queue with its payload, after it hands over a timer's zap, a leave-all
+#    and a sleep timer without data as the handling does, with a check at the
+#    top level of the loop, and right after the handling ends the play list,
+#    repeat and the loop; no other way leads out of a pass between the read
+#    and that end.
 #
 # Comments, literals and #if 0 blocks are taken out first; a literal reads as
 # the digit 0, so exec(this, "") reads exec(this, 0). Blank space counts only
@@ -461,7 +463,12 @@ cat "$tmp"/[0-9]* | awk '
 			s = F[fn]
 			w = "while(playstate>=CMoviePlayerGui::PLAY){"
 			t = "g_RCInput->getMsg(&msg,&data,10);bool file_ended=false;"
-			k = "if(file_ended&&!CHeldMessages::toHold(msg,data)){if(msg>=CRCInput::RC_Events&&msg!=CRCInput::RC_timeout&&msg!=CRCInput::RC_nokey)g_RCInput->putMsgBack(msg,data);break;}showSubtitle(0);"
+			k = "if(file_ended&&!CHeldMessages::toHold(msg,data)){" \
+				"if(msg==NeutrinoMessages::ZAPTO||msg==NeutrinoMessages::LEAVE_ALL||(msg==NeutrinoMessages::SLEEPTIMER&&!data)){" \
+				"if(msg!=NeutrinoMessages::ZAPTO)menu_ret=menu_return::RETURN_EXIT_ALL;playstate=CMoviePlayerGui::STOPPED;" \
+				"keyPressed=CMoviePlayerGui::PLUGIN_PLAYSTATE_LEAVE_ALL;handing_over=true;ClearQueue();}" \
+				"if(msg>=CRCInput::RC_Events&&msg!=CRCInput::RC_timeout&&msg!=CRCInput::RC_nokey)g_RCInput->putMsgBack(msg,data);" \
+				"break;}showSubtitle(0);"
 			z = "if(file_ended){ClearQueue();break;}"
 			# the last branch of the handling; the end of the pass follows its block
 			h = "else{if(CNeutrinoApp::getInstance()->handleMsg(msg,data)&messages_return::cancel_all){"

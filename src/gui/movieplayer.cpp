@@ -1620,7 +1620,8 @@ bool CMoviePlayerGui::endFor(neutrino_msg_t msg, neutrino_msg_data_t data, bool 
 	keyPressed = CMoviePlayerGui::PLUGIN_PLAYSTATE_LEAVE_ALL;
 	handing_over = true;
 	ClearQueue();
-	g_RCInput->postMsg(msg, data);
+	// at the very front: what came after it is handled after it
+	g_RCInput->putMsgBack(msg, data);
 	return true;
 }
 
@@ -3408,6 +3409,18 @@ void CMoviePlayerGui::PlayFileLoop(void)
 		   the OSD, which comes only once. Handled here, what they start, a
 		   screen saver or a question, would outlast the playback. */
 		if (file_ended && !CHeldMessages::toHold(msg, data)) {
+			/* Of what the branch below hands over, these are not held:
+			   they end the play list here too, or the next file would
+			   start and the hint of its start would read them. */
+			if (msg == NeutrinoMessages::ZAPTO || msg == NeutrinoMessages::LEAVE_ALL ||
+			    (msg == NeutrinoMessages::SLEEPTIMER && !data)) {
+				if (msg != NeutrinoMessages::ZAPTO)
+					menu_ret = menu_return::RETURN_EXIT_ALL;
+				playstate = CMoviePlayerGui::STOPPED;
+				keyPressed = CMoviePlayerGui::PLUGIN_PLAYSTATE_LEAVE_ALL;
+				handing_over = true;
+				ClearQueue();
+			}
 			if (msg >= CRCInput::RC_Events && msg != CRCInput::RC_timeout && msg != CRCInput::RC_nokey)
 				g_RCInput->putMsgBack(msg, data);
 			break;
@@ -3737,10 +3750,12 @@ void CMoviePlayerGui::PlayFileLoop(void)
 			if (msg != NeutrinoMessages::ZAPTO)
 				menu_ret = menu_return::RETURN_EXIT_ALL;
 
+			// handed over as endFor() does: the browser behind stays shut
 			playstate = CMoviePlayerGui::STOPPED;
 			keyPressed = CMoviePlayerGui::PLUGIN_PLAYSTATE_LEAVE_ALL;
+			handing_over = true;
 			ClearQueue();
-			g_RCInput->postMsg(msg, data);
+			g_RCInput->putMsgBack(msg, data);
 		} else if (msg == CRCInput::RC_timeout || msg == NeutrinoMessages::EVT_TIMER) {
 			if (playstate == CMoviePlayerGui::PLAY && (position >= 300000 || (duration < 300000 && (position > (duration /2)))))
 				makeScreenShot(true);
