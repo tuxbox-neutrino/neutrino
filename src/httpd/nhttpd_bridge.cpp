@@ -92,10 +92,10 @@ std::string queryValue(const std::string &query, const char *name)
 	return std::string();
 }
 
-/* The credentials off an nhttpd request: credentialsOf as compatible
-   forks carry it in their server, with the MHD lookups replaced by
-   nhttpd's own lists. The basic member is read whether or not the header carries the Bearer
-   scheme, exactly as upstream does, and granted() never looks at it. */
+/* The credentials off an nhttpd request, read from its header list, its
+   client address and the query. The basic member is read whether or not
+   the header carries the Bearer scheme, and granted() never looks at
+   it. */
 httpd::Credentials credentialsOf(CyhookHandler *hh, const std::string &query)
 {
 	httpd::Credentials c;
@@ -142,9 +142,8 @@ void takeProblem(CyhookHandler *hh, int code, coreapi::ErrorCode why, const char
 	hh->status = HANDLED_READY;
 }
 
-/* The answer as it leaves, for the suite's record of what each route
-   answered, as upstream's server notes it after sending: the router notes
-   what a route said, and this adds what only the door gives - the login
+/* The answer as it leaves, noted after sending for the suite's record of
+   what each route answered: the router notes what a route said, and this adds what only the door gives - the login
    gate's refusals, a body over the limit, and a code the range handling or
    the transport turned the route's answer into. Only for those, so the
    ordinary answer is not copied; one noted twice counts once. */
@@ -203,8 +202,8 @@ private:
 };
 
 /* The two spellings a Content-Range has, written once so no two sites can
-   disagree about the syntax, as compatible forks do in their server. Cast
-   to the widest the format has: the values are sixty four bits wide. */
+   disagree about the syntax. Cast to the widest the format has: the
+   values are sixty four bits wide. */
 std::string sentRange(uint64_t first, uint64_t last, uint64_t length)
 {
 	char buf[96];
@@ -789,13 +788,12 @@ THandleStatus CApiBridge::Hook_SendResponse(CyhookHandler *hh)
 			return hh->status;
 		}
 
-		/* The route first, then the caller, in upstream serve()'s order
-		   (server.cpp): the route declares which credentials count, so the
-		   request cannot be judged before it is known what it would reach.
-		   nhttpd hands the request over whole, so the gate is asked once
-		   where upstream's two-phase daemon asks it twice; the router asks
-		   the level half again at dispatch, through the same sentence, so
-		   the two refusals cannot be told apart. */
+		/* The route first, then the caller: the route declares which
+		   credentials count, so the request cannot be judged before it is
+		   known what it would reach. nhttpd hands the request over whole,
+		   so the gate is asked once, here; the router asks the level half
+		   again at dispatch, through the same sentence, so the two
+		   refusals cannot be told apart. */
 		httpd::AuthLevel need = httpd::AuthLevel::Public;
 		bool query_token_ok = false;
 		bool starts_on_get = false;
@@ -1020,9 +1018,8 @@ void CApiBridge::answerWith(CyhookHandler *hh, const httpd::Response &r)
 		   count go to the transport (HANDLED_SENDFD), which writes the header
 		   with the stretch's length and sends the bytes out of the file. One
 		   stretch where the caller asked for one, and here rather than at a
-		   handler, for the same reason compatible forks hold it at the door of
-		   their server: a route that worked the arithmetic out itself would be
-		   the one a caller cannot resume a download from. */
+		   handler: a route that worked the arithmetic out itself would be the
+		   one a caller cannot resume a download from. */
 		const nhttpd_bridge::FdPlan plan = nhttpd_bridge::planFdAnswer(
 				r.code, r.length, header_value(hh->HeaderList, "Range"));
 		/* Said on every file answer: a media player that is never told

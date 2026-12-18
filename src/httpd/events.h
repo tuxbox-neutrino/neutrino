@@ -29,10 +29,8 @@
 #include <cstddef>
 #include <string>
 
-/* DELIBERATE DRIFT from the source's events.h (see events.cpp's head): nhttpd
-   carries a stream on a thread of its own (carry.h), so what a caller hands
-   over is the socket's descriptor and a write function, not a library
-   connection. Everything else in this header is as written. */
+/* nhttpd carries a stream on a thread of its own (carry.h), so what a
+   caller hands over is the socket's descriptor and a write function. */
 
 namespace httpd
 {

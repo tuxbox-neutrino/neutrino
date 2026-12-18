@@ -4,34 +4,24 @@
  * Copyright (C) 2026 NI-Team
  * Copyright (C) 2026 Tuxbox-Project (fixes)
  *
- * DELIBERATE DRIFT from the source's events.cpp, declared here so the next
- * upstream diff reads mechanically. nhttpd carries a stream on a thread of
- * its own (carry.h), on a copy of the connection's descriptor, where the
- * source's libmicrohttpd holds suspended connections in an event loop. The
- * file is otherwise taken as written; the translation is one pattern in
- * eight places:
+ * nhttpd carries each stream on a thread of its own (carry.h), on a copy
+ * of the connection's descriptor, and that descriptor is all a stream
+ * keeps of its connection. How the parts fit:
  *
- *   Stream.conn                      -> gone; fd (already there) is enough
- *   suspended + MHD_suspend          -> suspended = "the pump waits on the
- *                                       one condition beside the lock"
- *   resume vectors + MHD_resume      -> one bool, one broadcast after the
- *                                       lock is given up
- *   readStream (content reader)      -> the pump's draw: <= kBlockSize per
- *                                       turn, taken under the lock, written
- *                                       outside it (pumpStream below)
- *   streamGone (free callback)       -> called by the pump on its way out,
- *                                       and by closeStream for a stream
- *                                       that was opened and never pumped
- *   openStream(MHD_Connection*,r,..) -> openStream(int fd, StreamHandle&,
- *                                       refusal): registration, count and
- *                                       preamble seeding as written; the
- *                                       response object build is gone, the
- *                                       carrier has the transport write
- *                                       the header
- *   reapUnderLock                    -> shutdown branch as written; the
- *                                       suspended branch asks for the one
- *                                       broadcast instead of a resume
- *   stop()/closeEvery()              -> as written, over the same wake bool
+ *   waiting         a pump with nothing to send waits on the one
+ *                   condition beside the lock (Stream.suspended)
+ *   waking          one bool, and one broadcast once the lock is given up
+ *   pumpStream      draws at most kBlockSize per turn under the lock and
+ *                   writes it outside the lock
+ *   streamGone      called by the pump on its way out, and by closeStream
+ *                   for a stream that was opened and never pumped
+ *   openStream      registers and counts the stream and seeds its
+ *                   preamble; the carrier has the transport write the
+ *                   header
+ *   reapUnderLock   shuts the socket down under a pump blocked in a send;
+ *                   for a waiting pump it asks for the broadcast
+ *   stop(), closeEvery()
+ *                   wake the pumps through the same bool
  *
  * One condition for every pump, beside the one lock: a per-stream condition
  * would have a lifetime question the broadcast does not. A woken pump
