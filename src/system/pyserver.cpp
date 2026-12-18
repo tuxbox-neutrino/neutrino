@@ -34,6 +34,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <new>
 #include <vector>
 
 #include <unistd.h>
@@ -51,6 +53,25 @@
 
 static CPythonServer *instance = NULL;
 static pthread_mutex_t mutex;
+
+/* The answer to a client: its size, then the result code, the result
+   text and the error text, each with its terminating zero. Sent piece by
+   piece from the strings that hold it: a script may hand back more than
+   a thread's stack holds, and a copy of it in one buffer would take as
+   much memory again, in code that cannot catch a failed allocation. */
+static void sendAnswer(int fd, const std::string &code, const std::string &text, const std::string &error)
+{
+	const size_t size = code.size() + 1 + text.size() + 1 + error.size() + 1;
+	if (CBasicServer::send_data(fd, &size, sizeof(size)) &&
+	    CBasicServer::send_data(fd, code.c_str(), code.size() + 1) &&
+	    CBasicServer::send_data(fd, text.c_str(), text.size() + 1))
+		CBasicServer::send_data(fd, error.c_str(), error.size() + 1);
+}
+
+/* A request holds the script and the arguments of the client's command
+   line, which carries at most 2 MiB under the default stack limit of
+   8 MiB; a larger size is no request. */
+static const size_t kMaxRequest = 4 * 1024 * 1024;
 
 CPythonServer *CPythonServer::getInstance()
 {
@@ -186,24 +207,8 @@ void *CPythonServer::pyserver_thread(void *arg) {
 	python->runScript(psd->script.c_str(), &psd->argv, &result_code, &result_string, &error_string);
 	pthread_cancel(wdthr);
 	pthread_join(wdthr, NULL);
-	if (!psd->died) {
-		size_t result_code_len = result_code.length() + 1;
-		size_t result_string_len = result_string.length() + 1;
-		size_t error_string_len = error_string.length() + 1;
-		size_t size = result_code_len + result_string_len + error_string_len;
-		char result[size + sizeof(size)];
-		char *rp = result;
-		memcpy(rp, &size, sizeof(size));
-		rp += sizeof(size);
-		size += sizeof(size);
-		memcpy(rp, result_code.c_str(), result_code_len);
-		rp += result_code_len;
-		memcpy(rp, result_string.c_str(), result_string_len);
-		rp += result_string_len;
-		memcpy(rp, error_string.c_str(), error_string_len);
-		rp += error_string_len;
-		CBasicServer::send_data(psd->fd, result, size);
-	}
+	if (!psd->died)
+		sendAnswer(psd->fd, result_code, result_string, error_string);
 	delete python;
 	delete psd;
 
@@ -231,7 +236,18 @@ bool CPythonServer::pyserver_parse_command(CBasicMessage::Header &rmsg __attribu
 		fprintf(stderr, "%s %s %d: empty request\n", __file__, __func__, __LINE__);
 		return true;
 	}
-	char data[size];
+	if (size > kMaxRequest) {
+		fprintf(stderr, "%s %s %d: request of %zu bytes refused\n", __file__, __func__, __LINE__, size);
+		return true;
+	}
+	/* This file is built without exceptions: an allocation that fails
+	   is answered here instead of ending the program. */
+	std::unique_ptr<char[]> request(new (std::nothrow) char[size]);
+	if (!request) {
+		fprintf(stderr, "%s %s %d: no memory for a request of %zu bytes\n", __file__, __func__, __LINE__, size);
+		return true;
+	}
+	char *data = request.get();
 	if (!CBasicServer::receive_data(connfd, data, size)) {
 		fprintf(stderr, "%s %s %d: receive_data failed\n", __file__, __func__, __LINE__);
 		return true;
@@ -259,26 +275,7 @@ bool CPythonServer::pyserver_parse_command(CBasicMessage::Header &rmsg __attribu
 	if (access(pyscript, R_OK) != 0)
 	{
 		fprintf(stderr, "%s %s %d: %s not found\n", __file__, __func__, __LINE__, data);
-		const char *result_code = "-1";
-		const char *result_string = "";
-		std::string error_string = data;
-		error_string += " not found\n";
-		size_t result_code_len = strlen(result_code) + 1;
-		size_t result_string_len = strlen(result_string) + 1;
-		size_t error_string_len = error_string.size() + 1;
-		size = result_code_len + result_string_len + error_string_len;
-		char result[size + sizeof(size)];
-		char *rp = result;
-		memcpy(rp, &size, sizeof(size));
-		rp += sizeof(size);
-		size += sizeof(size);
-		memcpy(rp, result_code, result_code_len);
-		rp += result_code_len;
-		memcpy(rp, result_string, result_string_len);
-		rp += result_string_len;
-		memcpy(rp, error_string.c_str(), error_string_len);
-		rp += error_string_len;
-		CBasicServer::send_data(connfd, result, size);
+		sendAnswer(connfd, "-1", "", std::string(data) + " not found\n");
 		return true;
 	}
 	pyserver_data *psd = new pyserver_data(connfd, pyscript);
