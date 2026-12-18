@@ -38,6 +38,19 @@
 
 void *insertEventsfromFile(void * data);
 
+/* EPG readers at work. Whoever starts insertEventsfromFile in a thread
+   counts it in with readerStarting() and, when the thread does not start,
+   out again with readerNotStarted(); the reader counts itself out on every
+   way it ends. insertEventsfromXMLTV counts itself only while it reads its
+   file, one of the box or the one fetched, and puts its events in, not
+   while it fetches its source.
+   readersIdle() answers whether none is at work and, after
+   holdUntilFirstRead(), whether a reader of either kind has ended since. */
+void readerStarting();
+void readerNotStarted();
+void holdUntilFirstRead();
+bool readersIdle();
+
 /* A source for insertEventsfromXMLTV, which takes it over: it frees url, a
    copy made with strdup, and deletes the source. listed: a channel list
    named it, so it is fetched under the rules of downloadListedUrl and never

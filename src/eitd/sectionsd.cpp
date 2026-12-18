@@ -68,7 +68,6 @@
 //#define DEBUG_SECTION_THREADS
 //#define DEBUG_CN_THREAD
 
-/*static*/ bool reader_ready = true;
 static unsigned int max_events;
 static bool notify_complete = false;
 
@@ -1241,9 +1240,11 @@ static void commandReadSIfromXML(int connfd, char *data, const unsigned dataLeng
 	pthread_attr_init(&attr);
 	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
 
+	readerStarting();
 	if (pthread_create (&thrInsertXML, &attr, insertEventsfromFile, (void *)epg_dir_tmp.c_str() ))
 	{
 		perror("sectionsd: pthread_create()");
+		readerNotStarted();
 	}
 
 	pthread_attr_destroy(&attr);
@@ -1310,7 +1311,7 @@ static void commandWriteSI2XML(int connfd, char *data, const unsigned dataLength
 	sendEmptyResponse(connfd, NULL, 0);
 	/* an EPG directory of up to 4096 bytes, as the XMLTV commands take for
 	   an address; the buffer holds dataLength + 1 bytes */
-	if (mySIeventsOrderUniqueKey.empty() || (!reader_ready) || (dataLength > 4096)){
+	if (mySIeventsOrderUniqueKey.empty() || !readersIdle() || (dataLength > 4096)){
 		eventServer->sendEvent(CSectionsdClient::EVT_WRITE_SI_FINISHED, CEventServer::INITID_SECTIONSD);
 		return;
 	}
@@ -2368,9 +2369,11 @@ static void *houseKeepingThread(void *)
 
 				debug(DEBUG_NORMAL, "[%s]: %s",__func__,d.c_str());
 
+				readerStarting();
 				if (pthread_create (&thrInsert, &attr, insertEventsfromFile, (void *)d.c_str() ))
 					{
 					perror("sectionsd: pthread_create()");
+					readerNotStarted();
 					}
 				pthread_attr_destroy(&attr);
 			}
@@ -2496,9 +2499,11 @@ debug(DEBUG_NORMAL, "SIevent size: %d", (int)sizeof(SIevent));
 	/* for debugging / benchmarking, "export STARTUP_WAIT=true" to wait with startup for
 	 * the EPG loading to finish
 	 * this wil fail badly if no EPG saving / loading is configured! */
-	reader_ready = (getenv("STARTUP_WAIT") == NULL);
-	if (!reader_ready)
+	if (getenv("STARTUP_WAIT") != NULL)
+	{
+		holdUntilFirstRead();
 		debug(DEBUG_NORMAL, "====> sectionsd waiting with startup until saved EPG is read <===");
+	}
 
 	SIlanguage::loadLanguages();
 
