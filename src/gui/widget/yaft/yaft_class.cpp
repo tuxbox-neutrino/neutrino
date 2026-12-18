@@ -29,6 +29,7 @@
 #include "reap.h"
 #include <driver/framebuffer.h>
 #include <driver/abstime.h>
+#include <system/helpers.h>
 
 const char *term_name = "linux";
 
@@ -45,11 +46,11 @@ static pid_t fork_and_exec(int *master, int lines, int cols)
 	ws.ws_ypixel = 0;
 	ws.ws_xpixel = 0;
 
+	const int maxfd = getdtablesize();
 	pid_t pid;
 	pid = forkpty(master, NULL, NULL, &ws);
 	if (pid == 0) { /* child */
-		for (int i = 3; i < getdtablesize(); i++)
-			close(i);
+		closeFdsFrom3(maxfd);
 		setenv("TERM", term_name, 1);
 		execvp(yaft_argv[0], (char * const *)yaft_argv);
 		/* never reach here */

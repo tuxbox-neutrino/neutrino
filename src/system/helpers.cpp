@@ -34,6 +34,7 @@
 #include <unistd.h>
 #include <pty.h>	/* forkpty*/
 #include <sys/ioctl.h>
+#include <sys/syscall.h>
 #include <inttypes.h>
 #include <sys/wait.h>
 #include <sys/stat.h>
@@ -475,8 +476,7 @@ int my_system(int argc, const char *arg, ...)
 			break;
 		case 0: /* child process */
 			ret = 0;
-			for (i = 3; i < maxfd; i++)
-				close(i);
+			closeFdsFrom3(maxfd);
 			if (setsid() == -1)
 				perror("my_system setsid");
 			if (background ? execv("/bin/sh", (char *const *)detach)
@@ -515,6 +515,7 @@ FILE *my_popen(pid_t &pid, const char *cmdstring, const char *type)
 	if (pipe(pfd) < 0)
 		return (NULL);  /* errno set by pipe() */
 
+	const int maxfd = getdtablesize();
 	if ((pid = vfork()) < 0)
 	{
 		return (NULL);  /* errno set by vfork() */
@@ -539,9 +540,7 @@ FILE *my_popen(pid_t &pid, const char *cmdstring, const char *type)
 				close(pfd[0]);
 			}
 		}
-		int maxfd = getdtablesize();
-		for (int i = 3; i < maxfd; i++)
-			close(i);
+		closeFdsFrom3(maxfd);
 		if (setsid() == -1)
 			perror("my_popen setsid");
 		execl("/bin/sh", "sh", "-c", cmdstring, (char *)0);
@@ -564,6 +563,18 @@ FILE *my_popen(pid_t &pid, const char *cmdstring, const char *type)
 	return (fp);
 }
 
+void closeFdsFrom3(int maxfd)
+{
+	/* With a high soft limit, a million descriptors in some service and
+	   container setups, the loop alone takes over a second. */
+#if defined(SYS_close_range)
+	if (syscall(SYS_close_range, 3U, ~0U, 0U) == 0)
+		return;
+#endif
+	for (int i = 3; i < maxfd; i++)
+		close(i);
+}
+
 int run_pty(pid_t &pid, const char *cmdstring)
 {
 	int master = -1;
@@ -571,9 +582,7 @@ int run_pty(pid_t &pid, const char *cmdstring)
 		return -1;
 	else if (pid == 0)
 	{
-		int maxfd = getdtablesize();
-		for (int i = 3; i < maxfd; i++)
-			close(i);
+		closeFdsFrom3(getdtablesize());
 		execl("/bin/sh", "sh", "-c", cmdstring, (char *)0);
 		exit(0);
 	}

@@ -46,6 +46,14 @@ int my_system(const char *cmd);
 int my_system(int argc, const char *arg, ...); /* argc is number of arguments including command */
 
 FILE *my_popen(pid_t &pid, const char *cmdstring, const char *type);
+/* In a child before it execs: closes every descriptor from 3 up. With
+   one close_range() call where the build knows SYS_close_range and the
+   kernel has it; otherwise one by one below maxfd, the caller's
+   getdtablesize(), which misses a descriptor at or above a limit lowered
+   after it was opened. A child of vfork() runs in the caller's memory
+   until it execs: it gets maxfd taken before the fork, and this makes
+   only system calls, which such a child may make on Linux. */
+void closeFdsFrom3(int maxfd);
 int run_pty(pid_t &pid, const char *cmdstring);
 
 void safe_strncpy(char *dest, const char *src, size_t num);
