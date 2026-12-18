@@ -829,6 +829,11 @@ void CCTextInputDialog::setPlaceholder(const std::string &text)
 	{
 		cid_field->setPlaceholder(text);
 		layoutDialogItems();
+		/* The layout paints the window again only when its geometry
+		 * changed: an open field of the same size would go on showing
+		 * the old placeholder. */
+		if (isPainted())
+			cid_field->paint(false);
 	}
 }
 
