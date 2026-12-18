@@ -778,6 +778,8 @@ TEST_CASE("the admission asks its own questions first, in their order, and the e
 	httpd::setConfigForTest(outside);
 	httpd::mcp::uninstall();
 	switchAccess(false);
+	// a clock that stands still: the hold asked at the end is still whole
+	httpd::mcp::setTokenClocksForTest(100000);
 	for (unsigned i = 0; i < httpd::mcp::kFreeWrongTokens; ++i)
 		httpd::mcp::noteWrongToken(peer);
 	REQUIRE(httpd::mcp::senderHeldBack(peer, NULL));
@@ -825,7 +827,7 @@ TEST_CASE("the admission asks its own questions first, in their order, and the e
 		CHECK(a.admit(false) == HANDLED_ERROR);
 		CHECK(a.code() == 429);
 		CHECK(a.problem() == "too-many-attempts");
-		CHECK(a.field("Retry-After") == "60");
+		CHECK(a.field("Retry-After") == std::to_string(httpd::mcp::kWrongTokenHold));
 	}
 	CHECK(verified() == 0);
 	{
