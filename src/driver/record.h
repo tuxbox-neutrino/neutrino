@@ -132,7 +132,7 @@ class CRecordInstance
 		void RefreshFilePmt(CZapitChannel * channel);
 		void ProcessAPIDnames();
 		void FilterPids(APIDList & apid_list);
-		record_error_msg_t MakeFileName(CZapitChannel * channel);
+		record_error_msg_t MakeFileName(CZapitChannel * channel, bool may_wait = true);
 		bool SaveXml();
 		void WaitRecMsg(time_t StartTime, time_t WaitTime);
 		void MakeExtFileName(CZapitChannel * channel, std::string &FilenameTemplate);
@@ -143,7 +143,9 @@ class CRecordInstance
 
 		virtual record_error_msg_t Record();
 		virtual bool Stop(bool remove_event = true);
-		bool Update();
+		/* ended: the recording was stopped for new PIDs and did not start
+		   again, so nothing of it runs any more */
+		bool Update(bool &ended);
 
 		void SetRecordingId(int id) { recording_id = id; };
 		int GetRecordingId(void) { return recording_id; };
@@ -215,7 +217,7 @@ class CRecordManager : public CMenuTarget /*, public CChangeObserver*/
 		void RestoreNeutrino(void);
 		void StartNextRecording();
 		void StopPostProcess();
-		void StopInstance(CRecordInstance * inst, bool remove_event = true);
+		void StopInstance(CRecordInstance * inst, bool remove_event = true, bool stopped = false);
 		CRecordInstance * FindInstance(t_channel_id);
 		CRecordInstance * FindInstanceID(int recid);
 		CRecordInstance * FindTimeshift();

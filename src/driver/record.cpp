@@ -551,11 +551,12 @@ static CZapitAudioChannel::ZapitAudioChannelType audio_type_from_apid_response(C
 	return CZapitAudioChannel::MPEG;
 }
 
-bool CRecordInstance::Update()
+bool CRecordInstance::Update(bool &ended)
 {
         APIDList apid_list;
 	APIDList::iterator it;
 	bool update = false;
+	ended = false;
 
 	CZapitChannel * channel = CServiceManager::getInstance()->FindChannel(channel_id);
 	if(channel == NULL) {
@@ -565,9 +566,12 @@ bool CRecordInstance::Update()
 
 	if(channel->getVideoPid() != allpids.PIDs.vpid) {
 		Stop(false);
+		ended = true;
 		/* without a new name, filename still names the recording just
-		   stopped, and Start() would empty that file */
-		if (MakeFileName(channel) != RECORD_OK) {
+		   stopped, and Start() would empty that file. The folder was
+		   asked about when the recording started; this runs under the
+		   manager's lock, so it is not waited for again. */
+		if (MakeFileName(channel, false) != RECORD_OK) {
 			printf("%s: no file name for the recording that goes on, stopped\n", __func__);
 			return false;
 		}
@@ -576,6 +580,7 @@ bool CRecordInstance::Update()
 		FillMovieInfo(channel, apid_list);
 		record_error_msg_t ret =  Start(channel /*, apid_list*/);
 		if(ret == RECORD_OK) {
+			ended = false;
 			CCamManager::getInstance()->Start(channel_id, CCamManager::RECORD, true);
 			return true;
 		}
@@ -955,13 +960,13 @@ static record_error_msg_t recordingDirectory(const std::string &dir, bool timer)
 	return check_dir(dir.c_str()) ? RECORD_INVALID_DIRECTORY : RECORD_OK;
 }
 
-record_error_msg_t CRecordInstance::MakeFileName(CZapitChannel * channel)
+record_error_msg_t CRecordInstance::MakeFileName(CZapitChannel * channel, bool may_wait)
 {
 	std::string dir = Directory;
 
 	/* recording_id is the timer's event id, and 0 for a recording started by
 	   hand; a timer waits for its own folder only, the fallback is asked once */
-	record_error_msg_t usable = recordingDirectory(dir, recording_id != 0);
+	record_error_msg_t usable = recordingDirectory(dir, may_wait && recording_id != 0);
 	if (usable != RECORD_OK) {
 		/* check if Directory and network_nfs_recordingdir the same */
 		if(g_settings.network_nfs_recordingdir != dir) {
@@ -1600,7 +1605,7 @@ bool CRecordManager::SameTransponder(const t_channel_id channel_id)
 	return same;
 }
 
-void CRecordManager::StopInstance(CRecordInstance * inst, bool remove_event)
+void CRecordManager::StopInstance(CRecordInstance * inst, bool remove_event, bool stopped)
 {
 	/* Read before any of it happens: Stop() puts the number back to nought and
 	   the instance is gone by the end of this. */
@@ -1609,7 +1614,12 @@ void CRecordManager::StopInstance(CRecordInstance * inst, bool remove_event)
 
 	/* first erase - then stop, because Stop() reset recording_id to 0 */
 	recmap.erase(inst->GetRecordingId());
-	inst->Stop(remove_event);
+	/* stopped: Stop(false) ran already, a second one would give the
+	   frontend and the CAM back twice; the timer event is what it left */
+	if (!stopped)
+		inst->Stop(remove_event);
+	else if (remove_event && stopped_id)
+		g_Timerd->stopTimerEvent(stopped_id);
 
 	if(inst->Timeshift())
 		autoshift = false;
@@ -1708,13 +1718,22 @@ bool CRecordManager::Update(const t_channel_id channel_id)
 	mutex.lock();
 
 	CRecordInstance * inst = FindInstance(channel_id);
-	if(inst != NULL)
-		inst->Update();
+	const bool found = (inst != NULL);
+	bool ended = false;
+	if(inst != NULL) {
+		inst->Update(ended);
+		/* stopped for new PIDs and not started again: it goes as a
+		   recording that was stopped */
+		if (ended)
+			StopInstance(inst, true, true);
+	}
 	else
 		printf("%s: channel %" PRIx64 " not recording\n", __func__, channel_id);
 
 	mutex.unlock();
-	return (inst != NULL);
+	if (ended)
+		StopPostProcess();
+	return found;
 }
 
 int CRecordManager::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data)
