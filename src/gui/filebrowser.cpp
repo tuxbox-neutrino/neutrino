@@ -804,15 +804,25 @@ bool CFileBrowser::exec(const char * const dirname)
 		{
 			if(".." != (filelist[selected].getFileName().substr(0,2))) // do not delete that
 			{
-				std::stringstream _msg;
-				_msg << g_Locale->getText(LOCALE_FILEBROWSER_DODELETE1) << " ";
-				if (filelist[selected].getFileName().length() > 25)
-					_msg << filelist[selected].getFileName().substr(0, 25) << "...";
-				else
-					_msg << filelist[selected].getFileName();
+				std::string shown = filelist[selected].getFileName();
+				if (shown.length() > 25)
+					shown = shown.substr(0, 25) + "...";
 
-				_msg << " " << g_Locale->getText(LOCALE_FILEBROWSER_DODELETE2);
-				if (ShowMsg(LOCALE_FILEBROWSER_DELETE, _msg.str(), CMsgBox::mbrYes, CMsgBox::mbNoYes)==CMsgBox::mbrYes)
+				/* a folder goes with everything in it, so the question says
+				   so; the test is the one recursiveDelete() makes */
+				struct stat64 st;
+				const bool folder = lstat64(filelist[selected].Name.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+				std::string question;
+				if (folder)
+				{
+					question = g_Locale->getText(LOCALE_FILEBROWSER_DODELETE_FOLDER);
+					str_replace("%s", shown, question);
+				}
+				else
+					question = std::string(g_Locale->getText(LOCALE_FILEBROWSER_DODELETE1)) + " " + shown + " " +
+					           g_Locale->getText(LOCALE_FILEBROWSER_DODELETE2);
+				// No first: one OK too many must not delete anything
+				if (ShowMsg(LOCALE_FILEBROWSER_DELETE, question, CMsgBox::mbrNo, CMsgBox::mbNoYes)==CMsgBox::mbrYes)
 				{
 					std::string n = filelist[selected].Name;
 					recursiveDelete(n.c_str());

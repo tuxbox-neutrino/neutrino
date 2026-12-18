@@ -682,6 +682,7 @@ filebrowser.delete Delete
 filebrowser.denydirectoryleave Absolute start directory
 filebrowser.dodelete1 Delete
 filebrowser.dodelete2 ?
+filebrowser.dodelete_folder Delete the folder %s and everything in it?
 filebrowser.filter.active Filter on
 filebrowser.filter.inactive Filter off
 filebrowser.head Filebrowser

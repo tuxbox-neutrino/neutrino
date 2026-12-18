@@ -682,6 +682,7 @@ filebrowser.delete Löschen
 filebrowser.denydirectoryleave Startverzeichnis absolut
 filebrowser.dodelete1 Soll
 filebrowser.dodelete2 gelöscht werden ?
+filebrowser.dodelete_folder Soll der Ordner %s mit allem, was darin ist, gelöscht werden?
 filebrowser.filter.active Filter an
 filebrowser.filter.inactive Filter aus
 filebrowser.head Dateibrowser

@@ -709,6 +709,7 @@ const char * locale_real_names[] =
 	"filebrowser.denydirectoryleave",
 	"filebrowser.dodelete1",
 	"filebrowser.dodelete2",
+	"filebrowser.dodelete_folder",
 	"filebrowser.filter.active",
 	"filebrowser.filter.inactive",
 	"filebrowser.head",
