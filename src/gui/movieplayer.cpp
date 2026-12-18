@@ -1596,15 +1596,16 @@ bool CMoviePlayerGui::prepareFile(CFile *file)
 	return ret;
 }
 
-void CMoviePlayerGui::playRecording(const std::string &ts)
+bool CMoviePlayerGui::playRecording(const std::string &ts)
 {
 	// Inside the browser of this instance a nested run would overwrite its list.
 	if (selecting)
-		return;
+		return false;
 	recording_to_play = ts;
 	recording_done = false;
 	exec(NULL, "tsmoviebrowser");
 	recording_to_play.clear();
+	return true;
 }
 
 bool CMoviePlayerGui::endFor(neutrino_msg_t msg, neutrino_msg_data_t data, bool with_shift)

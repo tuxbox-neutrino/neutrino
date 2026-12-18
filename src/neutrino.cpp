@@ -4320,8 +4320,11 @@ void CNeutrinoApp::RealRun()
 			if (g_Plugins)
 				g_Plugins->loadPlugins();
 		}
-		/* And a shift asked for meanwhile, judged by the mode as it is now. */
-		if (timeshift_pending) {
+		/* And a shift asked for meanwhile, judged by the mode as it is now.
+		   Not before the messages put back at the front: they came while
+		   the screens were open, and the shift's player would read them
+		   in place of this loop. */
+		if (timeshift_pending && !g_RCInput->firstPending()) {
 			timeshift_pending = false;
 			startAskedTimeshift();
 		}
@@ -5963,6 +5966,17 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 			timeshift_pending = true;
 			return messages_return::handled;
 		}
+		/* From the main loop too it waits while messages put back at the
+		   front do: they came first, and the shift's player would read
+		   them in place of this loop. */
+		if (g_RCInput->firstPending()) {
+			INFO("timeshift asked for with messages put back first, starting it after them");
+			timeshift_pending = true;
+			return messages_return::handled;
+		}
+		/* Started here, it is the one a request noted before it asked for:
+		   that one would start a second shift once this player closed. */
+		timeshift_pending = false;
 		startAskedTimeshift();
 		return messages_return::handled;
 	}
@@ -6451,8 +6465,11 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		// Still starting, the screens the player draws on are not there yet.
 		if (mode == NeutrinoModes::mode_unknown || !channelList)
 			return messages_return::handled;
-		if (mode != NeutrinoModes::mode_standby && !CMoviePlayerGui::getInstance().Playing())
-			CMoviePlayerGui::getInstance().playRecording(asked.path);
+		/* A shift still waiting would start once this play ended, long
+		   after it was asked for: a play that is taken calls it off. */
+		if (mode != NeutrinoModes::mode_standby && !CMoviePlayerGui::getInstance().Playing()
+		    && CMoviePlayerGui::getInstance().playRecording(asked.path))
+			timeshift_pending = false;
 		return messages_return::handled;
 	}
 	else if (msg == NeutrinoMessages::EVT_STREAM_SWITCH) {

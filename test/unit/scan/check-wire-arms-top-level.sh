@@ -11,7 +11,12 @@
 # of its loop, with every screen closed, it does what was asked. The shift is
 # then still only started where a picture is shown, and both are done before
 # the loop lets client scripts (luaclient and pyclient) in, so no client
-# script is let in beside the player a shift opens.
+# script is let in beside the player a shift opens. The shift also waits for
+# the messages put back at the front of the queue: they came while the
+# screens were open, and the player of the shift would read them in place of
+# the main loop, so it waits for them also when it is asked for from the main
+# loop itself. A play of a recording the player takes calls the waiting
+# shift off.
 #
 # The client scripts get their turn only while no message put back at the
 # front waits: the flag the two UnBlocks ask is !g_RCInput->firstPending(),
@@ -62,11 +67,14 @@ arm() {
 }
 
 bad=0
-for triple in 'msg == NeutrinoMessages::EVT_RELOAD_PLUGINS|plugins_reload_pending|if(g_Plugins)g_Plugins->loadPlugins();' \
-		'msg == NeutrinoMessages::EVT_START_TIMESHIFT|timeshift_pending|startAskedTimeshift();'; do
-	want=`echo "$triple" | cut -d'|' -f1`
-	pending=`echo "$triple" | cut -d'|' -f2`
-	action=`echo "$triple" | cut -d'|' -f3`
+# Each arm: its message, its mark, the condition the main loop takes the
+# mark up on, and what it does then.
+for entry in 'msg == NeutrinoMessages::EVT_RELOAD_PLUGINS|plugins_reload_pending|plugins_reload_pending|if(g_Plugins)g_Plugins->loadPlugins();' \
+		'msg == NeutrinoMessages::EVT_START_TIMESHIFT|timeshift_pending|timeshift_pending&&!g_RCInput->firstPending()|startAskedTimeshift();'; do
+	want=`echo "$entry" | cut -d'|' -f1`
+	pending=`echo "$entry" | cut -d'|' -f2`
+	cond=`echo "$entry" | cut -d'|' -f3`
+	action=`echo "$entry" | cut -d'|' -f4`
 	a=`arm "$want"`
 	if [ -z "$a" ]; then
 		echo "check-wire-arms-top-level.sh: no arm for $want in $APP" >&2
@@ -124,17 +132,18 @@ for triple in 'msg == NeutrinoMessages::EVT_RELOAD_PLUGINS|plugins_reload_pendin
 			;;
 	esac
 	# The main loop takes it up at the top of its loop, before the next
-	# message, and only once.
+	# message, and only once; the shift only once the messages put back at
+	# the front are read.
 	top=`awk '
 		index($0, "void CNeutrinoApp::RealRun(") > 0 { inrun = 1 }
 		inrun && index($0, "g_RCInput->getMsg(&msg, &data, 100") > 0 { exit }
 		inrun { print }
 	' "$tmp/app" | tr -d '[:space:]'`
 	case "$top" in
-		*"if($pending){$pending=false;$action}"*) ;;
+		*"if($cond){$pending=false;$action}"*) ;;
 		*)
 			echo "check-wire-arms-top-level.sh: RealRun does not take up $pending" >&2
-			echo "  at the top of its loop and do what was asked ($action)" >&2
+			echo "  at the top of its loop on $cond and do what was asked ($action)" >&2
 			bad=1
 			;;
 	esac
@@ -143,7 +152,7 @@ for triple in 'msg == NeutrinoMessages::EVT_RELOAD_PLUGINS|plugins_reload_pendin
 	# of its own, so the two UnBlocks come after the request, as the last
 	# statements ahead of the wait for the next message, and nowhere before it.
 	case "$top" in
-		*"while(true){"*"if($pending){$pending=false;$action}"*"if(scripts_turn)luaServer->UnBlock();#endif#ifdefENABLE_PYTHONif(scripts_turn)pyServer->UnBlock();#endif") ;;
+		*"while(true){"*"if($cond){$pending=false;$action}"*"if(scripts_turn)luaServer->UnBlock();#endif#ifdefENABLE_PYTHONif(scripts_turn)pyServer->UnBlock();#endif") ;;
 		*)
 			echo "check-wire-arms-top-level.sh: RealRun takes up $pending outside" >&2
 			echo "  its loop or after luaServer->UnBlock() and pyServer->UnBlock()," >&2
@@ -152,7 +161,7 @@ for triple in 'msg == NeutrinoMessages::EVT_RELOAD_PLUGINS|plugins_reload_pendin
 			;;
 	esac
 	case "$top" in
-		*"UnBlock();"*"if($pending){"*)
+		*"UnBlock();"*"if($cond){"*)
 			echo "check-wire-arms-top-level.sh: RealRun lets client scripts in" >&2
 			echo "  before it takes up $pending" >&2
 			bad=1
@@ -192,6 +201,49 @@ case "$stop" in
 		bad=1
 		;;
 esac
+
+# A play of a recording calls off a shift still waiting, which would
+# start once the play ended, when the player takes the play: one the
+# player refuses leaves the shift waiting. The whole statement is asked
+# for, so the clear hangs on the play and on nothing besides.
+play=`arm 'msg == NeutrinoMessages::EVT_PLAY_RECORDING'`
+case "$play" in
+	*";if(mode!=NeutrinoModes::mode_standby&&!CMoviePlayerGui::getInstance().Playing()&&CMoviePlayerGui::getInstance().playRecording(asked.path))timeshift_pending=false;returnmessages_return::handled;}") ;;
+	*)
+		echo "check-wire-arms-top-level.sh: the EVT_PLAY_RECORDING arm does not call" >&2
+		echo "  off a waiting shift once the player has taken the play" >&2
+		bad=1
+		;;
+esac
+if [ `printf '%s' "$play" | grep -o 'playRecording(' | wc -l` -ne 1 ] ||
+   [ `printf '%s' "$play" | grep -o 'timeshift_pending=' | wc -l` -ne 1 ]; then
+	echo "check-wire-arms-top-level.sh: the EVT_PLAY_RECORDING arm plays more than once" >&2
+	echo "  or changes the waiting shift other than once the play is taken" >&2
+	bad=1
+fi
+
+# From the main loop, a shift also waits while messages put back at the
+# front do, and starts once they are read; starting, it calls off one noted
+# before it. The arm starts a shift in that one place only. The queue is
+# asked in a statement of its own: under a condition of its own it would be
+# skipped, and the shift started ahead of the messages.
+shift_arm=`arm 'msg == NeutrinoMessages::EVT_START_TIMESHIFT'`
+case "$shift_arm" in
+	*[\;\}]"if(g_RCInput->firstPending()){INFO(0);timeshift_pending=true;returnmessages_return::handled;}timeshift_pending=false;startAskedTimeshift();returnmessages_return::handled;}") ;;
+	*)
+		echo "check-wire-arms-top-level.sh: the EVT_START_TIMESHIFT arm starts a shift" >&2
+		echo "  from the main loop while messages put back at the front wait, or leaves" >&2
+		echo "  one noted before it to start a second shift after this one" >&2
+		bad=1
+		;;
+esac
+
+if [ `printf '%s' "$shift_arm" | grep -o 'startAskedTimeshift(' | wc -l` -ne 1 ] ||
+   [ `printf '%s' "$shift_arm" | grep -o 'timeshift_pending=false;' | wc -l` -ne 1 ]; then
+	echo "check-wire-arms-top-level.sh: the EVT_START_TIMESHIFT arm starts a shift or" >&2
+	echo "  calls off a waiting one in more than one place" >&2
+	bad=1
+fi
 
 # handleMsg takes the mark and clears it before anything else.
 head=`awk '

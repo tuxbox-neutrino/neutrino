@@ -413,7 +413,12 @@ class CMoviePlayerGui : public CMenuTarget
 	static cPlayback *getPlayback();
 	void SetFile(std::string &name, std::string &file, std::string info1="", std::string info2="", std::string file2="") { pretty_name = name; file_name = file; info_1 = info1; info_2 = info2; second_file_name = file2; }
 	bool PlayBackgroundStart(const std::string &file, const std::string &name, t_channel_id chan, const std::string &script="");
-	void playRecording(const std::string &ts);
+	/* Plays the recording ts and returns once that has ended. True when it
+	   took the play, whether the file then opened or not; false, without
+	   trying, while this player runs its select-and-play loop, whatever
+	   that loop shows or plays: its file browser, a file chosen there, a
+	   recording asked for by path or a timeshift. */
+	bool playRecording(const std::string &ts);
 	/* For a message a loop opened inside the player took instead of it: ends the playback and
 	   posts the message again, with its payload, for after it. A timeshift only with with_shift;
 	   false where no play loop runs, and then nothing was ended. */
