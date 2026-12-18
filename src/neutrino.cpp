@@ -4328,11 +4328,17 @@ void CNeutrinoApp::RealRun()
 		/* A bouquet edit of the lists ends here at the latest, where no
 		   screen is open; before UnBlock, so a script finds it ended. */
 		finishBoxEdits();
+		/* Messages put back at the front are read before a client script
+		   is let in: one let in first would run, with this loop waiting,
+		   before them. */
+		const bool scripts_turn = !g_RCInput->firstPending();
 #ifdef ENABLE_LUA
-		luaServer->UnBlock();
+		if (scripts_turn)
+			luaServer->UnBlock();
 #endif
 #ifdef ENABLE_PYTHON
-		pyServer->UnBlock();
+		if (scripts_turn)
+			pyServer->UnBlock();
 #endif
 		g_RCInput->getMsg(&msg, &data, 100, ((g_settings.mode_left_right_key_tv == SNeutrinoSettings::VOLUME) && (g_RemoteControl->subChannels.size() < 1)) ? true : false);	// 10 secs..
 		/* Each server takes back what its UnBlock gave, whether or not
@@ -4342,10 +4348,11 @@ void CNeutrinoApp::RealRun()
 		   one, so the second is handed a timeout in its place. */
 		bool script_ran = false;
 #ifdef ENABLE_LUA
-		script_ran = luaServer->Block(msg, data);
+		if (scripts_turn)
+			script_ran = luaServer->Block(msg, data);
 #endif
 #ifdef ENABLE_PYTHON
-		if (pyServer->Block(script_ran ? (neutrino_msg_t) CRCInput::RC_timeout : msg, data))
+		if (scripts_turn && pyServer->Block(script_ran ? (neutrino_msg_t) CRCInput::RC_timeout : msg, data))
 			script_ran = true;
 #endif
 		if (script_ran)

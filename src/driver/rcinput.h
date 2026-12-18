@@ -368,6 +368,9 @@ class CRCInput
 		   ahead of what postMsgFirst() put there as well, all of which came
 		   after it. The data go along as with postMsgFirst(). */
 		void putMsgBack(const neutrino_msg_t msg, const neutrino_msg_data_t data);
+		/* whether a message postMsgFirst() or putMsgBack() put ahead waits
+		   to be read */
+		bool firstPending(void);
 		void clearRCMsg();
 		/* Drops the keys at the very front of what was put ahead, up to the
 		   first message; that message and all after it stay. */

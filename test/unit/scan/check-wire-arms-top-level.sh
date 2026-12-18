@@ -13,6 +13,13 @@
 # the loop lets client scripts (luaclient and pyclient) in, so no client
 # script is let in beside the player a shift opens.
 #
+# The client scripts get their turn only while no message put back at the
+# front waits: the flag the two UnBlocks ask is !g_RCInput->firstPending(),
+# set right before them and nowhere else, and both Blocks after the read ask
+# the same flag, so a server let in is always taken back. The Python server
+# gets a timeout in place of the message once the Lua server ran a script:
+# both would post it again, and its payload once too often.
+#
 # The question is only as good as its answer, so the answer is checked too:
 # handleMsg takes the main loop's mark and clears it before anything else, so
 # a screen opened below reads false, and the main loop sets the mark right
@@ -136,7 +143,7 @@ for triple in 'msg == NeutrinoMessages::EVT_RELOAD_PLUGINS|plugins_reload_pendin
 	# of its own, so the two UnBlocks come after the request, as the last
 	# statements ahead of the wait for the next message, and nowhere before it.
 	case "$top" in
-		*"while(true){"*"if($pending){$pending=false;$action}"*"luaServer->UnBlock();#endif#ifdefENABLE_PYTHONpyServer->UnBlock();#endif") ;;
+		*"while(true){"*"if($pending){$pending=false;$action}"*"if(scripts_turn)luaServer->UnBlock();#endif#ifdefENABLE_PYTHONif(scripts_turn)pyServer->UnBlock();#endif") ;;
 		*)
 			echo "check-wire-arms-top-level.sh: RealRun takes up $pending outside" >&2
 			echo "  its loop or after luaServer->UnBlock() and pyServer->UnBlock()," >&2
@@ -152,6 +159,28 @@ for triple in 'msg == NeutrinoMessages::EVT_RELOAD_PLUGINS|plugins_reload_pendin
 			;;
 	esac
 done
+
+# The turn of the client scripts: the flag, its polarity, the UnBlocks
+# right after it, and both Blocks after the read asking it.
+turn=`awk '
+	index($0, "void CNeutrinoApp::RealRun(") > 0 { inrun = 1 }
+	inrun { print }
+	inrun && index($0, "if (script_ran)") > 0 { exit }
+' "$tmp/app" | tr -d '[:space:]'`
+case "$turn" in
+	*"constboolscripts_turn=!g_RCInput->firstPending();#ifdefENABLE_LUAif(scripts_turn)luaServer->UnBlock();#endif#ifdefENABLE_PYTHONif(scripts_turn)pyServer->UnBlock();#endif"*"boolscript_ran=false;#ifdefENABLE_LUAif(scripts_turn)script_ran=luaServer->Block(msg,data);#endif#ifdefENABLE_PYTHONif(scripts_turn&&pyServer->Block(script_ran?(neutrino_msg_t)CRCInput::RC_timeout:msg,data))script_ran=true;#endif"*) ;;
+	*)
+		echo "check-wire-arms-top-level.sh: RealRun does not let the client scripts" >&2
+		echo "  in only while no message put back at the front waits, with the same" >&2
+		echo "  flag for both UnBlock() and both Block() calls, and with a timeout for" >&2
+		echo "  the Python server once the Lua server took the message" >&2
+		bad=1
+		;;
+esac
+if [ `printf '%s' "$turn" | grep -o 'scripts_turn=' | wc -l` -ne 1 ]; then
+	echo "check-wire-arms-top-level.sh: RealRun sets scripts_turn more than once" >&2
+	bad=1
+fi
 
 # A stop of the shift calls off one still waiting.
 stop=`arm 'msg == NeutrinoMessages::EVT_STOP_TIMESHIFT'`

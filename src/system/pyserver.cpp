@@ -103,8 +103,9 @@ bool CPythonServer::Block(const neutrino_msg_t msg, const neutrino_msg_data_t da
 {
 	sem_wait(&may_run);
 	if (did_run) {
+		/* read before the script's run ended: ahead of what came meanwhile */
 		if (msg != CRCInput::RC_timeout)
-			g_RCInput->postMsg(msg, data);
+			g_RCInput->putMsgBack(msg, data);
 		did_run = false;
 		return true;
 	}

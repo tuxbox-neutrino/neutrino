@@ -1804,6 +1804,12 @@ void CRCInput::putMsgBack(const neutrino_msg_t msg, const neutrino_msg_data_t da
 	first_msgs.push_front(buf);
 }
 
+bool CRCInput::firstPending(void)
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(first_mutex);
+	return !first_msgs.empty();
+}
+
 
 bool CRCInput::keyPending(void)
 {

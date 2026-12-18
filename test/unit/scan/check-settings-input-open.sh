@@ -168,7 +168,7 @@ top=`awk '
 	inrun { print }
 ' "$tmp/app" | tr -d '[:space:]'`
 case "$top" in
-	*"while(true){if(!CStringInputOpen::any())carryWaitingSettings();"*"luaServer->UnBlock();#endif#ifdefENABLE_PYTHONpyServer->UnBlock();#endif") ;;
+	*"while(true){if(!CStringInputOpen::any())carryWaitingSettings();"*"if(scripts_turn)luaServer->UnBlock();#endif#ifdefENABLE_PYTHONif(scripts_turn)pyServer->UnBlock();#endif") ;;
 	*) fail "RealRun does not take up what waits for the inputs first in its loop, with" \
 		"  no input open, ahead of luaServer->UnBlock() and pyServer->UnBlock()" ;;
 esac
