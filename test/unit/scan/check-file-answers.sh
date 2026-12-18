@@ -62,8 +62,12 @@ awk -v keepstrings=0 -f "$STRIP" "$RESPONSE" | awk -f "$IF0" | awk '
 		if (o > 0) body = 1
 		if (body && depth == 0) { inside = 0; done = 1 }
 	}
-	# no file opened by its name anywhere else in the transport
-	!inside && /(^|[^A-Za-z0-9_:.>])(open|fopen)[ \t]*\(/ { byname++ }
+	# no file opened by its name anywhere else in the transport, qualified or
+	# not; a member call (.open, ->open) is not such a call, but a file
+	# stream opens by name in its constructor and in its open(), so the
+	# stream itself counts
+	!inside && /(^|[^A-Za-z0-9_.>])(open|openat|fopen|freopen|creat)(64)?[ \t]*\(/ { byname++ }
+	!inside && /fstream|filebuf/ { byname++ }
 	/CWebserverResponse::Sendfile[ \t]*\(/ { byname++ }
 	{ prev = $0 }
 	END {
