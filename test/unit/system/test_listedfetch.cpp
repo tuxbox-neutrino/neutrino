@@ -510,6 +510,50 @@ TEST_CASE("a refused address of several leaves the fetch to the next one", "[hel
 	CHECK(listedFetchRefusalsForTest() - before >= 1);
 }
 
+TEST_CASE("a listed download stopped for its size is not refused, also after a refused address", "[helpers][listed-fetch][download-limit]")
+{
+	std::set<std::string> wanted;
+	wanted.insert("127.0.0.1");
+	wanted.insert("::1");
+	if (localhostAddresses() != wanted)
+	{
+		WARN("localhost does not resolve to exactly 127.0.0.1 and ::1 here: left to the rule itself");
+		return;
+	}
+	{
+		FetchServer probe;
+		if (!probe.start("::1"))
+		{
+			WARN("this host has no IPv6 loopback: left to the rule itself");
+			return;
+		}
+	}
+
+	const size_t limit = 4 * 16384;
+	const char *families[] = { "127.0.0.1", "::1" };
+	Folder f;
+	const unsigned before = listedFetchRefusalsForTest();
+	for (size_t i = 0; i < 2; ++i)
+	{
+		// the other family refused, the server on this one
+		std::vector<std::string> only;
+		only.push_back(families[1 - i]);
+		Rules rules(&only);
+		FetchServer s;
+		REQUIRE(s.start(families[i]));
+		FetchReply unsized(std::string(limit + 1, 'x'));
+		unsized.unsized = true;
+		s.reply("*", unsized);
+		INFO("server on " << families[i]);
+		bool refused = true;
+		CHECK_FALSE(downloadListedUrl(s.url("localhost", "/logo.png"), f.to + "/got", " ", 5, &refused, limit));
+		CHECK_FALSE(refused);
+		CHECK(f.fetched().empty());
+	}
+	// as above: one of the two runs meets its refused address first
+	CHECK(listedFetchRefusalsForTest() - before >= 1);
+}
+
 TEST_CASE("an ordinary fetch still takes a file address", "[helpers][listed-fetch]")
 {
 	Folder f;

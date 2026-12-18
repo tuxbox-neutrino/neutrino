@@ -38,6 +38,8 @@ struct FetchReply
 	// the connection is closed after the first part, short of the length
 	// the head announced
 	bool        cut;
+	// the head announces no length; the body ends where the connection does
+	bool        unsized;
 
 	FetchReply();
 	explicit FetchReply(const std::string &b, int s = 200);

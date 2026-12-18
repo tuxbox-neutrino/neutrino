@@ -55,12 +55,12 @@ bool sendAll(int fd, const char *data, size_t n)
 } // namespace
 
 FetchReply::FetchReply()
-	: status(200), first((size_t) -1), cut(false)
+	: status(200), first((size_t) -1), cut(false), unsized(false)
 {
 }
 
 FetchReply::FetchReply(const std::string &b, int s)
-	: status(s), body(b), first((size_t) -1), cut(false)
+	: status(s), body(b), first((size_t) -1), cut(false), unsized(false)
 {
 }
 
@@ -339,13 +339,16 @@ void FetchServer::serve(int c)
 	if (!r.after.empty())
 		waitFor(r.after, kGateMs);
 
+	char length[64] = "";
+	if (!r.unsized)
+		std::snprintf(length, sizeof(length), "Content-Length: %lu\r\n", (unsigned long) r.body.size());
 	char top[256];
 	std::snprintf(top, sizeof(top),
 		      "HTTP/1.1 %d %s\r\n"
 		      "Content-Type: application/octet-stream\r\n"
-		      "Content-Length: %lu\r\n"
+		      "%s"
 		      "Connection: close\r\n\r\n",
-		      r.status, reasonFor(r.status), (unsigned long) r.body.size());
+		      r.status, reasonFor(r.status), length);
 	const size_t first = r.first < r.body.size() ? r.first : r.body.size();
 	bool ok = sendAll(c, top, std::strlen(top)) && sendAll(c, r.body.data(), first);
 	if (!r.sent.empty())

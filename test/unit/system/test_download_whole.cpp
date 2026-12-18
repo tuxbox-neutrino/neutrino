@@ -8,7 +8,8 @@
  * A download is written into a file of its own beside the file it is for and
  * renamed into place once it is complete. While it runs, the file holds what
  * it held; a download that fails leaves it so; and of two downloads into one
- * file, the one that ends last gives it its whole content. The cases fetch
+ * file, the one that ends last gives it its whole content. A download longer
+ * than its limit fails, with a length in the head or without. The cases fetch
  * from a server of their own on this machine, which can hold a reply back
  * part way until the case lets it go on.
  */
@@ -322,6 +323,62 @@ TEST_CASE("a download that fails leaves the file as it was", "[helpers][download
 	CHECK(textOf(file) == "the old cover");
 	CHECK(f.sideFiles().empty());
 	CHECK(s.connections() == 2);
+}
+
+TEST_CASE("a download longer than its limit fails and leaves the file as it was", "[helpers][download-whole][download-limit]")
+{
+	const std::vector<std::string> none;
+	Rules rules(&none);
+	Folder f;
+	const std::string file = f.dir + "/guide.xml";
+	put(file, "the old guide");
+	// Four times the most curl hands its writer at once (CURL_MAX_WRITE_SIZE),
+	// so the body passes the limit only over several pieces.
+	const size_t limit = 4 * 16384;
+
+	FetchServer s;
+	REQUIRE(s.start("127.0.0.1"));
+	s.reply("/sized", FetchReply(letters(limit + 1, 6)));
+	FetchReply unsized(letters(limit + 1, 7));
+	unsized.unsized = true;
+	s.reply("/unsized", unsized);
+
+	CHECK_FALSE(downloadUrl(s.url("127.0.0.1", "/sized"), file, " ", 10, limit));
+	CHECK(textOf(file) == "the old guide");
+	CHECK(f.sideFiles().empty());
+
+	CHECK_FALSE(downloadUrl(s.url("127.0.0.1", "/unsized"), file, " ", 10, limit));
+	CHECK(textOf(file) == "the old guide");
+	CHECK(f.sideFiles().empty());
+
+	bool refused = true;
+	CHECK_FALSE(downloadListedUrl(s.url("127.0.0.1", "/unsized"), f.dir + "/logo.png", " ", 10, &refused, limit));
+	CHECK_FALSE(refused);
+	CHECK_FALSE(exists(f.dir + "/logo.png"));
+	CHECK(f.sideFiles().empty());
+	CHECK(s.connections() == 3);
+}
+
+TEST_CASE("a download as long as its limit is complete", "[helpers][download-whole][download-limit]")
+{
+	Folder f;
+	const std::string file = f.dir + "/guide.xml";
+	const size_t limit = 4 * 16384;
+	const std::string body = letters(limit, 8);
+
+	FetchServer s;
+	REQUIRE(s.start("127.0.0.1"));
+	s.reply("/sized", FetchReply(body));
+	FetchReply unsized(body);
+	unsized.unsized = true;
+	s.reply("/unsized", unsized);
+
+	CHECK(downloadUrl(s.url("127.0.0.1", "/sized"), file, " ", 10, limit));
+	CHECK((textOf(file) == body));
+	CHECK(unlink(file.c_str()) == 0);
+	CHECK(downloadUrl(s.url("127.0.0.1", "/unsized"), file, " ", 10, limit));
+	CHECK((textOf(file) == body));
+	CHECK(f.sideFiles().empty());
 }
 
 TEST_CASE("a download into a folder that is not there fails and writes nothing", "[helpers][download-whole]")
