@@ -805,6 +805,17 @@ size_t seatsAfter(size_t want, int budget_ms)
 	return carry::seatsTaken(carry::Fetch);
 }
 
+unsigned heldAfter(unsigned want, int budget_ms)
+{
+	for (int waited = 0; waited < budget_ms; waited += 10)
+	{
+		if (webtv::openHeldForTest() == want)
+			return want;
+		napMs(10);
+	}
+	return webtv::openHeldForTest();
+}
+
 size_t runningAfter(size_t want, int budget_ms)
 {
 	for (int waited = 0; waited < budget_ms; waited += 10)
@@ -1383,6 +1394,9 @@ TEST_CASE("a fetch stuck where nothing reaches it outlives the stop and ends on 
 	const int fd = sendAsk(box.port(), ask("GET", streamPath(id)));
 	REQUIRE(fd >= 0);
 	REQUIRE(seatsAfter(1, 3000) == 1);
+	/* The seat is taken before the fetch gets as far as the hold, and a
+	   stop that finds it on the way there does reach it. */
+	REQUIRE(heldAfter(1, 3000) == 1);
 
 	const int64_t t0 = nowMs();
 	CApiBridge::stopStreams();

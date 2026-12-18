@@ -180,6 +180,7 @@ std::vector<Part> &parts()
 
 const std::vector<NetPrefix> *refused_override_ = NULL;
 std::atomic<unsigned> open_delay_ms_(0);
+std::atomic<unsigned> open_held_(0);
 std::atomic<unsigned> part_lifetime_ms_(kPartLifetimeMs);
 
 std::vector<NetPrefix> *buildRefused()
@@ -278,8 +279,10 @@ curl_socket_t openSocket(void *cls, curlsocktype purpose, struct curl_sockaddr *
 	if (delay != 0)
 	{
 		const int64_t until = monotonicMs() + delay;
+		++open_held_;
 		while (open_delay_ms_.load() != 0 && monotonicMs() < until)
 			napMs(10);
+		--open_held_;
 	}
 
 	bool *refused = (bool *) cls;
@@ -1123,6 +1126,11 @@ uint64_t byteCeilingOf(RelayKind kind)
 void setOpenDelayMsForTest(unsigned ms)
 {
 	open_delay_ms_ = ms;
+}
+
+unsigned openHeldForTest()
+{
+	return open_held_.load();
 }
 
 } // namespace webtv

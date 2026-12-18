@@ -229,6 +229,8 @@ uint64_t byteCeilingOf(RelayKind kind);
    lookup would: nothing reaches a fetch that waits there. 0 takes it away, from a
    connection already waiting as well. Nothing in the product sets it. */
 void setOpenDelayMsForTest(unsigned ms);
+/* How many connections wait in that hold right now. */
+unsigned openHeldForTest();
 
 /* Whether ep is one of the routes below. Their answers are carried, so they can
    meet the refusals the transport gives itself, and the document states those
