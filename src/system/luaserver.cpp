@@ -182,7 +182,7 @@ void *CLuaServer::luaclient_watchdog(void *arg) {
 	poll(&pfd, 1, -1);
 	lsd->lua->abortScript();
 	lsd->died = true;
-	pthread_exit(NULL);
+	return NULL;
 }
 
 void *CLuaServer::luaserver_thread(void *arg) {
@@ -222,7 +222,7 @@ void *CLuaServer::luaserver_thread(void *arg) {
 			sem_post(&instance->may_run);
 	}
 	UnLock();
-	pthread_exit(NULL);
+	return NULL;
 }
 
 bool CLuaServer::luaserver_parse_command(CBasicMessage::Header &rmsg __attribute__((unused)), int connfd)
@@ -318,9 +318,9 @@ void *CLuaServer::luaserver_main_thread(void *) {
 	CBasicServer server;
 	if (!server.prepare(LUACLIENT_UDS_NAME)) {
 		fprintf(stderr, "%s %s %d: prepare failed\n", __file__, __func__, __LINE__);
-		pthread_exit(NULL);
+		return NULL;
 	}
 
 	server.run(luaserver_parse_command, LUACLIENT_VERSION);
-	pthread_exit(NULL);
+	return NULL;
 }

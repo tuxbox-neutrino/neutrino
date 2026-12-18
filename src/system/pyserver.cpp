@@ -179,7 +179,7 @@ void *CPythonServer::pyclient_watchdog(void *arg) {
 	poll(&pfd, 1, -1);
 	psd->python->abortScript();
 	psd->died = true;
-	pthread_exit(NULL);
+	return NULL;
 }
 
 void *CPythonServer::pyserver_thread(void *arg) {
@@ -219,7 +219,7 @@ void *CPythonServer::pyserver_thread(void *arg) {
 			sem_post(&instance->may_run);
 	}
 	UnLock();
-	pthread_exit(NULL);
+	return NULL;
 }
 
 /* The name the client handed over is looked for as a file, and then in the
@@ -306,11 +306,11 @@ void *CPythonServer::pyserver_main_thread(void *) {
 	CBasicServer server;
 	if (!server.prepare(PYCLIENT_UDS_NAME)) {
 		fprintf(stderr, "%s %s %d: prepare failed\n", __file__, __func__, __LINE__);
-		pthread_exit(NULL);
+		return NULL;
 	}
 
 	server.run(pyserver_parse_command, PYCLIENT_VERSION);
-	pthread_exit(NULL);
+	return NULL;
 }
 
 #endif /* ENABLE_PYTHON */
