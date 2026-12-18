@@ -713,7 +713,7 @@ void *insertEventsfromFile(void * data)
 	int ev_count = 0;
 	if (!data) {
 		readerEnds();
-		pthread_exit(NULL);
+		return NULL;
 	}
 	std::string epg_dir = (char *) data;
 	indexname = epg_dir + "index.xml";
@@ -726,7 +726,7 @@ void *insertEventsfromFile(void * data)
 		debug(DEBUG_NORMAL, "Reading data finished after %" PRId64 " ms (%d events) from %s",
 				time_monotonic_ms()-now, ev_count, epg_dir.c_str());
 		readerEnds();
-		pthread_exit(NULL);
+		return NULL;
 	}
 	debug(DEBUG_NORMAL, "Reading data from file: %s", indexname.c_str());
 
@@ -751,7 +751,7 @@ void *insertEventsfromFile(void * data)
 
 	readerEnds();
 
-	pthread_exit(NULL);
+	return NULL;
 }
 
 void *insertEventsfromXMLTV(void * data)
@@ -761,7 +761,7 @@ void *insertEventsfromXMLTV(void * data)
 	if (!data)
 	{
 		readerEnds(false);
-		pthread_exit(NULL);
+		return NULL;
 	}
 	// The caller's own source (readXMLTVCommand), so it is freed here.
 	XMLTVSource *source = (XMLTVSource *) data;
@@ -818,7 +818,7 @@ void *insertEventsfromXMLTV(void * data)
 		{
 			debug(DEBUG_ERROR, "Giving up on %s after %u tries", url.c_str(), (unsigned)tried);
 			readerEnds(false);
-			pthread_exit(NULL);
+			return NULL;
 		}
 		if (!access(tmp_name.c_str(), R_OK))
 		{
@@ -831,7 +831,7 @@ void *insertEventsfromXMLTV(void * data)
 
 	readerEnds(false);
 
-	pthread_exit(NULL);
+	return NULL;
 }
 
 static void write_epg_xml_header(FILE * fd, const t_original_network_id onid, const t_transport_stream_id tsid, const t_service_id sid)
