@@ -20,6 +20,7 @@
 #include <system/setting_helpers.h>
 
 #include <gui/cam/cam_menu.h>
+#include <gui/cec_setup.h>
 #include <gui/keybind_setup.h>
 #include <gui/record_setup.h>
 #include <gui/update_settings.h>
@@ -85,7 +86,11 @@ const AppliedSetting kAudioRows[] =
    screen answers with a question, videomenu.videomode, is left out: nobody is
    standing in front of the box when a setting is written from outside it, so the
    box would keep whichever mode the timeout picked. Three more options of that
-   notifier belong to no declared row at all. */
+   notifier belong to no declared row at all.
+
+   The HDMI link's four rows below the others go to its own notifier,
+   src/gui/cec_setup.cpp CCECSetup::changeNotify. Its wake-up and sleep rows
+   are read when the television changes its input and need nothing here. */
 const AppliedSetting kVideoRows[] =
 {
 	{ "video_Format", LOCALE_VIDEOMENU_VIDEOFORMAT },
@@ -107,6 +112,10 @@ const AppliedSetting kVideoRows[] =
 	{ "saturation", LOCALE_VIDEOMENU_SATURATION },
 	{ "enable_sd_osd", LOCALE_VIDEOMENU_SDOSD },
 #endif
+	{ "hdmi_cec_mode", LOCALE_VIDEOMENU_HDMI_CEC_MODE },
+	{ "hdmi_cec_view_on", LOCALE_VIDEOMENU_HDMI_CEC_VIEW_ON },
+	{ "hdmi_cec_standby", LOCALE_VIDEOMENU_HDMI_CEC_STANDBY },
+	{ "hdmi_cec_volume", LOCALE_VIDEOMENU_HDMI_CEC_VOLUME },
 };
 
 /* The four cache options the misc screen offers are not here, because the
@@ -224,6 +233,20 @@ bool CAudioSettingsApplier::applyOption(const char *, neutrino_locale_t option)
 
 bool CVideoSettingsApplier::applyOption(const char *, neutrino_locale_t option)
 {
+	/* The HDMI link's notifier makes the calls its menu makes and leaves the
+	   items of that menu alone where none is built, as for this object. Built
+	   on the first call, as the setup notifiers below are. */
+	if (ARE_LOCALES_EQUAL(option, LOCALE_VIDEOMENU_HDMI_CEC_MODE) ||
+	    ARE_LOCALES_EQUAL(option, LOCALE_VIDEOMENU_HDMI_CEC_VIEW_ON) ||
+	    ARE_LOCALES_EQUAL(option, LOCALE_VIDEOMENU_HDMI_CEC_STANDBY) ||
+	    ARE_LOCALES_EQUAL(option, LOCALE_VIDEOMENU_HDMI_CEC_VOLUME))
+	{
+		static CCECSetup cec;
+
+		cec.changeNotify(option, NULL);
+		return true;
+	}
+
 	if (g_videoSettings == NULL)
 		return false;
 

@@ -156,14 +156,15 @@ bool CCECSetup::changeNotify(const neutrino_locale_t OptionName, void * /*data*/
 	if (ARE_LOCALES_EQUAL(OptionName, LOCALE_VIDEOMENU_HDMI_CEC_MODE))
 	{
 		printf("[neutrino CEC Settings] %s set CEC settings...\n", __FUNCTION__);
-		cec1->setActive(g_settings.hdmi_cec_mode != VIDEO_HDMI_CEC_MODE_OFF);
-		cec2->setActive(g_settings.hdmi_cec_mode != VIDEO_HDMI_CEC_MODE_OFF);
+		/* The items are there only while this object's menu is built: a
+		   setting written from outside the menu is applied without them. */
+		CMenuOptionChooser *const items[] = { cec1, cec2, cec3, cec4, cec5 };
+		for (size_t i = 0; i < sizeof(items) / sizeof(items[0]); i++)
+		{
+			if (items[i])
+				items[i]->setActive(g_settings.hdmi_cec_mode != VIDEO_HDMI_CEC_MODE_OFF);
+		}
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
-		cec4->setActive(g_settings.hdmi_cec_mode != VIDEO_HDMI_CEC_MODE_OFF);
-		cec5->setActive(g_settings.hdmi_cec_mode != VIDEO_HDMI_CEC_MODE_OFF);
-#endif
-#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
-		cec3->setActive(g_settings.hdmi_cec_mode != VIDEO_HDMI_CEC_MODE_OFF);
 		// with the mode, so that the link sends to the device the settings name now
 		videoDecoder->SetAudioDestination(g_settings.hdmi_cec_volume);
 #endif
