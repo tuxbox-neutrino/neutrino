@@ -345,6 +345,19 @@ std::string tokenOf(const Reply &r)
 	return c.substr(eq + 1, end - eq - 1);
 }
 
+/* Whether this build runs under AddressSanitizer: GCC says so with
+   __SANITIZE_ADDRESS__, Clang through __has_feature. */
+#if defined(__SANITIZE_ADDRESS__)
+#define TEST_UNDER_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define TEST_UNDER_ASAN 1
+#endif
+#endif
+#ifndef TEST_UNDER_ASAN
+#define TEST_UNDER_ASAN 0
+#endif
+
 /* Seconds this thread spent on a processor, not seconds of wall clock. Both cases below
    compare one answer's cost against another's, and what makes one cost more is work the
    box did: a derivation run or not run. Wall clock also carries the time this thread was
@@ -579,6 +592,19 @@ struct BoxFixture
 		// Well clear of the epoch, so a timer made an hour from now is not a
 		// timer in the past on a clock the fixture never set.
 		timers.clock = 1735689600;
+	}
+
+	/* A zap the queue took carries a payload that the main loop frees once it
+	   has read the message, and no loop reads this queue. A refused one is
+	   freed where it was refused, so only what was taken is freed here. */
+	~BoxFixture()
+	{
+		for (size_t i = 0; i < commands.posted.size(); ++i)
+		{
+			if (commands.posted[i].first == NeutrinoMessages::ZAPTO &&
+			    commands.answers[i] == coreapi::Status::Ok)
+				delete[] (unsigned char *) commands.posted[i].second;
+		}
 	}
 
 	private:
@@ -1692,7 +1718,6 @@ TEST_CASE("a zap or a mode change in standby is refused unless it may switch the
 	REQUIRE(box.commands.posted[0].first == NeutrinoMessages::ZAPTO);
 	REQUIRE(box.commands.posted[1].first == NeutrinoMessages::CHANGEMODE);
 	REQUIRE((box.commands.posted[1].second & NeutrinoModes::mode_mask) == (neutrino_msg_data_t) NeutrinoModes::mode_radio);
-	delete[] (unsigned char *) box.commands.posted[0].second;
 }
 
 TEST_CASE("a zap or a mode change while the box starts is refused and posts nothing", "[write]")
@@ -1786,7 +1811,6 @@ TEST_CASE("a zap while a file plays is refused unless it may end the playback", 
 	REQUIRE(mode.body.find("/errors/playback-running") != std::string::npos);
 	REQUIRE(box.commands.posted.size() == 1);
 	REQUIRE(box.commands.posted[0].first == NeutrinoMessages::ZAPTO);
-	delete[] (unsigned char *) box.commands.posted[0].second;
 }
 
 TEST_CASE("a settings write reaches the layer and a refused one says which rule", "[write]")
@@ -3124,7 +3148,14 @@ TEST_CASE("the gate turns an attempt down before it derives anything", "[write]"
 
 	INFO("derived " << derived << " turned down " << turned);
 	REQUIRE(derived > 0.0);
+#if TEST_UNDER_ASAN
+	/* The derivation runs in the crypto library, which AddressSanitizer does
+	   not instrument, and the route and the gate run instrumented: the ratio
+	   of the two no longer says what the gate saves. */
+	WARN("the cost of a refusal is not compared under AddressSanitizer");
+#else
 	REQUIRE(turned < derived / 4.0);
+#endif
 }
 
 TEST_CASE("one address guessing does not turn another one away", "[write]")

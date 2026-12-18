@@ -26,6 +26,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <fcntl.h>
 #include <pthread.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -340,14 +341,18 @@ void publishFromAnExitHandler()
 }
 
 /* Bounded, because a body that fails by not returning would otherwise take the
-   runner with it. */
+   runner with it. The bound is generous: a fresh run starts the whole test
+   program, which under a sanitizer or on a loaded machine takes seconds, and a
+   slow start must not read as a body that hangs. -1 says the child was stopped
+   at the bound, -2 that a signal ended it; the callers say -3 when there was
+   no child. */
 int waitFor(pid_t pid)
 {
 	int st = 0;
-	for (int i = 0; i < 500; i++)
+	for (int i = 0; i < 3000; i++)
 	{
 		if (waitpid(pid, &st, WNOHANG) == pid)
-			return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+			return WIFEXITED(st) ? WEXITSTATUS(st) : -2;
 		usleep(10000);
 	}
 	kill(pid, SIGKILL);
@@ -365,7 +370,7 @@ int exitCodeOf(void (*body)())
 
 	pid_t pid = fork();
 	if (pid < 0)
-		return -1;
+		return -3;
 	if (pid == 0)
 	{
 		/* the child is a copy of the runner, so an escaping exception would
@@ -385,23 +390,30 @@ int exitCodeOf(void (*body)())
    same binary has none of them. */
 int exitCodeOfFreshRun(const char *test_name)
 {
+	/* Made before the fork: a child of a runner with threads may only make
+	   system calls until it execs, as an allocation or a stdio call can wait
+	   for ever on a lock a thread of the parent held at the fork. */
+	char self[] = "/proc/self/exe";
+	std::vector<char> name(test_name, test_name + strlen(test_name) + 1);
+	char *argv[3];
+	argv[0] = self;
+	argv[1] = &name[0];
+	argv[2] = 0;
+
 	fflush(0);
 
 	pid_t pid = fork();
 	if (pid < 0)
-		return -1;
+		return -3;
 	if (pid == 0)
 	{
 		/* the report of a run nobody asked to see */
-		freopen("/dev/null", "w", stdout);
-		freopen("/dev/null", "w", stderr);
-
-		char self[] = "/proc/self/exe";
-		std::vector<char> name(test_name, test_name + strlen(test_name) + 1);
-		char *argv[3];
-		argv[0] = self;
-		argv[1] = &name[0];
-		argv[2] = 0;
+		int null_fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
+		if (null_fd >= 0)
+		{
+			dup2(null_fd, STDOUT_FILENO);
+			dup2(null_fd, STDERR_FILENO);
+		}
 		execv(self, argv);
 		_exit(9);
 	}

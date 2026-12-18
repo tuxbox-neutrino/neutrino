@@ -47,6 +47,8 @@ extern long test_array_deletes;
 struct FakeCommandSink : public coreapi::CommandSink
 {
 	std::vector<std::pair<neutrino_msg_t, neutrino_msg_data_t> > posted;
+	// What each post in posted was answered, in the same order.
+	std::vector<coreapi::Status> answers;
 	coreapi::Status answer;
 
 	FakeCommandSink() : answer(coreapi::Status::Ok) {}
@@ -54,6 +56,7 @@ struct FakeCommandSink : public coreapi::CommandSink
 	coreapi::Status post(neutrino_msg_t msg, neutrino_msg_data_t data)
 	{
 		posted.push_back(std::make_pair(msg, data));
+		answers.push_back(answer);
 		return answer;
 	}
 };
