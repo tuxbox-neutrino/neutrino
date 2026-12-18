@@ -6,9 +6,11 @@
 # therefore answered by nothing at all: the key is gone and the box sits there,
 # which from the outside is a box that has died.
 #
-# So the loop puts a wake back on the queue and stops waiting. The caller
-# finishes putting the box into standby, releases the lock, and the main loop
-# finds the message a moment later and leaves standby the one whole way there is.
+# So the loop puts a wake back at the front of the queue, where nothing
+# refuses it, and stops waiting. The caller finishes putting the box into
+# standby and releases the lock, and the next loop to read the queue, the main
+# loop or a window the standby call returned to, finds the message a moment
+# later and hands it on, which leaves standby the one whole way there is.
 #
 # Checked as text because CNeutrinoApp is the application and stands in no LDADD.
 #
@@ -16,8 +18,10 @@
 # the message being handed to handleMsg, which is what makes this an
 # interception rather than something that runs after the fact:
 #   both names, because either one alone leaves half the wakes swallowed, and a
-#   zap and a mode change that may wake, which answered inside never wake whole
-#   the message going back on the queue, or the wake is dropped rather than moved
+#   zap, a play of a recording and a mode change that may wake, which answered
+#   inside never wake whole
+#   the message going back on the queue, at the front and there only, in one
+#   statement under the wake, or the wake is dropped rather than moved
 #   the wait ending, or the box still sits there for the rest of the two minutes
 #   the caller being asked, because the other caller is the shutdown: the process
 #   ends after that one and a wait cut short there is a half written file
@@ -100,7 +104,7 @@ REGION=`printf '%s' "$BODY" | awk '
 GATE=`printf '%s' "$REGION" | awk '
 	{
 		s = $0
-		p = index(s, "postMsg(msg, data)")
+		p = index(s, "putMsgBack(msg, data)")
 		if (p == 0) exit
 		print substr(s, 1, p)
 	}
@@ -136,7 +140,7 @@ want 'NeutrinoMessages::STANDBY_OFF' \
 	"CNeutrinoApp::saveEpg does not know one of the two ways a box is woken"
 want 'NeutrinoMessages::STANDBY_TOGGLE' \
 	"CNeutrinoApp::saveEpg does not know one of the two ways a box is woken"
-want 'postMsg(msg, data)' \
+want 'putMsgBack(msg, data)' \
 	"CNeutrinoApp::saveEpg drops the wake rather than putting it back on the queue"
 want 'break;' \
 	"CNeutrinoApp::saveEpg keeps waiting after a wake, so the box stays unresponsive"
@@ -144,8 +148,26 @@ want_gate '_mode == NeutrinoModes::mode_standby' \
 	"CNeutrinoApp::saveEpg does not ask which caller it is, so the shutdown stops waiting too"
 want_gate 'NeutrinoMessages::ZAPTO' \
 	"CNeutrinoApp::saveEpg answers a zap inside, where it cannot leave standby"
+want_gate 'NeutrinoMessages::EVT_PLAY_RECORDING' \
+	"CNeutrinoApp::saveEpg answers a play of a recording inside, where it cannot leave standby"
 want_gate 'NeutrinoModes::wakeup' \
 	"CNeutrinoApp::saveEpg answers a mode change that may wake inside, where it cannot leave standby"
+
+# Read with the white space taken out: the wake goes to the front with
+# nothing tried first, the pipe least of all, which frees a payload it refuses.
+FLAT=`printf '%s' "$REGION" | tr -d '[:space:]'`
+case "$FLAT" in
+	*"if(wake){g_RCInput->putMsgBack(msg,data);break;}"*) ;;
+	*)
+		echo "  CNeutrinoApp::saveEpg does not put a wake back by one putMsgBack under it, then stop" >&2
+		bad=1
+		;;
+esac
+if [ `printf '%s' "$FLAT" | grep -o 'putMsgBack(' | wc -l` -ne 1 ] ||
+   printf '%s' "$FLAT" | grep -q 'postMsg'; then
+	echo "  CNeutrinoApp::saveEpg puts a wake back in more than one place, or on the pipe" >&2
+	bad=1
+fi
 
 [ "$bad" -eq 0 ] || {
 	echo "check-standby-wake.sh: a box writing its guide out does not answer its power button" >&2

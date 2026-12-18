@@ -6902,15 +6902,16 @@ void CNeutrinoApp::saveEpg(int _mode)
 				break;
 			}
 
-			/* A wake goes back on the queue and the wait ends here. Answered from
-			   inside, it would reach the call that leaves standby while the call
-			   that enters it is still running, and lockStandbyCall turns that
-			   into nothing at all: the key was swallowed and the box ignored its
-			   power button for as long as the guide took to write, which from the
-			   outside is a broken box. Put back rather than remembered, so the
-			   caller finishes putting the box into standby and the main loop
-			   wakes it the ordinary way a moment later, through the one path that
-			   leaves standby whole.
+			/* A wake goes back to the front of the queue and the wait ends
+			   here. Answered from inside, it would reach the call that leaves
+			   standby while the call that enters it is still running, and
+			   lockStandbyCall turns that into nothing at all: the key was
+			   swallowed and the box ignored its power button for as long as
+			   the guide took to write, which from the outside is a broken box.
+			   Put back rather than remembered, so the caller finishes putting
+			   the box into standby and the next loop to read the queue, the
+			   main loop or a window the standby call returned to, hands it on
+			   a moment later, through the one path that leaves standby whole.
 
 			   These names and no keys. Every key that wakes a box in standby,
 			   the added one from the settings among them, is turned into one of
@@ -6933,10 +6934,15 @@ void CNeutrinoApp::saveEpg(int _mode)
 					   msg == NeutrinoMessages::EVT_PLAY_RECORDING ||
 					   (msg == NeutrinoMessages::CHANGEMODE && (data & NeutrinoModes::wakeup))) &&
 					  (_mode == NeutrinoModes::mode_standby);
-			/* Handed on unchanged where the queue would not take it back, which
-			   is what happened to it before and no worse. */
-			if (wake && g_RCInput->postMsg(msg, data))
+			/* At the very front, where nothing refuses it and nothing read
+			   after it comes first. Put on the pipe, a wake it refused went
+			   on to handleMsg below: the payload of a play of a recording
+			   was freed by then, and any other wake was answered from inside
+			   the wait. */
+			if (wake) {
+				g_RCInput->putMsgBack(msg, data);
 				break;
+			}
 
 			/* The argument here and not the live mode: it says which caller this
 			   is, and only the standby one may let keys through. The shutdown
