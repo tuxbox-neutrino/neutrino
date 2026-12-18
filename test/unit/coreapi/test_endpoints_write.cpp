@@ -1785,6 +1785,20 @@ TEST_CASE("a zap a recording holds the tuner for answers a conflict and posts no
 	REQUIRE(box.commands.posted.empty());
 }
 
+TEST_CASE("a zap to a channel the box does not mark as present answers a conflict and posts nothing", "[write]")
+{
+	ShippedRoutes shipped;
+	BoxFixture box;
+	box.channels.mode = NeutrinoModes::mode_tv;
+	REQUIRE(box.channels.channels.size() == 1);
+	box.channels.channels[0].unlisted = true;
+
+	const Reply r = authedPost("/api/v1/zap", "{\"channel_id\":\"2b66\"}");
+	REQUIRE(r.code == 409);
+	REQUIRE(r.body.find("/errors/channel-not-listed") != std::string::npos);
+	REQUIRE(box.commands.posted.empty());
+}
+
 TEST_CASE("a zap while a file plays is refused unless it may end the playback", "[write]")
 {
 	ShippedRoutes shipped;

@@ -179,6 +179,10 @@ struct ChannelInfo
 	   it, and the services never hold it. A reading of the lists makes it again from the
 	   user bouquets alone, so it is gone once no user bouquet names it. */
 	bool        bouquet_only;
+	/* zapit does not mark it as present, the mark the lists a zap goes
+	   through are built from: a scan no longer found it, or it is
+	   bouquet_only. */
+	bool        unlisted;
 	// What its picture is most likely coded in, known before it is played.
 	VideoCodec      video_hint;
 	CodecHintSource video_hint_source;
@@ -187,7 +191,7 @@ struct ChannelInfo
 		: id(0), epg_id(0), number(0), service_id(0), transport_stream_id(0),
 		  original_network_id(0), satellite_position(0), freq_id(0),
 		  kind(ServiceKind::Unknown), scrambled(false), locked(false), locked_own(false),
-		  pin_on_switch(PinOnSwitch::Unknown), pin_reason(PinReason::Unknown), bouquet_only(false),
+		  pin_on_switch(PinOnSwitch::Unknown), pin_reason(PinReason::Unknown), bouquet_only(false), unlisted(false),
 		  video_hint(VideoCodec::Unknown), video_hint_source(CodecHintSource::None) {}
 };
 

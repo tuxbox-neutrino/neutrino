@@ -678,10 +678,20 @@ Result<void> zap(ChannelId id, bool wake, bool stop_playback)
 	if (s != Status::Ok)
 		return fail(s, ErrorCode::ChannelListUnavailable,
 			    "the channel list could not be read");
-
 	Result<void> screen = plugins::screenFree();
 	if (!screen.ok())
 		return screen;
+
+	/* The loop looks the channel up in its television and radio lists and
+	   does not switch to one they leave out, so the zap would be accepted
+	   and never made. zapit marks the channels, and the loop builds its
+	   lists from the marks: a channel scan, fast scan included, and the
+	   SDT monitor (scanSDT) change a mark at once, the lists change only
+	   when the loop builds them again, and in between the two can
+	   disagree. */
+	if (probe.unlisted)
+		return fail(Status::Conflict, ErrorCode::ChannelNotListed,
+			    "the channel is in none of the channel lists the box zaps through");
 
 	// Before standby: waking the box would not free the tuner.
 	bool possible = false;

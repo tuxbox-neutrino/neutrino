@@ -1549,7 +1549,9 @@ TEST_CASE("the conflicts a zap can meet are one 409 with an example each", "[ope
 	REQUIRE(op["responses"].isMember("202"));
 	const ::Json::Value conflict =
 		resolved(doc, op["responses"]["409"])["content"][problemContentType()]["examples"];
-	REQUIRE(conflict.getMemberNames().size() == 5u);
+	REQUIRE(conflict.getMemberNames().size() == 6u);
+	REQUIRE(resolved(doc, conflict["channel-not-listed"])["value"]["type"].asString() ==
+	        "/errors/channel-not-listed");
 	REQUIRE(resolved(doc, conflict["box-in-standby"])["value"]["type"].asString() ==
 	        "/errors/box-in-standby");
 	REQUIRE(resolved(doc, conflict["plugin-running"])["value"]["type"].asString() ==

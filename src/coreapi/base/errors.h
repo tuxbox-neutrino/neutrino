@@ -335,6 +335,11 @@ enum class ErrorCode
 	// Asked again with wake set, the box is switched on.
 	BoxInStandby,
 	RecordingHoldsTuner,
+	/* The box has the channel, but zapit does not mark it as present, the
+	   mark the lists a zap goes through are built from: a scan no longer
+	   found it, or the box knows it only from the bouquet files. The box
+	   would take the zap and not switch to it. */
+	ChannelNotListed,
 	/* No tuner is free for a stream of this channel without changing what
 	   the box shows: a picture in picture, a recording or another stream
 	   holds every one it could take. */
@@ -689,6 +694,7 @@ inline const char *codeString(ErrorCode c)
 		case ErrorCode::RecordingPlaying: return "recording-playing";
 		case ErrorCode::BoxInStandby: return "box-in-standby";
 		case ErrorCode::RecordingHoldsTuner: return "recording-holds-tuner";
+		case ErrorCode::ChannelNotListed: return "channel-not-listed";
 		case ErrorCode::NoFreeTuner: return "no-free-tuner";
 		case ErrorCode::PlaybackRunning: return "playback-running";
 		case ErrorCode::PluginRunning: return "plugin-running";

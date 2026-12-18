@@ -73,6 +73,7 @@ void fill(CZapitChannel &src, ChannelInfo &dst)
 	dst.locked              = src.Locked();
 	dst.locked_own          = src.bLocked;
 	dst.bouquet_only        = (src.flags & CZapitChannel::NOT_FOUND) != 0;
+	dst.unlisted            = (src.flags & CZapitChannel::PRESENT) == 0;
 	internal::videoHintOf(src, dst.video_hint, dst.video_hint_source);
 }
 

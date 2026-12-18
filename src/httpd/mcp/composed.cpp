@@ -967,6 +967,7 @@ const RouteRefusal kSwitchRefusals[] = {
 	HTTPD_REFUSES(NotFound, NoSuchChannel, "no channel is called arte"),
 	HTTPD_REFUSES(Internal, ChannelListUnavailable, "the channel list could not be read"),
 	HTTPD_REFUSES(Conflict, PluginRunning, "a plugin the box started has not returned yet"),
+	HTTPD_REFUSES(Conflict, ChannelNotListed, "the channel is in none of the channel lists the box zaps through"),
 	HTTPD_REFUSES(Conflict, BoxInStandby, "the box is in standby"),
 	HTTPD_REFUSES(Conflict, RecordingHoldsTuner, "a recording holds the tuner this channel needs"),
 	HTTPD_REFUSES(Conflict, PlaybackRunning, "something is playing in the movie player"),

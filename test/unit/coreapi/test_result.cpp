@@ -166,6 +166,7 @@ const Walked kWalked[] = {
 	CODE(RecordingPlaying),
 	CODE(BoxInStandby),
 	CODE(RecordingHoldsTuner),
+	CODE(ChannelNotListed),
 	CODE(NoFreeTuner),
 	CODE(PlaybackRunning),
 	CODE(PluginRunning),

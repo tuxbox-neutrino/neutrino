@@ -6064,8 +6064,8 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 					tvMode(true);
 				}
 
-				if(channelList)
-					channelList->zapTo_ChannelID(channel_id);
+				if (channelList && !channelList->zapTo_ChannelID(channel_id))
+					printf("[neutrino] ZAPTO: %" PRIx64 " is in none of the channel lists, not zapped\n", channel_id);
 			}
 		}
 		delete[] (unsigned char*) data;

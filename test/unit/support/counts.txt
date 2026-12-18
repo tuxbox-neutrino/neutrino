@@ -30,7 +30,7 @@ chooser call sites read	210
 chooser call sites read whole	199
 conditions checked	43
 defaults compared against the program	238
-error codes the header declares	195
+error codes the header declares	196
 fields the bound scan read	45
 fields the chooser scan read	206
 fields with a stated label	91
@@ -50,9 +50,9 @@ locale names the program has	3188
 memory backed folders tried	1
 options an applier or its notifier branches on	59
 parameters the document describes	206
-refusals the document states against a route	1397
-refusals the routes declare of their own	310
-refusals the shipped routes were seen to give	413
+refusals the document states against a route	1398
+refusals the routes declare of their own	311
+refusals the shipped routes were seen to give	414
 routes the document describes	141
 rows an applier acts on	30
 rows compared against the load and save pass	355

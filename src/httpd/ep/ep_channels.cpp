@@ -1738,6 +1738,8 @@ const RouteRefusal kZapRefusals[] = {
 		"no channel with that id"),
 	HTTPD_REFUSES(Conflict, PluginRunning,
 		"a plugin the box started has not returned yet"),
+	HTTPD_REFUSES(Conflict, ChannelNotListed,
+		"the channel is in none of the channel lists the box zaps through"),
 	HTTPD_REFUSES(Conflict, BoxInStandby,
 		"the box is in standby"),
 	HTTPD_REFUSES(Conflict, RecordingHoldsTuner,
@@ -1945,12 +1947,13 @@ const Endpoint kChannelEndpoints[] = {
 	  HTTPD_PARAMS(kBouquetListParams), &kBouquetListSchema, &listBouquets, false,
 	  Answers200, HTTPD_NO_REFUSALS },
 	{ Method::Post, "/api/v1/zap", AuthLevel::Write,
-	  "asks the box to play one channel; refused with plugin-running while a plugin the box started is still running, with recording-holds-tuner while a recording holds the tuner the channel needs, with playback-running while the movie player plays a file unless stop_playback is set, and with box-in-standby in standby unless wake is set",
+	  "asks the box to play one channel; refused with plugin-running while a plugin the box started is still running, with channel-not-listed for a channel the box does not mark as present, with recording-holds-tuner while a recording holds the tuner the channel needs, with playback-running while the movie player plays a file unless stop_playback is set, and with box-in-standby in standby unless wake is set",
 	  "Switches live playback to the channel `channel_id` names, as choosing it on the remote control would. `202` means the box has queued the switch, not that it has happened: watch for the `zap` event on `GET /api/v1/events`, or read `GET /api/v1/channels/current`.\n\n"
 	  "**Preconditions:** no plugin the box started is still running. The box is not in standby, or `wake` is `true`. The movie player plays no file, or `stop_playback` is `true`. No running recording holds the tuner the channel needs.\n\n"
 	  "**Refusals:**\n"
 	  "- `404 no-such-channel`: no channel has that id. Take ids from `GET /api/v1/channels`.\n"
 	  "- `409 plugin-running`: a plugin the box started is still running; the box would take the switch only once it ends. Neither `wake` nor `stop_playback` helps. Ask the user to close the plugin at the box if it is on the screen (`GET /api/v1/plugins` says `running`), then send again.\n"
+	  "- `409 channel-not-listed`: the box has the channel but does not mark it as present: a scan no longer finds it, or the box knows it only from a bouquet file. The box builds its television and radio lists, which a zap sent here goes through, from the channels it marks so, and a bouquet can still show such a channel. After a scan, or when the box sees the channels of a transponder change, the marks change at once and the lists only once the box builds them again, so for that while the two can differ. Neither `wake` nor `stop_playback` helps. Pick a channel of the television or radio list of `GET /api/v1/channels`, or scan for this one again.\n"
 	  "- `409 recording-holds-tuner`: a recording occupies the tuner this channel needs. This is checked before the playback and the standby, so neither `stop_playback` nor `wake` helps. Pick a channel the free tuner receives, or end the recording with `DELETE /api/v1/recordings/{id}`.\n"
 	  "- `409 playback-running`: the movie player is playing a file, such as a finished recording, and `stop_playback` was not `true`. A web channel or the timeshift playing is not refused. Send again with `stop_playback: true` to end the playback and play the channel.\n"
 	  "- `409 mode-unavailable`: the box is still starting and has not settled on a mode. Send again once it has.\n"
