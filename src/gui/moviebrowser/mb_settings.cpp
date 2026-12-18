@@ -42,6 +42,7 @@
 #include "mb_constants.h"
 
 #include <global.h>
+#include <coreapi/base/settingswrites.h>
 
 #include <gui/widget/msgbox.h>
 #include <system/helpers.h>
@@ -136,7 +137,12 @@ void CMovieBrowser::defaultSettings(MB_SETTINGS* /*settings*/)
 		keep = true;
 	}
 
-	unlink(MOVIEBROWSER_SETTINGS_FILE);
+	{
+		// settings put back from an archive wait for the restart that reads them
+		coreapi::SettingsWrite may;
+		if (may.allowed())
+			unlink(MOVIEBROWSER_SETTINGS_FILE);
+	}
 	configfile.clear();
 	initGlobalSettings();
 
@@ -258,7 +264,14 @@ bool CMovieBrowser::saveSettings(MB_SETTINGS* settings)
 	configfile.setInt32("mb_browserAdditional", settings->browserAdditional);
 
 	if (configfile.getModifiedFlag())
-		configfile.saveConfig(MOVIEBROWSER_SETTINGS_FILE);
+	{
+		// settings put back from an archive wait for the restart that reads them
+		coreapi::SettingsWrite may;
+		if (may.allowed())
+			configfile.saveConfig(MOVIEBROWSER_SETTINGS_FILE);
+		else
+			result = false;
+	}
 
 	return (result);
 }
