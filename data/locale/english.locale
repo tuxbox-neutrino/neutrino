@@ -2342,7 +2342,7 @@ networkmenu.httpd_auth Authentication
 networkmenu.httpd_first_password Show the first password
 networkmenu.httpd_first_password_failed The first password could not be set.\nThe web interface login stays as it was (the password the box shipped with).
 networkmenu.httpd_first_password_none No first password stands any more; the web interface has a password of its own.
-networkmenu.httpd_first_password_shown Sign-in to the web interface\nAddress: %s\nUser: %s\nPassword: %s\n\nThe first sign-in asks for a password of your own.\nShown again under System settings > Network > Web server (nhttpd) > Show the first password.
+networkmenu.httpd_first_password_shown The receiver is ready. Nothing has to be done on it now.\n\nSign-in to the web interface\nAddress: %s\nUser: %s\nPassword: %s\n\nThe first sign-in there asks for a password of your own.\nThis message is shown again under System settings > Network > Web server (nhttpd) > Show the first password.
 networkmenu.httpd_host Bind address
 networkmenu.httpd_loglevel Log level
 networkmenu.httpd_noauth No-auth clients

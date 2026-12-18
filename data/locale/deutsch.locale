@@ -2342,7 +2342,7 @@ networkmenu.httpd_auth Authentifizierung
 networkmenu.httpd_first_password Passwort für den ersten Zugang anzeigen
 networkmenu.httpd_first_password_failed Das Passwort für den ersten Zugang ließ sich nicht festlegen.\nDie Anmeldung an der Weboberfläche bleibt, wie sie war (das Passwort, mit dem die Box ausgeliefert wurde).
 networkmenu.httpd_first_password_none Es gilt kein Passwort für den ersten Zugang mehr; die Weboberfläche hat ein eigenes Passwort.
-networkmenu.httpd_first_password_shown Anmeldung an der Weboberfläche\nAdresse: %s\nBenutzer: %s\nPasswort: %s\n\nBei der ersten Anmeldung wird ein eigenes Passwort festgelegt.\nWieder angezeigt unter Einstellungen > Netzwerk > Webserver (nhttpd) > Passwort für den ersten Zugang anzeigen.
+networkmenu.httpd_first_password_shown Der Receiver ist bereit. Hier ist jetzt nichts zu tun.\n\nAnmeldung an der Weboberfläche\nAdresse: %s\nBenutzer: %s\nPasswort: %s\n\nBei der ersten Anmeldung dort wird ein eigenes Passwort festgelegt.\nDiese Meldung steht wieder unter Einstellungen > Netzwerk > Webserver (nhttpd) > Passwort für den ersten Zugang anzeigen.
 networkmenu.httpd_host Bind-Adresse
 networkmenu.httpd_loglevel Log-Level
 networkmenu.httpd_noauth Ausnahmen (kein Login)

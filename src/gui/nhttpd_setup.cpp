@@ -103,9 +103,10 @@ static std::string webAddress()
 }
 
 /* The one message with the first password, at the start that drew it, from the
-   menu and after a reset: where the web interface answers, the user, the
-   password, that the first sign-in asks for one of one's own, and where the
-   message is found again. Every copy of the password is wiped afterwards.
+   menu and after a reset: that nothing is to be done on the box now, where the
+   web interface answers, the user, the password, that the first sign-in asks
+   for one of one's own, and where the message is found again. Every copy of
+   the password is wiped afterwards.
    No picture of the screen is taken while the message stands: the exclusion
    is begun before it is drawn and ends once ShowMsg has taken it off again,
    and a capture already reading the screen when it begins keeps nothing. */
