@@ -641,6 +641,9 @@ void CMenuWidget::Init(const std::string &NameString, const std::string &Icon, c
 	//pos
 	x = y		= 0;
 	height		= 0;
+	/* set by calcSize() when the menu is painted; a hide() before that
+	   clears nothing */
+	full_width = full_height = 0;
 	w_pos_mode 	= g_settings.menu_pos;
 
 	//caption and icon
