@@ -3398,22 +3398,18 @@ void CMoviePlayerGui::PlayFileLoop(void)
 				FileTimeOSD->update(position, duration);
 			}
 		}
-		/* pzapit's switch of the video system or of the OSD comes only once:
-		   it goes back to the queue for whoever reads after the playback */
-		if (file_ended && (msg == NeutrinoMessages::EVT_SET_VIDEO_SYSTEM || msg == NeutrinoMessages::EVT_SET_OSD_RES)) {
-			g_RCInput->postMsg(msg, data);
-			msg = CRCInput::RC_timeout;
-		}
 		/* Once the file has ended, only a message that ends what the box
 		   shows or runs something in its place is still handled, as the
 		   bouquet editors hold such messages and hand them back when they
-		   close. Any other is dropped, a payload from RC_WithData up to
-		   RC_WithDataEnd released with it: keys were meant for the
-		   playback, and what the rest would start here, a screen saver or
-		   a question, would outlast it. */
+		   close. Keys are dropped: they were meant for the playback. Any
+		   other message goes back to the front of the queue, its payload
+		   with it, for whoever reads after the playback: a timer's zap or
+		   recording, a popup, pzapit's switch of the video system or of
+		   the OSD, which comes only once. Handled here, what they start, a
+		   screen saver or a question, would outlast the playback. */
 		if (file_ended && !CHeldMessages::toHold(msg, data)) {
-			if (msg >= CRCInput::RC_WithData && msg < CRCInput::RC_WithDataEnd)
-				delete[] (unsigned char *) data;
+			if (msg >= CRCInput::RC_Events && msg != CRCInput::RC_timeout && msg != CRCInput::RC_nokey)
+				g_RCInput->putMsgBack(msg, data);
 			break;
 		}
 		showSubtitle(0);

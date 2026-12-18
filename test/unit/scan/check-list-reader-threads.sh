@@ -21,9 +21,11 @@
 #    CNeutrinoApp::handleMsg the branch of EVT_SET_VIDEO_SYSTEM calls
 #    setVideoSystem and that of EVT_SET_OSD_RES changeOsdResolution. In
 #    src/neutrino.cpp every assignment to g_RCInput and every delete of it
-#    has inputPostLock() above it before the nearest brace. The movie player
-#    has an if on file_ended and both events whose block calls postMsg, ahead
-#    of its first line with file_ended and CHeldMessages::toHold.
+#    has inputPostLock() above it before the nearest brace. Both events are
+#    numbered from RC_Events in neutrinoMessages.h, and in the movie player
+#    the block of its first line with file_ended and CHeldMessages::toHold
+#    hands every message from RC_Events up back with putMsgBack(msg, data),
+#    but RC_timeout and RC_nokey.
 # 3. standbyMode reloads the SDT changes only while no list view is open:
 #    the block around each SDT_ReloadChannels call in it opens with an if,
 #    not with its else, whose condition names list_views_open, it calls no
@@ -70,7 +72,8 @@ SRC="$1"
 HERE=`dirname "$0"`
 FILES="src/gui/adzap.cpp src/neutrino.cpp src/gui/movieplayer.cpp src/gui/widget/hintbox.cpp
 	src/zapit/zapit.cpp src/gui/channellist.cpp src/gui/bouquetlist.cpp src/gui/epgplus.cpp
-	src/driver/glcd/glcd.cpp src/driver/lcd4l.cpp src/zapit/getservices.cpp"
+	src/driver/glcd/glcd.cpp src/driver/lcd4l.cpp src/zapit/getservices.cpp
+	src/include/neutrinoMessages.h"
 for f in $FILES; do
 	[ -r "$SRC/$f" ] || { echo "check-list-reader-threads.sh: cannot read $SRC/$f" >&2; exit 1; }
 done
@@ -279,12 +282,14 @@ awk '
 	}
 ' "$tmp/neutrino.cpp" > "$tmp/input-hits"
 while read -r line; do finding "$line"; done < "$tmp/input-hits"
-at=`grep -n -E '(^|[^A-Za-z0-9_])if[ \t]*\(.*file_ended.*EVT_SET_VIDEO_SYSTEM.*EVT_SET_OSD_RES|(^|[^A-Za-z0-9_])if[ \t]*\(.*file_ended.*EVT_SET_OSD_RES.*EVT_SET_VIDEO_SYSTEM' "$tmp/movieplayer.cpp" | head -1 | cut -d: -f1`
+for e in EVT_SET_VIDEO_SYSTEM EVT_SET_OSD_RES; do
+	grep -q -E "^[[:blank:]]*$e[[:blank:]]*=[[:blank:]]*CRCInput::RC_Events[[:blank:]]*\+" "$tmp/neutrinoMessages.h" ||
+		finding "src/include/neutrinoMessages.h: $e is not numbered from RC_Events, which the movie player hands back when a file ends"
+done
 h=`grep -n -E 'file_ended.*CHeldMessages::toHold[ \t]*\(' "$tmp/movieplayer.cpp" | head -1 | cut -d: -f1`
-if [ -z "$at" ] || ! block movieplayer.cpp "$at" | grep -q -E 'postMsg[ \t]*\('; then
+if [ -z "$h" ] || ! block movieplayer.cpp "$h" | tr -d '[:space:]' |
+	grep -q -F 'if(msg>=CRCInput::RC_Events&&msg!=CRCInput::RC_timeout&&msg!=CRCInput::RC_nokey)g_RCInput->putMsgBack(msg,data);'; then
 	finding "src/gui/movieplayer.cpp: the pass in which a file ends does not put pzapit's switches back into the queue"
-elif [ -n "$h" ] && [ "$h" -lt "$at" ]; then
-	finding "src/gui/movieplayer.cpp:$at: pzapit's switches are put back only after the pass has dropped them"
 fi
 
 # 3. the SDT reload of standbyMode

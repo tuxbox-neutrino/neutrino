@@ -44,11 +44,11 @@
 #    CInfoViewer::showFailure;
 #  - the play loop of the movie player, which can run below the editors, reads
 #    at one place in its loop; in the pass in which the file ends it handles
-#    the message it has read only if the editors hold such a message, drops
-#    any other, releasing a payload from RC_WithData up to RC_WithDataEnd, with
-#    a check at the top level of the loop, and right after the handling ends
-#    the play list, repeat and the loop; no other way leads out of a pass
-#    between the read and that end.
+#    the message it has read only if the editors hold such a message, drops a
+#    key and puts any other message from RC_Events up back at the front of the
+#    queue with its payload, with a check at the top level of the loop, and
+#    right after the handling ends the play list, repeat and the loop; no
+#    other way leads out of a pass between the read and that end.
 #
 # Comments, literals and #if 0 blocks are taken out first; a literal reads as
 # the digit 0, so exec(this, "") reads exec(this, 0). Blank space counts only
@@ -461,7 +461,7 @@ cat "$tmp"/[0-9]* | awk '
 			s = F[fn]
 			w = "while(playstate>=CMoviePlayerGui::PLAY){"
 			t = "g_RCInput->getMsg(&msg,&data,10);bool file_ended=false;"
-			k = "if(file_ended&&!CHeldMessages::toHold(msg,data)){if(msg>=CRCInput::RC_WithData&&msg<CRCInput::RC_WithDataEnd)delete[](unsigned char*)data;break;}showSubtitle(0);"
+			k = "if(file_ended&&!CHeldMessages::toHold(msg,data)){if(msg>=CRCInput::RC_Events&&msg!=CRCInput::RC_timeout&&msg!=CRCInput::RC_nokey)g_RCInput->putMsgBack(msg,data);break;}showSubtitle(0);"
 			z = "if(file_ended){ClearQueue();break;}"
 			# the last branch of the handling; the end of the pass follows its block
 			h = "else{if(CNeutrinoApp::getInstance()->handleMsg(msg,data)&messages_return::cancel_all){"
