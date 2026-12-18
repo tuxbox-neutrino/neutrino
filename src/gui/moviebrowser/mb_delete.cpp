@@ -202,8 +202,10 @@ bool CMovieBrowser::onDelete(bool cursor_only)
 					delName = movieinfo->file.getFileName();
 				char buf1[1024];
 				snprintf(buf1, sizeof(buf1), g_Locale->getText(LOCALE_MOVIEBROWSER_ASK_REC_TO_DELETE), delName.c_str());
+				/* Only a yes stops and deletes: the question times out with
+				   a result of its own, mbrTimeout. */
 				if (ShowMsg(LOCALE_RECORDINGMENU_RECORD_IS_RUNNING, buf1,
-						CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo, NULL, 450, 30, false) == CMsgBox::mbrNo)
+						CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo, NULL, 450, 30, false) != CMsgBox::mbrYes)
 					toDelete = false;
 				else {
 					CRecordManager::getInstance()->Stop(&recinfo);
