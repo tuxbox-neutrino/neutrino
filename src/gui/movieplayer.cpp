@@ -3743,6 +3743,8 @@ void CMoviePlayerGui::PlayFileLoop(void)
 			CNeutrinoApp::getInstance()->handleMsg(msg, data);
 		} else if (msg == NeutrinoMessages::ZAPTO ||
 				msg == NeutrinoMessages::STANDBY_ON ||
+				msg == NeutrinoMessages::STANDBY_TOGGLE ||
+				(msg == NeutrinoMessages::CHANGEMODE && (data & NeutrinoModes::mode_mask) == NeutrinoModes::mode_standby) ||
 				msg == NeutrinoMessages::LEAVE_ALL ||
 				msg == NeutrinoMessages::SHUTDOWN ||
 				((msg == NeutrinoMessages::SLEEPTIMER) && !data) ) {	// Exit for Record/Zapto Timers
