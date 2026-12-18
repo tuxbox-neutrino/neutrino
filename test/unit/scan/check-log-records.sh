@@ -31,7 +31,10 @@
 #  - mod_weblog.cpp, whose whole work is records of requests, names the
 #    request's own data only inside a ylog:: call, wherever it does;
 #  - the call sites the rule was written for are still found, so a renamed
-#    macro or a moved file does not leave a check on nothing.
+#    macro or a moved file does not leave a check on nothing;
+#  - each log macro of ylogging.h the scan reads a log line by is still
+#    defined there, and every macro there that takes a format (a parameter
+#    named fmt or format, or a variable argument list) is one of them.
 #
 # usage: check-log-records.sh <top_srcdir>
 set -e
@@ -61,8 +64,27 @@ trap 'rm -rf "$tmp"' EXIT
 fail=0
 seen="$tmp/seen"
 : > "$seen"
+
+# The calls that write a log line: the macros of ylogging.h, then the others.
+YLOG_H="$SRC/src/nhttpd/yhttpd_core/ylogging.h"
+YMACROS='log_level_printf log_level_printfX log_printfX aprintf yprintf'
+OTHERS='dprintf printf fprintf puts fputs syslog'
+for m in $YMACROS; do
+	grep -q -E "^[[:blank:]]*#[[:blank:]]*define[[:blank:]]+$m[[:blank:]]*\(" "$YLOG_H" || {
+		echo "check-log-records.sh: ylogging.h no longer defines $m, which the scan reads as a log call" >&2
+		fail=1
+	}
+done
+for m in `sed -n -E 's/^[[:blank:]]*#[[:blank:]]*define[[:blank:]]+([A-Za-z_][A-Za-z0-9_]*)[[:blank:]]*\([^)]*(fmt|format|\.\.\.)[^)]*\).*/\1/p' "$YLOG_H"`; do
+	case " $YMACROS " in
+	*" $m "*) ;;
+	*)	echo "check-log-records.sh: ylogging.h defines the log macro $m, which the scan does not read as a log call" >&2
+		fail=1 ;;
+	esac
+done
+CALLS=`echo $YMACROS $OTHERS | tr ' ' '|'`
 for f in `cd "$SRC" && find src/nhttpd -name '*.cpp' | sort`; do
-	awk -v keepstrings=0 -f "$STRIP" "$SRC/$f" | awk -f "$IF0" | awk -v file="$f" -v seen="$seen" '
+	awk -v keepstrings=0 -f "$STRIP" "$SRC/$f" | awk -f "$IF0" | awk -v file="$f" -v seen="$seen" -v logcalls="$CALLS" '
 		# the request, by the names the server keeps it under
 		function own(s) {
 			return s ~ /(^|[^A-Za-z0-9_])(UrlData|HeaderList|ParameterList|ParamList|GetHeader)([^A-Za-z0-9_]|$)/
@@ -141,7 +163,7 @@ for f in `cd "$SRC" && find src/nhttpd -name '*.cpp' | sort`; do
 				bad = 1
 			}
 			# a member printf (hh->printf) writes the answer, not a log
-			if (!active && match(line, /(^|[^A-Za-z0-9_>.])(log_level_printfX?|log_printfX|aprintf|dprintf|yprintf|printf|fprintf|puts|fputs|syslog)[ \t]*\(/)) {
+			if (!active && match(line, "(^|[^A-Za-z0-9_>.])(" logcalls ")[ \t]*[(]")) {
 				active = 1
 				stmt = substr(line, RSTART)
 				startln = NR
