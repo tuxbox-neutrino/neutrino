@@ -73,7 +73,7 @@ last() {
 # closes it, or the line after it where it has none.
 block() {
 	sed -n "$2,\$p" "$1" | awk '
-		{ print; depth += gsub(/{/, "{") - gsub(/}/, "}") }
+		{ print; depth += gsub(/[{]/, "{") - gsub(/[}]/, "}") }
 		NR > 1 && depth <= 0 { exit }'
 }
 # Whether the scope open after line $2 of file $1 is still open at the start
@@ -81,7 +81,7 @@ block() {
 inscope() {
 	awk -v from="$2" -v to="$3" '
 		NR > from && NR <= to && depth < floor { bad = 1 }
-		{ depth += gsub(/{/, "{") - gsub(/}/, "}") }
+		{ depth += gsub(/[{]/, "{") - gsub(/[}]/, "}") }
 		NR == from { floor = depth }
 		END { exit bad }' "$1"
 }
