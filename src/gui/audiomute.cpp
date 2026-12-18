@@ -142,7 +142,8 @@ void CAudioMute::enableMuteIcon(bool enable)
 		do_paint_mute_icon = true;
 	}
 	else {
-		if (do_paint_mute_icon && !neutrino->isMuted())
+		/* Only a muted box shows the icon, so that is when it goes. */
+		if (do_paint_mute_icon && neutrino->isMuted())
 			this->kill();
 		frameBuffer->doPaintMuteIcon(false);
 		do_paint_mute_icon = false;

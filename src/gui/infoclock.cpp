@@ -95,8 +95,10 @@ void CInfoClock::ClearDisplay()
 {
 	bool run = isRun();
 	this->kill();
-	if (clearSavedScreen())
-		initCCLockItems();
+	clearSavedScreen();
+	/* Read again every time: the clock moves left by the width of the mute
+	   icon while the sound is muted, and a mute is what calls this most. */
+	initCCLockItems();
 	//provokes full repaint for next activation, otherwise clock segments only repaints on changed content
 	clear();
 	if (run)
