@@ -1146,9 +1146,13 @@ TEST_CASE("the program starts with every signal at its default and nothing of th
 	std::string script;
 	{
 		StreamBox box;
-		/* ls lists the shell's descriptors from a process of its own, so the
+		/* The shell reads its own status with builtins only: dash blocks
+		   every signal around a fork, and a child that read the status
+		   before the shell was back would see all of them blocked. ls
+		   lists the shell's descriptors from a process of its own, so the
 		   listing adds none to them. */
-		box.useConverter("grep -E '^Sig(Blk|Ign):' /proc/$$/status\n"
+		box.useConverter("while read -r key value; do case $key in SigBlk:|SigIgn:) "
+		                 "echo \"$key $value\";; esac; done < /proc/$$/status\n"
 		                 "ls -l /proc/$$/fd\n"
 		                 "echo end\nexec sleep 30\n");
 		script = box.scripts.back();
