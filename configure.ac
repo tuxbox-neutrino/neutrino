@@ -727,8 +727,10 @@ if test "$enable_dynamicdemux" = "yes"; then
 fi
 
 AC_ARG_ENABLE(testing,
-	AS_HELP_STRING([--enable-testing], [enable development code @<:@default=no@:>@]),
-	AC_DEFINE(ENABLE_TESTING, 1, [enable development code]))
+	AS_HELP_STRING([--enable-testing], [enable development code @<:@default=no@:>@]))
+if test "$enable_testing" = "yes"; then
+	AC_DEFINE(ENABLE_TESTING, 1, [enable development code])
+fi
 AM_CONDITIONAL(ENABLE_TESTING, test "$enable_testing" = "yes")
 
 AC_ARG_ENABLE(fribidi,
