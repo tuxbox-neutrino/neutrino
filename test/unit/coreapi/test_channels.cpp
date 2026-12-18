@@ -488,10 +488,50 @@ TEST_CASE("a zap to an id nobody has is not posted", "[channels]")
 	REQUIRE(sink.posted.empty());
 }
 
+TEST_CASE("a zap to a channel the box does not mark as present is not posted", "[channels]")
+{
+	FakeChannelSource fake;
+	ChannelInfo gone = mk(ERSTE, ERSTE_NAME, ServiceKind::Tv);
+	gone.unlisted = true;
+	fake.channels.push_back(gone);
+	fake.mode = NeutrinoModes::mode_tv;
+	InstalledChannelSource installed_source(&fake);
+
+	FakeCommandSink sink;
+	InstalledSink installed_sink(&sink);
+
+	Result<void> r = channels::zap(ERSTE, true, true);
+	REQUIRE_FALSE(r.ok());
+	REQUIRE(r.error().status == Status::Conflict);
+	REQUIRE(r.error().code == ErrorCode::ChannelNotListed);
+	REQUIRE(r.error().message == std::string("the channel is in none of the channel lists the box zaps through"));
+	// The loop finds it in no list and does nothing with it.
+	REQUIRE(sink.posted.empty());
+
+	// Said before a tuner held by a recording and before standby.
+	fake.zap_possible = false;
+	fake.mode = NeutrinoModes::mode_standby;
+	Result<void> held = channels::zap(ERSTE, false, false);
+	REQUIRE_FALSE(held.ok());
+	REQUIRE(held.error().code == ErrorCode::ChannelNotListed);
+	REQUIRE(sink.posted.empty());
+	fake.zap_possible = true;
+	fake.mode = NeutrinoModes::mode_tv;
+
+	// The same channel in the lists is posted.
+	fake.channels[0].unlisted = false;
+	REQUIRE(channels::zap(ERSTE, false, false).ok());
+	REQUIRE(sink.posted.size() == 1);
+	CTimerd::EventInfo info = takePayload(sink.posted[0].second);
+	REQUIRE(info.channel_id == ERSTE);
+}
+
 TEST_CASE("a plugin on the screen is said before every other conflict of a zap or a mode change", "[channels]")
 {
 	FakeChannelSource fake;
-	fake.channels.push_back(mk(ERSTE, ERSTE_NAME, ServiceKind::Tv));
+	ChannelInfo gone = mk(ERSTE, ERSTE_NAME, ServiceKind::Tv);
+	gone.unlisted = true;
+	fake.channels.push_back(gone);
 	fake.mode = NeutrinoModes::mode_standby;
 	fake.zap_possible = false;
 	InstalledChannelSource installed_source(&fake);
@@ -503,7 +543,8 @@ TEST_CASE("a plugin on the screen is said before every other conflict of a zap o
 	plugins.running = true;
 	InstalledPluginSource installed_plugins(&plugins);
 
-	// A tuner held, a file playing and standby all at once: the plugin is what is said.
+	// A channel no list holds, a tuner held, a file playing and standby all at
+	// once: the plugin is what is said.
 	archive::notePlaying("/media/hdd/movie/one.ts");
 	Result<void> z = channels::zap(ERSTE, false, false);
 	Result<void> m = channels::setMode(channels::Mode::Radio, false);
