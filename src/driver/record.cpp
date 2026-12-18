@@ -565,7 +565,12 @@ bool CRecordInstance::Update()
 
 	if(channel->getVideoPid() != allpids.PIDs.vpid) {
 		Stop(false);
-		MakeFileName(channel);
+		/* without a new name, filename still names the recording just
+		   stopped, and Start() would empty that file */
+		if (MakeFileName(channel) != RECORD_OK) {
+			printf("%s: no file name for the recording that goes on, stopped\n", __func__);
+			return false;
+		}
 		GetPids(channel);
 		FilterPids(apid_list);
 		FillMovieInfo(channel, apid_list);
@@ -1019,8 +1024,12 @@ record_error_msg_t CRecordInstance::MakeFileName(CZapitChannel * channel)
 				break;
 			}
 		}
-		if (!changed)
-			printf("CRecordInstance::%s: can't change ts file: %s\n", __func__, tsfile.c_str());
+		/* a recording under a name that is taken would overwrite the one
+		   that has it */
+		if (!changed) {
+			printf("CRecordInstance::%s: no free name beside %s.ts, not recording\n", __func__, path.c_str());
+			return RECORD_FAILURE;
+		}
 	}
 
 	if (autoshift)
