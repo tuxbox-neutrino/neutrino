@@ -366,3 +366,44 @@ TEST_CASE("the data of an unread message without a payload stays with its owner"
 	}
 	REQUIRE(test_array_deletes == before);
 }
+
+TEST_CASE("a message handed back comes before those put first", "[rcinput]")
+{
+	requireFreeEventSocket();
+
+	CRCInput rc;
+
+	REQUIRE(rc.postMsg(NeutrinoMessages::EVT_ZAP_FAILED, 0, true));
+	rc.postMsgFirst(NeutrinoMessages::STANDBY_ON, 1);
+	rc.postMsgFirst(NeutrinoMessages::STANDBY_OFF, 2);
+
+	neutrino_msg_t got = 0;
+	neutrino_msg_data_t gotdata = 0;
+	rc.getMsg_ms(&got, &gotdata, 0);
+	REQUIRE(got == NeutrinoMessages::STANDBY_ON);
+	rc.putMsgBack(got, gotdata);
+
+	rc.getMsg_ms(&got, &gotdata, 0);
+	REQUIRE(got == NeutrinoMessages::STANDBY_ON);
+	REQUIRE(gotdata == 1);
+	rc.getMsg_ms(&got, &gotdata, 0);
+	REQUIRE(got == NeutrinoMessages::STANDBY_OFF);
+	REQUIRE(gotdata == 2);
+	rc.getMsg_ms(&got, &gotdata, 0);
+	REQUIRE(got == NeutrinoMessages::EVT_ZAP_FAILED);
+	rc.getMsg_ms(&got, &gotdata, 0);
+	REQUIRE(got == CRCInput::RC_timeout);
+}
+
+TEST_CASE("an unread payload handed back is released with the queue", "[rcinput]")
+{
+	requireFreeEventSocket();
+
+	unsigned char *payload = new unsigned char[8];
+	const long before = test_array_deletes;
+	{
+		CRCInput rc;
+		rc.putMsgBack(NeutrinoMessages::EVT_START_PLUGIN, (neutrino_msg_data_t) payload);
+	}
+	REQUIRE(test_array_deletes - before == 1);
+}
