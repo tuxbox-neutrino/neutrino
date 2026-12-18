@@ -31,7 +31,7 @@ FNR == 1 { inblock = 0; instr = 0; if (mark != "") print mark FILENAME }
 			continue
 		}
 		if (instr) {
-			if (c == "\\") { i += 2; continue }
+			if (c == "\\") { if (keepstrings) out = out substr(line, i, 2); i += 2; continue }
 			if (c == q) { instr = 0; out = out (keepstrings ? c : "0") }
 			else if (keepstrings) out = out c
 			i++
