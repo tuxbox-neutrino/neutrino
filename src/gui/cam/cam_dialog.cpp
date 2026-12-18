@@ -316,7 +316,7 @@ int CCamPinWindow::onDialogMsg(neutrino_msg_t msg, neutrino_msg_data_t data)
 			   message of its own and ends here. */
 			if (data != 0 || (msg & (CRCInput::RC_Repeat | CRCInput::RC_Release)))
 				return HOOK_DONE;
-			g_RCInput->postMsgFirst(msg, data);
+			g_RCInput->putMsgBack(msg, data);
 			return close(LeaveForKey);
 		}
 
@@ -337,7 +337,7 @@ int CCamPinWindow::onDialogMsg(neutrino_msg_t msg, neutrino_msg_data_t data)
 
 	if (listChange(msg))
 	{
-		g_RCInput->postMsgFirst(msg, data);
+		g_RCInput->putMsgBack(msg, data);
 		return close(LeaveSystem);
 	}
 
@@ -1083,7 +1083,7 @@ void CCamDialog::abortLoop(Abort why)
    screen of a module. What is left to show comes behind it. */
 void CCamDialog::putBack(neutrino_msg_t msg, neutrino_msg_data_t data)
 {
-	g_RCInput->postMsgFirst(msg, data);
+	g_RCInput->putMsgBack(msg, data);
 	hideWindow();
 	if (logic_.view().kind != cammmi::View::Nothing)
 		wakeLater();
@@ -1149,7 +1149,7 @@ bool CCamDialog::onKey(neutrino_msg_t msg, neutrino_msg_data_t data, const cammm
 		   message of its own and ends here. */
 		if (data != 0 || flags)
 			return true;
-		g_RCInput->postMsgFirst(msg, data);
+		g_RCInput->putMsgBack(msg, data);
 		abortLoop(AbortForKey);
 		return false;
 	}
@@ -1382,7 +1382,7 @@ void CCamDialog::run()
 
 		if (listChange(msg))
 		{
-			g_RCInput->postMsgFirst(msg, data);
+			g_RCInput->putMsgBack(msg, data);
 			abortLoop(AbortSystem);
 			break;
 		}
