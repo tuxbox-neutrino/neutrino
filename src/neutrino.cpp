@@ -3105,9 +3105,12 @@ bool CNeutrinoApp::saveMarkedListEdits()
 	CHintBox hintBox(LOCALE_MESSAGEBOX_INFO, g_Locale->getText(loc));
 	hintBox.paint();
 
+	bool unsaved = false;
 	if (favorites_changed) {
-		if (!g_bouquetManager->saveUBouquets())
+		if (!g_bouquetManager->saveUBouquets()) {
 			printf("[neutrino] saving the user bouquets failed\n");
+			unsaved = true;
+		}
 		if (!channels_init)
 			CEpgScan::getInstance()->ConfigureEIT();
 	}
@@ -3115,8 +3118,10 @@ bool CNeutrinoApp::saveMarkedListEdits()
 	if (channels_changed)
 		CServiceManager::getInstance()->SaveServices(true);
 
-	if (bouquets_changed && !g_bouquetManager->saveBouquets())
+	if (bouquets_changed && !g_bouquetManager->saveBouquets()) {
 		printf("[neutrino] saving the bouquets failed\n");
+		unsaved = true;
+	}
 
 	if (channels_init) {
 		g_bouquetManager->renumServices();
@@ -3142,6 +3147,12 @@ bool CNeutrinoApp::saveMarkedListEdits()
 		live_channel_id = CZapit::getInstance()->GetCurrentChannelID();
 	adjustToChannelID(live_channel_id);//FIXME what if deleted ?
 	hintBox.hide();
+	/* As the bouquet editor says it: the lists in memory keep the edits, the
+	   files the next start reads may lack them. A failed save is not always
+	   a lost one, as a file whose directory could not be synced afterwards
+	   is in place but not known to be on the disk. */
+	if (unsaved)
+		DisplayErrorMessage(g_Locale->getText(LOCALE_BOUQUETEDITOR_SAVEFAILED));
 	return true;
 }
 
@@ -3335,6 +3346,10 @@ void CNeutrinoApp::keepUntilSettled(coreapi::editgate::BoxEdit &hold, unsigned a
 	settleBoxEdit(kept, after);
 }
 
+/* A save of the bouquet files queued for the top of the main loop that failed,
+   said there after the queued jobs (finishBoxEdits). */
+static bool bouquet_files_unsaved = false;
+
 void CNeutrinoApp::saveBouquetsWhenFree()
 {
 	coreapi::editgate::BoxEdit *edit = new coreapi::editgate::BoxEdit();
@@ -3344,15 +3359,20 @@ void CNeutrinoApp::saveBouquetsWhenFree()
 		   then: a value kept from here could be older than one set since. */
 		delete edit;
 		queueChannelReload([]() -> bool {
-			if (!g_Zapit->saveBouquets())
+			if (!g_Zapit->saveBouquets()) {
 				printf("[neutrino] saving the bouquet files failed\n");
+				bouquet_files_unsaved = true;
+			}
 			return true;
 		});
 		return;
 	}
-	if (!g_Zapit->saveBouquets())
-		printf("[neutrino] saving the bouquet files failed\n");
+	const bool saved = g_Zapit->saveBouquets();
 	settleBoxEdit(edit);
+	if (!saved) {
+		printf("[neutrino] saving the bouquet files failed\n");
+		DisplayErrorMessage(g_Locale->getText(LOCALE_BOUQUETEDITOR_SAVEFAILED));
+	}
 }
 
 void CNeutrinoApp::queueChannelReload(const std::function<bool()> &job)
@@ -3411,6 +3431,11 @@ void CNeutrinoApp::finishBoxEdits()
 		}
 	}
 	runQueuedReloads();
+	/* Said after the queued jobs, outside the hold each of them ran under. */
+	if (bouquet_files_unsaved) {
+		bouquet_files_unsaved = false;
+		DisplayErrorMessage(g_Locale->getText(LOCALE_BOUQUETEDITOR_SAVEFAILED));
+	}
 }
 
 /* What waited for the string inputs to close, taken up in the order that keeps
