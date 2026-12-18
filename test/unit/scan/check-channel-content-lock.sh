@@ -294,57 +294,79 @@ printf '%s' "$CAIDS" | awk -v guard="$GUARD" '
 
 # ------------------------------------------------------- the services writer
 #
-# The soft reload writes the services out on the web server's thread before it
-# asks the channel stack to read them again. The writing walks the channel map
-# and takes no lock of its own, while the channel stack erases from the map and
-# a reload empties it under the lock, so the adapter holds the guard around the
-# writing and gives it back before it asks for the reading, which takes the same
-# lock on the channel stack's thread while this one waits for its answer.
-body_of "$tmp/source" 'Status reloadChannels[(]' > "$tmp/reload"
-RELOAD=`tr '\n' ' ' < "$tmp/reload" | tr -s '[:space:]' ' '`
-held=`printf '%s' "$RELOAD" | awk -v guard="$GUARD" '{
-	g = index($0, guard); s = index($0, "SaveServices("); r = index($0, "reinitChannels(")
-	if (s == 0 || r == 0) { print "nomatch"; exit }
-	if (g == 0 || g > s) { print "noguard"; exit }
-	depth = 0
-	for (j = g; j < r; j++) {
-		c = substr($0, j, 1)
-		if (c == "{") depth++
-		else if (c == "}") { depth--; if (depth < 0) { print (j < s) ? "noguard" : "ok"; exit } }
-	}
-	print "held"
-}'`
-case "$held" in
-	ok) ;;
-	nomatch)
-		echo "check-channel-content-lock.sh: reloadChannels no longer writes the services" >&2
-		echo "  or asks for the reading, so the scan has stopped matching" >&2
-		exit 1
-		;;
-	noguard)
-		echo "check-channel-content-lock.sh: reloadChannels writes the services out" >&2
-		echo "  without $GUARD around SaveServices" >&2
-		exit 1
-		;;
-	*)
-		echo "check-channel-content-lock.sh: reloadChannels still holds $GUARD when it" >&2
-		echo "  asks for the reading, which takes that lock on the channel stack's thread" >&2
-		echo "  while this one waits for it" >&2
-		exit 1
-		;;
-esac
-
-# And the writing takes no lock of its own. With the guard held around it, the
-# channel lock would be taken twice, and any other lock would be ordered after
-# it, against LoadServices, which takes its own before the channel lock.
+# The writing of the services walks the channel map, the transponders and the
+# satellite map while other threads change the channel map under the channel
+# lock: the channel stack erases from it, a reload empties it, the service
+# table monitor adds to it. So SaveServices takes that lock itself, in one
+# named ScopedLock of channels_mutex ahead of everything it reads, and takes no
+# other; check-channel-lock-reentry.sh holds its callers to holding none, as
+# the lock is not one a thread may take twice. The soft reload writes the
+# services out on the web server's thread and then asks the channel stack to
+# read them again, which takes the same lock on that thread while this one
+# waits for the answer: it holds no guard of its own around either, and,
+# when the caller asks it to write, it writes before it asks for the reading.
 body_of "$tmp/services" '^void CServiceManager::SaveServices[(]' > "$tmp/saveservices"
 [ -s "$tmp/saveservices" ] || {
 	echo "check-channel-content-lock.sh: no CServiceManager::SaveServices definition in $SERVICES" >&2
 	exit 1
 }
-if grep -qE 'ScopedLock|[Mm]utex|Guard|LockChannels|[.]lock[[:blank:]]*[(]' "$tmp/saveservices"; then
-	echo "check-channel-content-lock.sh: SaveServices takes a lock of its own, and the" >&2
-	echo "  guard reloadChannels holds around it has to be looked at again" >&2
+LOCKLINE='OpenThreads::ScopedLock<OpenThreads::Mutex> lock(channels_mutex);'
+locks=`grep -cF "$LOCKLINE" "$tmp/saveservices" || true`
+if [ "$locks" != 1 ]; then
+	echo "check-channel-content-lock.sh: SaveServices takes the channel lock $locks times," >&2
+	echo "  not once by $LOCKLINE" >&2
+	exit 1
+fi
+if grep -vF "$LOCKLINE" "$tmp/saveservices" | grep -qE 'ScopedLock|[Mm]utex|Guard|LockChannels|[.]lock[[:blank:]]*[(]'; then
+	echo "check-channel-content-lock.sh: SaveServices takes a lock beside the channel lock" >&2
+	exit 1
+fi
+first_read=`awk -v lockline="$LOCKLINE" '
+	index($0, lockline) { if (!seen) lock = NR; seen = 1 }
+	/allchans|satellitePositions|transponders|services_changed/ && !read { read = NR }
+	END { print (lock && (!read || lock < read)) ? "ok" : "late" }
+' "$tmp/saveservices"`
+if [ "$first_read" != ok ]; then
+	echo "check-channel-content-lock.sh: SaveServices reads the maps before it takes" >&2
+	echo "  the channel lock" >&2
+	exit 1
+fi
+
+body_of "$tmp/source" 'Status reloadChannels[(]' > "$tmp/reload"
+grep -q 'SaveServices(' "$tmp/reload" && grep -q 'reinitChannels(' "$tmp/reload" || {
+	echo "check-channel-content-lock.sh: reloadChannels no longer writes the services" >&2
+	echo "  or asks for the reading, so the scan has stopped matching" >&2
+	exit 1
+}
+if grep -qE 'ChannelGuard|LockChannels' "$tmp/reload"; then
+	echo "check-channel-content-lock.sh: reloadChannels holds the channel lock, which" >&2
+	echo "  SaveServices takes itself and the reading takes on the channel stack's thread" >&2
+	exit 1
+fi
+# The edits in memory go to the file before the file is read again, when
+# the caller asks for that: one writing, under the caller's save_services
+# alone and as it came, never assigned in the body, as a statement of the
+# function body itself, ahead of the reading. Read with the white space
+# taken out.
+order=`tr -d '[:space:]' < "$tmp/reload" | awk '
+	{ body = body $0 }
+	END {
+		want = "if(save_services)CServiceManager::getInstance()->SaveServices(true,true);"
+		w = index(body, want)
+		r = index(body, "reinitChannels(")
+		before = substr(body, 1, w - 1)
+		opened = gsub(/[{]/, "{", before)
+		closed = gsub(/[}]/, "}", before)
+		lead = substr(body, w - 1, 1)
+		n = gsub(/SaveServices[(]/, "&", body)
+		set = body ~ /save_services[-+*\/%&|^]?=[^=]/
+		print (w > 1 && r && w < r && n == 1 && !set && opened - closed == 1 && (lead == ";" || lead == "{" || lead == "}")) ? "ok" : "late"
+	}
+'`
+if [ "$order" != ok ]; then
+	echo "check-channel-content-lock.sh: reloadChannels does not write the services" >&2
+	echo "  once, under the caller's save_services alone in its own body, before it" >&2
+	echo "  asks for the reading, which then reads the old file over the edits" >&2
 	exit 1
 fi
 

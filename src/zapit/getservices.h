@@ -113,7 +113,7 @@ class CServiceManager
 
 		bool LoadScanXml(delivery_system_t delsys);
 
-		void WriteSatHeader(FILE * fd, sat_config_t &config);
+		void WriteSatHeader(FILE * fd, const sat_config_t &config);
 		void WriteCurrentService(FILE * fd, bool &satfound, bool &tpdone,
 				bool &updated, char * satstr, transponder &tp, CZapitChannel &channel, const char * action);
 

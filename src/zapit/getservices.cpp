@@ -1144,19 +1144,27 @@ bool CServiceManager::CopyFile(const char * from, const char * to)
 	return true;
 }
 
-void CServiceManager::WriteSatHeader(FILE * fd, sat_config_t &config)
+/* The delivery system a position is written under: a cable or terrestrial
+   position by its number range, whatever its entry says. Worked out here
+   rather than written into the entry, which the saving only reads. */
+static delivery_system_t savedDelsys(const sat_config_t &config)
+{
+	if (SAT_POSITION_CABLE(config.position))
+		return ALL_CABLE;
+	if (SAT_POSITION_TERR(config.position))
+		return ALL_TERR;
+	return config.delsys;
+}
+
+void CServiceManager::WriteSatHeader(FILE * fd, const sat_config_t &config)
 {
 	std::string delivery_name;
-	/* FIXME hack */
-	if (SAT_POSITION_CABLE(config.position)) {
-		config.delsys = ALL_CABLE;
+	if (SAT_POSITION_CABLE(config.position))
 		delivery_name = "cable";
-	} else if (SAT_POSITION_TERR(config.position)) {
-		config.delsys = ALL_TERR;
+	else if (SAT_POSITION_TERR(config.position))
 		delivery_name = "terrestrial";
-	}
 
-	if (CFrontend::isSat(config.delsys))
+	if (CFrontend::isSat(savedDelsys(config)))
 		fprintf(fd, "\t<sat name=\"%s\" position=\"%hd\" diseqc=\"%hd\" uncommited=\"%hd\">\n",
 				config.name.c_str(), config.position, config.diseqc, config.uncommited);
 	else
@@ -1177,6 +1185,12 @@ void CServiceManager::SaveServices(bool tocopy, bool if_changed, bool no_deleted
 	std::string delivery_name;
 	int processed = 0;
 
+	/* The channel map, the transponders and the satellite map are walked
+	   whole, while other threads change the channel map under this lock:
+	   a reload empties it, the service table monitor adds to it, a removal
+	   erases from it. No caller may hold it already: it is not a lock a
+	   thread may take twice. */
+	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(channels_mutex);
 	if(if_changed && !services_changed)
 		return;
 
@@ -1231,11 +1245,12 @@ void CServiceManager::SaveServices(bool tocopy, bool if_changed, bool no_deleted
 		}
 
 		if(satdone) {
-			if (CFrontend::isSat(spos_it->second.delsys))
+			const delivery_system_t delsys = savedDelsys(spos_it->second);
+			if (CFrontend::isSat(delsys))
 				delivery_name = "sat";
-			else if (CFrontend::isTerr(spos_it->second.delsys))
+			else if (CFrontend::isTerr(delsys))
 				delivery_name = "terrestrial";
-			else if (CFrontend::isCable(spos_it->second.delsys))
+			else if (CFrontend::isCable(delsys))
 				delivery_name = "cable";
 
 			fprintf(fd, "\t</%s>\n", delivery_name.c_str());
