@@ -1862,6 +1862,13 @@ void CRCInput::clearRCMsg()
 	rc_last_key =  KEY_MAX;
 }
 
+void CRCInput::dropFrontKeys(void)
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(first_mutex);
+	while (!first_msgs.empty() && first_msgs.front().msg < RC_Events)
+		first_msgs.pop_front();
+}
+
 /**************************************************************************
 *       isNumeric - test if key is 0..9
 *

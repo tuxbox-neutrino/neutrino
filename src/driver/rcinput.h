@@ -369,6 +369,9 @@ class CRCInput
 		   after it. The data go along as with postMsgFirst(). */
 		void putMsgBack(const neutrino_msg_t msg, const neutrino_msg_data_t data);
 		void clearRCMsg();
+		/* Drops the keys at the very front of what was put ahead, up to the
+		   first message; that message and all after it stay. */
+		void dropFrontKeys(void);
 
 		int messageLoop(bool anyKeyCancels = false, int timeout = -1);
 

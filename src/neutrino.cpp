@@ -5646,10 +5646,24 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 					timeout = timeout1;
 				timeout += 500;
 
+				/* Only the power key, held or let go, is taken here. Anything
+				   else read meanwhile goes back in the order it came, with its
+				   data: messages ahead of the queue, keys behind the power-off
+				   menu the press opens, as typed after it. */
+				std::vector<CHeldMessages::Held> others, keys;
 				while (true) {
 					g_RCInput->getMsg_ms(&_msg_, &mdata, timeout);
 					if (_msg_ == CRCInput::RC_timeout)
 						break;
+					const neutrino_msg_t key = _msg_ & ~(CRCInput::RC_Repeat | CRCInput::RC_Release);
+					const bool power_key = _msg_ <= CRCInput::RC_MaxRC &&
+						(key == CRCInput::RC_standby || key == (neutrino_msg_t) g_settings.key_power_off);
+					if (!power_key) {
+						CHeldMessages::Held h;
+						h.msg = _msg_;
+						h.data = mdata;
+						(_msg_ < CRCInput::RC_Events ? keys : others).push_back(h);
+					}
 					gettimeofday(&endtime, NULL);
 					seconds = endtime.tv_sec - standby_pressed_at.tv_sec;
 					if (endtime.tv_usec < standby_pressed_at.tv_usec)
@@ -5660,7 +5674,22 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 						break;
 					}
 				}
-				g_RCInput->postMsg(new_msg, 0);
+				/* All of it goes back at the very front: the messages, then
+				   the press, then the keys, each group in the order it was
+				   read. That puts it ahead of what the loop did not reach
+				   when the second ended, and ahead of keys typed since,
+				   which would otherwise reach the menu first. A standby or a
+				   shutdown drops the keys: in standby a key such as OK wakes
+				   the box at once. */
+				CHeldMessages::Held press;
+				press.msg = new_msg;
+				press.data = 0;
+				std::vector<CHeldMessages::Held> back(others);
+				back.push_back(press);
+				if (new_msg == NeutrinoMessages::POWER_MENU)
+					back.insert(back.end(), keys.begin(), keys.end());
+				for (std::vector<CHeldMessages::Held>::const_reverse_iterator it = back.rbegin(); it != back.rend(); ++it)
+					g_RCInput->putMsgBack(it->msg, it->data);
 			} else {
 				/* Short press, no rcdelay: open power-off menu (or toggle standby in legacy mode) */
 				g_RCInput->postMsg(short_msg, 0);
@@ -6184,9 +6213,15 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 	else if( msg == NeutrinoMessages::POWER_MENU ) {
 		CPowerOffMenu powerMenu;
 		/* A chosen action or the menu key asks to close every window,
-		   including the one this menu came up over. */
-		if (powerMenu.exec(NULL, "") == menu_return::RETURN_EXIT_ALL)
+		   including the one this menu came up over. Keys put ahead for
+		   this menu that it left unread go as well: they would reach the
+		   windows below before the action the menu posted. Only those at
+		   the very front: a power menu asked for from inside this one
+		   waits there with its own keys behind it, and those stay. */
+		if (powerMenu.exec(NULL, "") == menu_return::RETURN_EXIT_ALL) {
+			g_RCInput->dropFrontKeys();
 			return messages_return::handled | messages_return::cancel_all;
+		}
 		return messages_return::handled;
 	}
 	else if (msg == NeutrinoMessages::EVT_POPUP || msg == NeutrinoMessages::EVT_EXTMSG) {
