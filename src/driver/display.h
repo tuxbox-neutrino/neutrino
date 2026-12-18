@@ -1,13 +1,11 @@
 /* helper for different display CVFD implementations */
 #if HAVE_CST_HARDWARE
 #include <driver/vfd.h>
-#else
-#if BOXMODEL_OSMIO4KPLUS
+#elif defined(ENABLE_LCD)
 #include <driver/lcdd.h>
 #define CVFD CLCD
 #else
 #include <driver/simple_display.h>
-#endif
 #endif
 #ifdef ENABLE_GRAPHLCD
 #include <driver/glcd/glcd.h>
