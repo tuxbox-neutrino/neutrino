@@ -352,10 +352,16 @@ void CVolume::setVolume(const neutrino_msg_t key)
 		{
 			timeoutEnd = CRCInput::calcTimeoutEnd(g_settings.timing[SNeutrinoSettings::TIMING_VOLUMEBAR]);
 		}
-		else if (CNeutrinoApp::getInstance()->handleMsg(msg, data) & messages_return::unhandled)
+		else
 		{
-			g_RCInput->postMsg(msg, data);
-			break;
+			const int res = CNeutrinoApp::getInstance()->handleMsg(msg, data);
+			if (res & messages_return::unhandled)
+			{
+				g_RCInput->postMsg(msg, data);
+				break;
+			}
+			if (res & messages_return::cancel_all)
+				break;
 		}
 
 		// the bar shows the box's own volume only
