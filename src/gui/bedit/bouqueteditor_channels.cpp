@@ -352,6 +352,10 @@ int CBEChannelWidget::exec(CMenuTarget* parent, const std::string & /*actionKey*
 */
 		else if (msg == (neutrino_msg_t) g_settings.key_tvradio_mode || msg == CRCInput::RC_tv || msg == CRCInput::RC_radio)
 		{
+			/* A move ends or is cancelled in the list it started in: the
+			   positions it would put back belong to that list. */
+			if (state == beMoving)
+				continue;
 			if (msg == CRCInput::RC_radio)
 				mode = CZapitClient::MODE_RADIO;
 			else if (msg == CRCInput::RC_tv)
@@ -374,6 +378,9 @@ int CBEChannelWidget::exec(CMenuTarget* parent, const std::string & /*actionKey*
 		}
 		else if (msg == CRCInput::RC_left || msg == CRCInput::RC_right)
 		{
+			/* As above: no other bouquet while a channel is moved. */
+			if (state == beMoving)
+				continue;
 			unsigned int bouquet_size = g_bouquetManager->Bouquets.size();
 
 			if (msg == CRCInput::RC_left)
@@ -539,8 +546,8 @@ void CBEChannelWidget::cancelMoveChannel()
 
 void CBEChannelWidget::leaveNow()
 {
-	/* ended, not cancelled: left or right may have shown another bouquet
-	   since the move began, which a cancel would move in */
+	/* ended, not cancelled: the channel stays where the list shows it,
+	   and the move counts as a change, as with yellow or OK */
 	if (state == beMoving)
 		finishMoveChannel();
 }
