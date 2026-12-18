@@ -1376,8 +1376,9 @@ TEST_CASE("a fetch stuck where nothing reaches it outlives the stop and ends on 
 	const std::string id = box.addWebChannel(0x1234, far.url("/live.ts"));
 
 	/* Held before its connection is opened, as a slow name lookup holds one:
-	   neither the stop nor the progress callback reach it there. */
-	webtv::setOpenDelayMsForTest(1500);
+	   neither the stop nor the progress callback reach it there. Held until
+	   the check below is done, however long the waits before it take. */
+	webtv::setOpenDelayMsForTest(60000);
 	carry::setStopBoundMsForTest(300);
 	const int fd = sendAsk(box.port(), ask("GET", streamPath(id)));
 	REQUIRE(fd >= 0);
@@ -1389,12 +1390,12 @@ TEST_CASE("a fetch stuck where nothing reaches it outlives the stop and ends on 
 	CHECK(carry::running() == 1);
 	CApiBridge::startStreams();
 
-	// it ends once the hold is over, writes nothing, and gives its seat back
+	// it ends once the hold is taken away, writes nothing, and gives its seat back
+	webtv::setOpenDelayMsForTest(0);
 	CHECK(runningAfter(0, 4000) == 0);
 	CHECK(carry::seatsTaken(carry::Fetch) == 0);
 	CHECK(readAll(fd, 500).empty());
 	::close(fd);
-	webtv::setOpenDelayMsForTest(0);
 }
 
 TEST_CASE("a far server that stops halfway is given up on once the browser leaves",

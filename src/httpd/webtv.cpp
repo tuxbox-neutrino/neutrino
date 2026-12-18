@@ -272,9 +272,15 @@ curl_socket_t openSocket(void *cls, curlsocktype purpose, struct curl_sockaddr *
 {
 	(void) purpose;
 
+	/* Read again while it holds, so that taking the hold away lets a
+	   connection already waiting here go on at once. */
 	const unsigned delay = open_delay_ms_.load();
 	if (delay != 0)
-		napMs(delay);
+	{
+		const int64_t until = monotonicMs() + delay;
+		while (open_delay_ms_.load() != 0 && monotonicMs() < until)
+			napMs(10);
+	}
 
 	bool *refused = (bool *) cls;
 	std::string text;

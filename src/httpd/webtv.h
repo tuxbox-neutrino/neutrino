@@ -226,8 +226,8 @@ void relay(carry::Job &job);
 uint64_t byteCeilingOf(RelayKind kind);
 
 /* Holds every connection this file is about to open for ms first, as a slow name
-   lookup would: nothing reaches a fetch that waits there. 0 takes it away.
-   Nothing in the product sets it. */
+   lookup would: nothing reaches a fetch that waits there. 0 takes it away, from a
+   connection already waiting as well. Nothing in the product sets it. */
 void setOpenDelayMsForTest(unsigned ms);
 
 /* Whether ep is one of the routes below. Their answers are carried, so they can
