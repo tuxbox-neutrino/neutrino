@@ -105,9 +105,10 @@ struct WireStream
 	std::string body;
 	size_t      taken;
 
+	// head_ms bounds the wait for the answer's header
 	explicit WireStream(int port, const char *request =
 			"GET /api/v1/events HTTP/1.0\r\nHost: box\r\n\r\n",
-			int rcvbuf = 0);
+			int rcvbuf = 0, int head_ms = 5000);
 	~WireStream();
 
 	bool ok() const { return opened; }

@@ -1064,9 +1064,10 @@ TEST_CASE("a stream opened under a session ends with it, one a token or the netw
 		const std::string cookie = std::string("Cookie: ") + sessionCookieName() + "=" + s + "\r\n";
 		const std::string mine_request = eventsWith(cookie);
 		const std::string token_request = eventsWith("Authorization: Bearer " + bearer + "\r\n");
-		WireStream mine(serving.port, mine_request.c_str());
-		WireStream network(serving.port);
-		WireStream token(serving.port, token_request.c_str());
+		// a busy machine answers late; the case is about how the streams end
+		WireStream mine(serving.port, mine_request.c_str(), 0, 30000);
+		WireStream network(serving.port, eventsWith("").c_str(), 0, 30000);
+		WireStream token(serving.port, token_request.c_str(), 0, 30000);
 		REQUIRE(mine.ok());
 		REQUIRE(network.ok());
 		REQUIRE(token.ok());

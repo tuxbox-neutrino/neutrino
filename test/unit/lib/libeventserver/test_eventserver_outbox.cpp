@@ -163,7 +163,7 @@ TEST_CASE("an event sent while an older one is still out to its client does not 
 	CEventServer::deliverProbeForTest = NULL;
 	REQUIRE(probe_fired);
 
-	const std::vector<std::string> got = client.take(2, 5000);
+	const std::vector<std::string> got = client.take(2, 10000);
 	REQUIRE(got.size() == 2);
 	CHECK(got[0] == "first");
 	CHECK(got[1] == "second");
@@ -319,7 +319,7 @@ TEST_CASE("an event waiting for a client that unregistered is not delivered", "[
 	gap_move_to.clear();
 	gap_taken = false;
 	server.sendEvent(46, CEventServer::INITID_TIMERD, "stale", 5);
-	REQUIRE(waitForGap(2000));
+	REQUIRE(waitForGap(10000));
 	CHECK(gap_waiting_before == 1);
 	CHECK(gap_waiting_after == 0);
 
@@ -349,7 +349,7 @@ TEST_CASE("an event waiting for a client that moved is not delivered to the sock
 	gap_move_to = new_socket.path;
 	gap_taken = false;
 	server.sendEvent(47, CEventServer::INITID_TIMERD, "stale", 5);
-	REQUIRE(waitForGap(2000));
+	REQUIRE(waitForGap(10000));
 	CHECK(gap_waiting_before == 1);
 	CHECK(gap_waiting_after == 0);
 
@@ -358,7 +358,7 @@ TEST_CASE("an event waiting for a client that moved is not delivered to the sock
 	CHECK(left.empty());
 
 	server.sendEvent(47, CEventServer::INITID_TIMERD, "fresh", 5);
-	const std::vector<std::string> got = new_socket.take(1, 2000);
+	const std::vector<std::string> got = new_socket.take(1, 10000);
 	REQUIRE(got.size() == 1);
 	CHECK(got[0] == "fresh");
 }
@@ -378,7 +378,7 @@ TEST_CASE("registering again at the same socket keeps what waits for it", "[even
 	server.registerEvent2(49, 1, client.path);
 	letGo(held);
 
-	const std::vector<std::string> got = client.take(1, 2000);
+	const std::vector<std::string> got = client.take(1, 10000);
 	REQUIRE(got.size() == 1);
 	CHECK(got[0] == "kept");
 }

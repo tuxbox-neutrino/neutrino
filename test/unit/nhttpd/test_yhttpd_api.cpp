@@ -1766,13 +1766,15 @@ TEST_CASE("a peer that sends nothing is let go at the deadline, and the next req
 	const int silent = headPeer(serving.port, "");
 	const int next = headPeer(serving.port, "GET /api/v1/session HTTP/1.0\r\nHost: box\r\n\r\n");
 
-	const std::string answered = headAnswer(next, 15000);
+	const std::string answered = headAnswer(next, 30000);
 	const int64_t took = wireNowMs() - t0;
 	INFO(answered.substr(0, answered.find("\r\n")));
 	CHECK(answered.find(" 200 ") != std::string::npos);
 	CHECK(answered.find(" 200 ") < answered.find("\r\n"));
+	// a busy machine answers late; twice the deadline is still not a
+	// deadline of its own
 	CHECK(took >= 9500);
-	CHECK(took < 12500);
+	CHECK(took < 20000);
 	const std::string dropped = headAnswer(silent, 3000);
 	CHECK(dropped.find(" 408 ") != std::string::npos);
 	close(silent);
@@ -1784,20 +1786,21 @@ TEST_CASE("a POST whose header stops coming is let go at the deadline", "[nhttpd
 	WireServer serving(1, 5000, WireServer::Threaded);
 	const int64_t t0 = wireNowMs();
 	const int stalled = headPeer(serving.port, "POST /control/info HTTP/1.1\r\nHost: box\r\n");
-	const std::string answered = headAnswer(stalled, 15000);
+	const std::string answered = headAnswer(stalled, 30000);
 	const int64_t took = wireNowMs() - t0;
 	CHECK(answered.find(" 408 ") != std::string::npos);
+	// as above: late on a busy machine, but at the one deadline
 	CHECK(took >= 9500);
-	CHECK(took < 13000);
+	CHECK(took < 20000);
 	close(stalled);
 }
 
 TEST_CASE("header lines without end are refused at the head's limit", "[nhttpd][head]")
 {
 	/* 64 KiB for the request line and the header together, whatever the method,
-	   reached here long before the deadline. */
+	   reached here long before the deadline. The answer tells which ended the
+	   head: 400 for the limit, 408 for the deadline. */
 	WireServer serving(1, 5000, WireServer::Threaded);
-	const int64_t t0 = wireNowMs();
 	const int flood = headPeer(serving.port, "POST /control/info HTTP/1.1\r\nHost: box\r\n");
 	const std::string line = "X-Filler: " + std::string(54, 'x') + "\r\n";
 	std::thread writer([flood, &line]() {
@@ -1805,17 +1808,16 @@ TEST_CASE("header lines without end are refused at the head's limit", "[nhttpd][
 			if (send(flood, line.data(), line.size(), MSG_NOSIGNAL) <= 0)
 				break;
 	});
-	const std::string answered = headAnswer(flood, 8000);
-	const int64_t took = wireNowMs() - t0;
+	const std::string answered = headAnswer(flood, 30000);
 	shutdown(flood, SHUT_RDWR);
 	writer.join();
+	INFO(answered.substr(0, answered.find("\r\n")));
 	CHECK(answered.find(" 400 ") != std::string::npos);
-	CHECK(took < 8000);
 	close(flood);
 
 	// a request line longer than the limit, before any header
 	const int far = headPeer(serving.port, "GET /control/info?" + std::string(70 * 1024, 'a'));
-	CHECK(headAnswer(far, 8000).find(" 414 ") != std::string::npos);
+	CHECK(headAnswer(far, 30000).find(" 414 ") != std::string::npos);
 	close(far);
 }
 

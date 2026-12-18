@@ -214,7 +214,7 @@ WireServer::~WireServer()
 #endif
 }
 
-WireStream::WireStream(int port, const char *request, int rcvbuf)
+WireStream::WireStream(int port, const char *request, int rcvbuf, int head_ms)
 	: fd(-1), opened(false), eof(false), status(0), taken(0)
 {
 	fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -236,7 +236,7 @@ WireStream::WireStream(int port, const char *request, int rcvbuf)
 
 	// the header, up to the blank line
 	std::string got;
-	const int64_t deadline = wireNowMs() + 5000;
+	const int64_t deadline = wireNowMs() + head_ms;
 	for (;;)
 	{
 		const size_t at = got.find("\r\n\r\n");
