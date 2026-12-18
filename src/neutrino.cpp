@@ -5786,6 +5786,7 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		sc->EnableOSD(true);
 		sc->MakeFileName(CZapit::getInstance()->GetCurrentChannelID());
 		sc->Start();
+		return messages_return::handled;
 	}
 #endif
 
@@ -5819,6 +5820,7 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 			old_b_id = -1;
 			g_RCInput->postMsg(CRCInput::RC_ok, 0);
 		}
+		return messages_return::handled;
 	}
 	else if( msg == NeutrinoMessages::EVT_BOUQUETSCHANGED ) {
 		printf("NeutrinoMessages::EVT_BOUQUETSCHANGED\n");fflush(stdout);
@@ -6368,6 +6370,7 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 				}
 			}
 		}
+		return messages_return::handled;
 	}
 	else if( msg == NeutrinoMessages::AVINPUT_ON ) {
 		if( mode != NeutrinoModes::mode_avinput ) {
@@ -6375,12 +6378,14 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		}
 		else
 			CVFD::getInstance()->setMode(CVFD::MODE_AVINPUT);
+		return messages_return::handled;
 	}
 
 	else if( msg == NeutrinoMessages::AVINPUT_OFF ) {
 		if( mode == NeutrinoModes::mode_avinput ) {
 			AVInputMode( false );
 		}
+		return messages_return::handled;
 	}
 	else if (msg == NeutrinoMessages::EVT_SI_FINISHED) {
 		/* The answer to a guide write whose wait was cut short by a wake
