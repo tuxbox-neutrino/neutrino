@@ -521,9 +521,11 @@ void CPersonalizeGui::ShowUserMenu()
 	oc->setHint(NEUTRINO_ICON_HINT_PERSONALIZE, LOCALE_MENU_HINT_PLUGIN_TYPE_LUA);
 	pluginSelectionMenu->addItem(oc);
 
+#ifdef ENABLE_PYTHON
 	oc = new CMenuOptionChooser(LOCALE_MAINMENU_PYTHON, &g_settings.personalize[SNeutrinoSettings::P_UMENU_PLUGIN_TYPE_PYTHON], OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true);
 	oc->setHint(NEUTRINO_ICON_HINT_PERSONALIZE, LOCALE_MENU_HINT_PLUGIN_TYPE_PYTHON);
 	pluginSelectionMenu->addItem(oc);
+#endif
 
 	uMenu->addItem(new CMenuDForwarder(LOCALE_PERSONALIZE_USERMENU_PLUGIN_TYPES, true, NULL, pluginSelectionMenu, NULL, CRCInput::convertDigitToKey(uMenu_shortcut++)));
 
@@ -544,16 +546,18 @@ void CPersonalizeGui::ShowUserMenu()
 	uMenu->addKey(CRCInput::RC_green, this, ">a");
 }
 
-#define PERSONALIZE_PLUGINTYPE_MAX 6
-const CMenuOptionChooser::keyval PERSONALIZE_PLUGINTYPE_OPTIONS[PERSONALIZE_PLUGINTYPE_MAX] =
+const CMenuOptionChooser::keyval PERSONALIZE_PLUGINTYPE_OPTIONS[] =
 {
 	{ CPlugins::P_TYPE_DISABLED, LOCALE_PLUGINTYPE_DISABLED },
 	{ CPlugins::P_TYPE_GAME, LOCALE_PLUGINTYPE_GAME },
 	{ CPlugins::P_TYPE_TOOL, LOCALE_PLUGINTYPE_TOOL },
 	{ CPlugins::P_TYPE_SCRIPT, LOCALE_PLUGINTYPE_SCRIPT },
 	{ CPlugins::P_TYPE_LUA, LOCALE_PLUGINTYPE_LUA },
+#ifdef ENABLE_PYTHON
 	{ CPlugins::P_TYPE_PYTHON, LOCALE_PLUGINTYPE_PYTHON }
+#endif
 };
+#define PERSONALIZE_PLUGINTYPE_MAX (sizeof(PERSONALIZE_PLUGINTYPE_OPTIONS) / sizeof(PERSONALIZE_PLUGINTYPE_OPTIONS[0]))
 
 //init plugin settings
 void CPersonalizeGui::ShowPluginMenu(CMenuWidget* p_widget, std::string da[], int ia[])

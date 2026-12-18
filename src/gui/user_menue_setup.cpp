@@ -56,6 +56,11 @@
 static bool usermenu_show = true;
 static bool usermenu_show_cam = true; // FIXME -- use hwcaps?
 static bool usermenu_hide = false;
+#ifdef ENABLE_PYTHON
+static bool usermenu_show_python = true;
+#else
+static bool usermenu_show_python = false; // no Python plugin runs in this build
+#endif
 
 struct keyvals
 {
@@ -106,7 +111,7 @@ static keyvals usermenu_items[] =
 	{ SNeutrinoSettings::ITEM_TOOLS,		LOCALE_MAINMENU_TOOLS,			usermenu_show },
 	{ SNeutrinoSettings::ITEM_SCRIPTS,		LOCALE_MAINMENU_SCRIPTS,		usermenu_show },
 	{ SNeutrinoSettings::ITEM_LUA,			LOCALE_MAINMENU_LUA,			usermenu_show },
-	{ SNeutrinoSettings::ITEM_PYTHON,		LOCALE_MAINMENU_PYTHON,			usermenu_show },
+	{ SNeutrinoSettings::ITEM_PYTHON,		LOCALE_MAINMENU_PYTHON,			usermenu_show_python },
 	{ SNeutrinoSettings::ITEM_PLUGIN_TYPES,		LOCALE_USERMENU_ITEM_PLUGIN_TYPES,	usermenu_show },
 	{ SNeutrinoSettings::ITEM_MAX,			NONEXISTANT_LOCALE,			usermenu_show }
 };

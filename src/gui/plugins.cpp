@@ -331,6 +331,14 @@ bool CPlugins::parseCfg(plugin *plugin_data)
 	overrideType(plugin_data, settingsText(g_settings.plugins_script), P_TYPE_SCRIPT) ||
 	overrideType(plugin_data, settingsText(g_settings.plugins_lua), P_TYPE_LUA) ||
 	overrideType(plugin_data, settingsText(g_settings.plugins_python), P_TYPE_PYTHON);
+#ifndef ENABLE_PYTHON
+	/* This build cannot run a Python plugin, whether its .cfg or the settings
+	 * make it one. Kept in the list, even as disabled, it would still be
+	 * offered in the menus it integrates into and in the user menu, and
+	 * started there as a binary that is not there. */
+	if (plugin_data->type == P_TYPE_PYTHON)
+		return false;
+#endif
 
 	return !reject;
 }

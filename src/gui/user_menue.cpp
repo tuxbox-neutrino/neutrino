@@ -520,6 +520,7 @@ bool CUserMenu::showUserMenu(neutrino_msg_t msg)
 				// FIXME menu_item->setHint("", NONEXISTANT_LOCALE);
 				break;
 			}
+#ifdef ENABLE_PYTHON
 			case SNeutrinoSettings::ITEM_PYTHON:
 			{
 				keyhelper.get(&key, &icon);
@@ -527,6 +528,7 @@ bool CUserMenu::showUserMenu(neutrino_msg_t msg)
 				// FIXME menu_item->setHint("", NONEXISTANT_LOCALE);
 				break;
 			}
+#endif
 			case SNeutrinoSettings::ITEM_PLUGIN_TYPES:
 			{
 				unsigned int number_of_plugins = (unsigned int) g_Plugins->getNumberOfPlugins();
