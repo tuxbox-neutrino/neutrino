@@ -32,6 +32,7 @@
 #include <httpd/server_control.h>
 
 #include <atomic>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -70,6 +71,26 @@ size_t countOf(const std::string &hay, const std::string &needle)
 	return n;
 }
 
+/* A loopback port nothing listens on: the one the system picks for a socket
+   bound to port 0, free again once that socket is closed. A fixed port can
+   be taken by another program, or by a second run of the suite. */
+int freeLoopbackPort()
+{
+	const int fd = socket(AF_INET, SOCK_STREAM, 0);
+	if (fd < 0)
+		return -1;
+	struct sockaddr_in a;
+	std::memset(&a, 0, sizeof(a));
+	a.sin_family = AF_INET;
+	a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	socklen_t alen = sizeof(a);
+	int port = -1;
+	if (bind(fd, (struct sockaddr *) &a, sizeof(a)) == 0 && getsockname(fd, (struct sockaddr *) &a, &alen) == 0)
+		port = ntohs(a.sin_port);
+	close(fd);
+	return port;
+}
+
 struct RegisteredPrefixes
 {
 	RegisteredPrefixes()
@@ -105,7 +126,8 @@ TEST_CASE("stop alone ends an idle accept loop", "[nhttpd]")
 	// is_threading is static; put back what the cases after this expect.
 	const bool threading_was = CWebserver::is_threading;
 	CWebserver ws;
-	int port = 34611;
+	const int port = freeLoopbackPort();
+	REQUIRE(port > 0);
 	ws.init((unsigned) port, false, "127.0.0.1");
 
 	pthread_t runner;
@@ -121,6 +143,7 @@ TEST_CASE("stop alone ends an idle accept loop", "[nhttpd]")
 
 	// Up means answering: wait until the listener stands.
 	bool up = false;
+	int refused_with = 0;
 	for (int i = 0; i < 100 && !up; i++)
 	{
 		usleep(50 * 1000);
@@ -133,8 +156,11 @@ TEST_CASE("stop alone ends an idle accept loop", "[nhttpd]")
 		to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 		if (connect(fd, (struct sockaddr *) &to, sizeof(to)) == 0)
 			up = true;
+		else
+			refused_with = errno;
 		close(fd);
 	}
+	INFO("port " << port << ", last connect: " << std::strerror(refused_with));
 	REQUIRE(up);
 
 	// Give the loop time to finish with the probe connection and sit back
@@ -1155,7 +1181,8 @@ TEST_CASE("a stop wakes the connection threads and waits for every one of them",
 	   for this: its header read takes what is there and goes on.) */
 	const bool threading_was = CWebserver::is_threading;
 	CWebserver ws;
-	const int port = 34612;
+	const int port = freeLoopbackPort();
+	REQUIRE(port > 0);
 	ws.init((unsigned) port, true, "127.0.0.1");
 
 	pthread_t runner;
@@ -1175,6 +1202,7 @@ TEST_CASE("a stop wakes the connection threads and waits for every one of them",
 	to.sin_port = htons((unsigned short) port);
 	to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 	int cfd = -1;
+	int refused_with = 0;
 	for (int i = 0; i < 100 && cfd < 0; i++)
 	{
 		usleep(50 * 1000);
@@ -1183,8 +1211,12 @@ TEST_CASE("a stop wakes the connection threads and waits for every one of them",
 		if (connect(fd, (struct sockaddr *) &to, sizeof(to)) == 0)
 			cfd = fd;
 		else
+		{
+			refused_with = errno;
 			close(fd);
+		}
 	}
+	INFO("port " << port << ", last connect: " << std::strerror(refused_with));
 	REQUIRE(cfd >= 0);
 
 	// half a request: a POST's line, and never the empty line after it; a
