@@ -34,6 +34,7 @@
 #include <OpenThreads/ScopedLock>
 
 #include <neutrinoMessages.h>
+#include <system/settings.h>
 
 namespace coreapi
 {
@@ -94,6 +95,11 @@ class RealSettingsSource : public SettingsSource
 			// What was written here reads back before the loop has taken it, or
 			// a caller that writes and reads is told its own write did nothing.
 			OpenThreads::ScopedLock<OpenThreads::Mutex> lock(guard);
+			if (bitWriteMeets(d))
+			{
+				out = carried(d);
+				return Status::Ok;
+			}
 			const Write *w = latest(d);
 			out = w ? w->number : d->field.read_number(*values);
 			return Status::Ok;
@@ -486,6 +492,61 @@ class RealSettingsSource : public SettingsSource
 					return &table[i];
 			}
 			return 0;
+		}
+
+		/* A mask and the rows of its single bits are rows over one member, so a
+		   write held for one of them changes what the others read once the loop
+		   carries it. Whether that can be the case for a read of row: a write is
+		   held for another row, and a bit row is among the two sides. Under the
+		   guard. */
+		bool bitWriteMeets(const Descriptor *row) const
+		{
+			// Only a row that can be written can be carried over below.
+			if (row->field.write_number == 0)
+				return false;
+			bool other = false;
+			bool bit = row->field.origin == FieldOrigin::MaskBit;
+			for (size_t i = 0; i < held.size(); ++i)
+			{
+				const FieldRef &f = held[i].row->field;
+				if (f.write_number == 0 || held[i].row == row)
+					continue;
+				other = true;
+				if (f.origin == FieldOrigin::MaskBit)
+					bit = true;
+			}
+			return other && bit;
+		}
+
+		/* What row will read once the loop has carried every held write, in the
+		   order it carries them. Worked out on a scratch struct and not on a
+		   copy of the values: the screens write the strings of those without
+		   this guard. Each row involved is carried over from the values first,
+		   the whole fields before the bits, so that a member a bit row shares
+		   with a mask row starts as the mask the box runs on. Under the guard. */
+		long carried(const Descriptor *row) const
+		{
+			SNeutrinoSettings scratch = SNeutrinoSettings();
+			for (int bits = 0; bits < 2; ++bits)
+			{
+				for (size_t i = 0; i <= held.size(); ++i)
+				{
+					const Descriptor *r = i < held.size() ? held[i].row : row;
+					const FieldRef &f = r->field;
+					if (f.read_number == 0 || f.write_number == 0)
+						continue;
+					if ((f.origin == FieldOrigin::MaskBit) != (bits == 1))
+						continue;
+					f.write_number(scratch, f.read_number(*values));
+				}
+			}
+			for (size_t i = 0; i < held.size(); ++i)
+			{
+				const FieldRef &f = held[i].row->field;
+				if (f.write_number != 0)
+					f.write_number(scratch, held[i].number);
+			}
+			return row->field.read_number(scratch);
 		}
 
 		// The last write of a setting is the one that counts, so the search runs
