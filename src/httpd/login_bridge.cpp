@@ -67,6 +67,31 @@ const char kAccountMoved[] = "the account changed while the request was being ch
 const char kSessionEnded[] = "the session the request came with ended while it was being checked";
 const char kNotChanged[]   = "the account could not be changed";
 
+/* Gives a reason from inside a handler of catch (...): a text that cannot be
+   made there leaves the reason empty, or as it was when even that fails,
+   instead of letting the failure out. */
+void refuseWith(std::string *why, const char *text)
+{
+	if (why == NULL)
+		return;
+	try
+	{
+		*why = text;
+	}
+	catch (...)
+	{
+		/* clear() can allocate on a shared string of the copy-on-write
+		   ABI. */
+		try
+		{
+			why->clear();
+		}
+		catch (...)
+		{
+		}
+	}
+}
+
 // Set by setAdmittedProbeForTest and taken back by the admission it runs after.
 AdmittedProbe admitted_probe = NULL;
 
@@ -377,12 +402,13 @@ bool basicAdmits(const Ask &a)
 bool mayChange(const Ask &a, const std::string &user, const std::string &password, std::string *why,
                Admitted *admitted)
 {
-	if (why != NULL)
-		why->clear();
-	if (admitted != NULL)
-		*admitted = Admitted();
 	try
 	{
+		if (why != NULL)
+			why->clear();
+		if (admitted != NULL)
+			*admitted = Admitted();
+
 		/* Before anything is checked against the account: a change landing while the
 		   check runs then reads as one that landed after it, and the transaction that
 		   follows refuses. Read after, it could name an account the check never saw. */
@@ -432,8 +458,7 @@ bool mayChange(const Ask &a, const std::string &user, const std::string &passwor
 	}
 	catch (...)
 	{
-		if (why != NULL)
-			*why = kNotChanged;
+		refuseWith(why, kNotChanged);
 		if (admitted != NULL)
 			*admitted = Admitted();
 		return false;
@@ -631,8 +656,7 @@ bool replaceShippedPassword(std::string *why)
 	}
 	catch (...)
 	{
-		if (why != NULL)
-			*why = "the first password could not be set";
+		refuseWith(why, "the first password could not be set");
 		return false;
 	}
 }
@@ -652,8 +676,7 @@ bool resetToFirstPassword(std::string *first, std::string *why)
 	{
 		if (first != NULL)
 			forget(*first);
-		if (why != NULL)
-			*why = "the first password could not be set";
+		refuseWith(why, "the first password could not be set");
 		return false;
 	}
 }
@@ -855,12 +878,12 @@ Transaction::~Transaction()
 
 bool Transaction::admits(const Admitted &a, std::string *why)
 {
-	if (why != NULL)
-		why->clear();
-	forget(keep_);
-	refused_ = true;
 	try
 	{
+		refused_ = true;
+		if (why != NULL)
+			why->clear();
+		forget(keep_);
 		if (held_ == NULL)
 		{
 			if (why != NULL)
@@ -892,8 +915,7 @@ bool Transaction::admits(const Admitted &a, std::string *why)
 	}
 	catch (...)
 	{
-		if (why != NULL)
-			*why = kNotChanged;
+		refuseWith(why, kNotChanged);
 		return false;
 	}
 }
@@ -901,22 +923,21 @@ bool Transaction::admits(const Admitted &a, std::string *why)
 bool Transaction::change(const std::string &user, const std::string &password, std::string *why,
                          const Ask *from)
 {
-	if (why != NULL)
-		why->clear();
-	if (held_ == NULL || refused_)
-	{
-		if (why != NULL)
-			*why = kNotChanged;
-		return false;
-	}
 	try
 	{
+		if (why != NULL)
+			why->clear();
+		if (held_ == NULL || refused_)
+		{
+			if (why != NULL)
+				*why = kNotChanged;
+			return false;
+		}
 		return changeHeld(user, password, why, from, keep_, ended_);
 	}
 	catch (...)
 	{
-		if (why != NULL)
-			*why = kNotChanged;
+		refuseWith(why, kNotChanged);
 		return false;
 	}
 }
