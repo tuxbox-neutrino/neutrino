@@ -53,8 +53,9 @@ static pid_t fork_and_exec(int *master, int lines, int cols)
 		closeFdsFrom3(maxfd);
 		setenv("TERM", term_name, 1);
 		execvp(yaft_argv[0], (char * const *)yaft_argv);
-		/* never reach here */
-		exit(EXIT_FAILURE);
+		/* Only when the exec failed; exit() would write the inherited
+		   stdio buffers a second time. */
+		_exit(EXIT_FAILURE);
 	}
 	return pid;
 }

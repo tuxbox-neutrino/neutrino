@@ -544,7 +544,11 @@ FILE *my_popen(pid_t &pid, const char *cmdstring, const char *type)
 		if (setsid() == -1)
 			perror("my_popen setsid");
 		execl("/bin/sh", "sh", "-c", cmdstring, (char *)0);
-		exit(0);
+		/* Until it execs, the child of vfork() runs in the parent's
+		   memory: exit() would run the parent's exit handlers and flush
+		   its stdio buffers. 127 is the exit status system() and
+		   pclose() report when the shell cannot be run. */
+		_exit(127);
 	}
 
 	/* parent continues... */
@@ -584,7 +588,11 @@ int run_pty(pid_t &pid, const char *cmdstring)
 	{
 		closeFdsFrom3(getdtablesize());
 		execl("/bin/sh", "sh", "-c", cmdstring, (char *)0);
-		exit(0);
+		/* exit() would write the copy of the stdio buffers this child
+		   inherited a second time and run the exit handlers of the
+		   program. 127 is the exit status system() and pclose()
+		   report when the shell cannot be run. */
+		_exit(127);
 	}
 	return master;
 }
