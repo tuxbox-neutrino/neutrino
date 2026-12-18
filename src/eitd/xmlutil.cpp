@@ -39,6 +39,7 @@
 #include <xmltree/xmlinterface.h>
 #include <zapit/client/zapittools.h>
 #include <zapit/bouquets.h>
+#include <zapit/getservices.h>
 
 #include <driver/abstime.h>
 
@@ -637,6 +638,10 @@ t_channel_id getepgid(std::string epg_name)
 	t_channel_id epgid = 0;
 	bool match_found = false;
 
+	/* The walk runs on an XMLTV reader thread of sectionsd; a reload of the
+	   channels frees the channels and the bouquets under this lock, and
+	   rebuilding() alone cannot keep one from starting after it was asked. */
+	CServiceManager::ChannelGuard guard;
 	CBouquetManager::ChannelIterator cit = g_bouquetManager->tvChannelsBegin();
 
 	for (int m = CZapitClient::MODE_TV; m < CZapitClient::MODE_ALL; m++)

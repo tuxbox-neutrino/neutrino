@@ -114,13 +114,13 @@ done
 # Where the lock-taking functions are defined, and where the lock is held.
 DEFINERS="src/zapit/getservices.cpp src/zapit/bouquets.cpp src/zapit/zapit.cpp \
 	src/zapit/scanpmt.cpp src/driver/pictureviewer/pictureviewer.cpp \
-	src/neutrino.cpp src/driver/scanepg.cpp src/zapit/channel.cpp"
+	src/neutrino.cpp src/driver/scanepg.cpp src/zapit/channel.cpp src/eitd/xmlutil.cpp"
 HOLDERS="src/zapit/getservices.cpp src/zapit/bouquets.cpp src/zapit/zapit.cpp \
 	src/zapit/scanpmt.cpp src/zapit/scan.cpp src/zapit/scansdt.cpp src/zapit/fastscan.cpp \
 	src/driver/scanepg.cpp src/driver/pictureviewer/pictureviewer.cpp \
 	src/gui/channellist.cpp src/gui/bedit/bouqueteditor_bouquets.cpp \
 	src/gui/bedit/bouqueteditor_channels.cpp src/coreapi/box/channelsource_real.cpp \
-	src/neutrino.cpp src/driver/record.cpp"
+	src/neutrino.cpp src/driver/record.cpp src/eitd/xmlutil.cpp"
 # Files that hold the lock as well but have functions ending in Locked that
 # belong to other locks: their holds are checked, those names count for nothing.
 OTHER_LOCKED="src/nhttpd/tuxboxapi/controlapi.cpp src/driver/streamts.cpp"
@@ -238,7 +238,7 @@ if [ "$n" -lt 20 ]; then
 	exit 1
 fi
 for want in addService removeService addBouquet deleteBouquet ResetChannelNumbers setBouquetLock \
-		toggleBouquetLock renumServices; do
+		toggleBouquetLock renumServices getepgid; do
 	grep -qx "$want" "$tmp/taking" || {
 		echo "check-channel-lock-reentry.sh: $want is not among the functions read as taking" >&2
 		echo "  the channel lock, so the scan has stopped matching" >&2
