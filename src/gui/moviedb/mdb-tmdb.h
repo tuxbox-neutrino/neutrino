@@ -73,8 +73,8 @@ class CTMDB
 		std::string getCast()				{ return minfo.cast; }
 		std::string getPoster()				{ return posterfile; }
 		bool        hasPoster()				{ return !minfo.poster_path.empty(); }
-		bool        getBigPoster(std::string poster)	{ return downloadUrl("http://image.tmdb.org/t/p/w342" + minfo.poster_path, poster); }
-		bool        getSmallPoster(std::string poster)	{ return downloadUrl("http://image.tmdb.org/t/p/w185" + minfo.poster_path, poster); }
+		bool        getBigPoster(std::string poster)	{ return downloadUrl("http://image.tmdb.org/t/p/w342" + minfo.poster_path, poster, AGENT, 60, DOWNLOAD_LIMIT_IMAGE); }
+		bool        getSmallPoster(std::string poster)	{ return downloadUrl("http://image.tmdb.org/t/p/w185" + minfo.poster_path, poster, AGENT, 60, DOWNLOAD_LIMIT_IMAGE); }
 		int         getResults()			{ return minfo.result; }
 		int         getStars()				{ return (int)(atof(minfo.vote_average.c_str()) * 10); }
 		void        cleanup();

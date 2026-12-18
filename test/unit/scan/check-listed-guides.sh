@@ -487,10 +487,10 @@ probe "a listed source is fetched with downloadUrl" \
 probe "the fetch picks downloadListedUrl for a source no list named" \
 	"$READER" "listed ? ::downloadListedUrl(" "!listed ? ::downloadListedUrl("
 probe "the reading thread calls downloadUrl once more, on the line of the fetch" \
-	"$READER" ": ::downloadUrl(url, tmp_name, AGENT, 15 * 60);" \
-	": ::downloadUrl(url, tmp_name, AGENT, 15 * 60); ::downloadUrl(url, tmp_name, AGENT, 15 * 60);"
+	"$READER" ": ::downloadUrl(url, tmp_name, AGENT, 15 * 60, DOWNLOAD_LIMIT_GUIDE);" \
+	": ::downloadUrl(url, tmp_name, AGENT, 15 * 60, DOWNLOAD_LIMIT_GUIDE); ::downloadUrl(url, tmp_name, AGENT, 15 * 60);"
 probe "the reading thread calls downloadUrl once more, inside the parentheses of the fetch" \
-	"$READER" ": ::downloadUrl(url, tmp_name, AGENT, 15 * 60);" \
-	": ::downloadUrl(downloadUrl(url, tmp_name, AGENT, 15 * 60) ? url : url, tmp_name, AGENT, 15 * 60);"
+	"$READER" ": ::downloadUrl(url, tmp_name, AGENT, 15 * 60, DOWNLOAD_LIMIT_GUIDE);" \
+	": ::downloadUrl(downloadUrl(url, tmp_name, AGENT, 15 * 60) ? url : url, tmp_name, AGENT, 15 * 60, DOWNLOAD_LIMIT_GUIDE);"
 
 echo "$ME: the guide sources the channel lists name reach sectionsd only as listed ones; $probes copies that break a rule refused"

@@ -808,8 +808,8 @@ void *insertEventsfromXMLTV(void * data)
 			}
 			tried = i + 1;
 			bool refused = false;
-			const bool fetched = listed ? ::downloadListedUrl(url, tmp_name, AGENT, 15 * 60, &refused)
-						    : ::downloadUrl(url, tmp_name, AGENT, 15 * 60);
+			const bool fetched = listed ? ::downloadListedUrl(url, tmp_name, AGENT, 15 * 60, &refused, DOWNLOAD_LIMIT_GUIDE)
+						    : ::downloadUrl(url, tmp_name, AGENT, 15 * 60, DOWNLOAD_LIMIT_GUIDE);
 			if (fetched)
 			{
 				got = true;

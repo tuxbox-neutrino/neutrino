@@ -2148,7 +2148,7 @@ std::string downloadUrlToRandomFile(std::string url, std::string directory, unsi
 	{
 		// a last path part without a dot gives a name without an ending
 		std::string file = randomFile(getUrlExt(url), directory, length);
-		if (downloadListedUrl(url, file, " ", timeout))
+		if (downloadListedUrl(url, file, " ", timeout, NULL, DOWNLOAD_LIMIT_IMAGE))
 			return file;
 	}
 	return url;
@@ -2174,7 +2174,7 @@ std::string downloadUrlToLogo(std::string url, std::string directory, t_channel_
 			file += "." + ext;
 		if (file_exists(file))
 			return file;
-		if (downloadListedUrl(url, file, " ", timeout))
+		if (downloadListedUrl(url, file, " ", timeout, NULL, DOWNLOAD_LIMIT_IMAGE))
 			return file;
 	}
 	return url;
@@ -2515,10 +2515,35 @@ int openBeside(const std::string &path, std::string &side)
 	return -1;
 }
 
+/* Where fetchToFile's writer puts the body, and how much of it may come. */
+struct FetchSink
+{
+	FILE     *fp;
+	uint64_t  written;
+	uint64_t  limit;
+	bool      over;
+};
+
+/* Writes a piece of the body unless it takes the total past the limit; a
+   count short of the piece makes curl end the transfer with an error. */
+size_t fetchWrite(char *ptr, size_t size, size_t nmemb, void *data)
+{
+	FetchSink *sink = (FetchSink *) data;
+	const size_t n = size * nmemb;
+	if (n > sink->limit - sink->written)
+	{
+		sink->over = true;
+		return 0;
+	}
+	const size_t put = fwrite(ptr, 1, n, sink->fp);
+	sink->written += put;
+	return put;
+}
+
 /* The fetch behind downloadUrl and downloadListedUrl; listed applies the rules
    of downloadListedUrl, and refused is what it says there. */
 bool fetchToFile(const std::string &url, const std::string &file, const std::string &userAgent,
-		 unsigned int timeout, bool listed, bool *refused)
+		 unsigned int timeout, bool listed, bool *refused, uint64_t limit)
 {
 	dprintf(DEBUG_INFO, "[%s] url: %s\tfile: %s\tuserAgent: %s\n", listed ? "downloadListedUrl" : "downloadUrl",
 		LoggedText(url).text, LoggedText(file).text, userAgent.c_str());
@@ -2560,9 +2585,13 @@ bool fetchToFile(const std::string &url, const std::string &file, const std::str
 		return false;
 	}
 
+	FetchSink sink = { fp, 0, limit, false };
 	curl_easy_setopt(curl_handle, CURLOPT_URL, url.c_str());
-	curl_easy_setopt(curl_handle, CURLOPT_WRITEFUNCTION, NULL);
-	curl_easy_setopt(curl_handle, CURLOPT_FILE, fp);
+	curl_easy_setopt(curl_handle, CURLOPT_WRITEFUNCTION, &fetchWrite);
+	/* fetchWrite alone holds the limit, for a body with an announced length
+	   and one without, alike on every curl: before curl 8.4,
+	   CURLOPT_MAXFILESIZE looks at the announced length only. */
+	curl_easy_setopt(curl_handle, CURLOPT_WRITEDATA, &sink);
 	curl_easy_setopt(curl_handle, CURLOPT_FAILONERROR, 1);
 	curl_easy_setopt(curl_handle, CURLOPT_TIMEOUT, timeout);
 	curl_easy_setopt(curl_handle, CURLOPT_NOSIGNAL, (long)1);
@@ -2630,8 +2659,13 @@ bool fetchToFile(const std::string &url, const std::string &file, const std::str
 	if (httpres != 0)
 	{
 		dprintf(DEBUG_NORMAL, "curl error: %s (%s)\n", cerror, url.c_str());
+		if (sink.over)
+			dprintf(DEBUG_NORMAL, "[%s] stopped, more than %" PRIu64 " bytes: %s\n",
+				listed ? "downloadListedUrl" : "downloadUrl", limit, LoggedText(url).text);
 		unlink(side.c_str());
-		if (connection_refused)
+		/* A download stopped for its size was not stopped by the rules,
+		   even when an address tried before the one that answered was. */
+		if (connection_refused && !sink.over)
 		{
 			dprintf(DEBUG_NORMAL, "[downloadListedUrl] refused (address): %s\n", LoggedText(url).text);
 			if (refused != NULL)
@@ -2651,15 +2685,15 @@ bool fetchToFile(const std::string &url, const std::string &file, const std::str
 
 } // namespace
 
-bool downloadUrl(std::string url, std::string file, std::string userAgent, unsigned int timeout)
+bool downloadUrl(std::string url, std::string file, std::string userAgent, unsigned int timeout, uint64_t limit)
 {
-	return fetchToFile(url, file, userAgent, timeout, false, NULL);
+	return fetchToFile(url, file, userAgent, timeout, false, NULL, limit);
 }
 
 bool downloadListedUrl(const std::string &url, const std::string &file, const std::string &userAgent,
-		       unsigned int timeout, bool *refused)
+		       unsigned int timeout, bool *refused, uint64_t limit)
 {
-	return fetchToFile(url, file, userAgent, timeout, true, refused);
+	return fetchToFile(url, file, userAgent, timeout, true, refused, limit);
 }
 
 bool listedFetchIsThisMachine(const std::string &addr, const std::vector<std::string> &own)

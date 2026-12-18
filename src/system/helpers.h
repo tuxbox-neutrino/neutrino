@@ -286,11 +286,23 @@ std::string encodeUrl(std::string txt);
 std::string decodeUrl(std::string url);
 
 bool getUrl(std::string &url, std::string &answer, const std::string userAgent = AGENT, unsigned int timeout = 60);
+
+/* The most bytes downloadUrl and downloadListedUrl write for one download, by
+   kind: a picture (channel logo, cover, poster), a channel list or any other
+   file, and a guide. Most of them go to /tmp, which is held in memory on a
+   receiver; a cover can go beside its recording. */
+const uint64_t DOWNLOAD_LIMIT_IMAGE = 8ULL << 20;
+const uint64_t DOWNLOAD_LIMIT_LIST = 64ULL << 20;
+const uint64_t DOWNLOAD_LIMIT_GUIDE = 256ULL << 20;
+
 /* Fetches url into file. The download is written into a file of its own
    beside file and renamed into place once complete: until then file holds
    what it held, a download that fails leaves it so, and a file that is a
-   symbolic link is replaced by the download, not written through. */
-bool downloadUrl(std::string url, std::string file, const std::string userAgent = AGENT, unsigned int timeout = 60);
+   symbolic link is replaced by the download, not written through. A download
+   longer than limit bytes fails, whether the server announces its length or
+   not. */
+bool downloadUrl(std::string url, std::string file, const std::string userAgent = AGENT, unsigned int timeout = 60,
+		 uint64_t limit = DOWNLOAD_LIMIT_LIST);
 
 /* Fetches an address a channel list names, a logo or a guide source, into
    file, written as downloadUrl writes it. The box fetches these by itself,
@@ -304,9 +316,9 @@ bool downloadUrl(std::string url, std::string file, const std::string userAgent 
    it; each such failure logs a line that ends in
    "[downloadListedUrl] refused (protocol|address): <address>", with a
    control character of the address written as \xNN and a long address cut
-   off with "...". */
+   off with "...". limit is the one of downloadUrl. */
 bool downloadListedUrl(const std::string &url, const std::string &file, const std::string &userAgent,
-		       unsigned int timeout, bool *refused = NULL);
+		       unsigned int timeout, bool *refused = NULL, uint64_t limit = DOWNLOAD_LIMIT_LIST);
 
 /* Whether addr, a numeric address as text, is this machine for a listed
    fetch: 127.0.0.0/8, 0.0.0.0/8, ::/96 (unspecified, loopback and the IPv4
