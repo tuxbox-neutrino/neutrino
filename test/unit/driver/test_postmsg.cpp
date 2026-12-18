@@ -282,6 +282,32 @@ TEST_CASE("messages put first come in the order they were put", "[rcinput]")
 	REQUIRE(got == CRCInput::RC_timeout);
 }
 
+TEST_CASE("firstPending tells whether a message put first waits to be read", "[rcinput]")
+{
+	requireFreeEventSocket();
+
+	CRCInput rc;
+
+	REQUIRE_FALSE(rc.firstPending());
+	REQUIRE(rc.postMsg(NeutrinoMessages::EVT_ZAP_FAILED, 0, true));
+	REQUIRE_FALSE(rc.firstPending());
+	rc.postMsgFirst(NeutrinoMessages::STANDBY_ON, 0);
+	rc.postMsgFirst(NeutrinoMessages::STANDBY_OFF, 0);
+	REQUIRE(rc.firstPending());
+
+	neutrino_msg_t got = 0;
+	neutrino_msg_data_t gotdata = 0;
+	rc.getMsg_ms(&got, &gotdata, 0);
+	REQUIRE(got == NeutrinoMessages::STANDBY_ON);
+	REQUIRE(rc.firstPending());
+	rc.getMsg_ms(&got, &gotdata, 0);
+	REQUIRE(got == NeutrinoMessages::STANDBY_OFF);
+	REQUIRE_FALSE(rc.firstPending());
+	rc.getMsg_ms(&got, &gotdata, 0);
+	REQUIRE(got == NeutrinoMessages::EVT_ZAP_FAILED);
+	REQUIRE_FALSE(rc.firstPending());
+}
+
 TEST_CASE("a message put first arrives while both queues are full", "[rcinput]")
 {
 	requireFreeEventSocket();
