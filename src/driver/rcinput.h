@@ -364,6 +364,10 @@ class CRCInput
 		   object if it lies from RC_WithData up to RC_WithDataEnd, as postMsg
 		   does with one its pipe refused. */
 		void postMsgFirst(const neutrino_msg_t msg, const neutrino_msg_data_t data);
+		/* Puts a message just read back where it was: ahead of everything,
+		   ahead of what postMsgFirst() put there as well, all of which came
+		   after it. The data go along as with postMsgFirst(). */
+		void putMsgBack(const neutrino_msg_t msg, const neutrino_msg_data_t data);
 		void clearRCMsg();
 
 		int messageLoop(bool anyKeyCancels = false, int timeout = -1);

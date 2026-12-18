@@ -283,8 +283,9 @@ void CVolume::setVolume(const neutrino_msg_t key)
 					neutrino_msg_t tmp = msg;
 					while (msg == tmp)
 						g_RCInput->getMsg(&tmp, &data, 0);
+					/* back to the front: it came before what is queued */
 					if (tmp != CRCInput::RC_timeout)
-						g_RCInput->postMsg(tmp, data);
+						g_RCInput->putMsgBack(tmp, data);
 				}
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 				else if (toCec())
