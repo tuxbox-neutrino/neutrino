@@ -1218,3 +1218,116 @@ TEST_CASE("a writer scope nests and gives the outer one back", "[settingssource]
 	}
 	CHECK(currentWriter() == "");
 }
+
+/* A mask and two rows of its single bits, over one member: hal_debug as the program's
+   table has it. A write held for one of them reads back through the others as it will
+   stand once the loop has carried every held write in order. */
+namespace
+{
+const Descriptor kMaskRows[] =
+{
+	{
+		"hal_debug", ValueType::Int, "misc", "label", NULL,
+		0, 0x1ff, NULL, 0, 0, NULL, false, false, COREAPI_ALWAYS,
+		COREAPI_NUMBER_FIELD(hal_debug), NULL, NULL, NULL, NULL, NULL, NULL, NULL
+	},
+	{
+		"hal_debug_audio", ValueType::Bool, "misc", "label", NULL,
+		0, 1, NULL, 0, 0, NULL, false, false, COREAPI_ALWAYS,
+		COREAPI_MASK_BIT_FIELD(hal_debug_audio, hal_debug, 0x001), NULL, NULL, NULL, NULL, NULL, NULL, NULL
+	},
+	{
+		"hal_debug_video", ValueType::Bool, "misc", "label", NULL,
+		0, 1, NULL, 0, 0, NULL, false, false, COREAPI_ALWAYS,
+		COREAPI_MASK_BIT_FIELD(hal_debug_video, hal_debug, 0x002), NULL, NULL, NULL, NULL, NULL, NULL, NULL
+	},
+	{
+		"repeat_blocker", ValueType::Int, "keybindings", "label", NULL,
+		0, 2000, NULL, 0, 450, NULL, false, false, COREAPI_ALWAYS,
+		COREAPI_NUMBER_FIELD(repeat_blocker), NULL, NULL, NULL, NULL, NULL, NULL, NULL
+	},
+};
+
+const size_t kMaskRowCount = sizeof(kMaskRows) / sizeof(kMaskRows[0]);
+} // anonymous namespace
+
+TEST_CASE("a held write of a mask reads back through the rows of its bits", "[settingssource][maskbit]")
+{
+	SNeutrinoSettings values = SNeutrinoSettings();
+	values.hal_debug = 0x003;
+
+	FakeCommandSink sink;
+	InstalledSink installed(&sink);
+	ClearedSettingsSource cleared;
+	InstalledSettingsTable table(kMaskRows, kMaskRowCount);
+	installRealSettingsSource(&values, countSave);
+
+	REQUIRE(settingsSource().writeInt("hal_debug", 0x002) == Status::Ok);
+
+	long v = -1;
+	REQUIRE(settingsSource().readInt("hal_debug_audio", v) == Status::Ok);
+	CHECK(v == 0);
+	REQUIRE(settingsSource().readInt("hal_debug_video", v) == Status::Ok);
+	CHECK(v == 1);
+	// The values themselves wait for the loop.
+	CHECK(values.hal_debug == 0x003);
+
+	applyPendingSettings();
+	CHECK(values.hal_debug == 0x002);
+}
+
+TEST_CASE("a held write of a bit reads back through its mask and leaves the other bits", "[settingssource][maskbit]")
+{
+	SNeutrinoSettings values = SNeutrinoSettings();
+	values.hal_debug = 0x101;
+	values.repeat_blocker = 450;
+
+	FakeCommandSink sink;
+	InstalledSink installed(&sink);
+	ClearedSettingsSource cleared;
+	InstalledSettingsTable table(kMaskRows, kMaskRowCount);
+	installRealSettingsSource(&values, countSave);
+
+	REQUIRE(settingsSource().writeInt("hal_debug_video", 1) == Status::Ok);
+	REQUIRE(settingsSource().writeInt("hal_debug_audio", 0) == Status::Ok);
+
+	long v = -1;
+	REQUIRE(settingsSource().readInt("hal_debug", v) == Status::Ok);
+	CHECK(v == 0x102);
+	REQUIRE(settingsSource().readInt("hal_debug_audio", v) == Status::Ok);
+	CHECK(v == 0);
+	// A row over another member is not moved by any of this.
+	REQUIRE(settingsSource().readInt("repeat_blocker", v) == Status::Ok);
+	CHECK(v == 450);
+
+	applyPendingSettings();
+	CHECK(values.hal_debug == 0x102);
+}
+
+/* A client that reads the mask and writes it back with one bit changed keeps a bit
+   write still held for the loop, and the loop ends where the reads said it would. */
+TEST_CASE("a mask written back after a read keeps a held bit write", "[settingssource][maskbit]")
+{
+	SNeutrinoSettings values = SNeutrinoSettings();
+	values.hal_debug = 0x000;
+
+	FakeCommandSink sink;
+	InstalledSink installed(&sink);
+	ClearedSettingsSource cleared;
+	InstalledSettingsTable table(kMaskRows, kMaskRowCount);
+	installRealSettingsSource(&values, countSave);
+
+	REQUIRE(settingsSource().writeInt("hal_debug_audio", 1) == Status::Ok);
+
+	long mask = -1;
+	REQUIRE(settingsSource().readInt("hal_debug", mask) == Status::Ok);
+	CHECK(mask == 0x001);
+	REQUIRE(settingsSource().writeInt("hal_debug", mask | 0x100) == Status::Ok);
+
+	long v = -1;
+	REQUIRE(settingsSource().readInt("hal_debug_audio", v) == Status::Ok);
+	CHECK(v == 1);
+
+	applyPendingSettings();
+	CHECK(values.hal_debug == 0x101);
+}
