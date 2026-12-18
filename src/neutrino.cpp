@@ -6147,7 +6147,9 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		return messages_return::handled;
 	}
 	else if( msg == NeutrinoMessages::STANDBY_TOGGLE ) {
-		standbyMode( !(mode & NeutrinoModes::mode_standby) );
+		/* The mode is a number, not a set of bits: the audio player, the
+		   picture viewer and the movie player share the bit of standby. */
+		standbyMode(mode != NeutrinoModes::mode_standby);
 		g_RCInput->clearRCMsg();
 		return messages_return::handled;
 	}
