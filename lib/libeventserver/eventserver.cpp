@@ -46,6 +46,11 @@ namespace
 const int64_t kRetryMs = 5;
 const int64_t kDropReportMs = 5000;
 
+// The deadline, counted from a register or unregister request's header,
+// past which reading the request asks poll() for no further wait; the client
+// sends the request right after the header, in a call of its own.
+const int64_t kRequestMs = 5000;
+
 // How many events the outbox holds for clients that were busy, all clients
 // together, and how long its thread rests after a turn that delivered
 // nothing.
@@ -120,6 +125,41 @@ bool writeAll(int fd, const void *data, size_t size, int64_t deadline)
 				return false;
 			continue;
 		}
+		return false;
+	}
+	return true;
+}
+
+// Reads the request whole, asking poll() each time to wait no longer than up
+// to the deadline. True only when all of it arrived: a read that fails, a wait
+// that runs out, a client that closes early and one that stops part way all
+// leave a request whose remaining fields are whatever the buffer held before.
+bool readAll(int fd, void *data, size_t size, int64_t deadline)
+{
+	char *p = (char *) data;
+	size_t done = 0;
+	while (done < size)
+	{
+		const int64_t now = nowMs();
+		if (now < 0 || now >= deadline)
+			return false;
+		struct pollfd w;
+		w.fd = fd;
+		w.events = POLLIN;
+		w.revents = 0;
+		const int r = poll(&w, 1, (int) (deadline - now));
+		if (r < 0 && errno == EINTR)
+			continue;
+		if (r <= 0)
+			return false;
+		const ssize_t n = read(fd, p + done, size - done);
+		if (n > 0)
+		{
+			done += (size_t) n;
+			continue;
+		}
+		if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK))
+			continue;
 		return false;
 	}
 	return true;
@@ -320,12 +360,13 @@ void CEventServer::registerEvent2(const unsigned int eventID, const unsigned int
 void CEventServer::registerEvent(const int fd)
 {
 	commandRegisterEvent msg;
-
-	int readresult = read(fd, &msg, sizeof(msg));
-	if (readresult <= 0)
-		perror("[eventserver]: read");
-//	printf("[eventserver]: read from %d %x bytes  %d/%d\n", fd, errno, readresult,  sizeof(msg));
-//	printf("[eventserver]: registered event (%d) to: %d - %s\n", msg.eventID, msg.clientID, msg.udsName);
+	if (!readAll(fd, &msg, sizeof(msg), nowMs() + kRequestMs))
+	{
+		fprintf(stderr, "[eventserver] register: incomplete request ignored\n");
+		return;
+	}
+	// a name that fills its field has no end of its own
+	msg.udsName[sizeof(msg.udsName) - 1] = '\0';
 	registerEvent2(msg.eventID, msg.clientID, msg.udsName);
 }
 
@@ -356,7 +397,11 @@ void CEventServer::unRegisterEvent2(const unsigned int eventID, const unsigned i
 void CEventServer::unRegisterEvent(const int fd)
 {
 	commandUnRegisterEvent msg;
-	ssize_t ignored __attribute__((unused)) = read(fd, &msg, sizeof(msg));
+	if (!readAll(fd, &msg, sizeof(msg), nowMs() + kRequestMs))
+	{
+		fprintf(stderr, "[eventserver] unregister: incomplete request ignored\n");
+		return;
+	}
 	unRegisterEvent2(msg.eventID, msg.clientID);
 }
 
