@@ -434,3 +434,107 @@ TEST_CASE("two threads that drop events at once share the drop count safely", "[
 	CHECK(a.refused == 200);
 	CHECK(b.refused == 200);
 }
+
+namespace {
+
+// The server's end of a connection on which the client sent the first `sent`
+// bytes of a request and then closed its own.
+int requestOf(const void *msg, size_t sent)
+{
+	int sv[2];
+	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0)
+		return -1;
+	const ssize_t n = write(sv[0], msg, sent);
+	close(sv[0]);
+	if (n != (ssize_t) sent)
+	{
+		close(sv[1]);
+		return -1;
+	}
+	return sv[1];
+}
+
+CEventServer::commandRegisterEvent registration(unsigned int eventID, unsigned int clientID, const std::string &path)
+{
+	CEventServer::commandRegisterEvent msg;
+	memset(&msg, 0, sizeof(msg));
+	msg.eventID = eventID;
+	msg.clientID = clientID;
+	snprintf(msg.udsName, sizeof(msg.udsName), "%s", path.c_str());
+	return msg;
+}
+
+} // namespace
+
+TEST_CASE("a register request that arrives whole registers its client", "[eventserver]")
+{
+	BusyClient client(52);
+	REQUIRE(client.fd >= 0);
+	CEventServer server;
+	const CEventServer::commandRegisterEvent msg = registration(52, 1, client.path);
+	const int fd = requestOf(&msg, sizeof(msg));
+	REQUIRE(fd >= 0);
+	server.registerEvent(fd);
+	close(fd);
+
+	server.sendEvent(52, CEventServer::INITID_TIMERD, "whole", 5);
+	const std::vector<std::string> got = client.take(1, 10000);
+	REQUIRE(got.size() == 1);
+	CHECK(got[0] == "whole");
+}
+
+TEST_CASE("a register request that ends early registers nothing", "[eventserver]")
+{
+	/* A request that breaks off after the socket name registers nothing,
+	   though the name it carries is whole. */
+	BusyClient client(53);
+	REQUIRE(client.fd >= 0);
+	CEventServer server;
+	const CEventServer::commandRegisterEvent msg = registration(53, 1, client.path);
+	REQUIRE(client.path.size() + 1 < sizeof(msg.udsName) - 4);
+	const int fd = requestOf(&msg, sizeof(msg) - 4);
+	REQUIRE(fd >= 0);
+	server.registerEvent(fd);
+	close(fd);
+
+	server.sendEvent(53, CEventServer::INITID_TIMERD, "none", 4);
+	CHECK(client.take(1, 300).empty());
+}
+
+TEST_CASE("an unregister request that arrives whole removes the registration", "[eventserver]")
+{
+	BusyClient client(54);
+	REQUIRE(client.fd >= 0);
+	CEventServer server;
+	server.registerEvent2(54, 1, client.path);
+	CEventServer::commandUnRegisterEvent msg;
+	msg.eventID = 54;
+	msg.clientID = 1;
+	const int fd = requestOf(&msg, sizeof(msg));
+	REQUIRE(fd >= 0);
+	server.unRegisterEvent(fd);
+	close(fd);
+
+	server.sendEvent(54, CEventServer::INITID_TIMERD, "gone", 4);
+	CHECK(client.take(1, 300).empty());
+}
+
+TEST_CASE("an unregister request that ends early leaves the registration", "[eventserver]")
+{
+	BusyClient client(55);
+	REQUIRE(client.fd >= 0);
+	CEventServer server;
+	server.registerEvent2(55, 1, client.path);
+	CEventServer::commandUnRegisterEvent msg;
+	msg.eventID = 55;
+	msg.clientID = 1;
+	const int fd = requestOf(&msg, sizeof(msg.eventID));
+	REQUIRE(fd >= 0);
+	server.unRegisterEvent(fd);
+	close(fd);
+
+	server.sendEvent(55, CEventServer::INITID_TIMERD, "kept", 4);
+	const std::vector<std::string> got = client.take(1, 10000);
+	REQUIRE(got.size() == 1);
+	CHECK(got[0] == "kept");
+}
