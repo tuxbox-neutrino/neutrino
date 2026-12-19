@@ -183,6 +183,7 @@ coreapi_tests_SOURCES = \
 	driver/test_satiprtsp.cpp \
 	driver/test_satipquery.cpp \
 	driver/test_satiprtp.cpp \
+	driver/test_satipsession.cpp \
 	coreapi/test_eventbus.cpp \
 	coreapi/test_messagebridge.cpp \
 	coreapi/test_channels.cpp \
@@ -280,10 +281,11 @@ coreapi_tests_SOURCES = \
 # plain code over a send seam, linked so the cases drive the object the
 # program runs. captureguard.o, whether a picture of the screen may be taken
 # while a password is shown, is plain code over a lock and is linked likewise.
-# satipmatch.o, satiprtsp.o, satipquery.o and satiprtp.o are the SAT>IP server
-# without its sockets and its tuner: which transponder a request names,
-# reading requests and the packets it sends. They are plain code over values
-# and linked so the cases drive the objects the program runs.
+# satipmatch.o, satiprtsp.o, satipquery.o, satiprtp.o and satipsession.o are
+# the SAT>IP server without its sockets and its tuner: which transponder a
+# request names, reading requests, the packets it sends and its sessions. They
+# are plain code over values and linked so the cases drive the objects the
+# program runs.
 # rcinput.o carries the message queue under test; abstime.o is the only object it
 # needs besides the stubs in test_postmsg.cpp. commandsink_real.o comes out of the
 # archive with it, which is why that adapter lives in a file of its own.
@@ -379,6 +381,7 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/driver/satip/satiprtsp.o \
 	$(top_builddir)/src/driver/satip/satipquery.o \
 	$(top_builddir)/src/driver/satip/satiprtp.o \
+	$(top_builddir)/src/driver/satip/satipsession.o \
 	$(top_builddir)/lib/libmd5sum/libmd5sum.a \
 	$(top_builddir)/lib/libconfigfile/libconfigfile.a \
 	$(top_builddir)/lib/timerdclient/libtimerdclient.a \

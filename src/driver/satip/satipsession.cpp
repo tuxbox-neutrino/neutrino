@@ -1,0 +1,370 @@
+/*
+ * satipsession.cpp - the sessions of a SAT>IP server
+ *
+ * Copyright (C) 2026 Tuxbox-Project (SAT>IP server, sessions)
+ *
+ * License: GPL-2.0-or-later
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ */
+
+#include "satipsession.h"
+
+#include <cstdio>
+
+namespace satip
+{
+
+namespace
+{
+
+Step reply(int conn, int cseq, int status)
+{
+	Step s;
+	s.kind = Step::Reply;
+	s.conn = conn;
+	s.cseq = cseq;
+	s.status = status;
+	s.stream = -1;
+	s.created = false;
+	return s;
+}
+
+Step about(Step::Kind kind, int stream, int conn)
+{
+	Step s;
+	s.kind = kind;
+	s.conn = conn;
+	s.cseq = 0;
+	s.status = 0;
+	s.stream = stream;
+	s.created = false;
+	return s;
+}
+
+std::string decimal(long n)
+{
+	char s[24];
+	snprintf(s, sizeof(s), "%ld", n);
+	return s;
+}
+
+}
+
+Sessions::Sessions(const Config &c)
+	: config(c), next_stream(1), last_asked(0)
+{
+}
+
+Sessions::Table::iterator Sessions::find(const std::string &id, int conn)
+{
+	if (id.empty())
+		return sessions.end();
+	for (Table::iterator it = sessions.begin(); it != sessions.end(); ++it)
+		if (it->second.id == id)
+			return it->second.conn == conn ? it : sessions.end();
+	return sessions.end();
+}
+
+bool Sessions::apply(int stream, Session &s, const Query &q, bool play, std::vector<Step> &after)
+{
+	const bool stale = s.stale || q.has_tune;
+	bool changed = false;
+	if (q.namesPids())
+	{
+		std::set<uint16_t> pids = s.pids;
+		if (!applyPids(pids, q, stale, config.max_pids))
+			return false;
+		changed = pids != s.pids;
+		s.pids.swap(pids);
+		s.stale = false;
+	}
+	else
+		s.stale = stale;
+
+	bool dropped = false;
+	if (q.has_tune)
+	{
+		if (s.tuner == NoTuner || !satipmatch::same(s.ask, q.ask))
+		{
+			if (s.tuner == Held)
+			{
+				after.push_back(about(Step::Drop, stream, s.conn));
+				dropped = true;
+			}
+			s.ask = q.ask;
+			++s.gen;
+			s.tuner = Wanted;
+		}
+		else if (s.tuner == NoSignal)
+			s.tuner = Wanted;
+	}
+
+	if (play != s.play)
+	{
+		s.play = play;
+		changed = true;
+	}
+	if (changed && s.tuner == Held && !dropped)
+		after.push_back(about(Step::Update, stream, s.conn));
+	return true;
+}
+
+void Sessions::request(const Request &rq, const Query &q, QueryResult qr, int conn, const Fresh &fresh,
+		       int64_t now_ms, std::vector<Step> &out)
+{
+	/* Any request keeps the sessions of its connection alive. */
+	for (Table::iterator it = sessions.begin(); it != sessions.end(); ++it)
+		if (it->second.conn == conn)
+			it->second.deadline_ms = now_ms + (int64_t) config.timeout_s * 1000;
+
+	const std::string timeout = ";timeout=" + decimal(config.timeout_s);
+
+	if (rq.method == Other)
+	{
+		out.push_back(reply(conn, rq.cseq, 501));
+		return;
+	}
+
+	Table::iterator it = find(rq.session, conn);
+	if (!rq.session.empty() && it == sessions.end())
+	{
+		out.push_back(reply(conn, rq.cseq, 454));
+		return;
+	}
+
+	if (rq.method == Options)
+	{
+		Step r = reply(conn, rq.cseq, 200);
+		r.headers.push_back(std::make_pair("Public", "OPTIONS, SETUP, PLAY, TEARDOWN"));
+		if (it != sessions.end())
+			r.headers.push_back(std::make_pair("Session", it->second.id + timeout));
+		out.push_back(r);
+		return;
+	}
+
+	if (qr != QueryOk)
+	{
+		out.push_back(reply(conn, rq.cseq, qr == QueryBad ? 400 : 403));
+		return;
+	}
+
+	if (rq.method == Setup)
+	{
+		/* The transport of a session is not replaced. */
+		if (it != sessions.end())
+		{
+			out.push_back(reply(conn, rq.cseq, 455));
+			return;
+		}
+		if (rq.transport != Udp)
+		{
+			out.push_back(reply(conn, rq.cseq, 461));
+			return;
+		}
+		if (sessions.size() >= config.max_sessions)
+		{
+			out.push_back(reply(conn, rq.cseq, 503));
+			return;
+		}
+
+		Session s;
+		s.id = fresh.session;
+		s.conn = conn;
+		s.client_rtp = rq.port_rtp;
+		s.client_rtcp = rq.port_rtcp;
+		s.deadline_ms = now_ms + (int64_t) config.timeout_s * 1000;
+		s.ask = q.ask;
+		s.gen = 0;
+		s.play = false;
+		s.stale = false;
+		s.tuner = NoTuner;
+		s.in_flight = false;
+		s.retry_ms = 0;
+
+		const int stream = next_stream;
+		std::vector<Step> after;
+		if (!apply(stream, s, q, false, after))
+		{
+			out.push_back(reply(conn, rq.cseq, 503));
+			return;
+		}
+		++next_stream;
+		sessions[stream] = s;
+
+		Step r = reply(conn, rq.cseq, 200);
+		r.stream = stream;
+		r.created = true;
+		r.headers.push_back(std::make_pair("Session", s.id + timeout));
+		r.headers.push_back(std::make_pair("com.ses.streamID", decimal(stream)));
+		r.headers.push_back(std::make_pair("Transport",
+			"RTP/AVP;unicast;client_port=" + decimal(s.client_rtp) + "-" + decimal(s.client_rtcp) +
+			";server_port=" + decimal(fresh.server_rtp) + "-" + decimal(fresh.server_rtcp)));
+		out.push_back(r);
+		return;
+	}
+
+	/* PLAY and TEARDOWN need the session and name its stream. */
+	if (it == sessions.end())
+	{
+		out.push_back(reply(conn, rq.cseq, 454));
+		return;
+	}
+	const int stream = it->first;
+	if (q.stream != stream)
+	{
+		out.push_back(reply(conn, rq.cseq, 404));
+		return;
+	}
+
+	if (rq.method == Teardown)
+	{
+		Step r = reply(conn, rq.cseq, 200);
+		r.headers.push_back(std::make_pair("Session", it->second.id));
+		out.push_back(r);
+		out.push_back(about(Step::End, stream, conn));
+		sessions.erase(it);
+		return;
+	}
+
+	std::vector<Step> after;
+	if (!apply(stream, it->second, q, true, after))
+	{
+		out.push_back(reply(conn, rq.cseq, 503));
+		return;
+	}
+	Step r = reply(conn, rq.cseq, 200);
+	r.headers.push_back(std::make_pair("Session", it->second.id + timeout));
+	r.headers.push_back(std::make_pair("RTP-Info", "url=" + rq.uri.substr(0, rq.uri.find('?'))));
+	out.push_back(r);
+	out.insert(out.end(), after.begin(), after.end());
+}
+
+int Sessions::nextAsk(int64_t now_ms)
+{
+	Table::iterator pick = sessions.end();
+	for (int pass = 0; pass < 2 && pick == sessions.end(); ++pass)
+	{
+		for (Table::iterator it = sessions.begin(); it != sessions.end(); ++it)
+		{
+			/* first the sessions behind the one asked last, then the rest */
+			if ((it->first > last_asked) != (pass == 0))
+				continue;
+			const Session &s = it->second;
+			if (s.in_flight)
+				continue;
+			if (s.tuner == Wanted || (s.tuner == Waiting && now_ms >= s.retry_ms))
+			{
+				pick = it;
+				break;
+			}
+		}
+	}
+	if (pick == sessions.end())
+		return -1;
+	pick->second.in_flight = true;
+	last_asked = pick->first;
+	return pick->first;
+}
+
+bool Sessions::asked(int stream, unsigned gen, int verdict, int64_t now_ms)
+{
+	Table::iterator it = sessions.find(stream);
+	if (it == sessions.end())
+		return false;
+	Session &s = it->second;
+	s.in_flight = false;
+	if (s.gen != gen)
+		return false;
+
+	if (verdict == AskGranted)
+		s.tuner = Held;
+	else if (verdict == AskBusy)
+	{
+		s.tuner = Waiting;
+		s.retry_ms = now_ms + config.retry_ms;
+	}
+	else
+		s.tuner = NoSignal;
+	return true;
+}
+
+void Sessions::lost(int stream, bool retry, int64_t now_ms)
+{
+	Table::iterator it = sessions.find(stream);
+	if (it == sessions.end() || it->second.tuner != Held)
+		return;
+	if (retry)
+	{
+		it->second.tuner = Waiting;
+		it->second.retry_ms = now_ms + config.retry_ms;
+	}
+	else
+		it->second.tuner = NoSignal;
+}
+
+void Sessions::closed(int conn, std::vector<Step> &out)
+{
+	for (Table::iterator it = sessions.begin(); it != sessions.end();)
+	{
+		if (it->second.conn != conn)
+		{
+			++it;
+			continue;
+		}
+		out.push_back(about(Step::End, it->first, conn));
+		sessions.erase(it++);
+	}
+}
+
+void Sessions::tick(int64_t now_ms, std::vector<Step> &out)
+{
+	for (Table::iterator it = sessions.begin(); it != sessions.end();)
+	{
+		if (now_ms < it->second.deadline_ms)
+		{
+			++it;
+			continue;
+		}
+		out.push_back(about(Step::End, it->first, it->second.conn));
+		sessions.erase(it++);
+	}
+}
+
+bool Sessions::view(int stream, View &out) const
+{
+	Table::const_iterator it = sessions.find(stream);
+	if (it == sessions.end())
+		return false;
+	out.ask = it->second.ask;
+	out.gen = it->second.gen;
+	out.play = it->second.play;
+	out.pids = it->second.pids;
+	out.tuner = it->second.tuner;
+	out.conn = it->second.conn;
+	return true;
+}
+
+void Sessions::playing(std::vector<int> &out) const
+{
+	for (Table::const_iterator it = sessions.begin(); it != sessions.end(); ++it)
+		if (it->second.play && it->second.tuner != Held && it->second.tuner != NoTuner)
+			out.push_back(it->first);
+}
+
+void Sessions::held(std::vector<int> &out) const
+{
+	for (Table::const_iterator it = sessions.begin(); it != sessions.end(); ++it)
+		if (it->second.tuner == Held)
+			out.push_back(it->first);
+}
+
+}

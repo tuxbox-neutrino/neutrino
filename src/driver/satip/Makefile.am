@@ -23,4 +23,5 @@ libneutrino_driver_satip_a_SOURCES = \
 	satipmatch.cpp \
 	satipquery.cpp \
 	satiprtp.cpp \
-	satiprtsp.cpp
+	satiprtsp.cpp \
+	satipsession.cpp
