@@ -332,7 +332,13 @@ bool CStreamManager::Start(int _port)
 		return false;
 
 	running = true;
-	return (OpenThreads::Thread::start() == 0);
+	if (OpenThreads::Thread::start() == 0)
+		return true;
+	// Without its thread the server does not run.
+	running = false;
+	close(listenfd);
+	listenfd = -1;
+	return false;
 }
 
 bool CStreamManager::Stop()
