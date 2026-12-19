@@ -516,6 +516,65 @@ TEST_CASE("a client of a running stream joins it and is not published again", "[
 	checkOneWayOut(s, first, 41);
 }
 
+namespace
+{
+
+/* A server whose running streams take no further client. */
+struct ClosedServer : public Server
+{
+	bool closed;
+	ClosedServer() : closed(false) {}
+	bool joinableLocked(uint64_t) { return !closed; }
+};
+
+} // namespace
+
+TEST_CASE("a client of a running stream that takes none is refused with 503", "[driver][streamsetup]")
+{
+	ClosedServer s;
+	const int first = newFd();
+	REQUIRE(s.accept(first).published);
+
+	s.closed = true;
+	s.hold_answer = 77;
+	const int second = newFd();
+	const Outcome o = s.accept(second);
+	REQUIRE(o.result == Refused);
+	REQUIRE_FALSE(o.published);
+	// zapit was not asked: the stream's frontend is not to be had.
+	REQUIRE_FALSE(o.asked_hold);
+	REQUIRE(s.drops[77] == 0);
+	REQUIRE(s.refusals.size() == 1);
+	REQUIRE(s.refusals[0] == 503);
+	REQUIRE(s.reasons[0] == "no tuner is free for this channel");
+	REQUIRE_FALSE(s.refused_under_mutex);
+	REQUIRE(s.closes[second] == 1);
+	// The running stream is untouched and no setup is left under way.
+	REQUIRE(s.streams.size() == 1);
+	REQUIRE(s.streams[kTv]->fd == first);
+	REQUIRE(s.pending() == 0);
+	// With another stream running nothing is announced as gone.
+	REQUIRE_FALSE(idleAfter(o, s.streams.empty(), s.pending()));
+	checkOneWayOut(s, first, 41);
+}
+
+TEST_CASE("a stream that takes no client still lets another channel start", "[driver][streamsetup]")
+{
+	ClosedServer s;
+	s.closed = true;
+	const int first = newFd();
+	REQUIRE(s.accept(first).published);
+
+	s.target.channel = kTv + 1;
+	s.hold_answer = 42;
+	const int second = newFd();
+	const Outcome o = s.accept(second);
+	REQUIRE(o.result == Consumed);
+	REQUIRE(o.published);
+	REQUIRE(s.streams.size() == 2);
+	REQUIRE(s.refusals.empty());
+}
+
 TEST_CASE("a web channel needs no hold", "[driver][streamsetup]")
 {
 	SECTION("it starts")

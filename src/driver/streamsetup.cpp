@@ -455,18 +455,26 @@ Outcome run(int fd, StartGate &gate, Ops &ops)
 		return outcome(Refused, false);
 	}
 
+	bool closed = false;
 	{
 		OpenThreads::ScopedLock<OpenThreads::Mutex> l(gate.mutex());
 		if (ops.runningLocked(t.channel))
 		{
-			/* A small write on a fresh socket, bounded, so the mutex is not
-			   held for long. */
-			if (!ops.writeOk(fd))
-				return outcome(Refused, false);
-			ops.joinLocked(t.channel, fd);
-			return outcome(Consumed, false);
+			if (ops.joinableLocked(t.channel))
+			{
+				/* A small write on a fresh socket, bounded, so the mutex
+				   is not held for long. */
+				if (!ops.writeOk(fd))
+					return outcome(Refused, false);
+				ops.joinLocked(t.channel, fd);
+				return outcome(Consumed, false);
+			}
+			closed = true;
 		}
 	}
+	/* Refused with the mutex given back, like every refusal. */
+	if (closed)
+		return refusal(ops, fd, 503, kNoTuner);
 
 	if (t.kind == Web)
 	{

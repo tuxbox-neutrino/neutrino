@@ -22,7 +22,7 @@
  *
  * A client is answered with its status before any picture byte: 200 when
  * the stream is about to start, 404 for a channel the box does not have, 503
- * when no frontend may be had for it. A request that is not one - not a GET
+ * when no frontend may be had for it or its stream runs and takes no client. A request that is not one - not a GET
  * of a path, or not complete in time - is closed without an answer.
  *
  * Who owns what, on every way out:
@@ -197,6 +197,10 @@ public:
 	// to it.
 	virtual bool runningLocked(uint64_t channel) = 0;
 	virtual void joinLocked(uint64_t channel, int fd) = 0;
+	/* Under the mutex: whether the running stream of the channel takes
+	   another client. One that takes none refuses the client with 503,
+	   as its frontend is in use and not to be had. */
+	virtual bool joinableLocked(uint64_t channel) { (void) channel; return true; }
 
 	virtual bool recording(uint64_t channel) = 0;
 	/* zapit's hold, asked with no lock held: its number, 0 when refused,
