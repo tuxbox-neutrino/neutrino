@@ -202,6 +202,11 @@ Way decide(const Facts &f, uint64_t channel)
 
 	if (liveRuns(f) && channel == f.live_channel)
 	{
+		/* The scan menu sets the frontend of its signal test as the live
+		   one and leaves the live channel as it is: a frontend on another
+		   transponder does not carry the channel. */
+		if (f.live_tp != f.channel_tp)
+			return Refuse;
 		if (on_live == CiNever)
 			return Refuse;
 		if (f.variant == DynamicDemux && anyPip(f))

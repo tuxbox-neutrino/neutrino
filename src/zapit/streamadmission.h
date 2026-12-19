@@ -17,7 +17,8 @@
  *
  * A stream never changes what the box shows. It gets one of three things:
  *  - Live: the channel the picture shows, on the picture's frontend, which
- *    is not retuned;
+ *    is not retuned, and only while that frontend is on the channel's
+ *    transponder;
  *  - Shared: another channel on the transponder the picture's frontend is
  *    tuned to, on that frontend, which is not retuned either; its PAT and
  *    PMT are read from the transponder as it is;

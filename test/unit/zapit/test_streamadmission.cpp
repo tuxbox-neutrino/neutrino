@@ -79,6 +79,22 @@ TEST_CASE("the live channel streams from the picture's frontend", "[zapit][admis
 	REQUIRE(decide(f, kLive) == Live);
 }
 
+TEST_CASE("the live channel is refused while the live frontend is on another transponder", "[zapit][admission]")
+{
+	/* The scan menu made another frontend the live one for its signal
+	   test; it is tuned, to the transponder of something else. */
+	Facts f = sharingOn(1, kLiveTp);
+	f.live_tp = kLiveTp + 1;
+	REQUIRE(decide(f, kLive) == Refuse);   // and no idle frontend instead
+
+	// A frontend that never had a transponder carries no channel either.
+	f.live_tp = 0;
+	REQUIRE(decide(f, kLive) == Refuse);
+
+	f.live_tp = kLiveTp;
+	REQUIRE(decide(f, kLive) == Live);
+}
+
 TEST_CASE("another channel needs an idle frontend", "[zapit][admission]")
 {
 	Facts f = liveOn(0);
