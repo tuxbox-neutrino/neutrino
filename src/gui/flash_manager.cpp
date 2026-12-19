@@ -42,6 +42,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/statvfs.h>
+#include <sys/vfs.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -344,7 +346,8 @@ enum OnlineManifestResult
 {
 	ONLINE_MANIFEST_OK = 0,
 	ONLINE_MANIFEST_FETCH_FAILED = 1,
-	ONLINE_MANIFEST_PARSE_FAILED = 2
+	ONLINE_MANIFEST_PARSE_FAILED = 2,
+	ONLINE_MANIFEST_TLS_FAILED = 3
 };
 
 enum OnlineDownloadResult
@@ -352,8 +355,28 @@ enum OnlineDownloadResult
 	ONLINE_DOWNLOAD_OK = 0,
 	ONLINE_DOWNLOAD_FETCH_FAILED = 1,
 	ONLINE_DOWNLOAD_HASH_UNAVAILABLE = 2,
-	ONLINE_DOWNLOAD_HASH_MISMATCH = 3
+	ONLINE_DOWNLOAD_HASH_MISMATCH = 3,
+	ONLINE_DOWNLOAD_TLS_FAILED = 4
 };
+
+/* Update address owned by a package, so that a package update can change
+ * it; /etc/image-version only changes with a new image. */
+const char *const kImageUpdateConfPath = "/etc/tuxbox/image-update.conf";
+
+/* Where the online flow puts the downloaded archive. */
+const char *const kOnlineDownloadDir = "/tmp";
+
+/* Kept free beyond archive and payload when the running slot is flashed:
+ * the box keeps running until ofgwrite has taken over. */
+const long long kRunningSlotReserveBytes = 64LL * 1024 * 1024;
+
+/* Archive sizes above this are counted as this, which no box has room
+ * for; keeps the space arithmetic far from overflowing. */
+const long long kMaxArchiveBytes = 1LL << 40;
+
+#ifndef TMPFS_MAGIC
+#define TMPFS_MAGIC 0x01021994
+#endif
 
 neutrino_locale_t onlineHttpErrorLocale(long httpCode, neutrino_locale_t fallback)
 {
@@ -365,6 +388,8 @@ neutrino_locale_t onlineHttpErrorLocale(long httpCode, neutrino_locale_t fallbac
 			return LOCALE_FLASHMANAGER_ONLINE_ERROR_SERVICE_KEY_MISSING;
 		case 403:
 			return LOCALE_FLASHMANAGER_ONLINE_ERROR_SERVICE_KEY_REJECTED;
+		case 404:
+			return LOCALE_FLASHMANAGER_ONLINE_ERROR_NOT_FOUND;
 		case 429:
 			return LOCALE_FLASHMANAGER_ONLINE_ERROR_RATE_LIMITED;
 		default:
@@ -524,6 +549,57 @@ bool isLocalFeedUrl(const std::string &url)
 	return isPrivateIpv4Host(host);
 }
 
+/* MemAvailable from /proc/meminfo in bytes, -1 when it cannot be read. */
+long long memAvailableBytes()
+{
+	FILE *fp = fopen("/proc/meminfo", "r");
+	if (!fp)
+		return -1;
+
+	long long result = -1;
+	char line[128];
+	while (fgets(line, sizeof(line), fp))
+	{
+		unsigned long long kb = 0;
+		if (sscanf(line, "MemAvailable: %llu kB", &kb) == 1)
+		{
+			result = (long long)kb * 1024;
+			break;
+		}
+	}
+	fclose(fp);
+	return result;
+}
+
+/* Bytes that can still be written under dir: the free space of its file
+ * system, and on a tmpfs at most MemAvailable, since a tmpfs without swap
+ * is held in memory. -1 when unknown. */
+long long availableBytesIn(const char *dir)
+{
+	struct statvfs vfs;
+	if (statvfs(dir, &vfs) != 0)
+		return -1;
+	long long available = (long long)vfs.f_bavail * (long long)vfs.f_frsize;
+
+	struct statfs fs;
+	if (statfs(dir, &fs) == 0 && (unsigned long)fs.f_type == (unsigned long)TMPFS_MAGIC)
+	{
+		const long long memAvailable = memAvailableBytes();
+		if (memAvailable >= 0 && memAvailable < available)
+			available = memAvailable;
+	}
+	return available;
+}
+
+/* "<version> (<build>)", with "?" for a missing version. */
+std::string versionLine(const std::string &version, const std::string &build)
+{
+	std::string line = version.empty() ? std::string("?") : version;
+	if (!build.empty())
+		line += " (" + build + ")";
+	return line;
+}
+
 /* Value of key in obj as text. Empty when obj is not an object, when the
  * key is missing and when the value is an array or an object. */
 std::string jsonString(const Json::Value &obj, const char *key)
@@ -583,6 +659,7 @@ CFlashManager::CFlashManager()
 	activeSlot = -1;
 	selectedSlot = -1;
 	bootMountedByManager = false;
+	updateSourceFromPackage = false;
 	ofgwriteHandoff = findOfgwriteHandoff();
 	bootDir.clear();
 }
@@ -1243,7 +1320,9 @@ void CFlashManager::showResult(int exitCode)
 		text += "\n\n";
 		text += g_Locale->getText(LOCALE_FLASHMANAGER_REBOOT_NOW);
 
-		if (ShowMsg(LOCALE_FLASHMANAGER_HEAD, text, CMsgBox::mbrYes, CMsgBox::mbYes | CMsgBox::mbNo, NEUTRINO_ICON_UPDATE) == CMsgBox::mbrYes)
+		/* No is the default: Yes rewrites STARTUP, which boxes with a
+		 * fallback or one-time boot setup do not want by a single OK. */
+		if (ShowMsg(LOCALE_FLASHMANAGER_HEAD, text, CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo, NEUTRINO_ICON_UPDATE) == CMsgBox::mbrYes)
 			switchStartupAndReboot();
 		return;
 	}
@@ -1254,21 +1333,37 @@ void CFlashManager::showResult(int exitCode)
 bool CFlashManager::readImageVersionKeys()
 {
 	imageVersionKeys.clear();
+	updateSourceFromPackage = false;
 	if (!parseKeyValueFile("/etc/image-version", imageVersionKeys))
 		return false;
+
+	/* When the package-owned file names an address, address, manifest name
+	 * and service key all come from it and none from /etc/image-version. */
+	std::map<std::string, std::string> packageKeys;
+	if (parseKeyValueFile(kImageUpdateConfPath, packageKeys)
+		&& !mapValue(packageKeys, "image_update_url").empty())
+	{
+		const std::string manifestFile = mapValue(packageKeys, "image_manifest_file");
+		imageVersionKeys["image_update_url"] = mapValue(packageKeys, "image_update_url");
+		imageVersionKeys["image_manifest_file"] = manifestFile.empty() ? std::string("manifest.json") : manifestFile;
+		imageVersionKeys["image_service_key"] = mapValue(packageKeys, "image_service_key");
+		updateSourceFromPackage = true;
+	}
 	return !imageVersionKeys["image_update_url"].empty();
 }
 
 std::string CFlashManager::resolveServiceKey() const
 {
-	std::map<std::string, std::string>::const_iterator it = imageVersionKeys.find("image_service_key");
-	if (it != imageVersionKeys.end() && !isPlaceholderServiceKey(it->second))
-		return it->second;
+	const std::string configuredKey = mapValue(imageVersionKeys, "image_service_key");
+	if (!isPlaceholderServiceKey(configuredKey))
+		return configuredKey;
 #ifdef ONLINE_SERVICE_KEY
-	if (ONLINE_SERVICE_KEY[0] != '\0' && !isPlaceholderServiceKey(ONLINE_SERVICE_KEY))
+	/* The key built into the program goes only to the address the image
+	 * names, not to one from the package-owned file. */
+	if (!updateSourceFromPackage && ONLINE_SERVICE_KEY[0] != '\0' && !isPlaceholderServiceKey(ONLINE_SERVICE_KEY))
 		return std::string(ONLINE_SERVICE_KEY);
 #endif
-	if (isLocalFeedUrl(imageVersionKeys.count("image_update_url") ? imageVersionKeys.at("image_update_url") : std::string()))
+	if (isLocalFeedUrl(mapValue(imageVersionKeys, "image_update_url")))
 		return "LOCAL_SERVICE_KEY";
 	return "";
 }
@@ -1285,6 +1380,7 @@ int CFlashManager::fetchManifest(const std::string &serviceKey, Json::Value &man
 	const std::string manifestUrl = joinUrl(updateUrl, manifestFile);
 
 	CHTTPTool http;
+	http.setVerifyTls(true);
 	if (!serviceKey.empty())
 		http.setExtraHeader("X-Tuxbox-Service-Key: " + serviceKey);
 
@@ -1292,9 +1388,9 @@ int CFlashManager::fetchManifest(const std::string &serviceKey, Json::Value &man
 	httpCode = http.getLastHttpCode();
 	if (jsonText.empty())
 	{
-		dprintf(DEBUG_NORMAL, "[flash_manager] manifest fetch failed for %s (http %ld)\n",
-			manifestUrl.c_str(), httpCode);
-		return ONLINE_MANIFEST_FETCH_FAILED;
+		dprintf(DEBUG_NORMAL, "[flash_manager] manifest fetch failed for %s (http %ld%s)\n",
+			manifestUrl.c_str(), httpCode, http.lastFailureWasTls() ? ", tls" : "");
+		return http.lastFailureWasTls() ? ONLINE_MANIFEST_TLS_FAILED : ONLINE_MANIFEST_FETCH_FAILED;
 	}
 
 	std::string errMsg;
@@ -1352,9 +1448,11 @@ bool CFlashManager::manifestMatchesLocal(const Json::Value &manifest, std::strin
 	return true;
 }
 
-bool CFlashManager::pickPrimaryArchive(const Json::Value &manifest, std::string &name, std::string &sha256Hex, bool &missingSha) const
+bool CFlashManager::pickPrimaryArchive(const Json::Value &manifest, std::string &name, std::string &sha256Hex,
+                                      long long &sizeBytes, bool &missingSha) const
 {
 	missingSha = false;
+	sizeBytes = 0;
 	if (!manifest.isMember("files") || !manifest["files"].isArray() || manifest["files"].empty())
 		return false;
 
@@ -1377,6 +1475,12 @@ bool CFlashManager::pickPrimaryArchive(const Json::Value &manifest, std::string 
 
 	const Json::Value &entry = files[primaryIndex];
 	name = jsonString(entry, "name");
+	if (entry.isObject() && entry.isMember("size") && entry["size"].isNumeric() && entry["size"].asDouble() > 0)
+	{
+		/* A size beyond the signed range counts as the largest one checked. */
+		const Json::Value &size = entry["size"];
+		sizeBytes = size.isInt64() ? (long long)size.asLargestInt() : kMaxArchiveBytes;
+	}
 	/* The name goes into a file name under /tmp and into the download URL:
 	 * a plain file name of a supported archive type only. */
 	if (name.empty() || name.find('/') != std::string::npos || !isSupportedArchive(name))
@@ -1406,6 +1510,7 @@ int CFlashManager::downloadAndVerify(const std::string &url, const std::string &
 
 	CHTTPTool http;
 	http.setStatusViewer(&progress);
+	http.setVerifyTls(true);
 	if (!serviceKey.empty())
 		http.setExtraHeader("X-Tuxbox-Service-Key: " + serviceKey);
 
@@ -1415,10 +1520,10 @@ int CFlashManager::downloadAndVerify(const std::string &url, const std::string &
 	if (!dlOk)
 	{
 		progress.hide();
-		dprintf(DEBUG_NORMAL, "[flash_manager] archive download failed for %s (http %ld)\n",
-			url.c_str(), httpCode);
+		dprintf(DEBUG_NORMAL, "[flash_manager] archive download failed for %s (http %ld%s)\n",
+			url.c_str(), httpCode, http.lastFailureWasTls() ? ", tls" : "");
 		unlink(destPath.c_str());
-		return ONLINE_DOWNLOAD_FETCH_FAILED;
+		return http.lastFailureWasTls() ? ONLINE_DOWNLOAD_TLS_FAILED : ONLINE_DOWNLOAD_FETCH_FAILED;
 	}
 
 	/* Verify step: shared with download in the same progress window. */
@@ -1445,42 +1550,65 @@ int CFlashManager::downloadAndVerify(const std::string &url, const std::string &
 	return ONLINE_DOWNLOAD_OK;
 }
 
+bool CFlashManager::checkOnlineSpace(long long archiveBytes, bool runningSlot)
+{
+	/* A manifest without a size leaves nothing to check against. */
+	if (archiveBytes <= 0)
+		return true;
+	if (archiveBytes > kMaxArchiveBytes)
+		archiveBytes = kMaxArchiveBytes;
+	const long long available = availableBytesIn(kOnlineDownloadDir);
+	if (available < 0)
+		return true;
+
+	/* The handoff unpacks the archive next to it; the payload is about as
+	 * large as the archive, whose members are compressed already. */
+	long long needed = 2 * archiveBytes;
+	if (runningSlot)
+		needed += kRunningSlotReserveBytes;
+	if (available >= needed)
+		return true;
+
+	const long long mib = 1024 * 1024;
+	dprintf(DEBUG_NORMAL, "[flash_manager] not enough space in %s: need %lld, have %lld bytes\n",
+		kOnlineDownloadDir, needed, available);
+	char text[512];
+	snprintf(text, sizeof(text), g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_ERROR_NO_SPACE),
+		(int)((needed + mib - 1) / mib), (int)(available / mib));
+	DisplayErrorMessage(text);
+	return false;
+}
+
 bool CFlashManager::confirmOnlineUpdate(const Json::Value &manifest, const std::string &archiveName)
 {
-	std::string text = g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_CONFIRM);
+	char question[256];
+	snprintf(question, sizeof(question), g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_CONFIRM), selectedSlot);
+	std::string text = question;
+	if (selectedSlot == activeSlot)
+	{
+		text += "\n";
+		text += g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_RUNNING_SLOT);
+	}
 	text += "\n\n";
 
-	const std::string localVersion = imageVersionKeys.count("image_version")
-		? imageVersionKeys.at("image_version") : std::string();
-	const std::string localBuild = imageVersionKeys.count("build_date")
-		? imageVersionKeys.at("build_date") : std::string();
+	text += g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_NEW_IMAGE);
+	text += ": ";
+	text += versionLine(jsonString(manifest, "image_version"), jsonString(manifest, "build_date"));
+	text += "\n";
+	text += g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_ARCHIVE);
+	text += ": ";
+	text += archiveName;
 
+	/* What runs now; the target slot may hold something else. */
+	const std::string localVersion = mapValue(imageVersionKeys, "image_version");
+	const std::string localBuild = mapValue(imageVersionKeys, "build_date");
 	if (!localVersion.empty() || !localBuild.empty())
 	{
-		text += "Installed: ";
-		text += localVersion.empty() ? "?" : localVersion;
-		if (!localBuild.empty()) {
-			text += " (";
-			text += localBuild;
-			text += ")";
-		}
 		text += "\n";
+		text += g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_RUNNING_IMAGE);
+		text += ": ";
+		text += versionLine(localVersion, localBuild);
 	}
-
-	const std::string remoteVersion = jsonString(manifest, "image_version");
-	const std::string remoteBuild = jsonString(manifest, "build_date");
-
-	text += "Available: ";
-	text += remoteVersion.empty() ? "?" : remoteVersion;
-	if (!remoteBuild.empty()) {
-		text += " (";
-		text += remoteBuild;
-		text += ")";
-	}
-	text += "\n";
-
-	text += "Archive: ";
-	text += archiveName;
 
 	return ShowMsg(LOCALE_FLASHMANAGER_ONLINE_HEAD, text, CMsgBox::mbrNo,
 		CMsgBox::mbYes | CMsgBox::mbNo, NEUTRINO_ICON_UPDATE) == CMsgBox::mbrYes;
@@ -1505,6 +1633,17 @@ int CFlashManager::execOnline()
 		return menu_return::RETURN_REPAINT;
 	}
 
+	/* Without signed manifests the archive is only as trustworthy as the
+	 * connection: plain http only to a server in the home network. */
+	const std::string updateUrl = mapValue(imageVersionKeys, "image_update_url");
+	if (!startsWith(toLowerCopy(updateUrl), "https://") && !isLocalFeedUrl(updateUrl))
+	{
+		dprintf(DEBUG_NORMAL, "[flash_manager] refusing update address without https: %s\n", updateUrl.c_str());
+		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_ERROR_INSECURE_URL));
+		cleanupBootMount();
+		return menu_return::RETURN_REPAINT;
+	}
+
 	Json::Value manifest;
 	{
 		CHintBox hintBox(LOCALE_FLASHMANAGER_ONLINE_HEAD, LOCALE_FLASHMANAGER_ONLINE_FETCHING);
@@ -1515,9 +1654,11 @@ int CFlashManager::execOnline()
 		hintBox.hide();
 		if (manifestStatus != ONLINE_MANIFEST_OK)
 		{
-			const neutrino_locale_t errorLocale = manifestStatus == ONLINE_MANIFEST_PARSE_FAILED
-				? LOCALE_FLASHMANAGER_ONLINE_ERROR_MANIFEST
-				: onlineHttpErrorLocale(httpCode, LOCALE_FLASHUPDATE_GETINFOFILEERROR);
+			neutrino_locale_t errorLocale = onlineHttpErrorLocale(httpCode, LOCALE_FLASHUPDATE_GETINFOFILEERROR);
+			if (manifestStatus == ONLINE_MANIFEST_PARSE_FAILED)
+				errorLocale = LOCALE_FLASHMANAGER_ONLINE_ERROR_MANIFEST;
+			else if (manifestStatus == ONLINE_MANIFEST_TLS_FAILED)
+				errorLocale = LOCALE_FLASHMANAGER_ONLINE_ERROR_TLS;
 			DisplayErrorMessage(g_Locale->getText(errorLocale));
 			cleanupBootMount();
 			return menu_return::RETURN_REPAINT;
@@ -1535,8 +1676,9 @@ int CFlashManager::execOnline()
 
 	std::string archiveName;
 	std::string archiveSha256;
+	long long archiveBytes = 0;
 	bool missingSha = false;
-	if (!pickPrimaryArchive(manifest, archiveName, archiveSha256, missingSha))
+	if (!pickPrimaryArchive(manifest, archiveName, archiveSha256, archiveBytes, missingSha))
 	{
 		DisplayErrorMessage(g_Locale->getText(missingSha
 			? LOCALE_FLASHMANAGER_ONLINE_ERROR_MISSING_SHA
@@ -1560,13 +1702,19 @@ int CFlashManager::execOnline()
 		return menu_return::RETURN_REPAINT;
 	}
 
+	if (!checkOnlineSpace(archiveBytes, selectedSlot == activeSlot))
+	{
+		cleanupBootMount();
+		return menu_return::RETURN_REPAINT;
+	}
+
 	if (!confirmOnlineUpdate(manifest, archiveName))
 	{
 		cleanupBootMount();
 		return menu_return::RETURN_REPAINT;
 	}
 
-	std::string archivePath = "/tmp/flash-manager-online-" + to_string((int)time(NULL)) + "-" + archiveName;
+	std::string archivePath = joinPath(kOnlineDownloadDir, "flash-manager-online-" + to_string((int)time(NULL)) + "-" + archiveName);
 	const std::string archiveUrl = joinUrl(imageVersionKeys["image_update_url"], archiveName);
 	const std::string serviceKey = resolveServiceKey();
 
@@ -1582,6 +1730,8 @@ int CFlashManager::execOnline()
 			errorLocale = LOCALE_FLASHMANAGER_ERROR_VERIFY;
 		else if (downloadStatus == ONLINE_DOWNLOAD_HASH_MISMATCH)
 			errorLocale = LOCALE_FLASHMANAGER_ONLINE_ERROR_SHA_MISMATCH;
+		else if (downloadStatus == ONLINE_DOWNLOAD_TLS_FAILED)
+			errorLocale = LOCALE_FLASHMANAGER_ONLINE_ERROR_TLS;
 		DisplayErrorMessage(g_Locale->getText(errorLocale));
 		cleanupBootMount();
 		return menu_return::RETURN_REPAINT;

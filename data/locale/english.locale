@@ -714,22 +714,30 @@ flashmanager.error.verify Flash verification failed.
 flashmanager.error.write Flash write failed.
 flashmanager.handoff_active Handing over active-slot flash to ofgwrite ...
 flashmanager.head Flash Manager
-flashmanager.online.confirm Flash this online update to the selected slot?
+flashmanager.online.archive Archive
+flashmanager.online.confirm Flash the online image to slot %d?
 flashmanager.online.done Flash complete
 flashmanager.online.downloading Downloading image archive ...
 flashmanager.online.error.download Could not download image archive.\nPlease check the network and update server.
+flashmanager.online.error.insecure_url The update address does not use https.\nWithout https, online flash only works with a server in the home network.
 flashmanager.online.error.manifest The update manifest is incomplete or invalid.
 flashmanager.online.error.missing_sha The update manifest has no SHA checksum for this image.
+flashmanager.online.error.no_space Not enough free memory to download and unpack the image (needs %d MB, %d MB free).\nPlease flash the image locally from a hard disk or USB stick.
+flashmanager.online.error.not_found The update server has no image for this box at the moment.
 flashmanager.online.error.rate_limited Too many failed Service Key attempts.\nPlease try again later.
 flashmanager.online.error.server Update server is not reachable.
 flashmanager.online.error.service_key_missing Service Key is missing or was not sent.
 flashmanager.online.error.service_key_rejected Service Key was rejected by the update server.
 flashmanager.online.error.sha_mismatch SHA verification failed for the downloaded image.
+flashmanager.online.error.tls The secure connection to the update server could not be verified.\nPlease check the date and time of the box.
 flashmanager.online.error.wrong_image This online image does not match this box.
 flashmanager.online.fetching Fetching update manifest ...
 flashmanager.online.flashing Flashing image to slot ...
 flashmanager.online.head Online Flash
-flashmanager.online.no_url No update URL configured in /etc/image-version.
+flashmanager.online.new_image New image
+flashmanager.online.no_url No update address configured (/etc/tuxbox/image-update.conf or /etc/image-version).
+flashmanager.online.running_image Running system
+flashmanager.online.running_slot This is the running slot, the box restarts after flashing.
 flashmanager.online.verifying Verifying download integrity ...
 flashmanager.reboot_now Reboot into the selected slot now?
 flashmanager.select_archive Select a local image archive

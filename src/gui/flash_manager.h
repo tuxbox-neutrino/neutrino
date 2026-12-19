@@ -57,6 +57,7 @@ private:
 	int activeSlot;
 	int selectedSlot;
 	bool bootMountedByManager;
+	bool updateSourceFromPackage;
 	std::string ofgwriteHandoff;
 	std::string bootDir;
 
@@ -91,7 +92,9 @@ private:
 	std::string resolveServiceKey() const;
 	int fetchManifest(const std::string &serviceKey, Json::Value &manifest, long &httpCode);
 	bool manifestMatchesLocal(const Json::Value &manifest, std::string &mismatchReason) const;
-	bool pickPrimaryArchive(const Json::Value &manifest, std::string &name, std::string &sha256Hex, bool &missingSha) const;
+	bool pickPrimaryArchive(const Json::Value &manifest, std::string &name, std::string &sha256Hex,
+	                        long long &sizeBytes, bool &missingSha) const;
+	bool checkOnlineSpace(long long archiveBytes, bool runningSlot);
 	int downloadAndVerify(const std::string &url, const std::string &serviceKey,
 	                      const std::string &destPath, const std::string &expectedSha256, long &httpCode);
 	bool confirmOnlineUpdate(const Json::Value &manifest, const std::string &archiveName);

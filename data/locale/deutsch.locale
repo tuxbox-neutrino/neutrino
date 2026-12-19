@@ -714,22 +714,30 @@ flashmanager.error.verify Flash-Verifikation fehlgeschlagen.
 flashmanager.error.write Flash-Schreibvorgang fehlgeschlagen.
 flashmanager.handoff_active Aktiver Slot wird an ofgwrite übergeben ...
 flashmanager.head Flash-Manager
-flashmanager.online.confirm Dieses Online-Update auf den gewählten Slot flashen?
+flashmanager.online.archive Archiv
+flashmanager.online.confirm Online-Image in Slot %d flashen?
 flashmanager.online.done Flashvorgang abgeschlossen
 flashmanager.online.downloading Image-Archiv wird heruntergeladen ...
 flashmanager.online.error.download Image-Archiv konnte nicht heruntergeladen werden.\nBitte Netzwerk und Update-Server prüfen.
+flashmanager.online.error.insecure_url Die Update-Adresse nutzt kein https.\nOnline-Flash ist ohne https nur von einem Server im Heimnetz möglich.
 flashmanager.online.error.manifest Das Update-Manifest ist unvollständig oder fehlerhaft.
 flashmanager.online.error.missing_sha Im Update-Manifest fehlt die SHA-Prüfsumme für das Image.
+flashmanager.online.error.no_space Für Download und Entpacken ist nicht genug Speicher frei (benötigt %d MB, frei %d MB).\nBitte das Image lokal von einer Festplatte oder einem USB-Stick flashen.
+flashmanager.online.error.not_found Auf dem Update-Server gibt es derzeit kein Image für diese Box.
 flashmanager.online.error.rate_limited Zu viele fehlgeschlagene Service-Key-Versuche.\nBitte später erneut versuchen.
 flashmanager.online.error.server Update-Server ist nicht erreichbar.
 flashmanager.online.error.service_key_missing Service-Key fehlt oder wurde nicht übertragen.
 flashmanager.online.error.service_key_rejected Service-Key wurde vom Update-Server abgelehnt.
 flashmanager.online.error.sha_mismatch Die SHA-Prüfung des heruntergeladenen Images ist fehlgeschlagen.
+flashmanager.online.error.tls Die sichere Verbindung zum Update-Server konnte nicht geprüft werden.\nBitte Datum und Uhrzeit der Box prüfen.
 flashmanager.online.error.wrong_image Dieses Online-Image passt nicht zu dieser Box.
 flashmanager.online.fetching Update-Manifest wird geladen ...
 flashmanager.online.flashing Image wird in den Slot geschrieben ...
 flashmanager.online.head Online-Flash
-flashmanager.online.no_url Keine Update-URL in /etc/image-version hinterlegt.
+flashmanager.online.new_image Neues Image
+flashmanager.online.no_url Keine Update-Adresse hinterlegt (/etc/tuxbox/image-update.conf oder /etc/image-version).
+flashmanager.online.running_image Laufendes System
+flashmanager.online.running_slot Das ist der laufende Slot, die Box startet nach dem Flashen neu.
 flashmanager.online.verifying Download wird verifiziert ...
 flashmanager.reboot_now Jetzt in den ausgewählten Slot neu starten?
 flashmanager.select_archive Lokales Image-Archiv auswählen
