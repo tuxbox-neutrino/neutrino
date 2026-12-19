@@ -1,7 +1,7 @@
 AM_CXXFLAGS = -fno-rtti -fno-exceptions -D__STDC_FORMAT_MACROS -D__STDC_LIMIT_MACROS
 AM_CPPFLAGS = -D_FILE_OFFSET_BITS=64
 
-SUBDIRS = pictureviewer audiodec
+SUBDIRS = pictureviewer audiodec satip
 
 if ENABLE_GRAPHLCD
 SUBDIRS += glcd

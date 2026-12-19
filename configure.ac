@@ -989,6 +989,7 @@ src/driver/Makefile
 src/driver/audiodec/Makefile
 src/driver/glcd/Makefile
 src/driver/pictureviewer/Makefile
+src/driver/satip/Makefile
 src/eitd/Makefile
 src/gui/Makefile
 src/gui/bedit/Makefile

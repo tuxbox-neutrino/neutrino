@@ -109,6 +109,7 @@ neutrino_LDADD = \
 	eitd/libsectionsd.a \
 	gui/volumebar.o \
 	driver/libneutrino_driver.a \
+	driver/satip/libneutrino_driver_satip.a \
 	driver/audiodec/libneutrino_driver_audiodec.a \
 	driver/libneutrino_driver_netfile.a \
 	timerd/libtimerd.a \
