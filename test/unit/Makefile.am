@@ -188,6 +188,8 @@ coreapi_tests_SOURCES = \
 	driver/test_satipsession.cpp \
 	driver/test_satipserver.cpp \
 	driver/test_satipssdp.cpp \
+	driver/test_satipdesc.cpp \
+	driver/test_satipnet.cpp \
 	coreapi/test_eventbus.cpp \
 	coreapi/test_messagebridge.cpp \
 	coreapi/test_channels.cpp \
@@ -285,13 +287,14 @@ coreapi_tests_SOURCES = \
 # plain code over a send seam, linked so the cases drive the object the
 # program runs. captureguard.o, whether a picture of the screen may be taken
 # while a password is shown, is plain code over a lock and is linked likewise.
-# satipmatch.o, satiprtsp.o, satipquery.o, satiprtp.o, satipsession.o and
-# satipssdp.o are the SAT>IP server without its sockets and its tuner: which
-# transponder a request names, reading requests, the packets it sends, its
-# sessions and the messages that announce it. They are plain code over values
-# and linked so the cases drive the objects the program runs. satipserver.o is the server with its sockets and threads over
-# a seam for the tuner, which the cases fill in; it takes netmatch.o out of
-# libhttpd.a.
+# satipmatch.o, satiprtsp.o, satipquery.o, satiprtp.o, satipsession.o,
+# satipssdp.o and satipdesc.o are the SAT>IP server without its sockets and
+# its tuner: which transponder a request names, reading requests, the packets
+# it sends, its sessions, the messages that announce it and its description.
+# They are plain code over values and linked so the cases drive the objects
+# the program runs. satipnet.o reads the interfaces of the machine besides and
+# takes netmatch.o out of libhttpd.a. satipserver.o is the server with its
+# sockets and threads over a seam for the tuner, which the cases fill in.
 # rcinput.o carries the message queue under test; abstime.o is the only object it
 # needs besides the stubs in test_postmsg.cpp. commandsink_real.o comes out of the
 # archive with it, which is why that adapter lives in a file of its own.
@@ -390,6 +393,8 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/driver/satip/satipsession.o \
 	$(top_builddir)/src/driver/satip/satipserver.o \
 	$(top_builddir)/src/driver/satip/satipssdp.o \
+	$(top_builddir)/src/driver/satip/satipdesc.o \
+	$(top_builddir)/src/driver/satip/satipnet.o \
 	$(top_builddir)/lib/libmd5sum/libmd5sum.a \
 	$(top_builddir)/lib/libconfigfile/libconfigfile.a \
 	$(top_builddir)/lib/timerdclient/libtimerdclient.a \

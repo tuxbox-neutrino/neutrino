@@ -40,7 +40,6 @@
 #include <driver/satip/satiprtp.h>
 #include <driver/satip/satiprtsp.h>
 #include <driver/satip/satipserver.h>
-#include <httpd/netmatch.h>
 #include <system/set_threadname.h>
 
 namespace
@@ -154,15 +153,6 @@ ServerConfig defaultConfig(unsigned max_sessions)
 	c.max_conns_per_peer = 4;
 	c.sndbuf = 0;
 	return c;
-}
-
-bool lanPeer(const struct in_addr &addr)
-{
-	static const std::vector<httpd::NetPrefix> lan = httpd::defaultLanPrefixes();
-	char text[INET_ADDRSTRLEN];
-	if (!inet_ntop(AF_INET, &addr, text, sizeof(text)))
-		return false;
-	return httpd::addressInAnyPrefix(text, lan);
 }
 
 }

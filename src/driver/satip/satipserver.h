@@ -56,6 +56,7 @@
 #include <netinet/in.h>
 
 #include <driver/satip/satipmatch.h>
+#include <driver/satip/satipnet.h>
 #include <driver/satip/satiprtp.h>
 #include <driver/satip/satipsession.h>
 
@@ -118,9 +119,6 @@ struct ServerConfig
 
 /* The limits the box runs the server with, for max_sessions sessions. */
 ServerConfig defaultConfig(unsigned max_sessions);
-
-/* Whether a peer may connect: an address of the home network. */
-bool lanPeer(const struct in_addr &addr);
 
 }
 
