@@ -22,4 +22,5 @@ noinst_LIBRARIES = libneutrino_driver_satip.a
 libneutrino_driver_satip_a_SOURCES = \
 	satipmatch.cpp \
 	satipquery.cpp \
+	satiprtp.cpp \
 	satiprtsp.cpp
