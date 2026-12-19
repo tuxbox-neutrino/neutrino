@@ -30,6 +30,10 @@
 # A lend's thread reads its demux and sends; it does not touch a frontend,
 # the frontend manager, the channel list or the GUI's queue.
 #
+# In the SAT>IP server the table of sessions changes under the lock of the
+# queue of asks, and the asks that wait are settled in the same hold of it:
+# the lend thread takes none for tune data a client has replaced.
+#
 # The stream server cannot be linked into the test binary, so it is checked
 # as text.
 set -e
@@ -42,7 +46,7 @@ SRC="$1"
 	exit 2
 }
 HERE=`dirname "$0"`
-THREADS="src/driver/satip/satipstream.cpp"
+THREADS="src/driver/satip/satipstream.cpp src/driver/satip/satipserver.cpp src/driver/satip/satipbackend.cpp"
 for f in src/driver/streamts.cpp src/driver/record.cpp $THREADS; do
 	[ -r "$SRC/$f" ] || { echo "check-stream-lend.sh: cannot read $SRC/$f" >&2; exit 1; }
 done
@@ -272,6 +276,29 @@ for f in $THREADS; do
 	if grep -n -E '(^|[^[:alnum:]_])(CFEManager|CFrontend|CServiceManager|g_RCInput)([^[:alnum:]_]|$)' "$tmp/thread" > "$tmp/hits"; then
 		echo "$f names a frontend, the frontend manager, the channel list or the GUI's queue:" >&2
 		sed 's/^/  /' "$tmp/hits" >&2
+		fail=1
+	fi
+done
+
+# 4. Each change of the table of sessions that can renew or end an ask is
+#    made under the lock of the queue, and the queue is settled right after
+#    it, before the lock is given back.
+strip "$SRC/src/driver/satip/satipserver.cpp" > "$tmp/server"
+for call in 'sessions.request(' 'sessions.closed(' 'sessions.tick('; do
+	n=`grep -c -F "$call" "$tmp/server" || true`
+	ok=`awk -v call="$call" '
+		!/^[ \t]*$/ { l[++k] = $0 }
+		END {
+			for (i = 2; i + 2 <= k; i++)
+				if (index(l[i], call) &&
+				    l[i - 1] ~ /^[ \t]*pthread_mutex_lock\(&lock\);$/ &&
+				    l[i + 1] ~ /^[ \t]*settleAsksLocked\(\);$/ &&
+				    l[i + 2] ~ /^[ \t]*pthread_mutex_unlock\(&lock\);$/)
+					n++
+			print n + 0
+		}' "$tmp/server"`
+	if [ "$n" != 1 ] || [ "$ok" != 1 ]; then
+		echo "src/driver/satip/satipserver.cpp: $call...) is called in $n places, $ok of them with the queue of asks settled under its lock; one, so" >&2
 		fail=1
 	fi
 done
