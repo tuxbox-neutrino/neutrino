@@ -54,6 +54,8 @@ class CHTTPTool
 		int	iGlobalProgressEnd;
 		int	iGlobalProgressBegin;
 		long	lastHttpCode;
+		bool	verifyTls;
+		bool	lastTlsFailure;
 
 		CProgressWindow*	statusViewer;
 #if !CURL_AT_LEAST_VERSION( 7,32,0 )
@@ -73,6 +75,13 @@ class CHTTPTool
 		void setUserAgent(const std::string& ua) { userAgent = ua; }
 		/* HTTP response code of the last request (0 if none). */
 		long getLastHttpCode() const { return lastHttpCode; }
+		/* From the next call on: check certificate and host name of an
+		 * https server, and follow a redirect only to https or, from
+		 * plain http, within the same origin. Off by default. */
+		void setVerifyTls(bool on) { verifyTls = on; }
+		/* True when the last call failed in the TLS handshake or the
+		 * certificate check, or on a redirect refused by setVerifyTls(). */
+		bool lastFailureWasTls() const { return lastTlsFailure; }
 
 		bool downloadFile( const std::string & URL, const char * const downloadTarget, int globalProgressEnd=-1, int connecttimeout=10000, int timeout=1800);
 		std::string downloadString(const std::string & URL, int globalProgressEnd=-1, int connecttimeout=10000, int timeout=1800);

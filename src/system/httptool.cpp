@@ -203,6 +203,31 @@ bool isRedirectHttpCode(long code)
 	return code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
 }
 
+/* Whether a redirect from currentUrl to nextUrl may be followed under
+ * setVerifyTls(): to https, or to the same origin as currentUrl when that
+ * is not https. */
+bool verifiedRedirectAllowed(const std::string &currentUrl, const std::string &nextUrl)
+{
+	const UrlOrigin next = parseUrlOrigin(nextUrl);
+	if (next.valid && next.scheme == "https")
+		return true;
+	return parseUrlOrigin(currentUrl).scheme != "https" && sameOrigin(currentUrl, nextUrl);
+}
+
+bool isTlsFailure(CURLcode res)
+{
+	switch (res)
+	{
+		case CURLE_SSL_CONNECT_ERROR:
+		case CURLE_PEER_FAILED_VERIFICATION:
+		case CURLE_SSL_CERTPROBLEM:
+		case CURLE_SSL_CACERT_BADFILE:
+			return true;
+		default:
+			return false;
+	}
+}
+
 } // namespace
 
 CHTTPTool::CHTTPTool()
@@ -211,6 +236,8 @@ CHTTPTool::CHTTPTool()
 	userAgent = "neutrino/httpdownloader";
 	extraHeader = "";
 	lastHttpCode = 0;
+	verifyTls = false;
+	lastTlsFailure = false;
 	iGlobalProgressEnd = -1;
 	iGlobalProgressBegin = 0;
 }
@@ -260,6 +287,7 @@ bool CHTTPTool::downloadFile(const std::string & URL, const char * const downloa
 	std::string currentUrl = URL;
 	std::string currentExtraHeader = extraHeader;
 	lastHttpCode = 0;
+	lastTlsFailure = false;
 
 	for (int redirectCount = 0; redirectCount <= maxRedirects; ++redirectCount)
 	{
@@ -288,7 +316,9 @@ printf("url is %s\n", currentUrl.c_str());
 			}
 			curl_easy_setopt(curl, CURLOPT_URL, currentUrl.c_str() );
 			curl_easy_setopt(curl, CURLOPT_FILE, headerfile);
-			curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, currentExtraHeader.empty() ? 1L : 0L);
+			/* Redirects are followed here, not by curl, when a header must
+			   not reach another origin or when setVerifyTls() limits them. */
+			curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, (currentExtraHeader.empty() && !verifyTls) ? 1L : 0L);
 #if CURL_AT_LEAST_VERSION( 7,32,0 )
 			curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, show_progress);
 #else
@@ -301,7 +331,9 @@ printf("url is %s\n", currentUrl.c_str());
 			curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeout);
 			curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, connecttimeout);
 			curl_easy_setopt(curl, CURLOPT_FAILONERROR, true);
-			curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, false);
+			curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, verifyTls ? 1L : 0L);
+			if (verifyTls)
+				curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
 #ifdef DEBUG
 			curl_easy_setopt(curl, CURLOPT_VERBOSE, 1);
 #endif
@@ -334,6 +366,7 @@ printf("use proxyserver : %s\n", proxy.c_str());
 printf("going to download\n");
 #endif
 			res = curl_easy_perform(curl);
+			lastTlsFailure = isTlsFailure(res);
 			curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &lastHttpCode);
 			char *curlRedirectUrl = NULL;
 			curl_easy_getinfo(curl, CURLINFO_REDIRECT_URL, &curlRedirectUrl);
@@ -355,11 +388,16 @@ printf("download code %d\n", res);
 		if (!curl)
 			return false;
 
-		if (res == CURLE_OK && !currentExtraHeader.empty() && isRedirectHttpCode(lastHttpCode) && !redirectUrl.empty())
+		if (res == CURLE_OK && (!currentExtraHeader.empty() || verifyTls) && isRedirectHttpCode(lastHttpCode) && !redirectUrl.empty())
 		{
 			const std::string nextUrl = resolveRedirectUrl(currentUrl, redirectUrl);
 			if (nextUrl.empty())
 				return false;
+			if (verifyTls && !verifiedRedirectAllowed(currentUrl, nextUrl))
+			{
+				lastTlsFailure = true;
+				return false;
+			}
 			if (!sameOrigin(currentUrl, nextUrl))
 				currentExtraHeader.clear();
 			currentUrl = nextUrl;
@@ -378,6 +416,7 @@ std::string CHTTPTool::downloadString(const std::string & URL, int globalProgres
 	std::string currentUrl = URL;
 	std::string currentExtraHeader = extraHeader;
 	lastHttpCode = 0;
+	lastTlsFailure = false;
 
 	for (int redirectCount = 0; redirectCount <= maxRedirects; ++redirectCount)
 	{
@@ -400,7 +439,9 @@ printf("url is %s\n", currentUrl.c_str());
 			curl_easy_setopt(curl, CURLOPT_URL, currentUrl.c_str() );
 			curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, &CHTTPTool::CurlWriteToString);
 			curl_easy_setopt(curl, CURLOPT_WRITEDATA, (void*)&retString);
-			curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, currentExtraHeader.empty() ? 1L : 0L);
+			/* Redirects are followed here, not by curl, when a header must
+			   not reach another origin or when setVerifyTls() limits them. */
+			curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, (currentExtraHeader.empty() && !verifyTls) ? 1L : 0L);
 #if CURL_AT_LEAST_VERSION( 7,32,0 )
 			curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, show_progress);
 #else
@@ -413,7 +454,9 @@ printf("url is %s\n", currentUrl.c_str());
 			curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeout);
 			curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, connecttimeout);
 			curl_easy_setopt(curl, CURLOPT_FAILONERROR, true);
-			curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, false);
+			curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, verifyTls ? 1L : 0L);
+			if (verifyTls)
+				curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
 #ifdef DEBUG
 			curl_easy_setopt(curl, CURLOPT_VERBOSE, 1);
 #endif
@@ -446,6 +489,7 @@ printf("use proxyserver : %s\n", proxy.c_str());
 printf("going to download\n");
 #endif
 			res = curl_easy_perform(curl);
+			lastTlsFailure = isTlsFailure(res);
 			curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &lastHttpCode);
 			char *curlRedirectUrl = NULL;
 			curl_easy_getinfo(curl, CURLINFO_REDIRECT_URL, &curlRedirectUrl);
@@ -461,11 +505,16 @@ printf("download code %d\n", res);
 		if (!curl)
 			return "";
 
-		if (res == CURLE_OK && !currentExtraHeader.empty() && isRedirectHttpCode(lastHttpCode) && !redirectUrl.empty())
+		if (res == CURLE_OK && (!currentExtraHeader.empty() || verifyTls) && isRedirectHttpCode(lastHttpCode) && !redirectUrl.empty())
 		{
 			const std::string nextUrl = resolveRedirectUrl(currentUrl, redirectUrl);
 			if (nextUrl.empty())
 				return "";
+			if (verifyTls && !verifiedRedirectAllowed(currentUrl, nextUrl))
+			{
+				lastTlsFailure = true;
+				return "";
+			}
 			if (!sameOrigin(currentUrl, nextUrl))
 				currentExtraHeader.clear();
 			currentUrl = nextUrl;
