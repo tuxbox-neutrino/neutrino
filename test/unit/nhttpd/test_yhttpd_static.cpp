@@ -1010,13 +1010,13 @@ TEST_CASE("a logo read by its own path goes out under the picture policy, and no
 	}
 	SECTION("the files of the hosted, the web and the override folder are pages and what pages load")
 	{
-		const std::string names[] = {
+		const std::string pages[] = {
 			hosted + "/app/index.html", hosted + "/app/draw.svg",
 			"/page.html", "/img/draw.svg", "/over.svg"
 		};
-		for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-			INFO(names[i]);
-			const Left l = left(b, names[i]);
+		for (size_t i = 0; i < sizeof(pages) / sizeof(pages[0]); i++) {
+			INFO(pages[i]);
+			const Left l = left(b, pages[i]);
 			CHECK(l.status == HANDLED_SENDFILE);
 			CHECK(l.code == HTTP_OK);
 			checkWithoutPolicy(l);
