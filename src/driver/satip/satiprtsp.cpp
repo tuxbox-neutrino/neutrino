@@ -121,6 +121,8 @@ Method methodOf(const std::string &word)
 {
 	if (word == "OPTIONS")
 		return Options;
+	if (word == "DESCRIBE")
+		return Describe;
 	if (word == "SETUP")
 		return Setup;
 	if (word == "PLAY")
@@ -138,6 +140,7 @@ const char *reason(int status)
 		case 400: return "Bad Request";
 		case 403: return "Forbidden";
 		case 404: return "Not Found";
+		case 406: return "Not Acceptable";
 		case 414: return "Request-URI Too Long";
 		case 454: return "Session Not Found";
 		case 455: return "Method Not Valid in This State";
@@ -226,27 +229,32 @@ Read readRequest(const char *buf, size_t len, Request &out, size_t &used)
 	if (line.empty() || line.size() > (size_t) kMaxHeaders + 1)
 		return Bad;
 
-	/* METHOD SP URI SP RTSP/1.0 */
+	/* METHOD SP URI SP RTSP/1.0, or GET SP PATH SP HTTP/1.0 or HTTP/1.1 */
 	const std::string &first = line[0];
 	const size_t sp1 = first.find(' ');
 	const size_t sp2 = sp1 == std::string::npos ? sp1 : first.find(' ', sp1 + 1);
 	if (sp1 == std::string::npos || sp2 == std::string::npos || sp1 == 0 || sp2 == sp1 + 1)
 		return Bad;
-	if (first.compare(sp2 + 1, std::string::npos, "RTSP/1.0") != 0)
+	const std::string word = first.substr(0, sp1);
+	const std::string version = first.substr(sp2 + 1);
+	const bool http = version == "HTTP/1.0" || version == "HTTP/1.1";
+	if (http ? word != "GET" : version != "RTSP/1.0")
 		return Bad;
 
-	out.method = methodOf(first.substr(0, sp1));
+	out.method = http ? HttpGet : methodOf(word);
 	out.uri = first.substr(sp1 + 1, sp2 - sp1 - 1);
-	out.cseq = -1;
+	out.cseq = http ? 0 : -1;
 	out.session.clear();
 	out.transport = NoTransport;
 	out.port_rtp = 0;
 	out.port_rtcp = 0;
+	out.accept.clear();
 
-	/* Each of the four headers read here at most once: with two of one,
-	   which of them counts is not for this side to pick. */
-	static const char *const kOnce[] = { "CSeq", "Session", "Transport", "Content-Length" };
-	bool had[4] = { false, false, false, false };
+	/* Each of these at most once: with two of one, which of them counts
+	   is not for this side to pick. An HTTP request has the first two,
+	   one of the server's own protocol all but the second. */
+	static const char *const kOnce[] = { "Content-Length", "Host", "CSeq", "Session", "Transport" };
+	bool had[5] = { false, false, false, false, false };
 	size_t body = 0;
 	for (size_t i = 1; i < line.size(); ++i)
 	{
@@ -255,15 +263,32 @@ Read readRequest(const char *buf, size_t len, Request &out, size_t &used)
 			return Bad;
 		const std::string name = trim(line[i].substr(0, colon));
 		const std::string value = trim(line[i].substr(colon + 1));
-		for (size_t k = 0; k < 4; ++k)
+		for (size_t k = 0; k < 5; ++k)
 		{
+			// The first in both, the second in HTTP alone, the rest in the server's own protocol alone.
+			if (k != 0 && (k == 1) != http)
+				continue;
 			if (!nameIs(name, kOnce[k]))
 				continue;
 			if (had[k])
 				return Bad;
 			had[k] = true;
 		}
-		if (nameIs(name, "CSeq"))
+		// A body in a coding ends where this side cannot tell.
+		if (http && nameIs(name, "Transfer-Encoding"))
+			return Bad;
+		if (nameIs(name, "Accept"))
+			out.accept += (out.accept.empty() ? "" : ", ") + value;
+		else if (nameIs(name, "Content-Length"))
+		{
+			const int n = number(value);
+			if (n < 0)
+				return Bad;
+			body = (size_t) n;
+		}
+		else if (http)
+			continue;
+		else if (nameIs(name, "CSeq"))
 		{
 			out.cseq = number(value);
 			if (out.cseq < 0)
@@ -273,15 +298,11 @@ Read readRequest(const char *buf, size_t len, Request &out, size_t &used)
 			out.session = trim(value.substr(0, value.find(';')));
 		else if (nameIs(name, "Transport"))
 			readTransport(value, out);
-		else if (nameIs(name, "Content-Length"))
-		{
-			const int n = number(value);
-			if (n < 0)
-				return Bad;
-			body = (size_t) n;
-		}
 	}
 	if (out.cseq < 0)
+		return Bad;
+	// HTTP/1.1 does not do without the name of the host.
+	if (version == "HTTP/1.1" && !had[1])
 		return Bad;
 
 	if (head + body > kMaxRequest)
@@ -292,15 +313,46 @@ Read readRequest(const char *buf, size_t len, Request &out, size_t &used)
 	return Got;
 }
 
-std::string response(int status, int cseq, const Headers &headers)
+bool httpRequestLine(const char *buf, size_t len)
+{
+	size_t end = 0;
+	while (end < len && buf[end] != '\n')
+		++end;
+	if (end > 0 && buf[end - 1] == '\r')
+		--end;
+	// Blanks behind the last word are not part of it.
+	while (end > 0 && (buf[end - 1] == ' ' || buf[end - 1] == '\t'))
+		--end;
+	size_t word = end;
+	while (word > 0 && buf[word - 1] != ' ')
+		--word;
+	return word > 0 && end - word >= 5 && memcmp(buf + word, "HTTP/", 5) == 0;
+}
+
+std::string rtspBase(const std::string &address, int port)
+{
+	if (port == 554)
+		return "rtsp://" + address + "/";
+	char number[16];
+	snprintf(number, sizeof(number), ":%d", port);
+	return "rtsp://" + address + number + "/";
+}
+
+std::string response(int status, int cseq, const Headers &headers, const std::string &body)
 {
 	char first[96];
 	snprintf(first, sizeof(first), "RTSP/1.0 %d %s\r\nCSeq: %d\r\n", status, reason(status), cseq);
 	std::string r(first);
 	for (size_t i = 0; i < headers.size(); ++i)
 		r += headers[i].first + ": " + headers[i].second + "\r\n";
+	if (!body.empty())
+	{
+		char length[40];
+		snprintf(length, sizeof(length), "Content-Length: %u\r\n", (unsigned) body.size());
+		r += length;
+	}
 	r += "\r\n";
-	return r;
+	return r + body;
 }
 
 }

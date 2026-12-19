@@ -36,6 +36,7 @@
 
 #include <algorithm>
 
+#include <driver/satip/satipdesc.h>
 #include <driver/satip/satipquery.h>
 #include <driver/satip/satiprtp.h>
 #include <driver/satip/satiprtsp.h>
@@ -122,19 +123,6 @@ const char *verdictText(int verdict)
 	}
 }
 
-/* The request as the client is told it is tuned, while no tuner serves it. */
-satip::Tuned tunedOf(const satipmatch::Ask &ask)
-{
-	satip::Tuned t;
-	t.src = ask.src;
-	t.fe = 1;
-	t.s2 = ask.s2;
-	t.freq_khz = ask.freq_khz;
-	t.sr_ksym = ask.sr_ksym;
-	t.pol = ask.pol;
-	return t;
-}
-
 }
 
 namespace satip
@@ -158,7 +146,8 @@ ServerConfig defaultConfig(unsigned max_sessions)
 }
 
 CSatipServer::CSatipServer(satip::Backend &b, const satip::ServerConfig &c)
-	: backend(b), config(c), port(0), started(false), listen_fd(-1), stopping(false), sessions(c.sessions),
+	: backend(b), config(c), port(0), started_s(0), started(false), listen_fd(-1), stopping(false),
+	  sessions(c.sessions),
 	  next_conn(1), lend_stop(false)
 {
 	wake_fd[0] = wake_fd[1] = -1;
@@ -200,6 +189,9 @@ bool CSatipServer::Start(int want_port)
 	if (pipe2(wake_fd, O_NONBLOCK | O_CLOEXEC) < 0)
 		goto failed;
 
+	// The server thread reads both: they are set before it starts.
+	port = ntohs(addr.sin_port);
+	started_s = time(NULL);
 	stopping = false;
 	lend_stop = false;
 	{
@@ -217,7 +209,6 @@ bool CSatipServer::Start(int want_port)
 		if (!server_runs)
 			goto failed;
 	}
-	port = ntohs(addr.sin_port);
 	started = true;
 	printf("[satip] serving on port %d, %u sessions\n", port, config.sessions.max_sessions);
 	return true;
@@ -234,6 +225,7 @@ failed:
 	closeFd(listen_fd);
 	closeFd(wake_fd[0]);
 	closeFd(wake_fd[1]);
+	port = 0;
 	return false;
 }
 
@@ -260,6 +252,7 @@ void CSatipServer::Stop()
 	closeFd(listen_fd);
 	closeFd(wake_fd[0]);
 	closeFd(wake_fd[1]);
+	port = 0;
 	started = false;
 	printf("[satip] stopped\n");
 }
@@ -484,8 +477,11 @@ void CSatipServer::parseIn(int id, Conn &c, int64_t now)
 			break;
 		if (got == satip::Bad || got == satip::TooLong)
 		{
-			// Where the next request begins cannot be told any more.
-			reply(id, satip::response(400, 0, satip::Headers()), now);
+			/* Where the next request begins cannot be told any more.
+			   The answer is in the words of the protocol the first
+			   line is in. */
+			reply(id, satip::httpRequestLine(c.in.data(), c.in.size()) ? satip::httpAnswer(400, "", "", 0) :
+			      satip::response(400, 0, satip::Headers()), now);
 			c.close = true;
 			break;
 		}
@@ -523,8 +519,26 @@ void CSatipServer::handle(int id, Conn &c, const satip::Request &rq, int64_t now
 {
 	c.last_request_ms = now;
 
+	if (rq.method == satip::HttpGet)
+	{
+		reply(id, satip::httpAnswer(404, "", "", 0), now);
+		c.close = true;
+		return;
+	}
+
 	satip::Query q;
 	const satip::QueryResult qr = satip::parseQuery(rq.uri, q);
+
+	satip::DescribeContext about;
+	about.frontends = config.sessions.max_sessions;
+	about.started_s = started_s;
+	if (rq.method == satip::Describe)
+	{
+		char address[INET_ADDRSTRLEN] = "";
+		inet_ntop(AF_INET, &c.local, address, sizeof(address));
+		about.address = address;
+		about.base = satip::rtspBase(about.address, port);
+	}
 
 	/* A SETUP that may make a session finds its sockets ready; where it
 	   makes none, they are closed again. */
@@ -552,7 +566,7 @@ void CSatipServer::handle(int id, Conn &c, const satip::Request &rq, int64_t now
 
 	std::vector<satip::Step> steps;
 	pthread_mutex_lock(&lock);
-	sessions.request(rq, q, qr, id, fresh, now, steps);
+	sessions.request(rq, q, qr, id, fresh, about, now, steps);
 	settleAsksLocked();
 	pthread_mutex_unlock(&lock);
 
@@ -687,7 +701,7 @@ void CSatipServer::carryOut(const std::vector<satip::Step> &steps, int64_t now)
 		const satip::Step &s = steps[i];
 		if (s.kind == satip::Step::Reply)
 		{
-			reply(s.conn, satip::response(s.status, s.cseq, s.headers), now);
+			reply(s.conn, satip::response(s.status, s.cseq, s.headers, s.body), now);
 			continue;
 		}
 		std::map<int, Media>::iterator m = media.find(s.stream);
@@ -773,7 +787,7 @@ void CSatipServer::takeAnswers(int64_t now)
 
 	for (std::list<Done>::iterator d = got.begin(); d != got.end(); ++d)
 	{
-		const bool valid = sessions.asked(d->stream, d->gen, d->verdict, now);
+		const bool valid = sessions.asked(d->stream, d->gen, d->verdict, d->lend.tuned, now);
 		std::map<int, Media>::iterator m = media.find(d->stream);
 		if (d->verdict != satip::AskGranted)
 		{
@@ -822,7 +836,7 @@ void CSatipServer::queueAsks(int64_t now)
 		{
 			closeFd(j.to.rtp_fd);
 			closeFd(j.to.rtcp_fd);
-			sessions.asked(stream, v.gen, satip::AskBusy, now);
+			sessions.asked(stream, v.gen, satip::AskBusy, satip::Tuned(), now);
 			continue;
 		}
 		post(j);
@@ -876,7 +890,7 @@ void CSatipServer::sendNoLock(int64_t now)
 		const satip::RtpCount sent = m->second.count->get();
 		const size_t n = satip::rtcp(packet, sizeof(packet), m->second.ssrc, clockMs(CLOCK_REALTIME),
 					     satip::rtpClock(now), sent.packets, sent.octets,
-					     satip::sesLine(tunedOf(v.ask), false, v.pids));
+					     satip::sesLine(v.tuned, false, v.pids));
 		if (n > 0)
 			(void) send(m->second.rtcp_fd, packet, n, MSG_DONTWAIT | MSG_NOSIGNAL);
 	}

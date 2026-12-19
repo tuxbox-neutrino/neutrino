@@ -20,6 +20,8 @@
 
 #include <cstdio>
 
+#include <strings.h>
+
 namespace satip
 {
 
@@ -50,11 +52,91 @@ Step about(Step::Kind kind, int stream, int conn)
 	return s;
 }
 
-std::string decimal(long n)
+std::string decimal(long long n)
 {
 	char s[24];
-	snprintf(s, sizeof(s), "%ld", n);
+	snprintf(s, sizeof(s), "%lld", n);
 	return s;
+}
+
+/* The place of the first c in s from at on and before end that is not
+   within a quoted string; end where there is none. */
+size_t outsideQuotes(const std::string &s, size_t at, size_t end, char c)
+{
+	bool quoted = false;
+	for (; at < end; ++at)
+	{
+		// What follows a backslash within a quoted string is not its end.
+		if (quoted && s[at] == '\\')
+			++at;
+		else if (s[at] == '"')
+			quoted = !quoted;
+		else if (!quoted && s[at] == c)
+			return at;
+	}
+	return end;
+}
+
+/* True when the parameters behind the type of an Accept entry give it a
+   quality of nothing: q=0, with or without zeros behind a point. */
+bool qualityZero(const std::string &params)
+{
+	size_t at = 0;
+	while (at < params.size())
+	{
+		const size_t end = outsideQuotes(params, at, params.size(), ';');
+		size_t a = at, b = end;
+		while (a < b && (params[a] == ' ' || params[a] == '\t'))
+			++a;
+		while (b > a && (params[b - 1] == ' ' || params[b - 1] == '\t'))
+			--b;
+		at = end + 1;
+		if (b - a < 3 || (params[a] != 'q' && params[a] != 'Q') || params[a + 1] != '=' || params[a + 2] != '0')
+			continue;
+		size_t i = a + 3;
+		if (i < b && params[i] == '.')
+			++i;
+		while (i < b && params[i] == '0')
+			++i;
+		if (i == b)
+			return true;
+	}
+	return false;
+}
+
+/* True when the list of an Accept header takes SDP, or the request had no
+   such header. The entry that names the type most closely counts: the type
+   itself before any type of its group, and that before any type at all.
+   With a quality of nothing it refuses the type; where two entries name it
+   as closely, one that takes it is enough. A comma or a semicolon within a
+   quoted string separates nothing. */
+bool takesSdp(const std::string &accept)
+{
+	if (accept.empty())
+		return true;
+	int closest = 0;
+	bool takes = false;
+	size_t at = 0;
+	while (at <= accept.size())
+	{
+		const size_t end = outsideQuotes(accept, at, accept.size(), ',');
+		size_t a = at, b = outsideQuotes(accept, at, end, ';');
+		const std::string params = b < end ? accept.substr(b + 1, end - b - 1) : std::string();
+		while (a < b && (accept[a] == ' ' || accept[a] == '\t'))
+			++a;
+		while (b > a && (accept[b - 1] == ' ' || accept[b - 1] == '\t'))
+			--b;
+		const std::string type = accept.substr(a, b - a);
+		const int close = strcasecmp(type.c_str(), "application/sdp") == 0 ? 3 :
+				  strcasecmp(type.c_str(), "application/*") == 0 ? 2 : type == "*/*" ? 1 : 0;
+		at = end + 1;
+		if (close == 0 || close < closest)
+			continue;
+		const bool entry_takes = !qualityZero(params);
+		takes = close > closest ? entry_takes : takes || entry_takes;
+		closest = close;
+	}
+	return takes;
 }
 
 }
@@ -118,8 +200,56 @@ bool Sessions::apply(int stream, Session &s, const Query &q, bool play, std::vec
 	return true;
 }
 
+Tuned Sessions::tunedOf(const Session &s)
+{
+	if (s.tuner == Held)
+		return s.granted;
+	Tuned t;
+	t.src = s.ask.src;
+	t.fe = 1;
+	t.s2 = s.ask.s2;
+	t.freq_khz = s.ask.freq_khz;
+	t.sr_ksym = s.ask.sr_ksym;
+	t.pol = s.ask.pol;
+	return t;
+}
+
+Step Sessions::describe(const Request &rq, const Query &q, int conn, Table::const_iterator own,
+			const DescribeContext &d) const
+{
+	Table::const_iterator from = sessions.begin(), to = sessions.end();
+	if (q.stream >= 0)
+	{
+		from = sessions.find(q.stream);
+		to = from;
+		if (to != sessions.end())
+			++to;
+	}
+	if (from == to)
+		return reply(conn, rq.cseq, 404);
+
+	Step r = reply(conn, rq.cseq, 200);
+	r.headers.push_back(std::make_pair("Content-Type", "application/sdp"));
+	r.headers.push_back(std::make_pair("Content-Base", d.base));
+	if (own != sessions.end())
+		r.headers.push_back(std::make_pair("Session", own->second.id + ";timeout=" + decimal(config.timeout_s)));
+
+	// The second number of the origin: the sessions made since the start.
+	r.body = "v=0\r\no=- " + decimal(d.started_s) + " " + decimal(next_stream - 1) + " IN IP4 " + d.address +
+		 "\r\ns=SatIPServer:1 " + decimal(d.frontends) + "\r\nt=0 0\r\n";
+	for (Table::const_iterator it = from; it != to; ++it)
+	{
+		const Session &s = it->second;
+		r.body += "m=video 0 RTP/AVP 33\r\nc=IN IP4 0.0.0.0\r\na=control:stream=" + decimal(it->first) + "\r\n";
+		if (s.tuner != NoTuner)
+			r.body += "a=fmtp:33 " + sesLine(tunedOf(s), s.tuner == Held, s.pids) + "\r\n";
+		r.body += s.play ? "a=sendonly\r\n" : "a=inactive\r\n";
+	}
+	return r;
+}
+
 void Sessions::request(const Request &rq, const Query &q, QueryResult qr, int conn, const Fresh &fresh,
-		       int64_t now_ms, std::vector<Step> &out)
+		       const DescribeContext &d, int64_t now_ms, std::vector<Step> &out)
 {
 	/* Any request keeps the sessions of its connection alive. */
 	for (Table::iterator it = sessions.begin(); it != sessions.end(); ++it)
@@ -128,7 +258,7 @@ void Sessions::request(const Request &rq, const Query &q, QueryResult qr, int co
 
 	const std::string timeout = ";timeout=" + decimal(config.timeout_s);
 
-	if (rq.method == Other)
+	if (rq.method == Other || rq.method == HttpGet)
 	{
 		out.push_back(reply(conn, rq.cseq, 501));
 		return;
@@ -144,16 +274,35 @@ void Sessions::request(const Request &rq, const Query &q, QueryResult qr, int co
 	if (rq.method == Options)
 	{
 		Step r = reply(conn, rq.cseq, 200);
-		r.headers.push_back(std::make_pair("Public", "OPTIONS, SETUP, PLAY, TEARDOWN"));
+		r.headers.push_back(std::make_pair("Public", "OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN"));
 		if (it != sessions.end())
 			r.headers.push_back(std::make_pair("Session", it->second.id + timeout));
 		out.push_back(r);
 		return;
 	}
 
+	if (rq.method == Describe && !takesSdp(rq.accept))
+	{
+		out.push_back(reply(conn, rq.cseq, 406));
+		return;
+	}
+
+	// Nothing but the server and its streams is described, whatever is asked of it.
+	if (rq.method == Describe && q.other_path)
+	{
+		out.push_back(reply(conn, rq.cseq, 404));
+		return;
+	}
+
 	if (qr != QueryOk)
 	{
 		out.push_back(reply(conn, rq.cseq, qr == QueryBad ? 400 : 403));
+		return;
+	}
+
+	if (rq.method == Describe)
+	{
+		out.push_back(describe(rq, q, conn, it, d));
 		return;
 	}
 
@@ -187,6 +336,7 @@ void Sessions::request(const Request &rq, const Query &q, QueryResult qr, int co
 		s.play = false;
 		s.stale = false;
 		s.tuner = NoTuner;
+		s.granted = Tuned();
 		s.in_flight = false;
 		s.retry_ms = 0;
 
@@ -275,7 +425,7 @@ int Sessions::nextAsk(int64_t now_ms)
 	return pick->first;
 }
 
-bool Sessions::asked(int stream, unsigned gen, int verdict, int64_t now_ms)
+bool Sessions::asked(int stream, unsigned gen, int verdict, const Tuned &granted, int64_t now_ms)
 {
 	Table::iterator it = sessions.find(stream);
 	if (it == sessions.end())
@@ -286,7 +436,10 @@ bool Sessions::asked(int stream, unsigned gen, int verdict, int64_t now_ms)
 		return false;
 
 	if (verdict == AskGranted)
+	{
 		s.tuner = Held;
+		s.granted = granted;
+	}
 	else if (verdict == AskBusy)
 	{
 		s.tuner = Waiting;
@@ -350,6 +503,7 @@ bool Sessions::view(int stream, View &out) const
 	out.pids = it->second.pids;
 	out.tuner = it->second.tuner;
 	out.conn = it->second.conn;
+	out.tuned = tunedOf(it->second);
 	return true;
 }
 

@@ -40,6 +40,12 @@
  * A client that retunes without naming PIDs either wants the same ones or
  * none; keeping them serves both, as a client drops what it did not ask
  * for.
+ *
+ * DESCRIBE lists the sessions of every connection, or the one its address
+ * names, as SDP: any device that reaches the server reads what the others
+ * receive. A session is described as its RTCP describes it: with a tuner as
+ * that tuner is tuned, else as it was asked for, on the first frontend and
+ * without lock. One without tune data has no such line.
  */
 
 #ifndef __SATIPSESSION_H__
@@ -54,6 +60,7 @@
 
 #include "satipmatch.h"
 #include "satipquery.h"
+#include "satiprtp.h"
 #include "satiprtsp.h"
 
 namespace satip
@@ -75,6 +82,8 @@ struct Step
 	   the step is about. */
 	int     stream;
 	bool    created;
+	/* Reply: what follows the head of the response. */
+	std::string body;
 };
 
 struct Config
@@ -101,6 +110,19 @@ struct View
 	std::set<uint16_t> pids;
 	Tuner              tuner;
 	int                conn;
+	/* Held: as the tuner is tuned. Else as asked for, on frontend 1. */
+	Tuned              tuned;
+};
+
+/* What a DESCRIBE tells of the server. base: where its streams are reached,
+   see rtspBase(). address: its own on the connection asked on. frontends:
+   the number of tuners it says it has. started_s: when it started. */
+struct DescribeContext
+{
+	std::string base;
+	std::string address;
+	unsigned    frontends;
+	int64_t     started_s;
 };
 
 /* The answers to an ask, as zapit's stream hold gives them, and none. */
@@ -112,15 +134,16 @@ class Sessions
 		explicit Sessions(const Config &c);
 
 		void request(const Request &rq, const Query &q, QueryResult qr, int conn, const Fresh &fresh,
-			     int64_t now_ms, std::vector<Step> &out);
+			     const DescribeContext &d, int64_t now_ms, std::vector<Step> &out);
 
 		/* The next session to ask a tuner for, by turns: -1 for none. It
 		   is not named again until asked() tells the answer. */
 		int nextAsk(int64_t now_ms);
-		/* The answer for the tune data counted gen. False when the
-		   session is gone or has other tune data by now: the answer is
-		   void, and a tuner that came with it is given back. */
-		bool asked(int stream, unsigned gen, int verdict, int64_t now_ms);
+		/* The answer for the tune data counted gen; granted is read with
+		   AskGranted and tells what the tuner is tuned to. False when
+		   the session is gone or has other tune data by now: the answer
+		   is void, and a tuner that came with it is given back. */
+		bool asked(int stream, unsigned gen, int verdict, const Tuned &granted, int64_t now_ms);
 		/* The tuner of a session in Held is gone. retry: the box took
 		   it; else its filter failed. */
 		void lost(int stream, bool retry, int64_t now_ms);
@@ -149,6 +172,7 @@ class Sessions
 			std::set<uint16_t> pids;
 			bool               stale;
 			Tuner              tuner;
+			Tuned              granted;
 			bool               in_flight;
 			int64_t            retry_ms;
 		};
@@ -157,6 +181,10 @@ class Sessions
 		Table::iterator find(const std::string &id, int conn);
 		/* False: more PIDs than allowed, nothing changed. */
 		bool apply(int stream, Session &s, const Query &q, bool play, std::vector<Step> &after);
+		Step describe(const Request &rq, const Query &q, int conn, Table::const_iterator own,
+			      const DescribeContext &d) const;
+		/* See View::tuned. */
+		static Tuned tunedOf(const Session &s);
 
 		Config config;
 		Table sessions;

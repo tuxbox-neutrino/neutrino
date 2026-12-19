@@ -11,6 +11,7 @@
 
 #include "support/catch.hpp"
 
+#include <driver/satip/satiprtp.h>
 #include <driver/satip/satipsession.h>
 
 #include <cstdio>
@@ -35,10 +36,15 @@ struct Table
 	int cseq;
 	int ids;
 	std::vector<Step> steps;
+	DescribeContext ctx;
 
 	explicit Table(unsigned max_sessions = 2)
 		: sessions(config(max_sessions)), now(1000), cseq(0), ids(0)
 	{
+		ctx.base = "rtsp://192.168.1.2/";
+		ctx.address = "192.168.1.2";
+		ctx.frontends = 2;
+		ctx.started_s = 1700000000;
 	}
 
 	static Config config(unsigned max_sessions)
@@ -63,7 +69,7 @@ struct Table
 		snprintf(num, sizeof(num), "%010d", ++ids);
 		Fresh fresh = { num, 50000, 50001 };
 		steps.clear();
-		sessions.request(rq, q, qr, conn, fresh, now, steps);
+		sessions.request(rq, q, qr, conn, fresh, ctx, now, steps);
 		REQUIRE(!steps.empty());
 		REQUIRE(steps[0].kind == Step::Reply);
 		CHECK(steps[0].conn == conn);
@@ -139,14 +145,68 @@ struct Table
 		return false;
 	}
 
+	/* What the session asked for, as it is tuned to on the first frontend. */
+	Tuned requested(int stream) const
+	{
+		const View v = view(stream);
+		Tuned t;
+		t.src = v.ask.src;
+		t.fe = 1;
+		t.s2 = v.ask.s2;
+		t.freq_khz = v.ask.freq_khz;
+		t.sr_ksym = v.ask.sr_ksym;
+		t.pol = v.ask.pol;
+		return t;
+	}
+
 	/* The session's ask is answered: it holds a tuner. */
 	void grant(int stream)
 	{
 		REQUIRE(sessions.nextAsk(now) == stream);
-		REQUIRE(sessions.asked(stream, view(stream).gen, AskGranted, now));
+		REQUIRE(sessions.asked(stream, view(stream).gen, AskGranted, requested(stream), now));
 		REQUIRE(view(stream).tuner == Held);
 	}
+
+	/* The body of the last reply as its lines. */
+	std::vector<std::string> lines() const
+	{
+		std::vector<std::string> out;
+		const std::string &b = steps[0].body;
+		size_t at = 0;
+		while (at < b.size())
+		{
+			const size_t end = b.find("\r\n", at);
+			if (end == std::string::npos)
+			{
+				out.push_back("no line end: " + b.substr(at));
+				break;
+			}
+			out.push_back(b.substr(at, end - at));
+			at = end + 2;
+		}
+		return out;
+	}
 };
+
+Tuned anyTuned()
+{
+	Tuned t;
+	t.src = 1;
+	t.fe = 1;
+	t.s2 = false;
+	t.freq_khz = 0;
+	t.sr_ksym = 0;
+	t.pol = 0;
+	return t;
+}
+
+size_t count(const std::vector<std::string> &lines, const std::string &line)
+{
+	size_t n = 0;
+	for (size_t i = 0; i < lines.size(); ++i)
+		n += lines[i] == line;
+	return n;
+}
 
 std::set<uint16_t> pidsOf(uint16_t a, uint16_t b = 0xffff)
 {
@@ -162,7 +222,8 @@ TEST_CASE("OPTIONS needs no session and names the methods", "[satipsession]")
 {
 	Table t;
 	REQUIRE(t.send(1, "OPTIONS", "") == 200);
-	CHECK(t.header("Public") == "OPTIONS, SETUP, PLAY, TEARDOWN");
+	CHECK(t.header("Public") == "OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN");
+	CHECK(t.steps[0].body.empty());
 	CHECK(t.sessions.count() == 0);
 }
 
@@ -293,11 +354,25 @@ TEST_CASE("TEARDOWN ends the session", "[satipsession]")
 TEST_CASE("any other method is not implemented", "[satipsession]")
 {
 	Table t;
-	CHECK(t.send(1, "DESCRIBE", "") == 501);
+	CHECK(t.send(1, "PAUSE", "") == 501);
 	CHECK(t.send(1, "GET_PARAMETER", "") == 501);
 	REQUIRE(t.setup(1, kAstra) == 200);
-	CHECK(t.send(1, "DESCRIBE", "stream=1", "Session: 0000000001\r\n") == 501);
+	CHECK(t.send(1, "PAUSE", "stream=1", "Session: 0000000001\r\n") == 501);
 	CHECK(t.sessions.count() == 1);
+
+	// A request of HTTP has no place here, should one come this far.
+	const std::string text = "GET /stream=1 HTTP/1.1\r\nHost: 192.168.1.2\r\n\r\n";
+	Request get;
+	size_t used;
+	REQUIRE(readRequest(text.data(), text.size(), get, used) == Got);
+	Query q;
+	const QueryResult qr = parseQuery(get.uri, q);
+	const Fresh fresh = { "0000000099", 50000, 50001 };
+	std::vector<Step> steps;
+	t.sessions.request(get, q, qr, 1, fresh, t.ctx, t.now, steps);
+	REQUIRE(steps.size() == 1);
+	CHECK(steps[0].status == 501);
+	CHECK(steps[0].body.empty());
 }
 
 TEST_CASE("a session ends when its time runs out", "[satipsession]")
@@ -334,7 +409,7 @@ TEST_CASE("any request on its connection keeps a session alive", "[satipsession]
 	REQUIRE(out.size() == 1);
 	CHECK(out[0].stream == 2);
 
-	REQUIRE(t.send(1, "DESCRIBE", "") == 501);
+	REQUIRE(t.send(1, "GET_PARAMETER", "") == 501);
 	t.now += 59999;
 	out.clear();
 	t.sessions.tick(t.now, out);
@@ -369,7 +444,7 @@ TEST_CASE("a granted ask gives the session its tuner", "[satipsession]")
 	/* not named again while its answer is out */
 	CHECK(t.sessions.nextAsk(t.now) == -1);
 
-	REQUIRE(t.sessions.asked(stream, t.view(stream).gen, AskGranted, t.now));
+	REQUIRE(t.sessions.asked(stream, t.view(stream).gen, AskGranted, anyTuned(), t.now));
 	CHECK(t.view(stream).tuner == Held);
 	CHECK(t.sessions.nextAsk(t.now + 100000) == -1);
 
@@ -386,7 +461,7 @@ TEST_CASE("a busy tuner is asked for again after the wait", "[satipsession]")
 	Table t;
 	const int stream = t.playing(1);
 	REQUIRE(t.sessions.nextAsk(t.now) == stream);
-	REQUIRE(t.sessions.asked(stream, t.view(stream).gen, AskBusy, t.now));
+	REQUIRE(t.sessions.asked(stream, t.view(stream).gen, AskBusy, anyTuned(), t.now));
 	CHECK(t.view(stream).tuner == Waiting);
 
 	CHECK(t.sessions.nextAsk(t.now + 4999) == -1);
@@ -407,7 +482,7 @@ TEST_CASE("no signal, no transponder and no answer wait for the client", "[satip
 		Table t;
 		const int stream = t.playing(1);
 		REQUIRE(t.sessions.nextAsk(t.now) == stream);
-		REQUIRE(t.sessions.asked(stream, t.view(stream).gen, verdicts[i], t.now));
+		REQUIRE(t.sessions.asked(stream, t.view(stream).gen, verdicts[i], anyTuned(), t.now));
 		CHECK(t.view(stream).tuner == NoSignal);
 		CHECK(t.sessions.nextAsk(t.now + 100000) == -1);
 
@@ -465,10 +540,10 @@ TEST_CASE("an answer the client has overtaken is void", "[satipsession]")
 	CHECK_FALSE(t.has(Step::Drop, stream));
 	CHECK(t.sessions.nextAsk(t.now) == -1);
 
-	CHECK_FALSE(t.sessions.asked(stream, gen, AskGranted, t.now));
+	CHECK_FALSE(t.sessions.asked(stream, gen, AskGranted, anyTuned(), t.now));
 	CHECK(t.view(stream).tuner == Wanted);
 	REQUIRE(t.sessions.nextAsk(t.now) == stream);
-	CHECK(t.sessions.asked(stream, gen + 1, AskGranted, t.now));
+	CHECK(t.sessions.asked(stream, gen + 1, AskGranted, anyTuned(), t.now));
 	CHECK(t.view(stream).tuner == Held);
 }
 
@@ -479,7 +554,7 @@ TEST_CASE("an answer for a session that is gone is void", "[satipsession]")
 	REQUIRE(t.sessions.nextAsk(t.now) == stream);
 	const unsigned gen = t.view(stream).gen;
 	REQUIRE(t.teardown(1, stream) == 200);
-	CHECK_FALSE(t.sessions.asked(stream, gen, AskGranted, t.now));
+	CHECK_FALSE(t.sessions.asked(stream, gen, AskGranted, anyTuned(), t.now));
 }
 
 TEST_CASE("two sessions that want a tuner are asked for by turns", "[satipsession]")
@@ -489,16 +564,16 @@ TEST_CASE("two sessions that want a tuner are asked for by turns", "[satipsessio
 	const int b = t.playing(2);
 
 	REQUIRE(t.sessions.nextAsk(t.now) == a);
-	REQUIRE(t.sessions.asked(a, t.view(a).gen, AskBusy, t.now));
+	REQUIRE(t.sessions.asked(a, t.view(a).gen, AskBusy, anyTuned(), t.now));
 	REQUIRE(t.sessions.nextAsk(t.now) == b);
-	REQUIRE(t.sessions.asked(b, t.view(b).gen, AskBusy, t.now));
+	REQUIRE(t.sessions.asked(b, t.view(b).gen, AskBusy, anyTuned(), t.now));
 
 	/* both due at once: the one asked longer ago comes first, each time */
 	t.now += 5000;
 	REQUIRE(t.sessions.nextAsk(t.now) == a);
-	REQUIRE(t.sessions.asked(a, t.view(a).gen, AskBusy, t.now - 5000));
+	REQUIRE(t.sessions.asked(a, t.view(a).gen, AskBusy, anyTuned(), t.now - 5000));
 	REQUIRE(t.sessions.nextAsk(t.now) == b);
-	REQUIRE(t.sessions.asked(b, t.view(b).gen, AskBusy, t.now - 5000));
+	REQUIRE(t.sessions.asked(b, t.view(b).gen, AskBusy, anyTuned(), t.now - 5000));
 	REQUIRE(t.sessions.nextAsk(t.now) == a);
 }
 
@@ -512,7 +587,7 @@ TEST_CASE("a tuner the box took is asked for again, a failed filter is not", "[s
 	CHECK(t.view(stream).tuner == Waiting);
 	CHECK(t.sessions.nextAsk(t.now + 4999) == -1);
 	REQUIRE(t.sessions.nextAsk(t.now + 5000) == stream);
-	REQUIRE(t.sessions.asked(stream, t.view(stream).gen, AskGranted, t.now));
+	REQUIRE(t.sessions.asked(stream, t.view(stream).gen, AskGranted, anyTuned(), t.now));
 
 	t.sessions.lost(stream, false, t.now);
 	CHECK(t.view(stream).tuner == NoSignal);
@@ -623,4 +698,262 @@ TEST_CASE("the first PLAY of a session whose tuner came early is passed on", "[s
 	REQUIRE(t.steps.size() == 2);
 	CHECK(t.steps[1].kind == Step::Update);
 	CHECK(t.view(1).play);
+}
+
+TEST_CASE("DESCRIBE finds nothing where no session is", "[satipsession]")
+{
+	Table t;
+	CHECK(t.send(1, "DESCRIBE", "") == 404);
+	CHECK(t.steps[0].body.empty());
+	CHECK(t.header("Content-Type").empty());
+
+	REQUIRE(t.setup(1, kAstra) == 200);
+	CHECK(t.send(1, "DESCRIBE", "stream=9") == 404);
+	CHECK(t.send(2, "DESCRIBE", "stream=9") == 404);
+	CHECK(t.steps[0].body.empty());
+	CHECK(t.send(2, "DESCRIBE", "stream=1") == 200);
+
+	REQUIRE(t.teardown(1, 1) == 200);
+	CHECK(t.send(2, "DESCRIBE", "stream=1") == 404);
+	CHECK(t.send(2, "DESCRIBE", "") == 404);
+}
+
+TEST_CASE("DESCRIBE lists every session of the server in the order of their numbers", "[satipsession]")
+{
+	Table t;
+	const int a = t.playing(1, std::string(kAstra) + "&pids=0,17");
+	REQUIRE(t.setup(2, std::string(kOther) + "&pids=18") == 200);
+	const int b = t.steps[0].stream;
+	REQUIRE(b == a + 1);
+
+	// From a connection that has no session of its own.
+	REQUIRE(t.send(3, "DESCRIBE", "") == 200);
+	CHECK(t.header("Content-Type") == "application/sdp");
+	CHECK(t.header("Content-Base") == "rtsp://192.168.1.2/");
+	CHECK(t.header("Session").empty());
+	CHECK(t.steps.size() == 1);
+
+	std::vector<std::string> want;
+	want.push_back("v=0");
+	want.push_back("o=- 1700000000 2 IN IP4 192.168.1.2");
+	want.push_back("s=SatIPServer:1 2");
+	want.push_back("t=0 0");
+	want.push_back("m=video 0 RTP/AVP 33");
+	want.push_back("c=IN IP4 0.0.0.0");
+	want.push_back("a=control:stream=1");
+	want.push_back("a=fmtp:33 " + sesLine(t.requested(a), false, pidsOf(0, 17)));
+	want.push_back("a=sendonly");
+	want.push_back("m=video 0 RTP/AVP 33");
+	want.push_back("c=IN IP4 0.0.0.0");
+	want.push_back("a=control:stream=2");
+	want.push_back("a=fmtp:33 " + sesLine(t.requested(b), false, pidsOf(18)));
+	want.push_back("a=inactive");
+	CHECK(t.lines() == want);
+
+	// The same from a connection with a session, without naming it.
+	REQUIRE(t.send(1, "DESCRIBE", "") == 200);
+	CHECK(t.lines() == want);
+	CHECK(t.header("Session").empty());
+}
+
+TEST_CASE("DESCRIBE with a stream in its address describes that one", "[satipsession]")
+{
+	Table t;
+	t.playing(1);
+	REQUIRE(t.setup(2, kOther) == 200);
+
+	REQUIRE(t.send(3, "DESCRIBE", "stream=2") == 200);
+	const std::vector<std::string> lines = t.lines();
+	CHECK(count(lines, "m=video 0 RTP/AVP 33") == 1);
+	CHECK(count(lines, "a=control:stream=2") == 1);
+	CHECK(count(lines, "a=control:stream=1") == 0);
+	CHECK(count(lines, "a=inactive") == 1);
+	REQUIRE(lines.size() == 9);
+	CHECK(lines[0] == "v=0");
+	CHECK(lines[2] == "s=SatIPServer:1 2");
+}
+
+TEST_CASE("a session without tune data is described without a tuning", "[satipsession]")
+{
+	Table t;
+	REQUIRE(t.setup(1, "") == 200);
+	REQUIRE(t.send(1, "DESCRIBE", "") == 200);
+	std::vector<std::string> want;
+	want.push_back("v=0");
+	want.push_back("o=- 1700000000 1 IN IP4 192.168.1.2");
+	want.push_back("s=SatIPServer:1 2");
+	want.push_back("t=0 0");
+	want.push_back("m=video 0 RTP/AVP 33");
+	want.push_back("c=IN IP4 0.0.0.0");
+	want.push_back("a=control:stream=1");
+	want.push_back("a=inactive");
+	CHECK(t.lines() == want);
+}
+
+TEST_CASE("a session with a tuner is described as that tuner is tuned", "[satipsession]")
+{
+	Table t;
+	const int stream = t.playing(1, std::string(kAstra) + "&pids=0,17");
+	// While it waits: the first frontend, what was asked for, no lock.
+	CHECK(t.view(stream).tuned.fe == 1);
+	CHECK(t.view(stream).tuned.freq_khz == t.requested(stream).freq_khz);
+
+	// The second frontend, on the transponder of the channel list 1 MHz beside the one asked for.
+	Tuned got = t.requested(stream);
+	got.fe = 2;
+	got.freq_khz += 1000;
+	REQUIRE(t.sessions.nextAsk(t.now) == stream);
+	REQUIRE(t.sessions.asked(stream, t.view(stream).gen, AskGranted, got, t.now));
+	CHECK(t.view(stream).tuned.fe == 2);
+	CHECK(t.view(stream).tuned.freq_khz == got.freq_khz);
+
+	REQUIRE(t.send(2, "DESCRIBE", "") == 200);
+	CHECK(count(t.lines(), "a=fmtp:33 " + sesLine(got, true, pidsOf(0, 17))) == 1);
+	CHECK(count(t.lines(), "a=sendonly") == 1);
+
+	// The box took the tuner: as before it came.
+	t.sessions.lost(stream, true, t.now);
+	CHECK(t.view(stream).tuned.fe == 1);
+	REQUIRE(t.send(2, "DESCRIBE", "") == 200);
+	CHECK(count(t.lines(), "a=fmtp:33 " + sesLine(t.requested(stream), false, pidsOf(0, 17))) == 1);
+	CHECK(count(t.lines(), "a=sendonly") == 1);
+}
+
+TEST_CASE("a tuning that came for tune data the client has replaced is not kept", "[satipsession]")
+{
+	Table t;
+	const int stream = t.playing(1);
+	REQUIRE(t.sessions.nextAsk(t.now) == stream);
+	const unsigned gen = t.view(stream).gen;
+	REQUIRE(t.play(1, stream, kOther) == 200);
+
+	Tuned old = t.requested(stream);
+	old.fe = 2;
+	old.freq_khz = 11494000;
+	CHECK_FALSE(t.sessions.asked(stream, gen, AskGranted, old, t.now));
+	CHECK(t.view(stream).tuned.fe == 1);
+	CHECK(t.view(stream).tuned.freq_khz == 12188000);
+}
+
+TEST_CASE("DESCRIBE in a session names it and keeps it alive", "[satipsession]")
+{
+	Table t;
+	REQUIRE(t.setup(1, kAstra) == 200);
+	const std::string id = t.id[1];
+	std::vector<Step> out;
+
+	t.now += 50000;
+	REQUIRE(t.send(1, "DESCRIBE", "", "Session: " + id + "\r\n") == 200);
+	CHECK(t.header("Session") == id + ";timeout=60");
+	t.now += 59999;
+	t.sessions.tick(t.now, out);
+	CHECK(out.empty());
+
+	CHECK(t.send(1, "DESCRIBE", "", "Session: 9999999999\r\n") == 454);
+	// The session of another connection is not this one's.
+	CHECK(t.send(2, "DESCRIBE", "", "Session: " + id + "\r\n") == 454);
+	// An unknown session comes before anything else that is wrong.
+	CHECK(t.send(1, "DESCRIBE", "stream=9", "Session: 9999999999\r\nAccept: text/plain\r\n") == 454);
+}
+
+TEST_CASE("DESCRIBE answers in the one form it has, or says that it has no other", "[satipsession]")
+{
+	Table t;
+	// Also where there is nothing to describe.
+	CHECK(t.send(1, "DESCRIBE", "", "Accept: text/plain\r\n") == 406);
+	CHECK(t.send(1, "DESCRIBE", "stream=9", "Accept: text/plain\r\n") == 406);
+
+	REQUIRE(t.setup(1, kAstra) == 200);
+	CHECK(t.send(2, "DESCRIBE", "") == 200);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: application/sdp\r\n") == 200);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: */*\r\n") == 200);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: application/*\r\n") == 200);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: text/plain, application/sdp\r\n") == 200);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: text/plain\r\nAccept: Application/SDP;q=0.5\r\n") == 200);
+
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: text/plain\r\n") == 406);
+	CHECK(t.steps[0].body.empty());
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: application/sdpx\r\n") == 406);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: text/*, image/png\r\n") == 406);
+}
+
+TEST_CASE("DESCRIBE goes by the entry of the Accept header that names its form most closely", "[satipsession]")
+{
+	Table t;
+	REQUIRE(t.setup(1, kAstra) == 200);
+
+	// A quality of nothing refuses the form.
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: application/sdp;q=0\r\n") == 406);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: application/sdp; q=0.000\r\n") == 406);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: application/sdp;level=1 ; Q=0.0\r\n") == 406);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: application/*;q=0\r\n") == 406);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: */*;q=0\r\n") == 406);
+	// The form itself counts before any form of its group, and that before any form at all.
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: */*, application/sdp;q=0\r\n") == 406);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: application/sdp;q=0, application/*\r\n") == 406);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: application/*;q=0, */*;q=1\r\n") == 406);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: */*\r\nAccept: application/sdp;q=0\r\n") == 406);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: */*;q=0, application/sdp\r\n") == 200);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: application/*;q=0, application/sdp;q=0.1\r\n") == 200);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: text/plain;q=0, */*;q=0.001\r\n") == 200);
+	// Any other quality takes it, and so does a parameter that is none.
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: application/sdp;q=0.001\r\n") == 200);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: application/sdp;q=1.0\r\n") == 200);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: application/sdp;xq=0\r\n") == 200);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: application/sdp;q=0x\r\n") == 200);
+	// A comma or a semicolon within a quoted string separates nothing.
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: application/sdp;note=\"a,b\";q=0\r\n") == 406);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: application/sdp;note=\"a\\\",b\";q=0\r\n") == 406);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: text/plain;note=\"a, application/sdp;q=1\"\r\n") == 406);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: application/sdp;note=\"a;q=0\"\r\n") == 200);
+	CHECK(t.send(2, "DESCRIBE", "", "Accept: application/sdp;note=\"a;q=0\", text/plain\r\n") == 200);
+}
+
+TEST_CASE("DESCRIBE describes the server or one stream and nothing else", "[satipsession]")
+{
+	Table t;
+	REQUIRE(t.setup(1, kAstra) == 200);
+	CHECK(t.send(2, "DESCRIBE", "") == 200);
+	CHECK(t.send(2, "DESCRIBE", "stream=1") == 200);
+
+	CHECK(t.send(2, "DESCRIBE", "desc.xml") == 404);
+	CHECK(t.steps[0].body.empty());
+	CHECK(t.send(2, "DESCRIBE", "stream") == 404);
+	CHECK(t.send(2, "DESCRIBE", "x/stream=1") == 404);
+	CHECK(t.send(2, "DESCRIBE", "icons/sm.png") == 404);
+	// A form the server does not have comes before what it does not know.
+	CHECK(t.send(2, "DESCRIBE", "desc.xml", "Accept: text/xml\r\n") == 406);
+	// What it does not know has no query to be read.
+	CHECK(t.send(2, "DESCRIBE", "desc.xml?freq=11494") == 404);
+	CHECK(t.send(2, "DESCRIBE", "desc.xml?freq=474&msys=dvbt&pol=h&sr=1") == 404);
+}
+
+TEST_CASE("DESCRIBE names the server as it is handed over", "[satipsession]")
+{
+	Table t;
+	t.ctx.base = "rtsp://10.0.0.7:8554/";
+	t.ctx.address = "10.0.0.7";
+	t.ctx.frontends = 3;
+	t.ctx.started_s = 42;
+	REQUIRE(t.setup(1, kAstra) == 200);
+	REQUIRE(t.setup(2, kOther) == 200);
+	REQUIRE(t.teardown(2, 2) == 200);
+
+	REQUIRE(t.send(1, "DESCRIBE", "") == 200);
+	CHECK(t.header("Content-Base") == "rtsp://10.0.0.7:8554/");
+	const std::vector<std::string> lines = t.lines();
+	REQUIRE(lines.size() == 9);
+	// Two sessions were made so far; one is left.
+	CHECK(lines[1] == "o=- 42 2 IN IP4 10.0.0.7");
+	CHECK(lines[2] == "s=SatIPServer:1 3");
+	CHECK(count(lines, "m=video 0 RTP/AVP 33") == 1);
+}
+
+TEST_CASE("DESCRIBE with a query the server does not read is refused like any request", "[satipsession]")
+{
+	Table t;
+	REQUIRE(t.setup(1, kAstra) == 200);
+	CHECK(t.send(2, "DESCRIBE", "?freq=11494") == 400);
+	CHECK(t.send(2, "DESCRIBE", "?freq=474&msys=dvbt&pol=h&sr=1") == 403);
+	CHECK(t.steps[0].body.empty());
 }

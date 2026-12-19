@@ -14,6 +14,8 @@
 
 #include <driver/satip/satiprtsp.h>
 
+#include <string.h>
+
 #include <string>
 
 using namespace satip;
@@ -77,7 +79,7 @@ TEST_CASE("a SETUP with a stream and a session carries both", "[satiprtsp]")
 	CHECK(rq.cseq == 7);
 }
 
-TEST_CASE("PLAY, OPTIONS and TEARDOWN are told apart, anything else is Other", "[satiprtsp]")
+TEST_CASE("the methods the server knows are told apart, anything else is Other", "[satiprtsp]")
 {
 	Request rq;
 	REQUIRE(read("PLAY rtsp://192.168.1.2:554/stream=3?addpids=100,101&delpids=17 RTSP/1.0\r\n"
@@ -95,8 +97,127 @@ TEST_CASE("PLAY, OPTIONS and TEARDOWN are told apart, anything else is Other", "
 
 	REQUIRE(read("DESCRIBE rtsp://192.168.1.2:554/ RTSP/1.0\r\nCSeq: 8\r\nAccept: application/sdp\r\n\r\n",
 		     rq) == Got);
-	CHECK(rq.method == Other);
+	CHECK(rq.method == Describe);
 	CHECK(rq.cseq == 8);
+	CHECK(rq.uri == "rtsp://192.168.1.2:554/");
+
+	REQUIRE(read("GET_PARAMETER rtsp://192.168.1.2:554/ RTSP/1.0\r\nCSeq: 9\r\n\r\n", rq) == Got);
+	CHECK(rq.method == Other);
+	CHECK(rq.cseq == 9);
+	// A method of that name in RTSP is none of HTTP.
+	REQUIRE(read("GET rtsp://192.168.1.2:554/desc.xml RTSP/1.0\r\nCSeq: 10\r\n\r\n", rq) == Got);
+	CHECK(rq.method == Other);
+}
+
+TEST_CASE("what a client accepts is read from any spelling of the header's name", "[satiprtsp]")
+{
+	Request rq;
+	REQUIRE(read("DESCRIBE rtsp://h/ RTSP/1.0\r\nCSeq: 1\r\nAccept: application/sdp\r\n\r\n", rq) == Got);
+	CHECK(rq.accept == "application/sdp");
+	REQUIRE(read("DESCRIBE rtsp://h/ RTSP/1.0\r\nCSeq: 1\r\naCCEPT:  text/plain \r\n\r\n", rq) == Got);
+	CHECK(rq.accept == "text/plain");
+	// None named: nothing left over from the request before.
+	REQUIRE(read("DESCRIBE rtsp://h/ RTSP/1.0\r\nCSeq: 1\r\n\r\n", rq) == Got);
+	CHECK(rq.accept.empty());
+	// Named twice: both count.
+	REQUIRE(read("DESCRIBE rtsp://h/ RTSP/1.0\r\nCSeq: 1\r\nAccept: text/plain\r\nAccept: application/sdp\r\n\r\n",
+		     rq) == Got);
+	CHECK(rq.accept == "text/plain, application/sdp");
+}
+
+TEST_CASE("an HTTP GET is read with its path, any other HTTP request is refused", "[satiprtsp]")
+{
+	Request rq;
+	size_t used = 0;
+	const std::string get = "GET /desc.xml HTTP/1.1\r\nHost: 192.168.1.2:554\r\nUser-Agent: any\r\n"
+				"Accept: */*\r\n\r\n";
+	REQUIRE(read(get + "OPTIONS", rq, used) == Got);
+	CHECK(used == get.size());
+	CHECK(rq.method == HttpGet);
+	CHECK(rq.uri == "/desc.xml");
+	CHECK(rq.cseq == 0);
+	CHECK(rq.session.empty());
+	CHECK(rq.transport == NoTransport);
+
+	REQUIRE(read("GET /icons/sm.png HTTP/1.0\r\n\r\n", rq) == Got);
+	CHECK(rq.method == HttpGet);
+	CHECK(rq.uri == "/icons/sm.png");
+	// What only RTSP reads means nothing here, however often it comes.
+	REQUIRE(read("GET / HTTP/1.1\r\nHost: box\r\nCSeq: 7\r\nCSeq: x\r\nSession: a\r\nSession: b\r\n"
+		     "Transport: RTP/AVP;unicast;client_port=5000-5001\r\n\r\n", rq) == Got);
+	CHECK(rq.method == HttpGet);
+	CHECK(rq.cseq == 0);
+	CHECK(rq.session.empty());
+	CHECK(rq.transport == NoTransport);
+	// The length of a body counts as in RTSP.
+	REQUIRE(read("GET / HTTP/1.0\r\nContent-Length: 2\r\n\r\nabGET", rq, used) == Got);
+	CHECK(used == 39);
+	CHECK(read("GET / HTTP/1.0\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\nab", rq) == Bad);
+
+	CHECK(read("GET /desc.xml HTTP/1.1\r\nHost: 192.168.1.2:554\r\n", rq) == NeedMore);
+	CHECK(read("POST /desc.xml HTTP/1.1\r\nContent-Length: 0\r\n\r\n", rq) == Bad);
+	CHECK(read("HEAD /desc.xml HTTP/1.1\r\n\r\n", rq) == Bad);
+	CHECK(read("get /desc.xml HTTP/1.1\r\n\r\n", rq) == Bad);
+	CHECK(read("GET /desc.xml HTTP/2.0\r\n\r\n", rq) == Bad);
+	CHECK(read("GET /desc.xml HTTP/1.1x\r\n\r\n", rq) == Bad);
+	CHECK(read("GET /desc.xml\r\n\r\n", rq) == Bad);
+	CHECK(read("GET /desc.xml HTTP/1.0\r\nno colon here\r\n\r\n", rq) == Bad);
+
+	// Without an end it is too long at the same limit as a request of the server's own protocol.
+	std::string endless = "GET /desc.xml HTTP/1.1\r\nX: ";
+	endless.resize(kMaxRequest, 'x');
+	CHECK(read(endless, rq) == TooLong);
+	endless.resize(kMaxRequest - 1);
+	CHECK(read(endless, rq) == NeedMore);
+}
+
+TEST_CASE("an HTTP GET names its host once and carries no coded body", "[satiprtsp]")
+{
+	Request rq;
+	// HTTP/1.1 asks for the header, HTTP/1.0 does without it.
+	CHECK(read("GET /desc.xml HTTP/1.1\r\n\r\n", rq) == Bad);
+	CHECK(read("GET /desc.xml HTTP/1.1\r\nUser-Agent: any\r\n\r\n", rq) == Bad);
+	CHECK(read("GET /desc.xml HTTP/1.1\r\nhost: box\r\n\r\n", rq) == Got);
+	CHECK(read("GET /desc.xml HTTP/1.1\r\nHost:\r\n\r\n", rq) == Got);
+	CHECK(read("GET /desc.xml HTTP/1.0\r\n\r\n", rq) == Got);
+	CHECK(read("GET /desc.xml HTTP/1.0\r\nHost: box\r\n\r\n", rq) == Got);
+	// Two of them: which one counts is not for this side to pick.
+	CHECK(read("GET /desc.xml HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n", rq) == Bad);
+	CHECK(read("GET /desc.xml HTTP/1.1\r\nHost: a\r\nHOST: a\r\n\r\n", rq) == Bad);
+	CHECK(read("GET /desc.xml HTTP/1.0\r\nHost: a\r\nHost: b\r\n\r\n", rq) == Bad);
+	// A body in a coding is none this side reads: where the request ends cannot be told.
+	CHECK(read("GET /desc.xml HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n", rq) == Bad);
+	CHECK(read("GET /desc.xml HTTP/1.1\r\nHost: a\r\ntransfer-encoding: identity\r\n\r\n", rq) == Bad);
+	CHECK(read("GET /desc.xml HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n", rq) == Bad);
+	// In the server's own protocol neither header is read.
+	CHECK(read("OPTIONS rtsp://h/ RTSP/1.0\r\nCSeq: 1\r\nHost: a\r\nHost: b\r\n"
+		   "Transfer-Encoding: chunked\r\n\r\n", rq) == Got);
+}
+
+TEST_CASE("what begins like an HTTP request is told from the rest", "[satiprtsp]")
+{
+	const std::string get = "GET /desc.xml HTTP/1.1\r\nX: y\r\n\r\n";
+	CHECK(httpRequestLine(get.data(), get.size()));
+	// Whatever it asks for and in whichever version, with or without the rest.
+	const std::string post = "POST /a b HTTP/2.0\nrest";
+	CHECK(httpRequestLine(post.data(), post.size()));
+	const std::string open = "HEAD / HTTP/1.0";
+	CHECK(httpRequestLine(open.data(), open.size()));
+	CHECK(httpRequestLine(open.data(), open.size() - 3));
+	// Blanks behind the last word are not part of it.
+	const std::string padded = "GET /desc.xml HTTP/1.1 \t\r\nX: y\r\n\r\n";
+	CHECK(httpRequestLine(padded.data(), padded.size()));
+
+	const char *const others[] = { "OPTIONS rtsp://h/ RTSP/1.0\r\nX: HTTP/1.1\r\n\r\n", "GET /desc.xml\r\n\r\n",
+				       "HTTP/1.1\r\n\r\n", "GET /HTTP/1.1\r\n\r\n", "GET / http/1.1\r\n\r\n",
+				       "\r\nGET / HTTP/1.1\r\n\r\n", "\x01\x02 nonsense\r\n\r\n", "GET / HTTP/1.1 x\r\n\r\n",
+				       "   \r\n\r\n", "" };
+	for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); ++i)
+	{
+		INFO(i);
+		CHECK_FALSE(httpRequestLine(others[i], strlen(others[i])));
+	}
+	CHECK_FALSE(httpRequestLine(get.data(), 0));
 }
 
 TEST_CASE("the timeout behind a session id is not part of it", "[satiprtsp]")
@@ -292,4 +413,22 @@ TEST_CASE("a response carries its status, the sequence number and its headers", 
 	CHECK(response(461, 2, Headers()) == "RTSP/1.0 461 Unsupported Transport\r\nCSeq: 2\r\n\r\n");
 	CHECK(response(454, 0, Headers()) == "RTSP/1.0 454 Session Not Found\r\nCSeq: 0\r\n\r\n");
 	CHECK(response(599, 1, Headers()) == "RTSP/1.0 599 Error\r\nCSeq: 1\r\n\r\n");
+	CHECK(response(406, 3, Headers()) == "RTSP/1.0 406 Not Acceptable\r\nCSeq: 3\r\n\r\n");
+}
+
+TEST_CASE("a response with a body names its length", "[satiprtsp]")
+{
+	Headers h;
+	h.push_back(std::make_pair("Content-Type", "application/sdp"));
+	CHECK(response(200, 7, h, "v=0\r\ns=x\r\n") ==
+	      "RTSP/1.0 200 OK\r\nCSeq: 7\r\nContent-Type: application/sdp\r\nContent-Length: 10\r\n\r\nv=0\r\ns=x\r\n");
+	// No body, no length.
+	CHECK(response(200, 7, h, "") == "RTSP/1.0 200 OK\r\nCSeq: 7\r\nContent-Type: application/sdp\r\n\r\n");
+}
+
+TEST_CASE("the base of the server's addresses names the port only when it is not the usual one", "[satiprtsp]")
+{
+	CHECK(rtspBase("192.168.1.2", 554) == "rtsp://192.168.1.2/");
+	CHECK(rtspBase("192.168.1.2", 8554) == "rtsp://192.168.1.2:8554/");
+	CHECK(rtspBase("10.0.0.1", 1) == "rtsp://10.0.0.1:1/");
 }

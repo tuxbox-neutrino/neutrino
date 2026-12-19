@@ -98,6 +98,8 @@ int ZapitBackend::ask(const satipmatch::Ask &ask, const Sender &to, Lend &out)
 	if (verdict == AskGranted) {
 		out.channel = lend.channel;
 		out.serial = lend.serial;
+		out.tuned = la.tuned;
+		out.tuned.fe = lend.fenumber + 1;
 	}
 	return verdict;
 }

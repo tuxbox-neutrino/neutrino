@@ -54,8 +54,13 @@ struct FakeBackend : public satip::Backend
 	std::map<uint32_t, State> states;
 	bool probe;                     // a granted ask sends one datagram on each socket
 	satip::RtpCount count_next;     // when set: what the next ask leaves the sender's count at
+	int fe;                         // the frontend a granted ask is served by, counted from 1
+	uint32_t shift_khz;             // how far beside the frequency asked for it is tuned
 
-	FakeBackend() : fallback(satip::AskBusy), hold(false), entered(0), serials(0), probe(false) {}
+	FakeBackend()
+		: fallback(satip::AskBusy), hold(false), entered(0), serials(0), probe(false), fe(1), shift_khz(0)
+	{
+	}
 
 	int ask(const satipmatch::Ask &ask, const Sender &to, Lend &out)
 	{
@@ -80,6 +85,12 @@ struct FakeBackend : public satip::Backend
 		{
 			out.channel = 0x1000 + ask.freq_khz;
 			out.serial = ++serials;
+			out.tuned.src = ask.src;
+			out.tuned.fe = fe;
+			out.tuned.s2 = ask.s2;
+			out.tuned.freq_khz = ask.freq_khz + shift_khz;
+			out.tuned.sr_ksym = ask.sr_ksym;
+			out.tuned.pol = ask.pol;
 			states[out.serial] = Runs;
 			if (probe)
 			{
@@ -292,12 +303,13 @@ struct Client
 		REQUIRE(send(tcp, t.data(), t.size(), MSG_NOSIGNAL) == (ssize_t) t.size());
 	}
 
-	// One response, or what came before the peer closed or the time ran out.
+	// One response with its body, or what came before the peer closed or the time ran out.
 	std::string response(int ms = 2000)
 	{
 		std::string got;
 		const int64_t until = nowMs() + ms;
-		while (got.find("\r\n\r\n") == std::string::npos)
+		size_t want = std::string::npos;
+		while (got.size() < want)
 		{
 			struct pollfd p;
 			p.fd = tcp;
@@ -309,8 +321,26 @@ struct Client
 			if (recv(tcp, &c, 1, 0) <= 0)
 				break;
 			got += c;
+			if (want == std::string::npos && got.size() >= 4 && got.compare(got.size() - 4, 4, "\r\n\r\n") == 0)
+				want = got.size() + (size_t) atoi(header(got, "Content-Length").c_str());
 		}
 		return got;
+	}
+
+	static std::string body(const std::string &response)
+	{
+		const size_t at = response.find("\r\n\r\n");
+		return at == std::string::npos ? "" : response.substr(at + 4);
+	}
+
+	// True when the peer has closed the connection within ms.
+	bool closed(int ms = 2000)
+	{
+		struct pollfd p;
+		p.fd = tcp;
+		p.events = POLLIN;
+		char c;
+		return poll(&p, 1, ms) > 0 && recv(tcp, &c, 1, 0) == 0;
 	}
 
 	std::string ask(const std::string &method, const std::string &uri, const std::string &headers = "")
@@ -450,10 +480,11 @@ TEST_CASE("the SAT>IP server answers OPTIONS and refuses what it does not serve"
 
 	const std::string options = c.ask("OPTIONS", c.base());
 	REQUIRE(Client::status(options) == 200);
-	REQUIRE(Client::header(options, "Public") == "OPTIONS, SETUP, PLAY, TEARDOWN");
+	REQUIRE(Client::header(options, "Public") == "OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN");
 	REQUIRE(Client::header(options, "CSeq") == "1");
 
-	REQUIRE(Client::status(c.ask("DESCRIBE", c.base())) == 501);
+	REQUIRE(Client::status(c.ask("PAUSE", c.base())) == 501);
+	REQUIRE(Client::status(c.ask("DESCRIBE", c.base())) == 404);
 	REQUIRE(Client::status(c.ask("SETUP", c.base() + kTune, "Transport: RTP/AVP/TCP;interleaved=0-1\r\n")) == 461);
 	REQUIRE(Client::status(c.ask("PLAY", c.base() + "stream=1", "Session: 0000000001\r\n")) == 454);
 	REQUIRE(r.backend.count("ask") == 0);
@@ -865,7 +896,7 @@ TEST_CASE("the requests behind an answer the client takes slowly wait until it r
 	usleep(300 * 1000);
 	int waiting = 0;
 	REQUIRE(ioctl(c.tcp, FIONREAD, &waiting) == 0);
-	const size_t one = strlen("RTSP/1.0 200 OK\r\nCSeq: 1\r\nPublic: OPTIONS, SETUP, PLAY, TEARDOWN\r\n\r\n");
+	const size_t one = strlen("RTSP/1.0 200 OK\r\nCSeq: 1\r\nPublic: OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN\r\n\r\n");
 	REQUIRE((size_t) waiting < (size_t) sent * one);
 	REQUIRE(r.backend.count("end") == 0);
 
@@ -926,6 +957,150 @@ TEST_CASE("a client that hangs up while answers wait for it gives its tuner back
 
 	c.hangUp();
 	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
+}
+
+TEST_CASE("DESCRIBE over a connection tells what each session is tuned to", "[driver][satipserver]")
+{
+	const time_t before = time(NULL);
+	Running r(quick(3));
+	r.backend.fallback = satip::AskGranted;
+	r.backend.hold = true;
+	r.backend.fe = 2;
+	r.backend.shift_khz = 1000;
+	Client c(r.server.Port());
+	REQUIRE(c.setup(kTune) == 200);
+	REQUIRE(c.play() == 200);
+	REQUIRE(r.backend.waitCount("ask", 1, 1000));
+
+	satip::Tuned asked;
+	asked.src = 1;
+	asked.fe = 1;
+	asked.s2 = false;
+	asked.freq_khz = 11954000;
+	asked.sr_ksym = 27500;
+	asked.pol = 0;
+	std::set<uint16_t> pids;
+	pids.insert(0);
+	pids.insert(17);
+
+	// Another device asks, while the tuner has not come.
+	Client d(r.server.Port());
+	std::string a = d.ask("DESCRIBE", d.base(), "Accept: application/sdp\r\n");
+	REQUIRE(Client::status(a) == 200);
+	REQUIRE(Client::header(a, "Content-Type") == "application/sdp");
+	REQUIRE(Client::header(a, "Content-Base") == d.base());
+	REQUIRE(Client::header(a, "Session").empty());
+	std::string sdp = Client::body(a);
+	REQUIRE(Client::header(a, "Content-Length") == std::to_string(sdp.size()));
+	// The origin names when the server started.
+	REQUIRE(sdp.compare(0, 9, "v=0\r\no=- ") == 0);
+	const time_t started = (time_t) atoll(sdp.c_str() + 9);
+	REQUIRE(started >= before);
+	REQUIRE(started <= time(NULL));
+	REQUIRE(sdp.find(" 1 IN IP4 127.0.0.1\r\ns=SatIPServer:1 3\r\nt=0 0\r\n") != std::string::npos);
+	REQUIRE(sdp.find("m=video 0 RTP/AVP 33\r\nc=IN IP4 0.0.0.0\r\na=control:stream=1\r\na=fmtp:33 " +
+			 satip::sesLine(asked, false, pids) + "\r\na=sendonly\r\n") != std::string::npos);
+	// Its RTCP says the same of it.
+	c.drain(c.rtcp);
+	REQUIRE(Client::datagram(c.rtcp, 1000).find(satip::sesLine(asked, false, pids)) != std::string::npos);
+
+	// The tuner comes: the second frontend, 1 MHz beside what was asked for.
+	r.backend.letGo();
+	REQUIRE(r.backend.waitCount("update", 1, 1000));
+	satip::Tuned got = asked;
+	got.fe = 2;
+	got.freq_khz += 1000;
+	a = d.ask("DESCRIBE", d.base() + "stream=1");
+	REQUIRE(Client::status(a) == 200);
+	sdp = Client::body(a);
+	REQUIRE(Client::header(a, "Content-Length") == std::to_string(sdp.size()));
+	REQUIRE(sdp.find("a=fmtp:33 " + satip::sesLine(got, true, pids) + "\r\n") != std::string::npos);
+	REQUIRE(sdp.find("tuner=2,0,1,0,11955,h,dvbs,") != std::string::npos);
+
+	// The answers after one with a body are read from where it ends.
+	REQUIRE(Client::status(d.ask("OPTIONS", d.base())) == 200);
+	REQUIRE(Client::status(d.ask("DESCRIBE", d.base() + "stream=7")) == 404);
+	REQUIRE(Client::status(d.ask("DESCRIBE", d.base(), "Accept: text/html\r\n")) == 406);
+}
+
+TEST_CASE("a SAT>IP server on any free port names that port from its first answer on", "[driver][satipserver]")
+{
+	for (int i = 0; i < 50; ++i)
+	{
+		FakeBackend backend;
+		CSatipServer server(backend, quick());
+		REQUIRE(server.Start(0));
+		Client c(server.Port());
+		REQUIRE(c.setup(kTune) == 200);
+		const std::string a = c.ask("DESCRIBE", c.base());
+		REQUIRE(Client::status(a) == 200);
+		REQUIRE(Client::header(a, "Content-Base") == c.base());
+		server.Stop();
+		REQUIRE(server.Port() == 0);
+	}
+}
+
+TEST_CASE("a SAT>IP server that does not run names no port", "[driver][satipserver]")
+{
+	Running r;
+	FakeBackend backend;
+	CSatipServer second(backend, quick());
+	REQUIRE(second.Port() == 0);
+	REQUIRE(second.Start(0));
+	REQUIRE(second.Port() > 0);
+	second.Stop();
+	REQUIRE(second.Port() == 0);
+	// The port of the other server is taken.
+	REQUIRE(second.Start(0));
+	second.Stop();
+	REQUIRE_FALSE(second.Start(r.server.Port()));
+	REQUIRE(second.Port() == 0);
+	REQUIRE_FALSE(second.Running());
+}
+
+TEST_CASE("the SAT>IP server answers an HTTP request for what it does not have with 404 and hangs up",
+	  "[driver][satipserver]")
+{
+	Running r;
+	r.backend.fallback = satip::AskGranted;
+	Client c(r.server.Port());
+	REQUIRE(c.setup(kTune) == 200);
+	REQUIRE(c.play() == 200);
+	REQUIRE(r.backend.waitCount("update", 1, 1000));
+
+	c.sendText("GET /nothing HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\nOPTIONS * RTSP/1.0\r\nCSeq: 9\r\n\r\n");
+	const std::string a = c.response();
+	REQUIRE(a.compare(0, 24, "HTTP/1.1 404 Not Found\r\n") == 0);
+	REQUIRE(Client::header(a, "Connection") == "close");
+	// Nothing behind it is answered, and the session of the connection is over.
+	REQUIRE(c.closed());
+	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
+
+	Client d(r.server.Port());
+	REQUIRE(Client::status(d.ask("DESCRIBE", d.base() + "desc.xml")) == 404);
+	REQUIRE(Client::status(d.ask("OPTIONS", d.base())) == 200);
+}
+
+TEST_CASE("the SAT>IP server refuses an HTTP request it does not take in the words of HTTP", "[driver][satipserver]")
+{
+	Running r;
+	const char *const requests[] = { "GET /desc.xml HTTP/1.1\r\n\r\n",
+					 "GET /desc.xml HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n",
+					 "GET /desc.xml HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+					 "POST /desc.xml HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\n\r\n" };
+	for (size_t i = 0; i < sizeof(requests) / sizeof(requests[0]); ++i)
+	{
+		INFO(i);
+		Client c(r.server.Port());
+		c.sendText(requests[i]);
+		REQUIRE(c.response() == "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+		REQUIRE(c.closed());
+	}
+	// What is no HTTP request is refused in the words of the server's own protocol.
+	Client c(r.server.Port());
+	c.sendText("OPTIONS * RTSP/1.1\r\nCSeq: 1\r\n\r\n");
+	REQUIRE(c.response().compare(0, 13, "RTSP/1.0 400 ") == 0);
+	REQUIRE(c.closed());
 }
 
 TEST_CASE("the SAT>IP server answers what is no request with 400 and hangs up", "[driver][satipserver]")

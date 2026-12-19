@@ -37,6 +37,7 @@ namespace satip
 struct Query
 {
 	int                   stream;     // -1: none named
+	bool                  other_path; // the path names neither the server nor a stream, whatever the query is
 	bool                  has_tune;
 	satipmatch::Ask       ask;        // when has_tune
 	bool                  pids_set;   // pids= was given, "none" included

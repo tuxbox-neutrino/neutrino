@@ -31,7 +31,9 @@
 namespace satip
 {
 
-enum Method { Options, Setup, Play, Teardown, Other };
+/* HttpGet: a GET of HTTP 1.0 or 1.1, the one request of that protocol that
+   is read. Other: a method of RTSP the server does not serve. */
+enum Method { Options, Describe, Setup, Play, Teardown, HttpGet, Other };
 
 /* Udp: RTP/AVP;unicast;client_port=a-b with b == a + 1. Tcp: RTP/AVP/TCP.
    BadTransport: a Transport header that is neither. */
@@ -40,12 +42,16 @@ enum TransportKind { NoTransport, Udp, Tcp, BadTransport };
 struct Request
 {
 	Method        method;
+	/* HttpGet: the path. */
 	std::string   uri;
+	/* HttpGet: 0, as such a request has none. */
 	int           cseq;
 	std::string   session;
 	TransportKind transport;
 	int           port_rtp;
 	int           port_rtcp;
+	/* The values of the Accept headers, joined with ", ". */
+	std::string   accept;
 };
 
 /* NeedMore: the request is not complete yet. Bad: not a request. TooLong:
@@ -59,9 +65,17 @@ const int kMaxHeaders = 32;
 
 Read readRequest(const char *buf, size_t len, Request &out, size_t &used);
 
+/* Whether the first line of what has come is that of an HTTP request: its
+   last word begins with "HTTP/". */
+bool httpRequestLine(const char *buf, size_t len);
+
 typedef std::vector<std::pair<std::string, std::string> > Headers;
 
-std::string response(int status, int cseq, const Headers &headers);
+/* body: what follows the head. Its length is named when it is not empty. */
+std::string response(int status, int cseq, const Headers &headers, const std::string &body = std::string());
+
+/* rtsp://<address>/, with the port behind the address when it is not 554. */
+std::string rtspBase(const std::string &address, int port);
 
 }
 

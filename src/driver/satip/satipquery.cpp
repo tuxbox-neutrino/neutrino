@@ -97,6 +97,7 @@ int polOf(const std::string &s)
 QueryResult parseQuery(const std::string &uri, Query &out)
 {
 	out.stream = -1;
+	out.other_path = false;
 	out.has_tune = false;
 	memset(&out.ask, 0, sizeof(out.ask));
 	out.ask.src = 1;
@@ -106,13 +107,15 @@ QueryResult parseQuery(const std::string &uri, Query &out)
 	out.addpids.clear();
 	out.delpids.clear();
 
-	/* rtsp://host[:port]/[stream=N][?query], or the path alone */
+	/* rtsp://host[:port][/[stream=N]][?query], or the path alone. A scheme
+	   stands before the first slash and the first question mark; the name
+	   of the server behind it ends at the next of the two. */
 	std::string path = uri;
 	const size_t scheme = path.find("://");
-	if (scheme != std::string::npos)
+	if (scheme != std::string::npos && scheme < path.find_first_of("/?"))
 	{
-		const size_t slash = path.find('/', scheme + 3);
-		path = slash == std::string::npos ? std::string() : path.substr(slash);
+		const size_t end = path.find_first_of("/?", scheme + 3);
+		path = end == std::string::npos ? std::string() : path.substr(end);
 	}
 	std::string query;
 	const size_t mark = path.find('?');
@@ -130,6 +133,8 @@ QueryResult parseQuery(const std::string &uri, Query &out)
 			return QueryBad;
 		out.stream = (int) n;
 	}
+	else
+		out.other_path = !path.empty();
 
 	bool refused = false, other_system = false;
 	bool has_freq = false, has_pol = false, has_sr = false, has_msys = false;

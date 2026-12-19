@@ -24,6 +24,7 @@
  * flag in RTCP. While a session may send and has no tuner, this thread
  * sends its RTCP, with lock 0. What a client's socket does not take of an
  * answer waits with the connection, which is not read from until it is out.
+ * A GET of HTTP finds nothing on the port and ends its connection.
  *
  * The lend thread asks the box for a tuner and gives tuners back, one job
  * after the other, since an ask can take seconds. An answer comes back to
@@ -75,7 +76,10 @@ class Backend
 		{
 			uint64_t channel;
 			uint32_t serial;
-			Lend() : channel(0), serial(0) {}
+			/* What the tuner is tuned to, as the RTCP of the lend
+			   tells it. */
+			Tuned    tuned;
+			Lend() : channel(0), serial(0), tuned() {}
 		};
 		/* What a lend sends as, and where to: two connected datagram
 		   sockets, and the count of the session's sender, which the lend
@@ -128,14 +132,15 @@ class CSatipServer
 		CSatipServer(satip::Backend &backend, const satip::ServerConfig &config);
 		~CSatipServer();
 
-		/* port 0: any free one, which Port() names. False when the port
-		   cannot be had or a thread does not start. */
+		/* port 0: any free one. False when the port cannot be had or a
+		   thread does not start. */
 		bool Start(int port);
 		/* Ends every session and gives every tuner back; returns once
 		   both threads have ended, which is after the ask under way and
 		   after the backend has taken every lend back. */
 		void Stop();
 		bool Running() const { return started; }
+		/* The port while the server runs, else 0. */
 		int Port() const { return port; }
 
 	private:
@@ -212,7 +217,9 @@ class CSatipServer
 
 		satip::Backend &backend;
 		satip::ServerConfig config;
+		/* Set before the threads start and left alone while they run. */
 		int port;
+		int64_t started_s;
 		bool started;
 
 		pthread_t server_thread;

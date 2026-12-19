@@ -131,6 +131,68 @@ TEST_CASE("a stream id in the path is read with and without a query", "[satipque
 	CHECK(parseQuery("rtsp://192.168.1.2/stream=x?pids=0", q) == QueryBad);
 }
 
+TEST_CASE("a path that names neither the server nor a stream is told from one that does", "[satipquery]")
+{
+	Query q;
+	const char *const known[] = { "rtsp://192.168.1.2:554/", "rtsp://192.168.1.2:554", "rtsp://192.168.1.2/stream=3",
+				      "rtsp://192.168.1.2/?src=1&freq=11954&pol=h&msys=dvbs&sr=27500&pids=0",
+				      "rtsp://192.168.1.2/stream=3?addpids=100", "/", "", "/stream=3" };
+	for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); ++i)
+	{
+		INFO(known[i]);
+		REQUIRE(parseQuery(known[i], q) == QueryOk);
+		CHECK_FALSE(q.other_path);
+	}
+	const char *const other[] = { "rtsp://192.168.1.2:554/desc.xml", "/desc.xml", "*", "rtsp://192.168.1.2/stream",
+				      "rtsp://192.168.1.2/a/stream=3", "rtsp://192.168.1.2/icons/sm.png?pids=0" };
+	for (size_t i = 0; i < sizeof(other) / sizeof(other[0]); ++i)
+	{
+		INFO(other[i]);
+		REQUIRE(parseQuery(other[i], q) == QueryOk);
+		CHECK(q.other_path);
+		CHECK(q.stream == -1);
+	}
+	// The path is told whatever the query is.
+	CHECK(parseQuery("rtsp://192.168.1.2/desc.xml?freq=x", q) == QueryBad);
+	CHECK(q.other_path);
+	CHECK(parseQuery("rtsp://192.168.1.2/desc.xml?freq=474&msys=dvbt&pol=h&sr=1", q) == QueryRefused);
+	CHECK(q.other_path);
+	// A scheme stands before the path: what looks like one behind the question mark belongs to the query.
+	const char *const queried[] = { "/desc.xml?x=http://192.168.1.3/", "desc.xml?x=http://192.168.1.3/",
+					"/desc.xml?x=rtsp://192.168.1.3/stream=5" };
+	for (size_t i = 0; i < sizeof(queried) / sizeof(queried[0]); ++i)
+	{
+		INFO(queried[i]);
+		parseQuery(queried[i], q);
+		CHECK(q.other_path);
+		CHECK(q.stream == -1);
+	}
+	parseQuery("/stream=3?x=rtsp://192.168.1.3/stream=5", q);
+	CHECK(q.stream == 3);
+	parseQuery("/?x=rtsp://192.168.1.3/desc.xml", q);
+	CHECK_FALSE(q.other_path);
+	parseQuery("rtsp://192.168.1.2/stream=3?x=rtsp://192.168.1.3/stream=5", q);
+	CHECK(q.stream == 3);
+	// The name of the server ends at the first slash or question mark behind the scheme.
+	const char *const bare[] = { "rtsp://192.168.1.2?x=/stream=5", "rtsp://192.168.1.2:554?x=rtsp://192.168.1.3/stream=5",
+				     "rtsp://192.168.1.2?x=/desc.xml" };
+	for (size_t i = 0; i < sizeof(bare) / sizeof(bare[0]); ++i)
+	{
+		INFO(bare[i]);
+		parseQuery(bare[i], q);
+		CHECK_FALSE(q.other_path);
+		CHECK(q.stream == -1);
+	}
+	REQUIRE(parseQuery("rtsp://192.168.1.2:554?pids=0,17", q) == QueryOk);
+	CHECK_FALSE(q.other_path);
+	CHECK(q.stream == -1);
+	CHECK(q.pids_set);
+	CHECK(q.pids.size() == 2);
+	// The flag of one request does not stay for the next.
+	REQUIRE(parseQuery("rtsp://192.168.1.2/", q) == QueryOk);
+	CHECK_FALSE(q.other_path);
+}
+
 TEST_CASE("a multistream request carries its stream id and Gold code", "[satipquery]")
 {
 	Query q;
