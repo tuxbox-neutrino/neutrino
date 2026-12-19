@@ -53,13 +53,18 @@
 
 #include <dmx_hal.h>
 #include <zapit/capmt.h>
+#include <zapit/fesearch.h>
 #include <zapit/zapit.h>
 #include <zapit/pat.h>
 #include <zapit/streamhold.h>
+#include <zapit/streamholdcmd.h>
 #include <zapit/client/msgtypes.h>
 #include <driver/streamts.h>
 #include <driver/abstime.h>
 #include <driver/record.h>
+#include <driver/satip/satipstream.h>
+#include <driver/lendask.h>
+#include <driver/lockwait.h>
 #include <driver/streamformat.h>
 #include <driver/genpsi.h>
 #include <system/set_threadname.h>
@@ -84,6 +89,9 @@
 /* Room for ten reads in each client's socket. */
 #define SEND_BUFFER_SIZE (10*IN_SIZE)
 
+const int CStreamInstance::kDemuxBuffer = DMX_BUFFER_SIZE;
+const size_t CStreamInstance::kReadSize = IN_SIZE;
+
 CStreamInstance::CStreamInstance(int clientfd, t_channel_id chid, stream_pids_t &_pids)
 {
 	printf("CStreamInstance:: new channel %" PRIx64 " fd %d\n", chid, clientfd);
@@ -96,6 +104,18 @@ CStreamInstance::CStreamInstance(int clientfd, t_channel_id chid, stream_pids_t 
 	buf = NULL;
 	frontend = NULL;
 	uses_ca = true;
+	raw_ts = false;
+}
+
+CStreamInstance::CStreamInstance(t_channel_id chid)
+{
+	channel_id = chid;
+	hold_id = 0;
+	running = false;
+	dmx = NULL;
+	buf = NULL;
+	frontend = NULL;
+	uses_ca = false;
 	raw_ts = false;
 }
 
@@ -302,7 +322,7 @@ bool CStreamInstance::HasFd(int fd)
 /************************************************************************/
 CStreamManager *CStreamManager::sm = NULL;
 CStreamManager::CStreamManager()
-	: running(false), gate(mutex, running)
+	: running(false), gate(mutex, running), lend_serial(0)
 {
 	enabled = true;
 	listenfd = -1;
@@ -539,6 +559,11 @@ class CStreamManager::SetupOps : public streamsetup::Ops
 			return sm.streams.find(channel) != sm.streams.end();
 		}
 
+		bool joinableLocked(uint64_t channel)
+		{
+			return !sm.streams[channel]->IsLend();
+		}
+
 		void joinLocked(uint64_t channel, int fd)
 		{
 			printf("CStreamManager::AddClient: channel_id %" PRIx64 " already streaming, just add client %d\n", channel, fd);
@@ -670,6 +695,205 @@ class CStreamManager::SetupOps : public streamsetup::Ops
 		};
 };
 
+/* A lend's setup over this manager and zapit: the steps of a client's, with
+   no client to read from or to answer. Its channel is the first candidate
+   that has neither a recording nor a stream. The picture is not switched for
+   it and the box does not descramble it. */
+class CStreamManager::LendOps : public streamsetup::Ops
+{
+	public:
+		/* until: when the setup has to be through, on the monotonic clock.
+		   whole: the time AddLend had for all of it, in ms. */
+		LendOps(CStreamManager &m, const std::vector<t_channel_id> &c, const LendAsk &a, int64_t until,
+			int64_t whole, uint32_t number)
+			: chosen(0), verdict(streamholdcmd::Busy), zapit_busy(false), built(false), demux(-1),
+			  fenumber(-1), sm(m), candidates(c), ask(a), until_ms(until), whole_ms(whole),
+			  serial_no(number) {}
+
+		t_channel_id chosen;
+		int verdict;
+		// zapit refused the hold as busy: another channel of the transponder may still get one.
+		bool zapit_busy;
+		// A stream object has the sockets.
+		bool built;
+		int demux;
+		int fenumber;
+
+		Read readTarget(int, streamsetup::Target &t)
+		{
+			/* Asked with no lock of this manager held, as a client's setup
+			   asks it, but only for the setup's time and not once the
+			   server stops: the stop of the lends' server waits for this
+			   thread. Not asked leaves the verdict busy. */
+			std::vector<t_channel_id> unrecorded;
+			for (size_t i = 0; i < candidates.size(); ++i) {
+				bool recording = false;
+				if (!CRecordManager::getInstance()->RecordingStatusUntil(candidates[i], until_ms, sm.running, recording)) {
+					printf("CStreamManager::AddLend: the recordings could not be asked in time\n");
+					return ReadGarbage;
+				}
+				if (!recording)
+					unrecorded.push_back(candidates[i]);
+			}
+			{
+				OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(sm.mutex);
+				for (size_t i = 0; i < unrecorded.size() && !chosen; ++i)
+					if (sm.streams.find(unrecorded[i]) == sm.streams.end())
+						chosen = unrecorded[i];
+			}
+			if (!chosen) {
+				printf("CStreamManager::AddLend: none of %d channels is free to stand in\n", (int) candidates.size());
+				return ReadGarbage;
+			}
+			t.channel = chosen;
+			t.kind = streamsetup::Broadcast;
+			t.e2 = false;
+			return ReadOk;
+		}
+
+		bool writeOk(int) { return true; }
+
+		void refuse(int, int status, const char *reason)
+		{
+			printf("CStreamManager::AddLend: %" PRIx64 ": %d %s\n", chosen, status, reason);
+		}
+
+		bool runningLocked(uint64_t channel)
+		{
+			return sm.streams.find(channel) != sm.streams.end();
+		}
+
+		bool joinableLocked(uint64_t) { return false; }
+		void joinLocked(uint64_t, int) {}
+		bool recording(uint64_t) { return false; }
+
+		/* What AddLend answers, zapit's verdict or lendask::kNoAnswer, is
+		   lendask::ask()'s over the time this setup has left. */
+		Hold hold(int, uint64_t channel, uint64_t)
+		{
+			Hold h;
+			h.id = 0;
+			h.fenumber = -1;
+			Asked z(sm, channel);
+			const lendask::Answer a = lendask::ask(z, until_ms, whole_ms);
+			if (a.hold_id) {
+				h.id = a.hold_id;
+				h.fenumber = a.fenumber;
+				fenumber = a.fenumber;
+			} else {
+				verdict = a.verdict;
+				zapit_busy = a.zapit_busy;
+				printf("CStreamManager::AddLend: no frontend for %" PRIx64 " (verdict %d)\n", channel, verdict);
+			}
+			return h;
+		}
+
+		void *adopt(uint32_t id) { return streamhold::adopt(id, streamhold::nowMs()); }
+		void drop(uint32_t id) { streamhold::drop(id); }
+
+		/* A lend has no pids of its channel. What it needs is the demux
+		   zapit bound to the held frontend, and without dynamic demux the
+		   frontend's number says which (fesearch::binding). The channel
+		   list is not read for it: its lock may be held by the thread the
+		   shutdown signal interrupted, and the stop of the server that
+		   lends waits for this setup. With dynamic demux the channel
+		   carries the demux, and it is read under the lock a reload frees
+		   the channels under. */
+		bool preparePids(const streamsetup::Target &t)
+		{
+#ifndef DYNAMIC_DEMUX
+			(void) t;
+			if (fenumber < 0)
+				return false;
+			demux = fesearch::binding(fenumber).demux;
+			return true;
+#else
+			CServiceManager::ChannelGuard guard;
+			CZapitChannel *channel = CServiceManager::getInstance()->FindChannel(t.channel);
+			if (!channel)
+				return false;
+			demux = channel->getStreamDemux();
+			return true;
+#endif
+		}
+
+		void *buildLocked(int, const streamsetup::Target &t, void *fe, uint32_t hold_id)
+		{
+			satip::Tuned tuned = ask.tuned;
+			tuned.fe = fenumber + 1;
+			CSatipStream *stream = new CSatipStream(t.channel, serial_no, demux, ask.rtp_fd, ask.rtcp_fd,
+								ask.ssrc, tuned, ask.count);
+			stream->frontend = static_cast<CFrontend *>(fe);
+			stream->hold_id = hold_id;
+			built = true;
+			return stream;
+		}
+
+		bool startLocked(void *s)
+		{
+			CSatipStream *stream = static_cast<CSatipStream *>(s);
+			if (stream->Open() && stream->Start())
+				return true;
+			/* The frontend is held and tuned: what failed is the demux
+			   or the thread of this box, which says nothing of the
+			   transponder, so the caller may ask again. */
+			printf("CStreamManager::AddLend: %" PRIx64 ": the stream did not start\n", chosen);
+			verdict = streamholdcmd::Busy;
+			return false;
+		}
+
+		void publishLocked(void *s)
+		{
+			CSatipStream *stream = static_cast<CSatipStream *>(s);
+			sm.streams.insert(streammap_pair_t(stream->GetChannelId(), stream));
+		}
+
+		void discardLocked(void *s)
+		{
+			delete static_cast<CSatipStream *>(s);
+		}
+
+	private:
+		CStreamManager &sm;
+		const std::vector<t_channel_id> candidates;
+		const LendAsk &ask;
+		int64_t until_ms;
+		int64_t whole_ms;
+		uint32_t serial_no;
+
+		/* zapit for one channel's ask. The probe of a stream is the question
+		   that costs nothing; only that it was answered counts, since it
+		   asks for a stream the box descrambles and a lend is none. */
+		struct Asked : public lendask::Zapit
+		{
+			CStreamManager &sm;
+			const t_channel_id channel;
+
+			Asked(CStreamManager &m, t_channel_id c) : sm(m), channel(c) {}
+
+			int64_t nowMs() { return time_monotonic_ms(); }
+			bool reach(unsigned left_ms)
+			{
+				CBasicClient::Deadline deadline(left_ms);
+				CZapitClient::responseStreamHold reply;
+				return sm.zapit.probeStream(channel, reply);
+			}
+			bool hold(unsigned left_ms, int &v, uint32_t &hold_id, int &fe)
+			{
+				CBasicClient::Deadline deadline(left_ms);
+				CZapitClient::responseStreamHold reply;
+				/* neither descrambled nor read for its channel's PIDs:
+				   the transponder is what is lent */
+				if (!sm.zapit.holdForStream(channel, left_ms, reply, false, false, false))
+					return false;
+				v = reply.verdict;
+				hold_id = reply.hold_id;
+				fe = reply.fenumber;
+				return true;
+			}
+		};
+};
+
 bool CStreamManager::SwitchEligible(t_channel_id channel_id)
 {
 	CNeutrinoApp *app = CNeutrinoApp::getInstance();
@@ -726,14 +950,39 @@ int CStreamManager::RequestSwitch(t_channel_id channel_id, uint64_t since)
 	return outcome;
 }
 
+/* The first stream is announced as a start. A setup that left no stream
+   behind while no other is under way is announced as a stop, like the end of
+   the last stream: zapit may have tuned a frontend for it, and no start was
+   announced for it, so the EPG scan learns of it here. */
+void CStreamManager::Announce(const streamsetup::Outcome *setup, bool ended_idle)
+{
+	if (!setup) {
+		if (ended_idle)
+			g_RCInput->postMsg(NeutrinoMessages::EVT_STREAM_STOP, 0);
+		return;
+	}
+	mutex.lock();
+	const bool first_stream = setup->published && streams.size() == 1;
+	const bool idle = streamsetup::idleAfter(*setup, streams.empty(), gate.pendingLocked());
+	mutex.unlock();
+	if (first_stream)
+		g_RCInput->postMsg(NeutrinoMessages::EVT_STREAM_START, 0);
+	if (idle)
+		g_RCInput->postMsg(NeutrinoMessages::EVT_STREAM_STOP, setup->asked_hold ? 1 : 0);
+}
+
 streamsetup::Outcome CStreamManager::AddClient(int connfd)
 {
+	OpenThreads::ScopedLock<OpenThreads::Mutex> s_lock(serial);
 	SetupOps ops(*this);
-	return streamsetup::run(connfd, gate, ops);
+	const streamsetup::Outcome added = streamsetup::run(connfd, gate, ops);
+	Announce(&added, false);
+	return added;
 }
 
 bool CStreamManager::RemoveClient(int fd)
 {
+	OpenThreads::ScopedLock<OpenThreads::Mutex> s_lock(serial);
 	CStreamInstance *stream_to_stop = NULL;
 	bool idle = false;
 	{
@@ -755,7 +1004,130 @@ bool CStreamManager::RemoveClient(int fd)
 		stream_to_stop->Stop();
 		delete stream_to_stop;
 	}
+	/* Announced once, by the hang-up that ended the last stream: a stale
+	   entry of a stream stopped meanwhile, for a recording or by another
+	   hang-up, ends nothing. */
+	Announce(NULL, idle);
 	return idle;
+}
+
+// Less than this is not worth a try of a lend's setup: zapit could not tune in it.
+static const int64_t kLendTryMinMs = lendask::kHoldMinMs;
+
+/* The order lock for a lend's setup and its end is taken with LockWait: a
+   client's setup holds it for as long as its source takes to open, so a
+   lend waits for it no longer than its time, and not once the server stops.
+   A setup begins only with the time for a try left. */
+int CStreamManager::AddLend(const LendAsk &ask, unsigned budget_ms, Lend &out)
+{
+	const int64_t until = time_monotonic_ms() + budget_ms;
+	LockWait s_lock(serial, running, until, kLendTryMinMs);
+	if (!s_lock.Held()) {
+		// Nothing was changed, so there is nothing to announce.
+		printf("CStreamManager::AddLend: not set up: %s\n",
+		       running ? "another setup took its time" : "the server stops");
+		if (ask.rtp_fd >= 0)
+			close(ask.rtp_fd);
+		if (ask.rtcp_fd >= 0)
+			close(ask.rtcp_fd);
+		return streamholdcmd::Busy;
+	}
+	if (++lend_serial == 0)
+		++lend_serial;
+
+	LendOps first(*this, ask.candidates, ask, until, budget_ms, lend_serial);
+	streamsetup::Outcome o = streamsetup::run(-1, gate, first);
+	t_channel_id channel = first.chosen;
+	int verdict = first.verdict;
+	int fenumber = first.fenumber;
+	bool built = first.built;
+
+	/* Where zapit holds no frontend for the stand-in, it may still hold the
+	   picture's for the channel the box shows, which it admits in more
+	   cases than another channel of that transponder. That channel is not
+	   tried first: another one can take a second frontend that is free, and
+	   leaves the picture's alone. It is tried with the time the first try
+	   left, and not once the server stops. */
+	const int64_t left = until - time_monotonic_ms();
+	if (!o.published && first.zapit_busy && running && left >= kLendTryMinMs) {
+		const t_channel_id live = CZapit::getInstance()->GetCurrentChannelID();
+		bool candidate = false;
+		for (size_t i = 0; i < ask.candidates.size(); ++i)
+			candidate = candidate || ask.candidates[i] == live;
+		if (live && live != first.chosen && candidate) {
+			LendOps second(*this, std::vector<t_channel_id>(1, live), ask, until, budget_ms, lend_serial);
+			o = streamsetup::run(-1, gate, second);
+			o.asked_hold = true;
+			channel = second.chosen;
+			verdict = second.verdict;
+			fenumber = second.fenumber;
+			built = second.built;
+		}
+	}
+	Announce(&o, false);
+
+	if (!built) {
+		if (ask.rtp_fd >= 0)
+			close(ask.rtp_fd);
+		if (ask.rtcp_fd >= 0)
+			close(ask.rtcp_fd);
+	}
+	if (!o.published)
+		return verdict;
+	out.channel = channel;
+	out.serial = lend_serial;
+	out.fenumber = fenumber;
+	printf("CStreamManager::AddLend: lend %u on channel %" PRIx64 ", frontend %d\n", out.serial, channel, fenumber);
+	return streamholdcmd::Granted;
+}
+
+/* Under the manager's lock: the lend, if the box has not ended it. Another
+   stream under its channel since, a lend included, is not it. */
+CStreamInstance *CStreamManager::FindLendLocked(t_channel_id channel, uint32_t serial_no)
+{
+	streammap_iterator_t it = streams.find(channel);
+	if (it == streams.end() || !it->second->IsLend())
+		return NULL;
+	if (static_cast<CSatipStream *>(it->second)->Serial() != serial_no)
+		return NULL;
+	return it->second;
+}
+
+/* Not under the manager's lock, which a setup holds while a stream of
+   another kind opens its source. */
+bool CStreamManager::UpdateLend(const Lend &l, const std::set<uint16_t> &pids, bool play)
+{
+	return CSatipStream::Update(l.serial, pids, play);
+}
+
+CStreamManager::LendState CStreamManager::LendStatus(const Lend &l)
+{
+	return CSatipStream::Status(l.serial);
+}
+
+/* As RemoveClient ends a stream with its last client. It waits for its turn
+   behind a client's setup that is under way, but not once the server stops:
+   the stop ends every lend itself, and nothing is left to do here. */
+void CStreamManager::RemoveLend(const Lend &l)
+{
+	LockWait s_lock(serial, running, INT64_MAX, 0);
+	if (!s_lock.Held())
+		return;
+	CStreamInstance *stream;
+	bool idle = false;
+	{
+		OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
+		stream = FindLendLocked(l.channel, l.serial);
+		if (stream) {
+			streams.erase(l.channel);
+			idle = streams.empty() && gate.pendingLocked() == 0;
+		}
+	}
+	if (stream) {
+		stream->Stop();
+		delete stream;
+	}
+	Announce(NULL, idle);
 }
 
 void CStreamManager::run()
@@ -811,38 +1183,13 @@ void CStreamManager::run()
 
 					const streamsetup::Outcome added = AddClient(connfd);
 					if (added.result == streamsetup::Refused)
-					{
 						close(connfd);
-					}
-					else if (added.published)
-					{
-						bool first_stream = false;
-						mutex.lock();
-						first_stream = (streams.size() == 1);
-						mutex.unlock();
-						if (first_stream)
-							g_RCInput->postMsg(NeutrinoMessages::EVT_STREAM_START, 0);
-					}
-					mutex.lock();
-					const bool idle = streamsetup::idleAfter(added, streams.empty(), gate.pendingLocked());
-					mutex.unlock();
-					/* zapit may have tuned a frontend for a setup that
-					   started nothing, and no start was announced for
-					   it: the EPG scan learns of it here. */
-					if (idle)
-						g_RCInput->postMsg(NeutrinoMessages::EVT_STREAM_STOP, added.asked_hold ? 1 : 0);
 					poll_timeout = 1000;
 				} else {
 					if (pfd[i].revents & (POLLHUP | POLLRDHUP)) {
 						printf("CStreamManager::run(): POLLHUP, fd %d\n", pfd[i].fd);
-						/* Announced once, by the hang-up that ended the
-						   last stream: a stale entry of a stream stopped
-						   meanwhile, for a recording or by another
-						   hang-up, ends nothing. */
-						if (RemoveClient(pfd[i].fd)) {
+						if (RemoveClient(pfd[i].fd))
 							poll_timeout = 2000;
-							g_RCInput->postMsg(NeutrinoMessages::EVT_STREAM_STOP, 0);
-						}
 					}
 				}
 			}

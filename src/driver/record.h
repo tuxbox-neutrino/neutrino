@@ -23,6 +23,7 @@
 #ifndef __record_h__
 #define __record_h__
 
+#include <atomic>
 #include <string>
 #include <map>
 #include <list>
@@ -281,6 +282,10 @@ class CRecordManager : public CMenuTarget /*, public CChangeObserver*/
 		void SetDirectory(std::string directory) { Directory	= directory; };
 		void SetTimeshiftDirectory(std::string directory) { TimeshiftDirectory	= directory; };
 		bool RecordingStatus(const t_channel_id channel_id = 0);
+		/* RecordingStatus() for a thread that may not wait for the lock: it is
+		   tried until until_ms on the monotonic clock and while go holds.
+		   False if it was not had; recording is then left as it was. */
+		bool RecordingStatusUntil(const t_channel_id channel_id, int64_t until_ms, const std::atomic<bool> &go, bool &recording);
 		bool TimeshiftOnly();
 		bool Timeshift() { return (autoshift || shift_timer); };
 		bool SameTransponder(const t_channel_id channel_id);

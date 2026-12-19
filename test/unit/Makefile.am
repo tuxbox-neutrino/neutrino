@@ -179,6 +179,8 @@ coreapi_tests_SOURCES = \
 	driver/test_captureguard.cpp \
 	driver/test_keyrepeat.cpp \
 	driver/test_streamformat.cpp \
+	driver/test_lendask.cpp \
+	driver/test_lockwait.cpp \
 	driver/test_satipmatch.cpp \
 	driver/test_satiprtsp.cpp \
 	driver/test_satipquery.cpp \
@@ -511,6 +513,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-zapit-stop.sh \
 	scan/check-standby-flag.sh \
 	scan/check-stream-send.sh \
+	scan/check-stream-lend.sh \
 	scan/check-live-displaced.sh \
 	scan/check-timer-epgid.sh \
 	scan/check-capture-exclusion.sh \
@@ -738,6 +741,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-zapit-stop.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-standby-flag.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-stream-send.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-stream-lend.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-live-displaced.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-timer-epgid.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-capture-exclusion.sh $(top_srcdir)

@@ -1,0 +1,279 @@
+#!/bin/sh
+# A lend sets a stream up from a thread of its own, next to the stream
+# server's accept loop. The four calls that add a stream or end one for its
+# last user - a client's setup and hang-up, a lend's setup and end - each run
+# whole under the manager's order lock, taken first, and announce to the GUI
+# under it: a setup sees the streams as the one before left them, two never
+# pick the same channel, and a start and a stop are queued in the order of
+# the changes. Nothing else in the stream server announces a start. A lend
+# waits for the order lock only as long as it has, by the time its setup
+# began with; without it, it changes nothing and announces nothing. With it, its setup announces what it left
+# behind whether it made a stream or not: it hands its outcome to the
+# announcement, unconditionally, before anything returns. A lend's end waits
+# for the order lock until it has it, but not once the server stops, whose
+# stop ends every lend itself.
+#
+# Telling a lend its pids and asking how it is doing take neither the order
+# lock nor the manager's: each calls the lend's own function for it and
+# nothing else.
+#
+# A lend's setup does not read the channel list, whose lock the thread that
+# the shutdown signal interrupted may hold: its demux is the one bound to
+# the frontend zapit held for it. Only a build with dynamic demux reads it
+# from the channel.
+#
+# A lend's setup asks for the recordings only for the time it has and not
+# once the server stops, and the recordings' lock is tried for that, never
+# waited for: the stop of the server that lends waits for the thread that
+# runs the setup.
+#
+# A lend's thread reads its demux and sends; it does not touch a frontend,
+# the frontend manager, the channel list or the GUI's queue.
+#
+# The stream server cannot be linked into the test binary, so it is checked
+# as text.
+set -e
+LC_ALL=C
+export LC_ALL
+
+SRC="$1"
+[ -n "$SRC" ] && [ -d "$SRC" ] || {
+	echo "usage: check-stream-lend.sh <top source directory>" >&2
+	exit 2
+}
+HERE=`dirname "$0"`
+THREADS="src/driver/satip/satipstream.cpp"
+for f in src/driver/streamts.cpp src/driver/record.cpp $THREADS; do
+	[ -r "$SRC/$f" ] || { echo "check-stream-lend.sh: cannot read $SRC/$f" >&2; exit 1; }
+done
+[ -r "$HERE/strip-comments.awk" ] || { echo "check-stream-lend.sh: cannot read $HERE/strip-comments.awk" >&2; exit 1; }
+
+tmp=`mktemp -d`
+trap 'rm -rf "$tmp"' EXIT
+fail=0
+strip() {
+	awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$1"
+}
+body() {
+	awk -v start="$1" 'index($0, start) == 1 { f = 1 } f { print } f && /^}/ { exit }'
+}
+
+strip "$SRC/src/driver/streamts.cpp" > "$tmp/streamts"
+
+# 1. The order lock is the first thing each of the four takes, and each
+#    announces what it changed.
+for f in 'streamsetup::Outcome CStreamManager::AddClient(' 'bool CStreamManager::RemoveClient(' \
+	 'int CStreamManager::AddLend(' 'void CStreamManager::RemoveLend('; do
+	body "$f" < "$tmp/streamts" > "$tmp/fn"
+	[ -s "$tmp/fn" ] || { echo "check-stream-lend.sh: no $f in src/driver/streamts.cpp" >&2; exit 1; }
+	# A client waits for the order lock. A lend's setup waits for it until
+	# the time it read from the clock first, with the time for a try left;
+	# a lend's end has no time, and is the only one that waits without.
+	case "$f" in
+	'int CStreamManager::AddLend(')
+		lock='LockWait[[:space:]]+[[:alnum:]_]+\([[:space:]]*serial[[:space:]]*,[[:space:]]*running[[:space:]]*,[[:space:]]*until[[:space:]]*,[[:space:]]*kLendTryMinMs[[:space:]]*\)'
+		grep -q -E '^	const int64_t until = time_monotonic_ms\(\) \+ budget_ms;$' "$tmp/fn" || {
+			echo "src/driver/streamts.cpp: $f...) does not read the time it may wait from the clock and its budget" >&2
+			fail=1
+		}
+		;;
+	'void CStreamManager::RemoveLend(')
+		lock='LockWait[[:space:]]+[[:alnum:]_]+\([[:space:]]*serial[[:space:]]*,[[:space:]]*running[[:space:]]*,[[:space:]]*INT64_MAX[[:space:]]*,[[:space:]]*0[[:space:]]*\)'
+		;;
+	*)
+		lock='OpenThreads::ScopedLock<OpenThreads::Mutex>[[:space:]]+[[:alnum:]_]+\([[:space:]]*serial[[:space:]]*\)'
+		;;
+	esac
+	awk 'NR > 1 && !/^[ \t]*$/ && !/^\{[ \t]*$/ && !/^\tconst int64_t until = time_monotonic_ms\(\) \+ budget_ms;$/ { print; exit }' "$tmp/fn" |
+	grep -q -E "^[[:space:]]*$lock;" || {
+		echo "src/driver/streamts.cpp: $f...) does not take the order lock first, in the way that is its own" >&2
+		fail=1
+	}
+	# And it is the only statement that takes it: a second one, in whatever
+	# form, would wait apart from the time of the first.
+	n=`grep -c -E '(LockWait|ScopedLock[[:space:]]*<[^>]*>)([[:space:]]+[[:alnum:]_]+)?[[:space:]]*[({][[:space:]]*serial([^[:alnum:]_]|$)' "$tmp/fn" || true`
+	if [ "$n" -ne 1 ]; then
+		echo "src/driver/streamts.cpp: $f...) takes the order lock in $n statements; one" >&2
+		fail=1
+	fi
+	grep -q -E '(^|[^[:alnum:]_])Announce\(' "$tmp/fn" || {
+		echo "src/driver/streamts.cpp: $f...) does not announce what it changed" >&2
+		fail=1
+	}
+	if grep -n -E 'serial\.(un)?lock\(' "$tmp/fn" > "$tmp/hits"; then
+		echo "src/driver/streamts.cpp: $f...) gives the order lock back before its end:" >&2
+		sed 's/^/  /' "$tmp/hits" >&2
+		fail=1
+	fi
+done
+
+# 1a. Once a lend's setup has run, it hands its outcome on before the next
+#     return, in a statement of the function's own level, under no condition.
+#     Before the setup the one way out is the one without the order lock.
+body 'int CStreamManager::AddLend(' < "$tmp/streamts" > "$tmp/fn"
+r=`grep -n -F 'streamsetup::run(' "$tmp/fn" | head -1 | cut -d: -f1`
+a=`grep -n -E '^	Announce\(&o,' "$tmp/fn" | head -1 | cut -d: -f1`
+b=`awk -v r="${r:-0}" 'NR > r && /(^|[^[:alnum:]_])return([^[:alnum:]_]|$)/ { print NR; exit }' "$tmp/fn"`
+if [ -z "$r" ] || [ -z "$a" ] || [ -z "$b" ] || [ "$r" -ge "$a" ] || [ "$a" -ge "$b" ]; then
+	echo "src/driver/streamts.cpp: CStreamManager::AddLend does not hand its outcome to Announce before the first return after its setup" >&2
+	fail=1
+fi
+early=`awk -v r="${r:-0}" 'NR < r && /(^|[^[:alnum:]_])return([^[:alnum:]_]|$)/ { n++ } END { print n + 0 }' "$tmp/fn"`
+held=`awk -v r="${r:-0}" 'NR < r && /^	if \(![[:alnum:]_]+\.Held\(\)\) \{$/ { n++ } END { print n + 0 }' "$tmp/fn"`
+# The block for the lock not had ends with a return of its own level: under
+# no further condition.
+own=`awk -v r="${r:-0}" '
+	NR >= r { exit }
+	/^	if \(![[:alnum:]_]+\.Held\(\)\) \{$/ { inb = 1; last = ""; next }
+	inb && /^	\}$/ { if (last ~ /^		return[ ;]/) n++; inb = 0; next }
+	inb && !/^[ 	]*$/ { last = $0 }
+	END { print n + 0 }' "$tmp/fn"`
+if [ "$early" -ne 1 ] || [ "$held" -ne 1 ] || [ "$own" -ne 1 ]; then
+	echo "src/driver/streamts.cpp: CStreamManager::AddLend has to leave before its setup on one way only, the one without the order lock, by a return of that block's own level" >&2
+	fail=1
+fi
+if grep -n -E 'streamsetup::Outcome[[:space:]]+o[[:space:]]*=' "$tmp/fn" | grep -q -v -F 'streamsetup::run('; then
+	echo "src/driver/streamts.cpp: CStreamManager::AddLend announces an outcome that is not the setup's" >&2
+	fail=1
+fi
+
+# 1b. Updating a lend and asking for its state wait for neither lock: each
+#     is one statement, the call of the lend's own function, which takes
+#     the lock of the lends alone.
+for pair in 'bool CStreamManager::UpdateLend(|return CSatipStream::Update(l.serial, pids, play);' \
+	    'CStreamManager::LendState CStreamManager::LendStatus(|return CSatipStream::Status(l.serial);'; do
+	f=${pair%%|*}
+	want=${pair#*|}
+	body "$f" < "$tmp/streamts" > "$tmp/fn"
+	[ -s "$tmp/fn" ] || { echo "check-stream-lend.sh: no $f in src/driver/streamts.cpp" >&2; exit 1; }
+	got=`sed 1d "$tmp/fn" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -v -E '^[{}]?$' || true`
+	if [ "$got" != "$want" ]; then
+		echo "src/driver/streamts.cpp: $f...) is more than the one statement \"$want\":" >&2
+		printf '%s\n' "$got" | sed 's/^/  /' >&2
+		fail=1
+	fi
+done
+
+# 1c. A lend's setup does not wait for the recordings' lock.
+for f in 'class CStreamManager::LendOps' 'int CStreamManager::AddLend(' 'void CStreamManager::RemoveLend('; do
+	body "$f" < "$tmp/streamts" > "$tmp/fn"
+	[ -s "$tmp/fn" ] || { echo "check-stream-lend.sh: no $f in src/driver/streamts.cpp" >&2; exit 1; }
+	if grep -n -E '(^|[^[:alnum:]_])RecordingStatus[[:space:]]*\(' "$tmp/fn" > "$tmp/hits"; then
+		echo "src/driver/streamts.cpp: $f...) waits for the lock of the recordings:" >&2
+		sed 's/^/  /' "$tmp/hits" >&2
+		fail=1
+	fi
+done
+body 'class CStreamManager::LendOps' < "$tmp/streamts" > "$tmp/fn"
+grep -q -E 'RecordingStatusUntil\([^;]*until_ms,[[:space:]]*sm\.running,' "$tmp/fn" || {
+	echo "src/driver/streamts.cpp: a lend's setup does not ask for the recordings within its time and the server's run" >&2
+	fail=1
+}
+# What it calls for that takes the recordings' lock once, by a wait that
+# ends with the time and the flag it was given, leaves without the lock,
+# and with it reads the table and calls nothing that could wait itself.
+strip "$SRC/src/driver/record.cpp" | body 'bool CRecordManager::RecordingStatusUntil(' > "$tmp/fn"
+[ -s "$tmp/fn" ] || { echo "check-stream-lend.sh: no CRecordManager::RecordingStatusUntil in src/driver/record.cpp" >&2; exit 1; }
+w=`sed -n 's/^[[:space:]]*LockWait[[:space:]]\{1,\}\([[:alnum:]_]\{1,\}\)([[:space:]]*mutex[[:space:]]*,[[:space:]]*go[[:space:]]*,[[:space:]]*until_ms[[:space:]]*,[^;]*);[[:space:]]*$/\1/p' "$tmp/fn"`
+if [ `printf '%s\n' "$w" | grep -c .` -ne 1 ]; then
+	echo "src/driver/record.cpp: CRecordManager::RecordingStatusUntil does not take its lock by one wait bound to its time and its flag" >&2
+	fail=1
+else
+	# The statement after the wait leaves where the lock was not had.
+	awk -v w="$w" '
+		!/^[ \t]*$/ { line[++n] = $0 }
+		END {
+			for (i = 1; i <= n; i++)
+				if (line[i] ~ ("^[ \t]*LockWait[ \t]+" w "\\("))
+					break
+			a = line[i + 1]; b = line[i + 2]
+			gsub(/[ \t]/, "", a); gsub(/[ \t]/, "", b)
+			exit !(a == "if(!" w ".Held())" && b == "returnfalse;")
+		}' "$tmp/fn" || {
+		echo "src/driver/record.cpp: CRecordManager::RecordingStatusUntil does not leave at once where its wait did not get the lock" >&2
+		fail=1
+	}
+	sed 1d "$tmp/fn" | awk '{
+		while (match($0, /[[:alnum:]_]+(::[[:alnum:]_]+)*[ \t]*\(/)) {
+			name = substr($0, RSTART, RLENGTH - 1)
+			sub(/[ \t]+$/, "", name)
+			print NR + 1 ": " name
+			$0 = substr($0, RSTART + RLENGTH)
+		}
+	}' > "$tmp/calls"
+	if grep -v -E "^[0-9]+: (if|$w|Held|FindInstance|empty)\$" "$tmp/calls" > "$tmp/hits"; then
+		echo "src/driver/record.cpp: CRecordManager::RecordingStatusUntil calls more than its wait and the table:" >&2
+		sed 's/^/  /' "$tmp/hits" >&2
+		fail=1
+	fi
+	# No second round, and the time and the flag go to the wait as given.
+	if sed 1d "$tmp/fn" | grep -v -E "^[[:space:]]*LockWait[[:space:]]+$w\(" |
+	   grep -n -E '(^|[^[:alnum:]_])(for|while|do|goto|until_ms|go)([^[:alnum:]_]|$)' > "$tmp/hits"; then
+		echo "src/driver/record.cpp: CRecordManager::RecordingStatusUntil waits again or changes its time or flag:" >&2
+		sed 's/^/  /' "$tmp/hits" >&2
+		fail=1
+	fi
+fi
+
+# 1d. A lend's setup reads the channel list only in a build with dynamic
+#     demux; without, its demux is the held frontend's.
+strip "$SRC/src/driver/streamts.cpp" | body 'class CStreamManager::LendOps' > "$tmp/fn"
+if awk '
+	/^#[ \t]*ifndef[ \t]+DYNAMIC_DEMUX[ \t]*$/ { state = 1; next }
+	state == 1 && /^#[ \t]*else([ \t]|$)/ { state = 2; next }
+	state && /^#[ \t]*endif([ \t]|$)/ { state = 0; next }
+	state != 2 && /(^|[^[:alnum:]_])(CServiceManager|ChannelGuard|FindChannel|getStreamDemux)([^[:alnum:]_]|$)/ { print NR ": " $0; n++ }
+	END { exit !n }' "$tmp/fn" > "$tmp/hits"; then
+	echo "src/driver/streamts.cpp: a lend's setup reads the channel list outside a build with dynamic demux:" >&2
+	sed 's/^/  /' "$tmp/hits" >&2
+	fail=1
+fi
+# The calls around the setup read it in no build.
+for f in 'int CStreamManager::AddLend(' 'void CStreamManager::RemoveLend('; do
+	strip "$SRC/src/driver/streamts.cpp" | body "$f" > "$tmp/around"
+	if grep -n -E '(^|[^[:alnum:]_])(CServiceManager|ChannelGuard|FindChannel|getStreamDemux)([^[:alnum:]_]|$)' "$tmp/around" > "$tmp/hits"; then
+		echo "src/driver/streamts.cpp: $f...) reads the channel list:" >&2
+		sed 's/^/  /' "$tmp/hits" >&2
+		fail=1
+	fi
+done
+awk '
+	/^#[ \t]*ifndef[ \t]+DYNAMIC_DEMUX[ \t]*$/ { state = 1; next }
+	state == 1 && /^#[ \t]*else([ \t]|$)/ { state = 2; next }
+	state && /^#[ \t]*endif([ \t]|$)/ { state = 0; next }
+	state == 1' "$tmp/fn" | grep -q -F 'demux = fesearch::binding(fenumber).demux;' || {
+	echo "src/driver/streamts.cpp: a lend's setup does not take its demux from the frontend zapit held" >&2
+	fail=1
+}
+# The hold is of the transponder: not descrambled, no PIDs of the channel.
+grep -q -F 'sm.zapit.holdForStream(channel, left_ms, reply, false, false, false)' "$tmp/fn" || {
+	echo "src/driver/streamts.cpp: a lend's hold is not asked as one of the transponder, without the channel's PIDs" >&2
+	fail=1
+}
+
+# 2. A start is announced in one place, and nothing outside the four calls
+#    asks for an announcement.
+n=`grep -c -F 'EVT_STREAM_START' "$tmp/streamts" || true`
+body 'void CStreamManager::Announce(' < "$tmp/streamts" > "$tmp/announce"
+m=`grep -c -F 'EVT_STREAM_START' "$tmp/announce" || true`
+if [ "$n" != 1 ] || [ "$m" != 1 ]; then
+	echo "src/driver/streamts.cpp: a stream's start is announced in $n places, $m of them in CStreamManager::Announce; one, there" >&2
+	fail=1
+fi
+n=`grep -c -E '(^|[^[:alnum:]_:])Announce\(' "$tmp/streamts" || true`
+if [ "$n" != 4 ]; then
+	echo "src/driver/streamts.cpp: CStreamManager::Announce is called in $n places; four, one in each call that holds the order lock" >&2
+	fail=1
+fi
+
+# 3. What a lend's thread runs names nothing of the box but its demux.
+for f in $THREADS; do
+	strip "$SRC/$f" > "$tmp/thread"
+	if grep -n -E '(^|[^[:alnum:]_])(CFEManager|CFrontend|CServiceManager|g_RCInput)([^[:alnum:]_]|$)' "$tmp/thread" > "$tmp/hits"; then
+		echo "$f names a frontend, the frontend manager, the channel list or the GUI's queue:" >&2
+		sed 's/^/  /' "$tmp/hits" >&2
+		fail=1
+	fi
+done
+
+exit $fail

@@ -233,10 +233,20 @@ if body 'void CEpgScan::Next(' < "$tmp/scanepg" | grep -q -F 'reading_tp = 0'; t
 fi
 
 # 6. A setup that published nothing is announced like the end of a stream.
-strip "$SRC/src/driver/streamts.cpp" | body 'void CStreamManager::run(' > "$tmp/loop"
-grep -q -F 'streamsetup::idleAfter(' "$tmp/loop" || { echo "CStreamManager::run does not announce a setup that published nothing (streamsetup::idleAfter)" >&2; fail=1; }
-grep -q -E 'postMsg\(NeutrinoMessages::EVT_STREAM_STOP,[[:space:]]*added\.asked_hold[[:space:]]*\?[[:space:]]*1[[:space:]]*:[[:space:]]*0[[:space:]]*\)' "$tmp/loop" || {
-	echo "CStreamManager::run does not say with the end of streams whether the setup asked zapit for a frontend" >&2
+#    CStreamManager::Announce decides it, for a client's setup and for
+#    whatever else sets a stream up, and says with it whether the setup asked
+#    zapit for a frontend.
+strip "$SRC/src/driver/streamts.cpp" > "$tmp/streamts"
+body 'void CStreamManager::Announce(' < "$tmp/streamts" > "$tmp/announce"
+[ -s "$tmp/announce" ] || { echo "check-epgscan-resume.sh: no CStreamManager::Announce in src/driver/streamts.cpp" >&2; exit 1; }
+grep -q -F 'streamsetup::idleAfter(' "$tmp/announce" || { echo "CStreamManager::Announce does not announce a setup that published nothing (streamsetup::idleAfter)" >&2; fail=1; }
+grep -q -E 'postMsg\(NeutrinoMessages::EVT_STREAM_STOP,[[:space:]]*setup->asked_hold[[:space:]]*\?[[:space:]]*1[[:space:]]*:[[:space:]]*0[[:space:]]*\)' "$tmp/announce" || {
+	echo "CStreamManager::Announce does not say with the end of streams whether the setup asked zapit for a frontend" >&2
+	fail=1
+}
+body 'streamsetup::Outcome CStreamManager::AddClient(' < "$tmp/streamts" > "$tmp/add"
+grep -q -E 'Announce\([[:space:]]*&added[[:space:]]*,' "$tmp/add" || {
+	echo "CStreamManager::AddClient does not announce what its setup left behind" >&2
 	fail=1
 }
 
@@ -244,12 +254,12 @@ grep -q -E 'postMsg\(NeutrinoMessages::EVT_STREAM_STOP,[[:space:]]*added\.asked_
 #    ended it, as CStreamManager::RemoveClient decides under the manager's
 #    lock. A hang-up of a stream that is gone already - stopped for a
 #    recording, which announces itself, or by another hang-up - announces
-#    nothing, and the loop reads the streams only under that lock.
-strip "$SRC/src/driver/streamts.cpp" | body 'bool CStreamManager::RemoveClient(' > "$tmp/remove"
+#    nothing, and the streams are read only under that lock.
+body 'bool CStreamManager::RemoveClient(' < "$tmp/streamts" > "$tmp/remove"
 [ -s "$tmp/remove" ] || { echo "check-epgscan-resume.sh: no bool CStreamManager::RemoveClient in src/driver/streamts.cpp" >&2; exit 1; }
 awk '
 	{ line = $0 }
-	/ScopedLock<OpenThreads::Mutex>/ && !lockdepth { lockdepth = depth; inlock = 1 }
+	/ScopedLock<OpenThreads::Mutex> m_lock/ && !lockdepth { lockdepth = depth; inlock = 1 }
 	{ o = gsub(/\{/, "{"); c = gsub(/\}/, "}"); depth += o - c }
 	inlock { print "L " line } !inlock { print "U " line }
 	inlock && depth < lockdepth { inlock = 0 }
@@ -259,15 +269,23 @@ grep -q -E 'return[[:space:]]+idle[[:space:]]*;' "$tmp/remove" || {
 	echo "src/driver/streamts.cpp: CStreamManager::RemoveClient does not answer, under the manager's lock, whether it ended the last stream" >&2
 	fail=1
 }
-awk '/if[ \t]*\([ \t]*RemoveClient\(pfd\[i\]\.fd\)[ \t]*\)/ { f = NR } f && NR <= f + 3 && /postMsg\(NeutrinoMessages::EVT_STREAM_STOP,[ \t]*0[ \t]*\)/ { ok = 1 } END { exit !ok }' "$tmp/loop" &&
-[ `grep -c -F 'RemoveClient(' "$tmp/loop"` -eq 1 ] || {
-	echo "CStreamManager::run does not announce the end of streams by what RemoveClient answers" >&2
+grep -q -E 'Announce\([[:space:]]*NULL[[:space:]]*,[[:space:]]*idle[[:space:]]*\)' "$tmp/remove" &&
+awk '/if[ \t]*\([ \t]*ended_idle[ \t]*\)/ { f = NR } f && NR <= f + 1 && /postMsg\(NeutrinoMessages::EVT_STREAM_STOP,[ \t]*0[ \t]*\)/ { ok = 1 } END { exit !ok }' "$tmp/announce" || {
+	echo "CStreamManager::RemoveClient does not announce the end of streams by what it decided under the lock" >&2
 	fail=1
 }
-if [ `grep -c -F 'streams.empty()' "$tmp/loop"` -ne 1 ] || ! grep -F 'streams.empty()' "$tmp/loop" | grep -q -F 'streamsetup::idleAfter(' ||
-   ! awk '/streams\.empty\(\)/ { exit !(prev ~ /^[ \t]*mutex\.lock\(\);[ \t]*$/) } { prev = $0 }' "$tmp/loop"; then
-	echo "CStreamManager::run reads whether streams run elsewhere than for streamsetup::idleAfter, under the lock:" >&2
-	grep -n -F 'streams.empty()' "$tmp/loop" | sed 's/^/  /' >&2
+if [ `grep -c -F 'streams.empty()' "$tmp/announce"` -ne 1 ] || ! grep -F 'streams.empty()' "$tmp/announce" | grep -q -F 'streamsetup::idleAfter(' ||
+   ! awk '/mutex\.lock\(\);/ { l = 1 } /mutex\.unlock\(\);/ { l = 0 } /streams\./ && !l { bad = 1 } END { exit bad }' "$tmp/announce"; then
+	echo "CStreamManager::Announce reads whether streams run elsewhere than for streamsetup::idleAfter, under the lock:" >&2
+	grep -n -F 'streams.' "$tmp/announce" | sed 's/^/  /' >&2
+	fail=1
+fi
+#    The accept loop leaves both to them.
+body 'void CStreamManager::run(' < "$tmp/streamts" > "$tmp/loop"
+if grep -n -E 'postMsg|streams\.empty\(\)|streams\.size\(\)' "$tmp/loop" > "$tmp/hits" ||
+   [ `grep -c -F 'RemoveClient(' "$tmp/loop"` -ne 1 ] || [ `grep -c -F 'AddClient(' "$tmp/loop"` -ne 1 ]; then
+	echo "CStreamManager::run announces a stream's start or end itself, or takes a client past AddClient and RemoveClient:" >&2
+	sed 's/^/  /' "$tmp/hits" >&2
 	fail=1
 fi
 

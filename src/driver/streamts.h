@@ -29,9 +29,12 @@
 #include <zapit/client/zapittypes.h>
 #include <zapit/femanager.h>
 #include <set>
+#include <memory>
+#include <vector>
 #include <map>
 #include <atomic>
 
+#include <driver/satip/satiprtp.h>
 #include <driver/streamsetup.h>
 #include <driver/tsgrid.h>
 
@@ -72,10 +75,20 @@ class CStreamInstance : public OpenThreads::Thread
 		void Expire();
 		virtual void Close();
 		virtual void run();
+		/* The buffer a stream asks its demux for, and the size of buf. */
+		static const int kDemuxBuffer;
+		static const size_t kReadSize;
+		/* A stream without a client of the stream server, and without pids
+		   of a channel: what it sends, and where to, is the derived
+		   class's. */
+		explicit CStreamInstance(t_channel_id chid);
 		friend class CStreamManager;
 	public:
 		CStreamInstance(int clientfd, t_channel_id chid, stream_pids_t &pids);
 		virtual ~CStreamInstance();
+		/* Whether the stream is a lend: it has no client of the stream
+		   server and takes none. */
+		virtual bool IsLend() const { return false; }
 		virtual bool Open();
 		virtual bool Start();
 		virtual bool Stop();
@@ -158,6 +171,19 @@ class CStreamManager : public OpenThreads::Thread
 		streamsetup::StartGate gate;
 
 		class SetupOps;
+		class LendOps;
+		/* One setup and one end of a stream's last client at a time, from
+		   whichever thread: each sees the streams as the one before left
+		   them, and what they announce to the GUI is queued in the order of
+		   the changes. Taken before the recording manager's lock, this
+		   manager's and an instance's. */
+		OpenThreads::Mutex serial;
+		/* Numbers the lends, under serial. */
+		uint32_t lend_serial;
+		/* Under serial: tells the GUI what a setup left behind, or with
+		   setup NULL that the last stream ended (ended_idle). */
+		void	Announce(const streamsetup::Outcome *setup, bool ended_idle);
+		CStreamInstance *FindLendLocked(t_channel_id channel, uint32_t serial_no);
 		/* One switch of the picture for a stream at a time, and where its
 		   setup waits for the GUI's answer. */
 		OpenThreads::Mutex switch_mutex;
@@ -170,9 +196,10 @@ class CStreamManager : public OpenThreads::Thread
 		void	PreparePids(CZapitChannel * channel, stream_pids_t &pids, bool is_e2);
 		void	CheckStandby(bool enter);
 		bool	StopAll();
-		/* Removes the client on fd; answers whether that ended the last
-		   stream with no setup under way, decided under the manager's
-		   lock. A descriptor whose stream is gone already ends nothing. */
+		/* Removes the client on fd and announces the end of the last
+		   stream; answers whether that ended the last stream with no setup
+		   under way, decided under the manager's lock. A descriptor whose
+		   stream is gone already ends nothing. */
 		bool	RemoveClient(int fd);
 		void	run();
 		CStreamManager();
@@ -190,9 +217,66 @@ class CStreamManager : public OpenThreads::Thread
 		bool StreamStatus(t_channel_id channel_id = 0);
 		bool SetPort(int newport);
 		int GetPort() { return port; }
+		bool Running() const { return running; }
 		/* Takes a client the accept loop has: Refused leaves the
-		   descriptor to the caller, Consumed means a stream has it. */
+		   descriptor to the caller, Consumed means a stream has it. What
+		   the setup changed is announced to the GUI. */
 		streamsetup::Outcome AddClient(int fd);
+
+		/* A lend: a transponder sent to a device on the network as RTP. It
+		   is a stream of one of the transponder's channels, which stands in
+		   for it: zapit holds a frontend for that channel as for any stream,
+		   and whatever stops a stream of that channel or on that frontend
+		   stops the lend. The four calls below may come from any thread but
+		   the manager's own. */
+		struct LendAsk
+		{
+			/* The channels that may stand in, in the order to try them. */
+			std::vector<t_channel_id> candidates;
+			/* Connected datagram sockets. AddLend takes them over on every
+			   way out: the lend closes them when it ends, or AddLend does. */
+			int rtp_fd;
+			int rtcp_fd;
+			uint32_t ssrc;
+			/* Where the sender stands that the lend goes on for; the
+			   lend keeps it up to date. */
+			std::shared_ptr<satip::SenderCount> count;
+			/* As the device is told; fe is set here. */
+			satip::Tuned tuned;
+			LendAsk() : rtp_fd(-1), rtcp_fd(-1), ssrc(0), tuned() {}
+		};
+		struct Lend
+		{
+			t_channel_id channel;
+			uint32_t serial;
+			int fenumber;
+			Lend() : channel(0), serial(0), fenumber(-1) {}
+		};
+		enum LendState
+		{
+			LendRuns,
+			LendGone,       // no such lend: the box ended it
+			LendFailed,     // its demux could not be set up
+			LendDisplaced   // its demux was given another input
+		};
+		/* Holds a frontend for the first candidate that has no stream and
+		   no recording, and starts the lend muted and without pids. The
+		   whole call takes about budget_ms: zapit gets what is left of it
+		   when it is asked, and a second try, for the channel the box
+		   shows, what the first left. Answers 0 with out set, else zapit's
+		   refusal (streamholdcmd::Verdict), 4 when zapit had come to the
+		   ask, had about the whole time to tune and did not answer
+		   (lendask::ask), 3 when the lend did not start, 1 for anything
+		   else: no candidate free, zapit at another command or silent
+		   after a wait, the setup taken back, the server stopping. */
+		int AddLend(const LendAsk &ask, unsigned budget_ms, Lend &out);
+		/* The pids the lend sends and whether it sends at all. Once this
+		   returns with play false, the lend sends nothing more. False: no
+		   such lend. Like LendStatus it takes neither the order lock nor
+		   the manager's: it waits for no setup and no stop. */
+		bool UpdateLend(const Lend &l, const std::set<uint16_t> &pids, bool play);
+		LendState LendStatus(const Lend &l);
+		void RemoveLend(const Lend &l);
 
 		/* What EVT_STREAM_SWITCH carries to the GUI. */
 		struct SwitchAsk

@@ -58,6 +58,7 @@
 #include <driver/streamts.h>
 #include <driver/recordtuner.h>
 #include <driver/abstime.h>
+#include <driver/lockwait.h>
 #include <zapit/capmt.h>
 #include <zapit/channel.h>
 #include <zapit/getservices.h>
@@ -1542,6 +1543,19 @@ bool CRecordManager::RecordingStatus(const t_channel_id channel_id)
 
 	mutex.unlock();
 	return ret;
+}
+
+/* The lock is tried, as Shutdown() tries it, and not waited for past the
+   time or once go is false. A thread the program's end waits for asks this
+   way: the holder may be the thread a signal stopped, which gives the lock
+   back no more. */
+bool CRecordManager::RecordingStatusUntil(const t_channel_id channel_id, int64_t until_ms, const std::atomic<bool> &go, bool &recording)
+{
+	LockWait wait(mutex, go, until_ms, 0);
+	if (!wait.Held())
+		return false;
+	recording = channel_id ? FindInstance(channel_id) != NULL : !recmap.empty();
+	return true;
 }
 
 void CRecordManager::GetRunningRecordings(std::vector<rec_running_t> &out)
