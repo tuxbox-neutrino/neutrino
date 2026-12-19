@@ -138,6 +138,9 @@ class CServiceScan : public OpenThreads::Thread
 		void AddServiceType(t_channel_id channel_id, uint8_t service_type);
 
 		bool Scanning() { return running; };
+		/* From Start() to Stop(), also before the scan's thread runs and
+		   after it has ended. Read on the thread that calls both. */
+		bool Started() { return started; };
 		void Abort() { abort_scan = true; };
 		bool Aborted() { return abort_scan; };
 

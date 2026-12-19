@@ -3402,8 +3402,20 @@ bool CZapit::StopPlayBack(bool send_pmt, bool blank)
 void CZapit::enterStandby(void)
 {
 	INFO("standby %d recording %d", standby, (currentMode & RECORD_MODE));
-	if (standby)
+	if (standby) {
+		/* A stream's hold opens the frontends in standby and leaves the
+		   mode as it is. Asked for standby again, once the streams have
+		   ended, their holds are given back and the frontends closed;
+		   a hold that is still in use keeps them all open, and so
+		   does a channel scan, which tunes without a hold, from its
+		   start, before its thread runs, until it is stopped. */
+		collectStreamHolds();
+		void *fe;
+		if (!streamhold::held(&fe, 1) && !(currentMode & RECORD_MODE) &&
+		    !CServiceScan::getInstance()->Started() && !CServiceScan::getInstance()->Scanning())
+			CFEManager::getInstance()->Close();
 		return;
+	}
 
 	standby = true;
 
