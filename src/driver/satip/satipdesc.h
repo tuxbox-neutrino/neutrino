@@ -56,6 +56,25 @@ unsigned freeConfigId(const Device &now, const unsigned *taken, size_t count);
 
 bool sameDevice(const Device &a, const Device &b);
 
+/* The tuners a client may count on: as many as the server lends at a time,
+   and no more than the frontends it draws on. */
+unsigned advertisedTuners(unsigned limit, unsigned frontends);
+
+/* What a box says about itself. */
+struct BoxNames
+{
+	std::string host;
+	std::string vendor;
+	std::string model;
+	std::string version;    // of the program
+	std::string url;
+};
+
+/* The description of the box with that uuid, which lends tuners tuners.
+   The texts are as long as a client expects them at most: a name shorter
+   than 64 bytes, a model and its number shorter than 32. */
+Device deviceOf(const BoxNames &b, const std::string &uuid, unsigned tuners);
+
 /* The description, with config_id as its number. */
 std::string description(const Device &d, unsigned config_id);
 

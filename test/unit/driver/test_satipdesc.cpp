@@ -22,6 +22,36 @@ using namespace satip;
 namespace
 {
 
+// Whether no character of s is cut short.
+bool wholeUtf8(const std::string &s)
+{
+	for (size_t i = 0; i < s.size(); )
+	{
+		const unsigned char c = s[i];
+		const size_t len = c < 0x80 ? 1 : (c & 0xe0) == 0xc0 ? 2 : (c & 0xf0) == 0xe0 ? 3 : (c & 0xf8) == 0xf0 ? 4 : 0;
+		if (len == 0 || i + len > s.size())
+			return false;
+		for (size_t k = 1; k < len; ++k)
+			if (((unsigned char) s[i + k] & 0xc0) != 0x80)
+				return false;
+		i += len;
+	}
+	return true;
+}
+
+BoxNames names()
+{
+	BoxNames b;
+	b.host = "wohnzimmer";
+	b.vendor = "AX";
+	b.model = "H7";
+	b.version = "2026.12.1";
+	b.url = "https://example.org/neutrino";
+	return b;
+}
+
+const char kUuid[] = "50c958a8-e839-4b96-b7ae-8f9d989e136c";
+
 Device box()
 {
 	Device d;
@@ -335,4 +365,80 @@ TEST_CASE("an icon is known by one of the four paths only", "[driver][satipdesc]
 	REQUIRE(iconType(std::string(kIconPaths[0]).substr(1)) == NULL);
 	REQUIRE(iconType("/icons/") == NULL);
 	REQUIRE(iconType("") == NULL);
+}
+
+TEST_CASE("a client may count on no more tuners than the box lends at a time", "[driver][satipdesc]")
+{
+	REQUIRE(advertisedTuners(2, 1) == 1);
+	REQUIRE(advertisedTuners(1, 2) == 1);
+	REQUIRE(advertisedTuners(2, 2) == 2);
+	REQUIRE(advertisedTuners(4, 3) == 3);
+	REQUIRE(advertisedTuners(4, 0) == 0);
+	REQUIRE(advertisedTuners(0, 3) == 0);
+}
+
+TEST_CASE("the description is made of what the box says about itself", "[driver][satipdesc]")
+{
+	const Device d = deviceOf(names(), kUuid, 2);
+	REQUIRE(d.friendly_name == "Neutrino wohnzimmer");
+	REQUIRE(d.model == "AX H7");
+	REQUIRE(d.version == "2026.12.1");
+	REQUIRE(d.url == "https://example.org/neutrino");
+	REQUIRE(d.serial == "8f9d989e136c");
+	REQUIRE(d.uuid == kUuid);
+	REQUIRE(d.tuners == 2);
+	REQUIRE(deviceOf(names(), kUuid, 0).tuners == 0);
+
+	// A box that says less about itself still has a name and a model.
+	BoxNames b = names();
+	b.host.clear();
+	REQUIRE(deviceOf(b, kUuid, 1).friendly_name == "Neutrino");
+	b = names();
+	b.vendor.clear();
+	REQUIRE(deviceOf(b, kUuid, 1).model == "H7");
+	b = names();
+	b.model.clear();
+	REQUIRE(deviceOf(b, kUuid, 1).model == "AX");
+	b.vendor.clear();
+	REQUIRE(deviceOf(b, kUuid, 1).model == "Neutrino");
+
+	REQUIRE(deviceOf(names(), "abc", 1).serial == "abc");
+	REQUIRE(deviceOf(names(), "", 1).serial.empty());
+}
+
+TEST_CASE("names longer than a client expects are cut at a whole character", "[driver][satipdesc]")
+{
+	// A name is shorter than 64 bytes, a model and its number shorter than 32.
+	BoxNames b = names();
+	b.host = std::string(54, 'h');
+	REQUIRE(deviceOf(b, kUuid, 1).friendly_name == "Neutrino " + std::string(54, 'h'));
+	b.host = std::string(55, 'h');
+	REQUIRE(deviceOf(b, kUuid, 1).friendly_name == "Neutrino " + std::string(54, 'h'));
+
+	// Characters of two bytes: a cut between two of them keeps all 63 bytes,
+	// one that would fall into a character leaves that character out.
+	b.host.clear();
+	for (int i = 0; i < 40; ++i)
+		b.host += "\xc3\xa4";
+	const std::string between = deviceOf(b, kUuid, 1).friendly_name;
+	REQUIRE(between.size() == 63);
+	REQUIRE(wholeUtf8(between));
+	b.host = "x" + b.host;
+	const std::string within = deviceOf(b, kUuid, 1).friendly_name;
+	REQUIRE(within.size() == 62);
+	REQUIRE(wholeUtf8(within));
+	// Of three bytes, with the cut behind the first and behind the second.
+	b.host = std::string(53, 'h') + "\xe2\x82\xac\xe2\x82\xac";
+	REQUIRE(deviceOf(b, kUuid, 1).friendly_name == "Neutrino " + std::string(53, 'h'));
+	b.host = std::string(52, 'h') + "\xe2\x82\xac\xe2\x82\xac";
+	REQUIRE(deviceOf(b, kUuid, 1).friendly_name == "Neutrino " + std::string(52, 'h'));
+	b.host = std::string(51, 'h') + "\xe2\x82\xac\xe2\x82\xac";
+	REQUIRE(deviceOf(b, kUuid, 1).friendly_name == "Neutrino " + std::string(51, 'h') + "\xe2\x82\xac");
+
+	b = names();
+	b.vendor = std::string(20, 'v');
+	b.model = std::string(20, 'm');
+	REQUIRE(deviceOf(b, kUuid, 1).model == std::string(20, 'v') + " " + std::string(10, 'm'));
+	b.version = std::string(40, '9');
+	REQUIRE(deviceOf(b, kUuid, 1).version == std::string(31, '9'));
 }

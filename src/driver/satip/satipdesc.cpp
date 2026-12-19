@@ -86,6 +86,18 @@ std::string element(const char *name, const std::string &text)
 	return std::string("<") + name + ">" + xmlText(text) + "</" + name + ">\n";
 }
 
+/* The start of s in fewer than limit bytes, ending with a whole character. */
+std::string clip(const std::string &s, size_t limit)
+{
+	if (s.size() < limit)
+		return s;
+	size_t end = limit - 1;
+	// Not between the bytes of one character.
+	while (end > 0 && ((unsigned char) s[end] & 0xc0) == 0x80)
+		--end;
+	return s.substr(0, end);
+}
+
 }
 
 unsigned configIdOf(const Device &d)
@@ -204,6 +216,28 @@ const char *iconType(const std::string &path)
 		if (path == kIconPaths[i])
 			return kIconTypes[i];
 	return NULL;
+}
+
+unsigned advertisedTuners(unsigned limit, unsigned frontends)
+{
+	return limit < frontends ? limit : frontends;
+}
+
+Device deviceOf(const BoxNames &b, const std::string &uuid, unsigned tuners)
+{
+	Device d;
+	d.friendly_name = clip(b.host.empty() ? "Neutrino" : "Neutrino " + b.host, 64);
+	std::string model = b.vendor;
+	if (!model.empty() && !b.model.empty())
+		model += " ";
+	model += b.model;
+	d.model = clip(model.empty() ? "Neutrino" : model, 32);
+	d.version = clip(b.version, 32);
+	d.url = b.url;
+	d.serial = uuid.size() > 12 ? uuid.substr(uuid.size() - 12) : uuid;
+	d.uuid = uuid;
+	d.tuners = tuners;
+	return d;
 }
 
 }

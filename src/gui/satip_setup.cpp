@@ -55,6 +55,8 @@ int CSatipSetup::exec(CMenuTarget *parent, const std::string & /*actionKey*/)
 	}
 	else if (!g_settings.satip_server && satip::serverRunning())
 		satip::stopServer();
+	// Likewise the announcement, where its switch was set outside this page.
+	satip::setAnnounce(g_settings.satip_server_announce != 0);
 	/* The port the server has, which need not be the one in the settings:
 	   a change made elsewhere waits for the next start. */
 	last_port = satip::serverRunning() ? satip::serverPort() : g_settings.satip_server_port;
@@ -65,6 +67,11 @@ int CSatipSetup::exec(CMenuTarget *parent, const std::string & /*actionKey*/)
 	CMenuOptionChooser *mc = new CMenuOptionChooser(LOCALE_SATIP_SERVER, &g_settings.satip_server, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this);
 	mc->setHint("", LOCALE_MENU_HINT_SATIP_SERVER);
 	menu.addItem(mc);
+
+	// There is nothing to announce while no tuner is lent.
+	announce_row = new CMenuOptionChooser(LOCALE_SATIP_SERVER_ANNOUNCE, &g_settings.satip_server_announce, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, g_settings.satip_server != 0, this);
+	announce_row->setHint("", LOCALE_MENU_HINT_SATIP_SERVER_ANNOUNCE);
+	menu.addItem(announce_row);
 
 	CIntInput *port = new CIntInput(LOCALE_SATIP_SERVER_PORT, &g_settings.satip_server_port, 5, NONEXISTANT_LOCALE, NONEXISTANT_LOCALE, this);
 	port->setRange(1, 65535);
@@ -88,23 +95,38 @@ int CSatipSetup::exec(CMenuTarget *parent, const std::string & /*actionKey*/)
 		menu.addItem(new CMenuForwarder("src=" + to_string((int) i + 1), false, sources[i]));
 
 	const int res = menu.exec(NULL, "");
-	// the menu has deleted it
+	// the menu has deleted them
 	port_input = NULL;
+	announce_row = NULL;
 	return res;
 }
 
-/* A change takes effect at once: port and number are read where the server
-   starts. A change the server does not start with is taken back, so the
-   settings say what runs: a port other than the one the server had goes
-   back to that one, and the switch goes off where even that does not
-   start. */
+/* A change takes effect at once. The announcement begins or ends while the
+   server runs on. Port and number are read where the server starts, so the
+   server starts anew for them and for its own switch. */
 bool CSatipSetup::changeNotify(const neutrino_locale_t OptionName, void * /*data*/)
 {
+	if (ARE_LOCALES_EQUAL(OptionName, LOCALE_SATIP_SERVER_ANNOUNCE))
+	{
+		satip::setAnnounce(g_settings.satip_server_announce != 0);
+		return false;
+	}
 	if (!ARE_LOCALES_EQUAL(OptionName, LOCALE_SATIP_SERVER_PORT) &&
 	    !ARE_LOCALES_EQUAL(OptionName, LOCALE_SATIP_SERVER) &&
 	    !ARE_LOCALES_EQUAL(OptionName, LOCALE_SATIP_SERVER_SESSIONS))
 		return false;
 
+	const bool repaint = restart();
+	if (announce_row)
+		announce_row->setActive(g_settings.satip_server != 0);
+	return repaint;
+}
+
+/* A change the server does not start with is taken back, so the settings
+   say what runs: a port other than the one the server had goes back to
+   that one, and the switch goes off where even that does not start. */
+bool CSatipSetup::restart()
+{
 	satip::stopServer();
 	std::string reason;
 	if (!g_settings.satip_server || satip::startServer(reason))

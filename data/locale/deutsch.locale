@@ -1751,6 +1751,7 @@ menu.hint_restore Wiederherstellen von vorher erstellten Sicherungen
 menu.hint_rotor_swap Tauschen der Rotordrehrichtung Ost/West in den Motor-Einstellungen
 menu.hint_rounded_corners Aktiviert die Darstellung abgerundeter Ecken für die Menüs
 menu.hint_satip_server Andere Geräte im Heimnetz dürfen freie Tuner dieser Box nutzen, wie bei einem Stream. Bild und Aufnahmen gehen vor. Ohne Anmeldung, nur aus dem Heimnetz
+menu.hint_satip_server_announce Clients finden diese Box von selbst. Ist das aus, muss ihre Adresse dort von Hand eingetragen werden
 menu.hint_satip_server_port Clients erwarten Port 554, solange bei ihnen kein anderer eingetragen ist
 menu.hint_satip_server_sessions So viele Geräte bekommen zur gleichen Zeit einen Tuner
 menu.hint_save_settings Speichert ihre Einstellungen
@@ -2665,6 +2666,7 @@ reset_confirm Sind Sie sich sicher?
 reset_removed Entferne gelöschte Kanäle
 reset_settings Einstellungen auf Standardwerte
 satip.server Tuner verleihen
+satip.server_announce Im Heimnetz bekannt geben
 satip.server_failed Der SAT>IP-Server startet nicht und ist wieder ausgeschaltet. Meist ist der Stream-Server aus oder der Port nicht frei.
 satip.server_head Tuner im Heimnetz (SAT>IP)
 satip.server_port SAT>IP-Port

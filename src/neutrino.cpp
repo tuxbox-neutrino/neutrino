@@ -950,6 +950,7 @@ int CNeutrinoApp::loadSetup(const char *fname)
 	g_settings.streaming_port = configfile.getInt32("streaming_port", 31339);
 	g_settings.streaming_switch_picture = configfile.getInt32("streaming_switch_picture", 1);
 	g_settings.satip_server = configfile.getInt32("satip_server", 0);
+	g_settings.satip_server_announce = configfile.getInt32("satip_server_announce", 1);
 	g_settings.satip_server_port = configfile.getInt32("satip_server_port", 554);
 	g_settings.satip_server_sessions = configfile.getInt32("satip_server_sessions", 2);
 
@@ -2057,6 +2058,7 @@ bool CNeutrinoApp::saveSetup(const char *fname)
 	configfile.setInt32("streaming_port", g_settings.streaming_port);
 	configfile.setInt32("streaming_switch_picture", g_settings.streaming_switch_picture);
 	configfile.setInt32("satip_server", g_settings.satip_server);
+	configfile.setInt32("satip_server_announce", g_settings.satip_server_announce);
 	configfile.setInt32("satip_server_port", g_settings.satip_server_port);
 	configfile.setInt32("satip_server_sessions", g_settings.satip_server_sessions);
 

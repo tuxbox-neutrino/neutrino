@@ -661,6 +661,16 @@ constexpr Descriptor kMisc[] =
 		.hint("menu.hint_satip_server")
 		.defaultValue(0)
 		.field(COREAPI_NUMBER_FIELD(satip_server)),
+	/* On unless switched off: the server makes itself known in the home
+	   network, so that clients find it by themselves. Read where the server
+	   starts and where its menu page is opened; a change here switches
+	   nothing by itself. */
+	boolRow("satip_server_announce")
+		.section("misc")
+		.label("satip.server_announce")
+		.hint("menu.hint_satip_server_announce")
+		.defaultValue(1)
+		.field(COREAPI_NUMBER_FIELD(satip_server_announce)),
 	// Bound: the five digits the screen takes.
 	intRow("satip_server_port")
 		.section("misc")
