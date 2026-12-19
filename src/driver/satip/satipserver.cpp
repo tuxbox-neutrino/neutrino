@@ -34,6 +34,8 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 
+#include <algorithm>
+
 #include <driver/satip/satipquery.h>
 #include <driver/satip/satiprtp.h>
 #include <driver/satip/satiprtsp.h>
@@ -150,6 +152,7 @@ ServerConfig defaultConfig(unsigned max_sessions)
 	c.rtcp_ms = (unsigned) kRtcpEveryMs;
 	c.max_conns = 16;
 	c.max_conns_per_peer = 4;
+	c.sndbuf = 0;
 	return c;
 }
 
@@ -362,6 +365,8 @@ void CSatipServer::serve()
 		for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
 		{
 			p.fd = it->second.fd;
+			// A client that has not taken its answer yet is not read from.
+			p.events = it->second.out.empty() ? POLLIN : POLLOUT;
 			pfd.push_back(p);
 			ids.push_back(it->first);
 		}
@@ -382,20 +387,32 @@ void CSatipServer::serve()
 			if (!pfd[i + 2].revents)
 				continue;
 			std::map<int, Conn>::iterator it = conns.find(ids[i]);
-			if (it != conns.end())
-				readFrom(it->first, it->second, now);
+			if (it == conns.end())
+				continue;
+			Conn &c = it->second;
+			if (!c.out.empty())
+			{
+				flush(c, now);
+				if (!c.out.empty())
+					continue;
+			}
+			readFrom(it->first, c, now);
 		}
 
-		/* A connection that ended, or that said nothing for too long
-		   while it has no session, takes its sessions with it. */
+		/* A connection that ended, that took nothing of an answer for too
+		   long, or that said nothing for too long while it has no session,
+		   takes its sessions with it. One that is to end has its answer
+		   first. */
+		const int64_t idle_ms = (int64_t) config.idle_conn_s * 1000;
 		std::vector<int> gone;
 		for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
 		{
+			const Conn &c = it->second;
 			bool has_session = false;
 			for (std::map<int, Media>::iterator m = media.begin(); m != media.end() && !has_session; ++m)
 				has_session = m->second.conn == it->first;
-			if (it->second.close ||
-			    (!has_session && now - it->second.last_request_ms >= (int64_t) config.idle_conn_s * 1000))
+			if (c.out.empty() ? c.close || (!has_session && now - std::max(c.last_request_ms, c.out_ms) >= idle_ms)
+					  : now - c.out_ms >= idle_ms)
 				gone.push_back(it->first);
 		}
 		for (size_t i = 0; i < gone.size(); ++i)
@@ -454,18 +471,48 @@ void CSatipServer::acceptSome(int64_t now)
 		}
 		const int on = 1;
 		setsockopt(c.fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
+		if (config.sndbuf > 0)
+			setsockopt(c.fd, SOL_SOCKET, SO_SNDBUF, &config.sndbuf, sizeof(config.sndbuf));
 		c.local = local.sin_addr;
 		c.last_request_ms = now;
+		c.out_ms = now;
 		c.close = false;
 		conns[next_conn++] = c;
 	}
 }
 
+/* The requests that are whole, one after the other, as long as the client
+   has taken the answers before them. */
+void CSatipServer::parseIn(int id, Conn &c, int64_t now)
+{
+	while (!c.close && c.out.empty() && !c.in.empty())
+	{
+		satip::Request rq;
+		size_t used = 0;
+		const satip::Read got = satip::readRequest(c.in.data(), c.in.size(), rq, used);
+		if (got == satip::NeedMore)
+			break;
+		if (got == satip::Bad || got == satip::TooLong)
+		{
+			// Where the next request begins cannot be told any more.
+			reply(id, satip::response(400, 0, satip::Headers()), now);
+			c.close = true;
+			break;
+		}
+		c.in.erase(0, used);
+		if (got == satip::Got)
+			handle(id, c, rq, now);
+	}
+}
+
 void CSatipServer::readFrom(int id, Conn &c, int64_t now)
 {
+	// What waited behind an answer comes before what is read now.
+	parseIn(id, c, now);
+
 	char buf[satip::kMaxRequest];
 	// A few reads a round: one client that never stops asking does not keep the others waiting.
-	for (int reads = 0; reads < 4; ++reads)
+	for (int reads = 0; reads < 4 && !c.close && c.out.empty(); ++reads)
 	{
 		const ssize_t r = recv(c.fd, buf, sizeof(buf), MSG_DONTWAIT);
 		if (r < 0 && errno == EINTR)
@@ -478,27 +525,7 @@ void CSatipServer::readFrom(int id, Conn &c, int64_t now)
 			break;
 		}
 		c.in.append(buf, (size_t) r);
-
-		while (!c.close && !c.in.empty())
-		{
-			satip::Request rq;
-			size_t used = 0;
-			const satip::Read got = satip::readRequest(c.in.data(), c.in.size(), rq, used);
-			if (got == satip::NeedMore)
-				break;
-			if (got == satip::Bad || got == satip::TooLong)
-			{
-				// Where the next request begins cannot be told any more.
-				reply(id, satip::response(400, 0, satip::Headers()));
-				c.close = true;
-				break;
-			}
-			c.in.erase(0, used);
-			if (got == satip::Got)
-				handle(id, c, rq, now);
-		}
-		if (c.close)
-			break;
+		parseIn(id, c, now);
 	}
 }
 
@@ -523,7 +550,7 @@ void CSatipServer::handle(int id, Conn &c, const satip::Request &rq, int64_t now
 		if (!randomBytes(&number, sizeof(number)) || !randomBytes(&ssrc, sizeof(ssrc)) ||
 		    !makeSockets(c, rq.port_rtp, rq.port_rtcp, fds, ports))
 		{
-			reply(id, satip::response(503, rq.cseq, satip::Headers()));
+			reply(id, satip::response(503, rq.cseq, satip::Headers()), now);
 			return;
 		}
 		char text[16];
@@ -605,16 +632,41 @@ bool CSatipServer::makeSockets(const Conn &c, int client_rtp, int client_rtcp, i
 	return false;
 }
 
-/* A response is small and goes out whole or the connection ends: a client
-   that does not read its answers is not waited for. */
-void CSatipServer::reply(int id, const std::string &text)
+/* A response goes out at once as far as the socket takes it. The rest
+   waits for the client, and until it is taken the connection's next
+   requests wait as well: no more than one answer waits. */
+void CSatipServer::reply(int id, const std::string &text, int64_t now)
 {
 	std::map<int, Conn>::iterator it = conns.find(id);
 	if (it == conns.end() || it->second.close)
 		return;
-	const ssize_t r = send(it->second.fd, text.data(), text.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-	if (r != (ssize_t) text.size())
-		it->second.close = true;
+	Conn &c = it->second;
+	if (c.out.empty())
+		c.out_ms = now;
+	c.out += text;
+	flush(c, now);
+}
+
+/* What the socket takes of the rest. A socket that takes no more ends the
+   connection, and the rest with it. */
+void CSatipServer::flush(Conn &c, int64_t now)
+{
+	while (!c.out.empty())
+	{
+		const ssize_t r = send(c.fd, c.out.data(), c.out.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+		if (r < 0 && errno == EINTR)
+			continue;
+		if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+			return;
+		if (r <= 0)
+		{
+			c.out.clear();
+			c.close = true;
+			return;
+		}
+		c.out.erase(0, (size_t) r);
+		c.out_ms = now;
+	}
 }
 
 /* A lend is muted before anything else is done about it, on this thread:
@@ -645,7 +697,7 @@ void CSatipServer::carryOut(const std::vector<satip::Step> &steps, int64_t now)
 		const satip::Step &s = steps[i];
 		if (s.kind == satip::Step::Reply)
 		{
-			reply(s.conn, satip::response(s.status, s.cseq, s.headers));
+			reply(s.conn, satip::response(s.status, s.cseq, s.headers), now);
 			continue;
 		}
 		std::map<int, Media>::iterator m = media.find(s.stream);

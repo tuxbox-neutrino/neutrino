@@ -15,6 +15,7 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
@@ -215,9 +216,14 @@ struct Client
 	std::string session;
 	int stream;
 
-	explicit Client(int server_port) : tcp(-1), rtp(-1), rtcp(-1), rtp_port(0), port(server_port), cseq(0), stream(-1)
+	/* rcvbuf: the receive buffer of the connection in bytes, set before it
+	   is made; 0: as the system sets it. */
+	explicit Client(int server_port, int rcvbuf = 0)
+		: tcp(-1), rtp(-1), rtcp(-1), rtp_port(0), port(server_port), cseq(0), stream(-1)
 	{
 		tcp = socket(AF_INET, SOCK_STREAM, 0);
+		if (rcvbuf > 0)
+			REQUIRE(setsockopt(tcp, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf)) == 0);
 		struct sockaddr_in a = loopback(server_port);
 		REQUIRE(connect(tcp, (struct sockaddr *) &a, sizeof(a)) == 0);
 		// Two ports in a row, as a client names them.
@@ -416,6 +422,24 @@ struct Running
 		server.Stop();
 	}
 };
+
+/* As many OPTIONS as one read of the server takes, numbered from 1. Their
+   answers are longer than what the smallest buffers of a connection hold. */
+std::string optionsBatch(int &count)
+{
+	std::string all;
+	count = 0;
+	for (;;)
+	{
+		std::ostringstream rq;
+		rq << "OPTIONS * RTSP/1.0\r\nCSeq: " << count + 1 << "\r\n\r\n";
+		if (all.size() + rq.str().size() > 4000)
+			break;
+		all += rq.str();
+		++count;
+	}
+	return all;
+}
 
 } // namespace
 
@@ -819,6 +843,89 @@ TEST_CASE("a connection without a session ends when it says nothing", "[driver][
 	REQUIRE(nowMs() - t0 < 2500);
 	char byte;
 	REQUIRE(recv(c.tcp, &byte, 1, MSG_DONTWAIT) == 0);
+}
+
+TEST_CASE("the requests behind an answer the client takes slowly wait until it reads", "[driver][satipserver]")
+{
+	satip::ServerConfig config = quick();
+	config.sndbuf = 1;
+	Running r(config);
+	r.backend.fallback = satip::AskGranted;
+	Client c(r.server.Port(), 1);
+	REQUIRE(c.setup(kTune) == 200);
+	REQUIRE(r.backend.waitCount("asked ", 1, 1000));
+
+	int sent = 0;
+	std::string batch = optionsBatch(sent);
+	REQUIRE(sent > 100);
+	batch += c.text("TEARDOWN", c.streamUri(""), "Session: " + c.session + "\r\n");
+	c.sendText(batch);
+
+	// The server is stuck on a rest: less waits here than all answers are long, and the session is still there.
+	usleep(300 * 1000);
+	int waiting = 0;
+	REQUIRE(ioctl(c.tcp, FIONREAD, &waiting) == 0);
+	const size_t one = strlen("RTSP/1.0 200 OK\r\nCSeq: 1\r\nPublic: OPTIONS, SETUP, PLAY, TEARDOWN\r\n\r\n");
+	REQUIRE((size_t) waiting < (size_t) sent * one);
+	REQUIRE(r.backend.count("end") == 0);
+
+	// Nothing more is sent: the rest of the requests is answered from what the server holds.
+	for (int i = 1; i <= sent; ++i)
+	{
+		const std::string answer = c.response();
+		REQUIRE(Client::status(answer) == 200);
+		REQUIRE(atoi(Client::header(answer, "CSeq").c_str()) == i);
+	}
+	REQUIRE(Client::status(c.response()) == 200);
+	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
+}
+
+TEST_CASE("a client with a session that takes no answer loses its connection and its tuner",
+	  "[driver][satipserver]")
+{
+	satip::ServerConfig config = quick();
+	config.sndbuf = 1;
+	config.idle_conn_s = 1;
+	Running r(config);
+	r.backend.fallback = satip::AskGranted;
+	Client slow(r.server.Port(), 1);
+	REQUIRE(slow.setup(kTune) == 200);
+	REQUIRE(r.backend.waitCount("asked ", 1, 1000));
+	int sent = 0;
+	slow.sendText(optionsBatch(sent));
+
+	// The others are served meanwhile.
+	Client other(r.server.Port());
+	REQUIRE(Client::status(other.ask("OPTIONS", other.base())) == 200);
+
+	// Past the time a connection may take nothing: its session ends with it.
+	REQUIRE(r.backend.waitCount("end 1", 1, 2500));
+	int answers = 0;
+	while (Client::status(slow.response(500)) == 200)
+		++answers;
+	REQUIRE(answers > 0);
+	REQUIRE(answers < sent);
+	char byte;
+	REQUIRE(recv(slow.tcp, &byte, 1, MSG_DONTWAIT) == 0);
+}
+
+TEST_CASE("a client that hangs up while answers wait for it gives its tuner back at once",
+	  "[driver][satipserver]")
+{
+	satip::ServerConfig config = quick();
+	config.sndbuf = 1;
+	Running r(config);
+	r.backend.fallback = satip::AskGranted;
+	Client c(r.server.Port(), 1);
+	REQUIRE(c.setup(kTune) == 200);
+	REQUIRE(r.backend.waitCount("asked ", 1, 1000));
+	int sent = 0;
+	c.sendText(optionsBatch(sent));
+	usleep(300 * 1000);
+	REQUIRE(r.backend.count("end") == 0);
+
+	c.hangUp();
+	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
 }
 
 TEST_CASE("the SAT>IP server answers what is no request with 400 and hangs up", "[driver][satipserver]")

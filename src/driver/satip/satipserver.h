@@ -22,7 +22,8 @@
  * what the table decides. It answers every request at once and never waits
  * for a tuner: whether a session has one, its client reads from the lock
  * flag in RTCP. While a session may send and has no tuner, this thread
- * sends its RTCP, with lock 0.
+ * sends its RTCP, with lock 0. What a client's socket does not take of an
+ * answer waits with the connection, which is not read from until it is out.
  *
  * The lend thread asks the box for a tuner and gives tuners back, one job
  * after the other, since an ask can take seconds. An answer comes back to
@@ -111,6 +112,8 @@ struct ServerConfig
 	unsigned rtcp_ms;
 	unsigned max_conns;
 	unsigned max_conns_per_peer;
+	/* The send buffer of a connection in bytes; 0: as the system sets it. */
+	int      sndbuf;
 };
 
 /* The limits the box runs the server with, for max_sessions sessions. */
@@ -147,6 +150,10 @@ class CSatipServer
 			struct sockaddr_in peer;
 			struct in_addr local;
 			std::string in;
+			/* What the client has not taken yet of an answer, and since
+			   when it has taken nothing of it. */
+			std::string out;
+			int64_t     out_ms;
 			int64_t     last_request_ms;
 			bool        close;
 		};
@@ -188,9 +195,11 @@ class CSatipServer
 
 		void acceptSome(int64_t now);
 		void readFrom(int id, Conn &c, int64_t now);
+		void parseIn(int id, Conn &c, int64_t now);
 		void handle(int id, Conn &c, const satip::Request &rq, int64_t now);
 		void carryOut(const std::vector<satip::Step> &steps, int64_t now);
-		void reply(int id, const std::string &text);
+		void reply(int id, const std::string &text, int64_t now);
+		void flush(Conn &c, int64_t now);
 		void dropConn(int id, int64_t now);
 		void giveBack(const satip::Backend::Lend &l);
 		void release(Media &m);
