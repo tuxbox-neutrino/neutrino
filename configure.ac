@@ -938,6 +938,7 @@ data/pictures/Makefile
 data/pictures/backgrounds/Makefile
 data/pictures/screensaver/Makefile
 data/policy/Makefile
+data/satip/Makefile
 data/scripts/Makefile
 data/themes/Makefile
 data/themes/Grey-3.0/Makefile

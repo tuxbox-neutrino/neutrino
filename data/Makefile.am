@@ -11,6 +11,7 @@ SUBDIRS = \
 	locale \
 	pictures \
 	policy \
+	satip \
 	scripts \
 	themes \
 	weather \
