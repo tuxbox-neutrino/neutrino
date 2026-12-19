@@ -781,6 +781,9 @@ struct SNeutrinoSettings
 	int streaming_decryptmode;
 	int streaming_port;
 	int streaming_switch_picture;
+	int satip_server;
+	int satip_server_port;
+	int satip_server_sessions;
 
 	// timeshift
 	std::string timeshiftdir;

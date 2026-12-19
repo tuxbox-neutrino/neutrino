@@ -34,6 +34,11 @@
 # queue of asks, and the asks that wait are settled in the same hold of it:
 # the lend thread takes none for tune data a client has replaced.
 #
+# The SAT>IP server lends through the stream server: it starts after it and
+# stops after it. The stream server's stop ends every lend and lets no new
+# one in; the SAT>IP server's stop then waits for the one setup or the one
+# end of a lend that may be under way and for no other.
+#
 # The stream server cannot be linked into the test binary, so it is checked
 # as text.
 set -e
@@ -47,7 +52,7 @@ SRC="$1"
 }
 HERE=`dirname "$0"`
 THREADS="src/driver/satip/satipstream.cpp src/driver/satip/satipserver.cpp src/driver/satip/satipbackend.cpp"
-for f in src/driver/streamts.cpp src/driver/record.cpp $THREADS; do
+for f in src/driver/streamts.cpp src/driver/record.cpp src/neutrino.cpp $THREADS; do
 	[ -r "$SRC/$f" ] || { echo "check-stream-lend.sh: cannot read $SRC/$f" >&2; exit 1; }
 done
 [ -r "$HERE/strip-comments.awk" ] || { echo "check-stream-lend.sh: cannot read $HERE/strip-comments.awk" >&2; exit 1; }
@@ -302,5 +307,26 @@ for call in 'sessions.request(' 'sessions.closed(' 'sessions.tick('; do
 		fail=1
 	fi
 done
+
+# 5. The SAT>IP server starts and stops after the stream server, each once.
+strip "$SRC/src/neutrino.cpp" > "$tmp/neutrino"
+order() {
+	# $1 what, $2 the stream server's call, $3 the SAT>IP server's
+	a=`grep -n -F "$2" "$tmp/neutrino" | cut -d: -f1`
+	b=`grep -n -F "$3" "$tmp/neutrino" | cut -d: -f1`
+	case "$a:$b" in
+	*[!0-9:]*|:*|*:)
+		echo "src/neutrino.cpp: expected one $2 and one $3" >&2
+		fail=1
+		return
+		;;
+	esac
+	[ "$a" -lt "$b" ] || {
+		echo "src/neutrino.cpp: the SAT>IP server $1 before the stream server (line $b, line $a)" >&2
+		fail=1
+	}
+}
+order starts 'CStreamManager::getInstance()->Start()' 'satip::startServer('
+order stops 'CStreamManager::getInstance()->Stop()' 'satip::stopServer('
 
 exit $fail

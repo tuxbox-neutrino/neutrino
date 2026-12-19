@@ -42,6 +42,7 @@
 
 #include <gui/scan.h>
 #include <gui/scan_setup.h>
+#include <gui/satip_setup.h>
 #include <gui/frontend_label.h>
 #include <gui/motorcontrol.h>
 #include <gui/bedit/bouqueteditor_bouquets.h>
@@ -56,6 +57,7 @@
 #include <driver/framebuffer.h>
 #include <driver/fontrenderer.h>
 #include <driver/record.h>
+#include <driver/satip/satipsource.h>
 #include <system/debug.h>
 #include <system/helpers.h>
 
@@ -551,6 +553,8 @@ int CScanSetup::exec(CMenuTarget* parent, const std::string &actionKey)
 	in_menu = true;
 	res = showScanMenu();
 	in_menu = false;
+	// a scan may have changed the transponders of the channel list
+	satip::catalogChanged();
 
 	return res;
 }
@@ -875,6 +879,7 @@ int CScanSetup::showScanMenuFrontendSetup()
 	}
 	addScanMenuFrontendOptions(setupMenu);
 
+	CSatipSetup satip_setup;
 	std::string zapit_lat_str;
 	std::string zapit_long_str;
 
@@ -923,6 +928,12 @@ int CScanSetup::showScanMenuFrontendSetup()
 		mf = new CMenuDForwarder(LOCALE_SATSETUP_EXTENDED_MOTOR, true, NULL, rotorMenu);
 		mf->setHint("", LOCALE_MENU_HINT_SCAN_USALS);
 		setupMenu->addItem(mf);
+
+		// lending satellite tuners to other devices of the home network
+		setupMenu->addItem(GenericMenuSeparatorLine);
+		mf = new CMenuForwarder(LOCALE_SATIP_SERVER_HEAD, true, NULL, &satip_setup);
+		mf->setHint("", LOCALE_MENU_HINT_SATIP_SERVER);
+		setupMenu->addItem(mf);
 	}
 
 	int res = setupMenu->exec(NULL, "");
@@ -948,6 +959,8 @@ int CScanSetup::showScanMenuFrontendSetup()
 			CNeutrinoApp::getInstance()->channelList->zapTo_ChannelID(live_channel_id, true);
 	}
 	saveScanSetup();
+	// the satellites of the tuners and their DiSEqC ports may have changed
+	satip::catalogChanged();
 	return res;
 }
 

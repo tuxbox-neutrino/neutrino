@@ -1,0 +1,130 @@
+/*
+ * satip_setup.cpp - the settings of the SAT>IP server
+ *
+ * Copyright (C) 2026 Tuxbox-Project (SAT>IP server, settings)
+ *
+ * License: GPL-2.0-or-later
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ */
+
+#ifdef HAVE_CONFIG_H
+#include <config.h>
+#endif
+
+#include <global.h>
+#include <neutrino.h>
+#include <neutrino_menue.h>
+
+#include <gui/satip_setup.h>
+#include <gui/widget/icons.h>
+#include <gui/widget/menue_options.h>
+#include <gui/widget/msgbox.h>
+#include <gui/widget/stringinput_ext.h>
+
+#include <driver/satip/satipsource.h>
+#include <system/helpers.h>
+
+#include <vector>
+
+int CSatipSetup::exec(CMenuTarget *parent, const std::string & /*actionKey*/)
+{
+	if (parent)
+		parent->hide();
+
+	/* The server is brought in line with the switch, so that the switch
+	   says what runs. They differ where the start at the program's start
+	   did not work, and where the switch was set outside this page, which
+	   starts and stops nothing. */
+	if (g_settings.satip_server && !satip::serverRunning())
+	{
+		std::string reason;
+		if (!satip::startServer(reason))
+		{
+			g_settings.satip_server = 0;
+			ShowMsg(LOCALE_MESSAGEBOX_INFO, LOCALE_SATIP_SERVER_FAILED, CMsgBox::mbrBack, CMsgBox::mbBack);
+		}
+	}
+	else if (!g_settings.satip_server && satip::serverRunning())
+		satip::stopServer();
+	/* The port the server has, which need not be the one in the settings:
+	   a change made elsewhere waits for the next start. */
+	last_port = satip::serverRunning() ? satip::serverPort() : g_settings.satip_server_port;
+
+	CMenuWidget menu(LOCALE_SATIP_SERVER_HEAD, NEUTRINO_ICON_SETTINGS, 50, MN_WIDGET_ID_SATIP_SETUP);
+	menu.addIntroItems();
+
+	CMenuOptionChooser *mc = new CMenuOptionChooser(LOCALE_SATIP_SERVER, &g_settings.satip_server, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true, this);
+	mc->setHint("", LOCALE_MENU_HINT_SATIP_SERVER);
+	menu.addItem(mc);
+
+	CIntInput *port = new CIntInput(LOCALE_SATIP_SERVER_PORT, &g_settings.satip_server_port, 5, NONEXISTANT_LOCALE, NONEXISTANT_LOCALE, this);
+	port->setRange(1, 65535);
+	port_input = port;
+	/* No option text of its own, so the row shows the input's value and
+	   follows a change. */
+	CMenuForwarder *mf = new CMenuDForwarder(LOCALE_SATIP_SERVER_PORT, true, NULL, port);
+	mf->setHint("", LOCALE_MENU_HINT_SATIP_SERVER_PORT);
+	menu.addItem(mf);
+
+	CMenuOptionNumberChooser *nc = new CMenuOptionNumberChooser(LOCALE_SATIP_SERVER_SESSIONS, &g_settings.satip_server_sessions, true, 1, 4, this);
+	nc->setHint("", LOCALE_MENU_HINT_SATIP_SERVER_SESSIONS);
+	menu.addItem(nc);
+
+	// what a client has to name as src to reach a satellite, as the running server takes it
+	std::vector<std::string> sources;
+	satip::sourceNames(sources);
+	if (!sources.empty())
+		menu.addItem(new CMenuSeparator(CMenuSeparator::LINE | CMenuSeparator::STRING, LOCALE_SATIP_SERVER_SOURCES));
+	for (size_t i = 0; i < sources.size(); ++i)
+		menu.addItem(new CMenuForwarder("src=" + to_string((int) i + 1), false, sources[i]));
+
+	const int res = menu.exec(NULL, "");
+	// the menu has deleted it
+	port_input = NULL;
+	return res;
+}
+
+/* A change takes effect at once: port and number are read where the server
+   starts. A change the server does not start with is taken back, so the
+   settings say what runs: a port other than the one the server had goes
+   back to that one, and the switch goes off where even that does not
+   start. */
+bool CSatipSetup::changeNotify(const neutrino_locale_t OptionName, void * /*data*/)
+{
+	if (!ARE_LOCALES_EQUAL(OptionName, LOCALE_SATIP_SERVER_PORT) &&
+	    !ARE_LOCALES_EQUAL(OptionName, LOCALE_SATIP_SERVER) &&
+	    !ARE_LOCALES_EQUAL(OptionName, LOCALE_SATIP_SERVER_SESSIONS))
+		return false;
+
+	satip::stopServer();
+	std::string reason;
+	if (!g_settings.satip_server || satip::startServer(reason))
+	{
+		last_port = g_settings.satip_server_port;
+		return false;
+	}
+	if (g_settings.satip_server_port != last_port)
+	{
+		g_settings.satip_server_port = last_port;
+		// the row shows what the input holds
+		if (port_input)
+			port_input->updateValue();
+		if (satip::startServer(reason))
+		{
+			ShowMsg(LOCALE_MESSAGEBOX_INFO, LOCALE_SATIP_SERVER_PORT_FAILED, CMsgBox::mbrBack, CMsgBox::mbBack);
+			return true;
+		}
+	}
+	g_settings.satip_server = 0;
+	ShowMsg(LOCALE_MESSAGEBOX_INFO, LOCALE_SATIP_SERVER_FAILED, CMsgBox::mbrBack, CMsgBox::mbBack);
+	return true;
+}

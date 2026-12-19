@@ -86,6 +86,7 @@ static void queueNeutrinoChannelReload(const std::function<bool()> &job);
 #include <driver/screenshot.h>
 #include <driver/volume.h>
 #include <driver/streamts.h>
+#include <driver/satip/satipsource.h>
 #include <driver/display.h>
 #include <driver/radiotext.h>
 #include <driver/scanepg.h>
@@ -948,6 +949,9 @@ int CNeutrinoApp::loadSetup(const char *fname)
 	g_settings.streaming_decryptmode = configfile.getInt32("streaming_decryptmode", 1);
 	g_settings.streaming_port = configfile.getInt32("streaming_port", 31339);
 	g_settings.streaming_switch_picture = configfile.getInt32("streaming_switch_picture", 1);
+	g_settings.satip_server = configfile.getInt32("satip_server", 0);
+	g_settings.satip_server_port = configfile.getInt32("satip_server_port", 554);
+	g_settings.satip_server_sessions = configfile.getInt32("satip_server_sessions", 2);
 
 	// timeshift
 	setSettingsText(g_settings.timeshiftdir, configfile.getString("timeshiftdir", ""));
@@ -2052,6 +2056,9 @@ bool CNeutrinoApp::saveSetup(const char *fname)
 	configfile.setInt32("streaming_decryptmode", g_settings.streaming_decryptmode);
 	configfile.setInt32("streaming_port", g_settings.streaming_port);
 	configfile.setInt32("streaming_switch_picture", g_settings.streaming_switch_picture);
+	configfile.setInt32("satip_server", g_settings.satip_server);
+	configfile.setInt32("satip_server_port", g_settings.satip_server_port);
+	configfile.setInt32("satip_server_sessions", g_settings.satip_server_sessions);
 
 	// timeshift
 	configfile.setString("timeshiftdir", g_settings.timeshiftdir);
@@ -4031,6 +4038,10 @@ TIMER_START();
 		pthread_detach (nhttpd_thread);
 
 	CStreamManager::getInstance()->Start();
+	{
+		std::string reason;
+		satip::startServer(reason);
+	}
 
 #ifndef DISABLE_SECTIONSD
 	CSectionsdClient::epg_config config;
@@ -5845,6 +5856,7 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 	else if( msg == NeutrinoMessages::EVT_SERVICESCHANGED ) {
 		printf("NeutrinoMessages::EVT_SERVICESCHANGED\n");fflush(stdout);
 		channelsInit();
+		satip::catalogChanged();
 		t_channel_id live_channel_id = CZapit::getInstance()->GetCurrentChannelID();
 		adjustToChannelID(live_channel_id);//FIXME what if deleted ?
 		if(old_b_id >= 0) {
@@ -5857,6 +5869,7 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 	else if( msg == NeutrinoMessages::EVT_BOUQUETSCHANGED ) {
 		printf("NeutrinoMessages::EVT_BOUQUETSCHANGED\n");fflush(stdout);
 		channelsInit();
+		satip::catalogChanged();
 		t_channel_id live_channel_id = CZapit::getInstance()->GetCurrentChannelID();
 		adjustToChannelID(live_channel_id);//FIXME what if deleted ?
 		return messages_return::handled;
@@ -6522,6 +6535,8 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		return messages_return::handled;
 	}
 	else if (msg == NeutrinoMessages::EVT_SERVICES_UPD) {
+		// channels came or went on the transponder the box is tuned to
+		satip::catalogChanged();
 		SDTreloadChannels = true;
 		g_InfoViewer->SDT_freq_update = true;
 		if( !g_InfoViewer->is_visible && !autoshift){
@@ -7918,6 +7933,13 @@ void stop_daemons(bool stopall, bool for_flash)
 	}
 	printf("streaming shutdown\n");
 	CStreamManager::getInstance()->Stop();
+	/* After the stream server: its stop ends every lend and lets no new one
+	   in. What the SAT>IP server still waits for is the one request for a
+	   tuner that may be under way, which has satip::ZapitBackend's
+	   kLendBudgetMs to end, or the one lend it is giving back at that
+	   moment: that one has left the stream server's table, so its thread
+	   is stopped by the SAT>IP server's own and not by the stop above. */
+	satip::stopServer();
 	printf("streaming shutdown done\n");
 	if(stopall || for_flash) {
 		printf("timerd shutdown\n");

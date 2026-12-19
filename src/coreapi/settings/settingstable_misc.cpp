@@ -651,6 +651,32 @@ constexpr Descriptor kMisc[] =
 		.hint("menu.hint_streaming_switch_picture")
 		.defaultValue(1)
 		.field(COREAPI_NUMBER_FIELD(streaming_switch_picture)),
+	/* Off unless switched on: other devices of the home network may take a
+	   tuner the box does not need, by SAT>IP. Read where the server starts;
+	   a change here starts and stops nothing. It takes effect with the next
+	   start of the program, or when the server's menu page is opened. */
+	boolRow("satip_server")
+		.section("misc")
+		.label("satip.server")
+		.hint("menu.hint_satip_server")
+		.defaultValue(0)
+		.field(COREAPI_NUMBER_FIELD(satip_server)),
+	// Bound: the five digits the screen takes.
+	intRow("satip_server_port")
+		.section("misc")
+		.label("satip.server_port")
+		.hint("menu.hint_satip_server_port")
+		.range(1, 65535)
+		.defaultValue(554)
+		.field(COREAPI_NUMBER_FIELD(satip_server_port)),
+	// Bound: the steps the screen offers.
+	intRow("satip_server_sessions")
+		.section("misc")
+		.label("satip.server_sessions")
+		.hint("menu.hint_satip_server_sessions")
+		.range(1, 4)
+		.defaultValue(2)
+		.field(COREAPI_NUMBER_FIELD(satip_server_sessions)),
 
 	/* The thirteen steps the screen offers, src/gui/miscsettings_menu.cpp:220.
 	   Both rows are offered only where the box can change its clock, and the
