@@ -302,9 +302,11 @@ class CZapitClient:public CBasicClient
 	   budget_ms from now to have it tuned. False when no whole answer
 	   came; reply is then a failure without a hold. A Deadline on the
 	   calling thread bounds the exchange itself. uses_ca: the box
-	   descrambles the stream (commandStreamHold::no_ca). */
+	   descrambles the stream (commandStreamHold::no_ca). needs_pids: the
+	   stream is of the channel and not only of its transponder
+	   (commandStreamHold::no_pids). */
 	bool holdForStream(const t_channel_id channel_id, unsigned budget_ms, responseStreamHold &reply,
-			   bool ask_switch = false, bool uses_ca = true);
+			   bool ask_switch = false, bool uses_ca = true, bool needs_pids = true);
 	/* Whether a stream of channel_id would get a frontend now, without
 	   holding one. */
 	bool probeStream(const t_channel_id channel_id, responseStreamHold &reply, bool ask_switch = false);

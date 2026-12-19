@@ -215,8 +215,19 @@ awk -v keepstrings=1 -f "$HERE/strip-comments.awk" "$SRC/src/zapit/capmt.cpp" |
 	grep -q -F 's.source = cDemux::GetSource(it->second->getSource());' ||
 	{ echo "capmt.cpp: CCamManager::GetServices does not say which frontend each service comes from" >&2; fail=1; }
 awk '/^void CZapit::HoldForStream\(/ { f = 1 } f { print } f && /^}/ { exit }' "$tmp/zapit" |
-	grep -q -F 'StreamHoldOps ops(*this, connfd, msg.no_ca == 0);' ||
-	{ echo "zapit.cpp: CZapit::HoldForStream does not take whether the box descrambles the stream" >&2; fail=1; }
+	grep -q -F 'StreamHoldOps ops(*this, connfd, msg.no_ca == 0, msg.no_pids == 0);' ||
+	{ echo "zapit.cpp: CZapit::HoldForStream does not take whether the box descrambles the stream and whether it needs the channel's PIDs" >&2; fail=1; }
+# A stream that needs no PIDs of its channel is held without the channel's PAT
+# and PMT, on a tuned frontend as on the live one, and is not descrambled.
+grep -q -F 'ca(uses_ca && needs_pids), pids(needs_pids)' "$tmp/ops" ||
+	{ echo "zapit.cpp: StreamHoldOps does not take a stream without PIDs as one the box does not descramble" >&2; fail=1; }
+[ `grep -c -F 'zapit.ParsePatPmt(channel_obj, &zapit.stopping)' "$tmp/ops"` -eq 2 ] &&
+	grep -q -F '(pids ? zapit.ParsePatPmt(channel_obj, &zapit.stopping) : onTransponder(fe)))' "$tmp/ops" &&
+	grep -q -F 'return !pids || zapit.ParsePatPmt(channel_obj, &zapit.stopping);' "$tmp/ops" ||
+	{ echo "zapit.cpp: StreamHoldOps reads PAT and PMT other than for a stream that needs the channel's PIDs" >&2; fail=1; }
+grep -q -F 'if (!serving() || !onTransponder(fe))' "$tmp/ops" &&
+	grep -q -F 'return fe->tuned && fe->getTsidOnid() == channel_obj->getTransponderId();' "$tmp/ops" ||
+	{ echo "zapit.cpp: StreamHoldOps holds a stream without PIDs on a frontend that is not locked on the channel's transponder" >&2; fail=1; }
 # The stream server says so by the rule its instance starts the CA by, read
 # once for both.
 awk -v keepstrings=1 -f "$HERE/strip-comments.awk" "$SRC/src/driver/streamts.cpp" > "$tmp/streamts"

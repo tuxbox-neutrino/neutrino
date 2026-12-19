@@ -367,14 +367,19 @@ class CZapitMessages
 	   switched for a stream (CMD_STREAM_SWITCH). With ask_switch a refused
 	   hold or probe says whether switching the picture would free a
 	   frontend. no_ca: the box does not descramble the stream (an e2 stream
-	   with streaming_decryptmode off), so it does not need the CI module. */
+	   with streaming_decryptmode off), so it does not need the CI module.
+	   no_pids: the stream needs no PIDs of the channel, only a frontend on
+	   its transponder, so the hold does not depend on the channel's PAT and
+	   PMT; such a stream is not descrambled either. */
 	struct commandStreamHold
 	{
 		t_channel_id channel_id;
 		int64_t      deadline_ms;
 		int32_t      ask_switch;
 		int32_t      no_ca;
-		commandStreamHold() : channel_id(0), deadline_ms(0), ask_switch(0), no_ca(0) {}
+		int32_t      no_pids;
+		int32_t      unused;   // fills the struct, so that no byte goes out unset
+		commandStreamHold() : channel_id(0), deadline_ms(0), ask_switch(0), no_ca(0), no_pids(0), unused(0) {}
 	};
 
 	struct responseZapComplete

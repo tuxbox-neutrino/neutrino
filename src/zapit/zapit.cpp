@@ -1309,9 +1309,13 @@ class CZapit::StreamHoldOps : public streamholdcmd::Ops
 {
 	public:
 		/* uses_ca: the box descrambles the stream, which it does not for an
-		   e2 stream with streaming_decryptmode off (commandStreamHold::no_ca). */
-		StreamHoldOps(CZapit &z, int fd, bool uses_ca = true)
-			: zapit(z), connfd(fd), channel_obj(NULL), ca(uses_ca) {}
+		   e2 stream with streaming_decryptmode off (commandStreamHold::no_ca).
+		   needs_pids: the stream is of the channel, so the hold stands only
+		   with the channel's PAT and PMT read; without, the frontend on the
+		   channel's transponder is all of it (commandStreamHold::no_pids),
+		   and such a stream has no service to descramble. */
+		StreamHoldOps(CZapit &z, int fd, bool uses_ca = true, bool needs_pids = true)
+			: zapit(z), connfd(fd), channel_obj(NULL), ca(uses_ca && needs_pids), pids(needs_pids) {}
 
 		void collect() { collectStreamHolds(); }
 		bool serving() { return zapit.started && !zapit.stopping; }
@@ -1401,8 +1405,12 @@ class CZapit::StreamHoldOps : public streamholdcmd::Ops
 			for (;;) {
 				if (!serving())
 					return false;
+				/* The tables are the proof that the frontend delivers the
+				   channel. A stream that needs none of them is held on
+				   the frontend's own word that it locked on the channel's
+				   transponder. */
 				if (zapit.TuneChannel(fe, channel_obj, transponder_change, false) &&
-				    zapit.ParsePatPmt(channel_obj, &zapit.stopping))
+				    (pids ? zapit.ParsePatPmt(channel_obj, &zapit.stopping) : onTransponder(fe)))
 					return true;
 				if (retry < 1)
 					return false;
@@ -1414,13 +1422,15 @@ class CZapit::StreamHoldOps : public streamholdcmd::Ops
 
 		/* The live frontend keeps its transponder: the channel's PAT and PMT
 		   are read through the demux the hold bound, and nothing is tuned.
-		   A frontend on another transponder than the channel's is not read. */
+		   A frontend on another transponder than the channel's is not read.
+		   A stream that needs no PIDs of the channel has all it needs with
+		   the frontend on that transponder. */
 		bool readPids(void *p)
 		{
 			CFrontend *fe = static_cast<CFrontend *>(p);
-			if (!serving() || !fe->tuned || fe->getTsidOnid() != channel_obj->getTransponderId())
+			if (!serving() || !onTransponder(fe))
 				return false;
-			return zapit.ParsePatPmt(channel_obj, &zapit.stopping);
+			return !pids || zapit.ParsePatPmt(channel_obj, &zapit.stopping);
 		}
 
 		void unlockFrontend(void *fe)
@@ -1446,6 +1456,12 @@ class CZapit::StreamHoldOps : public streamholdcmd::Ops
 		int connfd;
 		CZapitChannel *channel_obj;
 		bool ca;
+		bool pids;
+
+		bool onTransponder(CFrontend *fe)
+		{
+			return fe->tuned && fe->getTsidOnid() == channel_obj->getTransponderId();
+		}
 
 		/* The service the CI module would descramble for this stream from
 		   frontend source (-1: not known yet), or 0. */
@@ -1474,7 +1490,7 @@ void CZapit::HoldForStream(int connfd, bool probe)
 	if (!CBasicServer::receive_data(connfd, &msg, sizeof(msg)))
 		return;
 
-	StreamHoldOps ops(*this, connfd, msg.no_ca == 0);
+	StreamHoldOps ops(*this, connfd, msg.no_ca == 0, msg.no_pids == 0);
 	const streamholdcmd::Reply r = streamholdcmd::run(ops, msg.channel_id, msg.deadline_ms,
 							  probe, kHoldLocksFrontend, msg.ask_switch != 0);
 	INFO("stream %s %" PRIx64 ": verdict %d hold %u fe %d%s", probe ? "probe" : "hold",

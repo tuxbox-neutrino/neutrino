@@ -402,6 +402,37 @@ TEST_CASE("a hold says when the box does not descramble the stream, a probe asks
 	}
 }
 
+TEST_CASE("a hold says when the stream needs no PIDs of its channel, a probe asks for one that does", "[zapit][client][streamhold]")
+{
+	{
+		Peer peer(bytesOf(granted(1, 0)), sizeof(CZapitClient::responseStreamHold), 0);
+		ZapitClientHere client;
+		CZapitClient::responseStreamHold r;
+		REQUIRE(client.holdForStream(0x1001, 10000, r));
+		peer.finish();
+		REQUIRE(peer.body.no_pids == 0);
+	}
+	{
+		// A stream of the transponder: neither descrambled nor read for PIDs.
+		Peer peer(bytesOf(granted(1, 0)), sizeof(CZapitClient::responseStreamHold), 0);
+		ZapitClientHere client;
+		CZapitClient::responseStreamHold r;
+		REQUIRE(client.holdForStream(0x1001, 10000, r, false, false, false));
+		peer.finish();
+		REQUIRE(peer.body.no_pids == 1);
+		REQUIRE(peer.body.no_ca == 1);
+		REQUIRE(peer.body.ask_switch == 0);
+	}
+	{
+		Peer peer(bytesOf(granted(0, -1)), sizeof(CZapitClient::responseStreamHold), 0);
+		ZapitClientHere client;
+		CZapitClient::responseStreamHold r;
+		REQUIRE(client.probeStream(0x1001, r));
+		peer.finish();
+		REQUIRE(peer.body.no_pids == 0);
+	}
+}
+
 TEST_CASE("a switch for a stream sends its channel and reads whether the picture was switched", "[zapit][client][streamhold][switch]")
 {
 	CZapitClient::responseStreamSwitch yes;
