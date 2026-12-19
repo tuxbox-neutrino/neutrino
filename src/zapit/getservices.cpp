@@ -1277,7 +1277,7 @@ void CServiceManager::SaveServices(bool tocopy, bool if_changed, bool no_deleted
 	services_changed = false;
 }
 
-bool CServiceManager::CopyCurrentServices(transponder_id_t tpid)
+bool CServiceManager::CopyCurrentServices(transponder_id_t tpid, bool *restored)
 {
 	/* The channel map is written here: entries added, names replaced and flags
 	   set. It runs on the thread that watches the service tables, which finds
@@ -1303,6 +1303,10 @@ bool CServiceManager::CopyCurrentServices(transponder_id_t tpid)
 					|| cI->second.scrambled != aI->second.scrambled
 #endif
 				) {
+				/* The flag set below takes the removal with it, so the
+				   pass over the transponder no longer finds it. */
+				if (restored && (aI->second.flags & CZapitChannel::REMOVED))
+					*restored = true;
 				aI->second.setName(cI->second.getName());
 				aI->second.scrambled = cI->second.scrambled;
 				aI->second.flags = CZapitChannel::UPDATED;
@@ -1322,6 +1326,8 @@ bool CServiceManager::CopyCurrentServices(transponder_id_t tpid)
 				printf("CServiceManager::CopyCurrentServices: [%s] restore\n", aI->second.getName().c_str());
 				aI->second.flags = CZapitChannel::UPDATED;
 				updated = true;
+				if (restored)
+					*restored = true;
 			}
 		}
 	}

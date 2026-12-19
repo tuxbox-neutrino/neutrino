@@ -4008,7 +4008,14 @@ void CZapitSdtMonitor::run()
 			sdt_tp.insert(std::pair <transponder_id_t, time_t> (tpid, time_monotonic()));
 
 			bool updated = CServiceManager::getInstance()->SaveCurrentServices(tpid);
-			CServiceManager::getInstance()->CopyCurrentServices(tpid);
+			/* A service that was marked as removed and is back under
+			   its name is not in the list of changes; the copy finds
+			   it. What else the copy reports is not a change: it
+			   compares the name the user gave a channel. */
+			bool restored = false;
+			CServiceManager::getInstance()->CopyCurrentServices(tpid, &restored);
+			if (restored)
+				updated = true;
 
 			if(updated && (CZapit::getInstance()->GetScanSDT()))
 				CZapit::getInstance()->SendEvent(CZapitClient::EVT_SDT_CHANGED);

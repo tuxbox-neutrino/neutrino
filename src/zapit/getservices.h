@@ -135,7 +135,9 @@ class CServiceManager
 		bool LoadServices(bool only_current, void (*forget_borrowed)() = NULL);
 		void SaveServices(bool tocopy, bool if_changed = false, bool no_deleted = false);
 		bool SaveCurrentServices(transponder_id_t tpid);
-		bool CopyCurrentServices(transponder_id_t tpid);
+		/* restored, where given, is set when a service that was marked as
+		   removed is among the transponder's current ones again. */
+		bool CopyCurrentServices(transponder_id_t tpid, bool *restored = NULL);
 
 		bool AddChannel(CZapitChannel * &channel);
 		/* The same for a caller that holds the channel lock already. */
