@@ -1,0 +1,68 @@
+/*
+ * satiprtsp.h - RTSP requests of a SAT>IP client, and the answers
+ *
+ * Copyright (C) 2026 Tuxbox-Project (SAT>IP server, RTSP)
+ *
+ * License: GPL-2.0-or-later
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * Reads one request from the start of a buffer and writes a response.
+ * Plain code over bytes: no I/O, no global state.
+ */
+
+#ifndef __SATIPRTSP_H__
+#define __SATIPRTSP_H__
+
+#include <stddef.h>
+
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace satip
+{
+
+enum Method { Options, Setup, Play, Teardown, Other };
+
+/* Udp: RTP/AVP;unicast;client_port=a-b with b == a + 1. Tcp: RTP/AVP/TCP.
+   BadTransport: a Transport header that is neither. */
+enum TransportKind { NoTransport, Udp, Tcp, BadTransport };
+
+struct Request
+{
+	Method        method;
+	std::string   uri;
+	int           cseq;
+	std::string   session;
+	TransportKind transport;
+	int           port_rtp;
+	int           port_rtcp;
+};
+
+/* NeedMore: the request is not complete yet. Bad: not a request. TooLong:
+   past kMaxRequest without an end. Skip: used bytes that are no request (a
+   frame of interleaved data, empty lines) and are passed over. Got: out is
+   a request of used bytes. */
+enum Read { NeedMore, Bad, TooLong, Skip, Got };
+
+const size_t kMaxRequest = 4096;
+const int kMaxHeaders = 32;
+
+Read readRequest(const char *buf, size_t len, Request &out, size_t &used);
+
+typedef std::vector<std::pair<std::string, std::string> > Headers;
+
+std::string response(int status, int cseq, const Headers &headers);
+
+}
+
+#endif

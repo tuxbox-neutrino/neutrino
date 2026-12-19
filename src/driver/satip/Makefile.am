@@ -20,4 +20,6 @@ AM_CPPFLAGS += \
 noinst_LIBRARIES = libneutrino_driver_satip.a
 
 libneutrino_driver_satip_a_SOURCES = \
-	satipmatch.cpp
+	satipmatch.cpp \
+	satipquery.cpp \
+	satiprtsp.cpp

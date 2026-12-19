@@ -1,0 +1,306 @@
+/*
+ * satiprtsp.cpp - RTSP requests of a SAT>IP client, and the answers
+ *
+ * Copyright (C) 2026 Tuxbox-Project (SAT>IP server, RTSP)
+ *
+ * License: GPL-2.0-or-later
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ */
+
+#include "satiprtsp.h"
+
+#include <cstdio>
+#include <cstring>
+
+#include <strings.h>
+
+namespace satip
+{
+
+namespace
+{
+
+const int kMinPort = 1024;
+const int kMaxPort = 65535;
+
+std::string trim(const std::string &s)
+{
+	size_t a = 0, b = s.size();
+	while (a < b && (s[a] == ' ' || s[a] == '\t'))
+		++a;
+	while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t'))
+		--b;
+	return s.substr(a, b - a);
+}
+
+/* A decimal number of at most 9 digits, -1 for anything else. */
+int number(const std::string &s)
+{
+	if (s.empty() || s.size() > 9)
+		return -1;
+	int n = 0;
+	for (size_t i = 0; i < s.size(); ++i)
+	{
+		if (s[i] < '0' || s[i] > '9')
+			return -1;
+		n = n * 10 + (s[i] - '0');
+	}
+	return n;
+}
+
+bool nameIs(const std::string &name, const char *want)
+{
+	return strcasecmp(name.c_str(), want) == 0;
+}
+
+void split(const std::string &s, char sep, std::vector<std::string> &out)
+{
+	size_t at = 0;
+	for (;;)
+	{
+		const size_t end = s.find(sep, at);
+		if (end == std::string::npos)
+		{
+			out.push_back(s.substr(at));
+			return;
+		}
+		out.push_back(s.substr(at, end - at));
+		at = end + 1;
+	}
+}
+
+void readTransport(const std::string &value, Request &out)
+{
+	std::vector<std::string> part;
+	split(value, ';', part);
+	for (size_t i = 0; i < part.size(); ++i)
+		part[i] = trim(part[i]);
+
+	out.transport = BadTransport;
+	if (strcasecmp(part[0].c_str(), "RTP/AVP/TCP") == 0)
+	{
+		out.transport = Tcp;
+		return;
+	}
+	if (strcasecmp(part[0].c_str(), "RTP/AVP") != 0 && strcasecmp(part[0].c_str(), "RTP/AVP/UDP") != 0)
+		return;
+
+	bool unicast = false;
+	int rtp = -1, rtcp = -1;
+	for (size_t i = 1; i < part.size(); ++i)
+	{
+		if (strcasecmp(part[i].c_str(), "unicast") == 0)
+			unicast = true;
+		else if (strncasecmp(part[i].c_str(), "client_port=", 12) == 0)
+		{
+			const std::string ports = part[i].substr(12);
+			const size_t dash = ports.find('-');
+			if (dash == std::string::npos)
+				return;
+			rtp = number(ports.substr(0, dash));
+			rtcp = number(ports.substr(dash + 1));
+		}
+	}
+	if (!unicast || rtp < kMinPort || rtcp > kMaxPort || rtcp != rtp + 1)
+		return;
+	out.transport = Udp;
+	out.port_rtp = rtp;
+	out.port_rtcp = rtcp;
+}
+
+Method methodOf(const std::string &word)
+{
+	if (word == "OPTIONS")
+		return Options;
+	if (word == "SETUP")
+		return Setup;
+	if (word == "PLAY")
+		return Play;
+	if (word == "TEARDOWN")
+		return Teardown;
+	return Other;
+}
+
+const char *reason(int status)
+{
+	switch (status)
+	{
+		case 200: return "OK";
+		case 400: return "Bad Request";
+		case 403: return "Forbidden";
+		case 404: return "Not Found";
+		case 414: return "Request-URI Too Long";
+		case 454: return "Session Not Found";
+		case 455: return "Method Not Valid in This State";
+		case 461: return "Unsupported Transport";
+		case 501: return "Not Implemented";
+		case 503: return "Service Unavailable";
+		default:  return "Error";
+	}
+}
+
+}
+
+Read readRequest(const char *buf, size_t len, Request &out, size_t &used)
+{
+	used = 0;
+	if (len == 0)
+		return NeedMore;
+
+	/* Interleaved data of the client: '$', a channel, two bytes of length. */
+	if (buf[0] == '$')
+	{
+		if (len < 4)
+			return NeedMore;
+		const size_t whole = 4 + (((size_t) (unsigned char) buf[2] << 8) | (unsigned char) buf[3]);
+		if (whole > kMaxRequest)
+			return TooLong;
+		if (len < whole)
+			return NeedMore;
+		used = whole;
+		return Skip;
+	}
+
+	/* Empty lines between two requests, each a line feed with or without
+	   a carriage return before it. A carriage return at the end of what
+	   has come waits for its other half. */
+	if (buf[0] == '\r' || buf[0] == '\n')
+	{
+		size_t n = 0;
+		while (n < len && (buf[n] == '\r' || buf[n] == '\n'))
+		{
+			if (buf[n] == '\n')
+				++n;
+			else if (n + 1 == len)
+				break;
+			else if (buf[n + 1] != '\n')
+				return Bad;
+			else
+				n += 2;
+		}
+		if (n == 0)
+			return NeedMore;
+		used = n;
+		return Skip;
+	}
+
+	/* The head ends with an empty line. */
+	const size_t scan = len < kMaxRequest ? len : kMaxRequest;
+	size_t head = 0;
+	std::vector<std::string> line;
+	size_t start = 0;
+	for (size_t i = 0; i < scan && head == 0; ++i)
+	{
+		const unsigned char c = (unsigned char) buf[i];
+		if (c == '\n')
+		{
+			size_t end = i;
+			if (end > start && buf[end - 1] == '\r')
+				--end;
+			if (end == start)
+				head = i + 1;
+			else
+				line.push_back(std::string(buf + start, end - start));
+			start = i + 1;
+		}
+		else if (c == '\r')
+		{
+			// only as the first half of a line end
+			if (i + 1 < scan && buf[i + 1] != '\n')
+				return Bad;
+		}
+		else if (c != '\t' && (c < 0x20 || c == 0x7f))
+			return Bad;
+	}
+	if (head == 0)
+		return len >= kMaxRequest ? TooLong : NeedMore;
+	if (line.empty() || line.size() > (size_t) kMaxHeaders + 1)
+		return Bad;
+
+	/* METHOD SP URI SP RTSP/1.0 */
+	const std::string &first = line[0];
+	const size_t sp1 = first.find(' ');
+	const size_t sp2 = sp1 == std::string::npos ? sp1 : first.find(' ', sp1 + 1);
+	if (sp1 == std::string::npos || sp2 == std::string::npos || sp1 == 0 || sp2 == sp1 + 1)
+		return Bad;
+	if (first.compare(sp2 + 1, std::string::npos, "RTSP/1.0") != 0)
+		return Bad;
+
+	out.method = methodOf(first.substr(0, sp1));
+	out.uri = first.substr(sp1 + 1, sp2 - sp1 - 1);
+	out.cseq = -1;
+	out.session.clear();
+	out.transport = NoTransport;
+	out.port_rtp = 0;
+	out.port_rtcp = 0;
+
+	/* Each of the four headers read here at most once: with two of one,
+	   which of them counts is not for this side to pick. */
+	static const char *const kOnce[] = { "CSeq", "Session", "Transport", "Content-Length" };
+	bool had[4] = { false, false, false, false };
+	size_t body = 0;
+	for (size_t i = 1; i < line.size(); ++i)
+	{
+		const size_t colon = line[i].find(':');
+		if (colon == std::string::npos || colon == 0)
+			return Bad;
+		const std::string name = trim(line[i].substr(0, colon));
+		const std::string value = trim(line[i].substr(colon + 1));
+		for (size_t k = 0; k < 4; ++k)
+		{
+			if (!nameIs(name, kOnce[k]))
+				continue;
+			if (had[k])
+				return Bad;
+			had[k] = true;
+		}
+		if (nameIs(name, "CSeq"))
+		{
+			out.cseq = number(value);
+			if (out.cseq < 0)
+				return Bad;
+		}
+		else if (nameIs(name, "Session"))
+			out.session = trim(value.substr(0, value.find(';')));
+		else if (nameIs(name, "Transport"))
+			readTransport(value, out);
+		else if (nameIs(name, "Content-Length"))
+		{
+			const int n = number(value);
+			if (n < 0)
+				return Bad;
+			body = (size_t) n;
+		}
+	}
+	if (out.cseq < 0)
+		return Bad;
+
+	if (head + body > kMaxRequest)
+		return TooLong;
+	if (len < head + body)
+		return NeedMore;
+	used = head + body;
+	return Got;
+}
+
+std::string response(int status, int cseq, const Headers &headers)
+{
+	char first[96];
+	snprintf(first, sizeof(first), "RTSP/1.0 %d %s\r\nCSeq: %d\r\n", status, reason(status), cseq);
+	std::string r(first);
+	for (size_t i = 0; i < headers.size(); ++i)
+		r += headers[i].first + ": " + headers[i].second + "\r\n";
+	r += "\r\n";
+	return r;
+}
+
+}
