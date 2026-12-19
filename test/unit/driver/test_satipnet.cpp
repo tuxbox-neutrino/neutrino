@@ -456,26 +456,23 @@ TEST_CASE("the interfaces of this machine are read without the ones no box is kn
 	}
 }
 
-TEST_CASE("the loopback address is listed on request only", "[driver][satipnet]")
+TEST_CASE("the loopback interface stands in for the network on request only", "[driver][satipnet]")
 {
-	std::vector<Iface> with(1, iface("stale", 99, "192.168.9.9")), without = with;
-	lanIfaces(with, true);
+	std::vector<Iface> only(1, iface("stale", 99, "192.168.9.9")), without = only;
+	lanIfaces(only, true);
 	lanIfaces(without, false);
 
-	bool lo = false;
-	for (size_t i = 0; i < with.size(); ++i)
-	{
-		REQUIRE(with[i].name != "stale");
-		REQUIRE(with[i].index > 0);
-		REQUIRE(lanPeer(with[i].addr));
-		if (text(with[i].addr) == "127.0.0.1")
-		{
-			lo = true;
-			REQUIRE(text(with[i].mask) == "255.0.0.0");
-		}
-	}
-	REQUIRE(lo);
+	// Of the loopback interface the one address every box has, whatever others it carries.
+	REQUIRE(only.size() == 1);
+	REQUIRE(only[0].name != "stale");
+	REQUIRE(only[0].index > 0);
+	REQUIRE(text(only[0].addr) == "127.0.0.1");
+	REQUIRE(text(only[0].mask) == "255.0.0.0");
 	for (size_t i = 0; i < without.size(); ++i)
+	{
+		REQUIRE(without[i].name != "stale");
+		REQUIRE(without[i].index > 0);
+		REQUIRE(lanPeer(without[i].addr));
 		REQUIRE((ntohl(without[i].addr.s_addr) >> 24) != 127);
-	REQUIRE(with.size() > without.size());
+	}
 }

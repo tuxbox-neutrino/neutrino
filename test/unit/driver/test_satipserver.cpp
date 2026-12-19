@@ -12,24 +12,40 @@
 #include "support/catch.hpp"
 
 #include <arpa/inet.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <sched.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
+#include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include <driver/satip/satipdesc.h>
+#include <driver/satip/satiprtsp.h>
 #include <driver/satip/satipserver.h>
+#include <driver/satip/satipssdp.h>
 
 namespace
 {
@@ -56,9 +72,13 @@ struct FakeBackend : public satip::Backend
 	satip::RtpCount count_next;     // when set: what the next ask leaves the sender's count at
 	int fe;                         // the frontend a granted ask is served by, counted from 1
 	uint32_t shift_khz;             // how far beside the frequency asked for it is tuned
+	bool stall;                     // a look at a lend waits until this is taken away
+	int stalled;                    // looks that have waited
+	int passing;                    // looks that may go on while the stall stays
 
 	FakeBackend()
-		: fallback(satip::AskBusy), hold(false), entered(0), serials(0), probe(false), fe(1), shift_khz(0)
+		: fallback(satip::AskBusy), hold(false), entered(0), serials(0), probe(false), fe(1), shift_khz(0),
+		  stall(false), stalled(0), passing(0)
 	{
 	}
 
@@ -121,8 +141,37 @@ struct FakeBackend : public satip::Backend
 
 	State state(const Lend &l)
 	{
-		std::lock_guard<std::mutex> g(m);
+		std::unique_lock<std::mutex> g(m);
+		if (stall)
+		{
+			++stalled;
+			changed.notify_all();
+			while (stall && passing == 0)
+				changed.wait(g);
+			if (stall)
+				--passing;
+		}
 		return states.count(l.serial) ? states[l.serial] : Gone;
+	}
+
+	/* Holds the server thread where it looks at the lend of a session, once
+	   in each of its passes. False when it does not come by within ms. */
+	bool stallServer(int ms)
+	{
+		std::unique_lock<std::mutex> g(m);
+		stall = true;
+		const int before = stalled;
+		return changed.wait_for(g, std::chrono::milliseconds(ms), [&] { return stalled > before; });
+	}
+
+	/* Lets the held server thread go on until it looks at the lend again. */
+	bool nextPass(int ms)
+	{
+		std::unique_lock<std::mutex> g(m);
+		const int before = stalled;
+		++passing;
+		changed.notify_all();
+		return changed.wait_for(g, std::chrono::milliseconds(ms), [&] { return stalled > before; });
 	}
 
 	void end(const Lend &l)
@@ -204,6 +253,7 @@ struct FakeBackend : public satip::Backend
 	{
 		std::lock_guard<std::mutex> g(m);
 		hold = false;
+		stall = false;
 		changed.notify_all();
 	}
 };
@@ -469,6 +519,455 @@ std::string optionsBatch(int &count)
 		++count;
 	}
 	return all;
+}
+
+/* A datagram socket on the loopback address. Its steps tell whether they
+   went through and assert nothing. */
+struct Datagrams
+{
+	int fd;
+	int port;
+
+	Datagrams() : fd(-1), port(0)
+	{
+	}
+
+	~Datagrams()
+	{
+		shut();
+	}
+
+	bool open()
+	{
+		fd = socket(AF_INET, SOCK_DGRAM, 0);
+		struct sockaddr_in a = Client::loopback(0);
+		socklen_t len = sizeof(a);
+		if (fd < 0 || bind(fd, (struct sockaddr *) &a, sizeof(a)) != 0 ||
+		    getsockname(fd, (struct sockaddr *) &a, &len) != 0)
+			return false;
+		port = ntohs(a.sin_port);
+		return true;
+	}
+
+	void shut()
+	{
+		if (fd >= 0)
+			close(fd);
+		fd = -1;
+	}
+
+	bool send(int to_port, const std::string &text)
+	{
+		const struct sockaddr_in a = Client::loopback(to_port);
+		return sendto(fd, text.data(), text.size(), 0, (const struct sockaddr *) &a, sizeof(a)) ==
+		       (ssize_t) text.size();
+	}
+
+	/* To the group searches go to, by way of the loopback interface. */
+	bool sendGroup(int to_port, const std::string &text)
+	{
+		struct ip_mreqn via;
+		memset(&via, 0, sizeof(via));
+		via.imr_ifindex = (int) if_nametoindex("lo");
+		if (via.imr_ifindex <= 0 || setsockopt(fd, IPPROTO_IP, IP_MULTICAST_IF, &via, sizeof(via)) != 0)
+			return false;
+		struct sockaddr_in a = Client::loopback(to_port);
+		a.sin_addr.s_addr = inet_addr("239.255.255.250");
+		return sendto(fd, text.data(), text.size(), 0, (const struct sockaddr *) &a, sizeof(a)) ==
+		       (ssize_t) text.size();
+	}
+
+	/* One datagram and the port it came from, empty when none came in time. */
+	std::string get(int ms, int *from_port = NULL)
+	{
+		struct pollfd p;
+		p.fd = fd;
+		p.events = POLLIN;
+		if (poll(&p, 1, ms) <= 0)
+			return "";
+		char buf[4096];
+		struct sockaddr_in from;
+		socklen_t len = sizeof(from);
+		const ssize_t n = recvfrom(fd, buf, sizeof(buf), 0, (struct sockaddr *) &from, &len);
+		if (n <= 0)
+			return "";
+		if (from_port)
+			*from_port = ntohs(from.sin_port);
+		return std::string(buf, (size_t) n);
+	}
+
+	/* True where no datagram came within ms. One without a byte is one,
+	   and a socket that is not open or cannot be asked is not silent. */
+	bool silent(int ms)
+	{
+		if (fd < 0)
+			return false;
+		const int64_t until = nowMs() + ms;
+		for (;;)
+		{
+			const int64_t left = until - nowMs();
+			struct pollfd p;
+			p.fd = fd;
+			p.events = POLLIN;
+			const int ready = poll(&p, 1, left > 0 ? (int) left : 0);
+			if (ready == 0)
+				return true;
+			if (ready > 0 || errno != EINTR)
+				return false;
+		}
+	}
+
+	/* The next n datagrams, fewer where they do not come within ms. For
+	   what a held server thread has sent: a datagram may be under way
+	   when its sender has gone on. */
+	std::vector<std::string> next(size_t n, int ms)
+	{
+		std::vector<std::string> out;
+		const int64_t until = nowMs() + ms;
+		while (out.size() < n)
+		{
+			const int64_t left = until - nowMs();
+			const std::string d = get(left > 0 ? (int) left : 0);
+			if (d.empty())
+				break;
+			out.push_back(d);
+		}
+		return out;
+	}
+
+	/* What comes within ms. */
+	std::vector<std::string> all(int ms)
+	{
+		std::vector<std::string> out;
+		const int64_t until = nowMs() + ms;
+		for (int64_t left = ms; left > 0; left = until - nowMs())
+		{
+			const std::string d = get((int) left);
+			if (!d.empty())
+				out.push_back(d);
+		}
+		return out;
+	}
+};
+
+/* The same socket for a test case: a step that fails ends the case. */
+struct Udp : public Datagrams
+{
+	Udp()
+	{
+		REQUIRE(open());
+	}
+
+	void to(int to_port, const std::string &text)
+	{
+		REQUIRE(send(to_port, text));
+	}
+
+	void toGroup(int to_port, const std::string &text)
+	{
+		REQUIRE(sendGroup(to_port, text));
+	}
+};
+
+/* The UDP sockets of this network namespace that are bound to port: the
+   inode of each, and the receive memory the datagrams that wait in it
+   take, 0 where none waits. */
+std::map<unsigned long, long> udpSockets(int port)
+{
+	std::map<unsigned long, long> out;
+	FILE *f = fopen("/proc/net/udp", "r");
+	if (!f)
+		return out;
+	char line[512];
+	while (fgets(line, sizeof(line), f))
+	{
+		// sl: local remote st tx_queue:rx_queue tr:when retrnsmt uid timeout inode ...; the first line names the columns.
+		unsigned local = 0, rx = 0;
+		unsigned long inode = 0;
+		if (sscanf(line, " %*d: %*8x:%4x %*8x:%*4x %*2x %*8x:%8x %*2x:%*8x %*8x %*u %*d %lu", &local, &rx,
+			   &inode) == 3 &&
+		    (int) local == port)
+			out[inode] = (long) rx;
+	}
+	fclose(f);
+	return out;
+}
+
+const char kDeviceType[] = "urn:ses-com:device:SatIPServer:1";
+
+satip::Device testDevice(unsigned tuners = 2)
+{
+	satip::Device d;
+	d.friendly_name = "Neutrino test";
+	d.model = "Test box";
+	d.version = "1.0";
+	d.url = "https://example.org/";
+	d.serial = "0123456789ab";
+	d.uuid = "4e455554-5249-1e4f-8000-0123456789ab";
+	d.tuners = tuners;
+	return d;
+}
+
+std::string searchFor(const std::string &st)
+{
+	return "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: " + st +
+	       "\r\n\r\n";
+}
+
+/* What a server runs with that announces itself on the loopback interface:
+   its rounds go to rx_port, searches reach it on ssdp_port. */
+satip::ServerConfig announcedConfig(int ssdp_port, int rx_port)
+{
+	satip::ServerConfig config = quick();
+	config.announce = true;
+	config.loopback = true;
+	config.ssdp_port = ssdp_port;
+	config.ssdp_to = Client::loopback(rx_port);
+	config.device = testDevice();
+	config.identity.uuid = config.device.uuid;
+	config.identity.boot_id = 7;
+	config.identity.server = "Linux/1.0 UPnP/1.1 Neutrino/test";
+	return config;
+}
+
+/* A server that announces itself on the loopback interface. Its rounds go
+   to rx; searches reach it on ssdp_port. */
+struct Announced
+{
+	Udp rx;
+	int ssdp_port;
+	// The socket the server takes its searches from, 0 where it is not known.
+	unsigned long ssdp_inode;
+	satip::ServerConfig config;
+	FakeBackend backend;
+	std::unique_ptr<CSatipServer> server;
+
+	Announced() : ssdp_port(0), ssdp_inode(0)
+	{
+		{
+			// A port that is free once this socket is closed.
+			Udp probe;
+			ssdp_port = probe.port;
+		}
+		config = announcedConfig(ssdp_port, rx.port);
+	}
+
+	~Announced()
+	{
+		if (server)
+		{
+			backend.letGo();
+			server->Stop();
+		}
+	}
+
+	void start()
+	{
+		const std::map<unsigned long, long> before = udpSockets(config.ssdp_port);
+		server.reset(new CSatipServer(backend, config));
+		REQUIRE(server->Start(0));
+		// The server's socket is the one that is new at the port of the searches.
+		const std::map<unsigned long, long> after = udpSockets(config.ssdp_port);
+		size_t fresh = 0;
+		for (std::map<unsigned long, long>::const_iterator it = after.begin(); it != after.end(); ++it)
+			if (!before.count(it->first))
+			{
+				ssdp_inode = it->first;
+				++fresh;
+			}
+		if (fresh != 1)
+			ssdp_inode = 0;
+	}
+
+	/* What the messages of an announcement of d carry. */
+	satip::Identity identity(unsigned boot_id, const satip::Device &d) const
+	{
+		satip::Identity id = config.identity;
+		id.boot_id = boot_id;
+		id.config_id = satip::configIdOf(d);
+		return id;
+	}
+
+	satip::Identity identity(unsigned boot_id = 7) const
+	{
+		return identity(boot_id, config.device);
+	}
+
+	std::string location() const
+	{
+		std::ostringstream u;
+		u << "http://127.0.0.1:" << server->Port() << "/desc.xml";
+		return u.str();
+	}
+
+	/* The answers to one search sent to the server's own address. */
+	std::vector<std::string> search(const std::string &st, int ms = 300)
+	{
+		Udp me;
+		me.to(ssdp_port, searchFor(st));
+		return me.all(ms);
+	}
+
+	/* True where a search sent to the server's own address gets no
+	   datagram back within ms. */
+	bool unanswered(const std::string &st, int ms = 300)
+	{
+		Udp me;
+		me.to(ssdp_port, searchFor(st));
+		return me.silent(ms);
+	}
+
+	/* The receive memory of the datagrams that wait in the server's
+	   socket, 0 for none, -1 where the socket is not known or is gone. */
+	long searchBytes() const
+	{
+		const std::map<unsigned long, long> at = udpSockets(config.ssdp_port);
+		const std::map<unsigned long, long>::const_iterator it = at.find(ssdp_inode);
+		return ssdp_inode == 0 || it == at.end() ? -1 : it->second;
+	}
+
+	/* Nothing waits in the server's socket. */
+	bool noSearchWaits() const
+	{
+		return searchBytes() == 0;
+	}
+
+	/* Puts a search from me into the socket of a server whose thread is
+	   held: the socket was empty, and the search waits there afterwards. */
+	void searchHeld(Udp &me)
+	{
+		REQUIRE(noSearchWaits());
+		me.to(ssdp_port, searchFor(kDeviceType));
+		const int64_t until = nowMs() + 1000;
+		while (searchBytes() <= 0 && nowMs() < until)
+			usleep(1000);
+		REQUIRE(searchBytes() > 0);
+	}
+};
+
+/* The three messages of a round, from got[at] on. */
+void requireRound(const std::vector<std::string> &got, size_t at, const satip::Identity &id, bool alive,
+		  const std::string &location)
+{
+	REQUIRE(got.size() >= at + 3);
+	for (int i = 0; i < satip::kSsdpNames; ++i)
+		REQUIRE(got[at + i] == satip::notify(id, i, alive, location));
+}
+
+/* An announced server with a session that holds a tuner: its thread looks
+   at the backend in each of its passes, where a test holds it to hand it
+   several changes at once. The two rounds of the start are over. */
+struct Lent : public Announced
+{
+	std::unique_ptr<Client> client;
+
+	explicit Lent(const satip::Device *d = NULL)
+	{
+		if (d)
+			config.device = *d;
+		backend.fallback = satip::AskGranted;
+		start();
+		client.reset(new Client(server->Port()));
+		REQUIRE(client->setup(kTune) == 200);
+		REQUIRE(client->play() == 200);
+		REQUIRE(backend.waitCount("update", 1, 1000));
+		REQUIRE(rx.all(1400).size() == 6);
+	}
+};
+
+/* Stops a server from a thread of its own while a test holds the server
+   thread. */
+struct Stopper
+{
+	FakeBackend &backend;
+	std::atomic<long> tid;
+	std::thread thread;
+
+	Stopper(CSatipServer &server, FakeBackend &b)
+		: backend(b), tid(0), thread([this, &server] { tid = syscall(SYS_gettid); server.Stop(); })
+	{
+	}
+
+	// Lets the server thread go, which the stop waits for.
+	~Stopper()
+	{
+		backend.letGo();
+		thread.join();
+	}
+
+	/* True once the thread sleeps: Stop() asks the server thread to end
+	   before it waits for it, and does nothing before that it could sleep
+	   in. */
+	bool waits(int ms)
+	{
+		const int64_t until = nowMs() + ms;
+		while (!sleeps())
+		{
+			if (nowMs() >= until)
+				return false;
+			usleep(1000);
+		}
+		return true;
+	}
+
+	bool sleeps() const
+	{
+		const long id = tid;
+		if (id == 0)
+			return false;
+		char path[64], line[512] = "";
+		snprintf(path, sizeof(path), "/proc/self/task/%ld/stat", id);
+		FILE *f = fopen(path, "r");
+		if (!f)
+			return false;
+		if (!fgets(line, sizeof(line), f))
+			line[0] = '\0';
+		fclose(f);
+		// The state stands behind the name, which is in brackets and may hold any character.
+		const char *name_end = strrchr(line, ')');
+		return name_end && name_end[1] == ' ' && name_end[2] == 'S';
+	}
+};
+
+/* An answer to a search for one of the three names, whatever its date. */
+void requireAnswer(const std::string &got, const satip::Identity &id, int which, const std::string &location)
+{
+	const std::string date = Client::header(got, "DATE");
+	REQUIRE(date.size() == 29);
+	REQUIRE(got == satip::searchAnswer(id, which, location, date));
+}
+
+/* What a GET for path brings, and that the server hangs up behind it. */
+std::string httpGet(int port, const std::string &path)
+{
+	Client c(port);
+	c.sendText("GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+	const std::string a = c.response();
+	REQUIRE(c.closed());
+	return a;
+}
+
+/* Two descriptions with the same number. */
+void sameNumber(satip::Device &a, satip::Device &b)
+{
+	std::map<unsigned, std::string> seen;
+	for (int i = 0; i < 50000; ++i)
+	{
+		std::ostringstream name;
+		name << "Neutrino box " << i;
+		satip::Device d = testDevice();
+		d.friendly_name = name.str();
+		const unsigned id = satip::configIdOf(d);
+		if (seen.count(id))
+		{
+			a = testDevice();
+			a.friendly_name = seen[id];
+			b = d;
+			return;
+		}
+		seen[id] = d.friendly_name;
+	}
+	FAIL("no two names with the same number");
 }
 
 } // namespace
@@ -1020,6 +1519,7 @@ TEST_CASE("DESCRIBE over a connection tells what each session is tuned to", "[dr
 	// The answers after one with a body are read from where it ends.
 	REQUIRE(Client::status(d.ask("OPTIONS", d.base())) == 200);
 	REQUIRE(Client::status(d.ask("DESCRIBE", d.base() + "stream=7")) == 404);
+	REQUIRE(Client::status(d.ask("DESCRIBE", d.base() + "desc.xml")) == 404);
 	REQUIRE(Client::status(d.ask("DESCRIBE", d.base(), "Accept: text/html\r\n")) == 406);
 }
 
@@ -1077,7 +1577,6 @@ TEST_CASE("the SAT>IP server answers an HTTP request for what it does not have w
 	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
 
 	Client d(r.server.Port());
-	REQUIRE(Client::status(d.ask("DESCRIBE", d.base() + "desc.xml")) == 404);
 	REQUIRE(Client::status(d.ask("OPTIONS", d.base())) == 200);
 }
 
@@ -1206,16 +1705,940 @@ TEST_CASE("stopping the SAT>IP server ends its sessions and waits for the ask un
 TEST_CASE("the SAT>IP server takes peers of the home network only", "[driver][satipserver]")
 {
 	struct in_addr a;
-	const char *in[] = { "127.0.0.1", "10.1.2.3", "172.16.0.9", "172.31.255.1", "192.168.255.254" };
+	const char *in[] = { "127.0.0.1", "10.1.2.3", "172.16.0.9", "172.31.255.1", "192.168.255.254",
+			     // addresses a device gives itself where no server hands them out
+			     "169.254.1.1", "169.254.255.254" };
 	for (size_t i = 0; i < sizeof(in) / sizeof(in[0]); ++i)
 	{
 		REQUIRE(inet_pton(AF_INET, in[i], &a) == 1);
 		CHECK(satip::lanPeer(a));
 	}
-	const char *out[] = { "8.8.8.8", "172.32.0.1", "192.169.1.1", "100.64.0.1", "0.0.0.0", "224.0.0.1" };
+	const char *out[] = { "8.8.8.8", "172.32.0.1", "192.169.1.1", "100.64.0.1", "0.0.0.0", "224.0.0.1",
+			      "169.253.1.1", "169.255.0.1" };
 	for (size_t i = 0; i < sizeof(out) / sizeof(out[0]); ++i)
 	{
 		REQUIRE(inet_pton(AF_INET, out[i], &a) == 1);
 		CHECK_FALSE(satip::lanPeer(a));
+	}
+}
+
+TEST_CASE("the limits the box runs the SAT>IP server with leave the announcement to its caller",
+	  "[driver][satipserver]")
+{
+	const satip::ServerConfig c = satip::defaultConfig(3);
+	REQUIRE_FALSE(c.announce);
+	REQUIRE(c.ssdp_port == 0);
+	REQUIRE_FALSE(c.loopback);
+	REQUIRE(c.icons.empty());
+	REQUIRE(c.device.tuners == 3);
+	// Its rounds go to the group devices are searched in.
+	REQUIRE(c.ssdp_to.sin_family == AF_INET);
+	REQUIRE(ntohs(c.ssdp_to.sin_port) == satip::kSsdpPort);
+	REQUIRE(c.ssdp_to.sin_addr.s_addr == inet_addr(satip::kSsdpGroup));
+	REQUIRE(satip::kSsdpPort == 1900);
+	REQUIRE(std::string(satip::kSsdpGroup) == "239.255.255.250");
+}
+
+TEST_CASE("the SAT>IP server hands out its description over HTTP on the RTSP port", "[driver][satipserver]")
+{
+	satip::ServerConfig config = quick();
+	config.device = testDevice();
+	FakeBackend backend;
+	CSatipServer server(backend, config);
+	REQUIRE(server.Start(0));
+
+	const std::string a = httpGet(server.Port(), "/desc.xml");
+	REQUIRE(a.compare(0, 17, "HTTP/1.1 200 OK\r\n") == 0);
+	REQUIRE(Client::header(a, "Content-Type") == "text/xml; charset=\"utf-8\"");
+	REQUIRE(Client::header(a, "X-SATIP-RTSP-Port") == std::to_string(server.Port()));
+	REQUIRE(Client::header(a, "Connection") == "close");
+	const std::string xml = Client::body(a);
+	REQUIRE(Client::header(a, "Content-Length") == std::to_string(xml.size()));
+	REQUIRE(xml == satip::description(config.device, satip::configIdOf(config.device)));
+	REQUIRE(xml.find("DVBS2-2") != std::string::npos);
+
+	// Nothing else is there, not beside the description either.
+	REQUIRE(httpGet(server.Port(), "/").compare(0, 24, "HTTP/1.1 404 Not Found\r\n") == 0);
+	REQUIRE(httpGet(server.Port(), "/desc.xml?x=1").compare(0, 24, "HTTP/1.1 404 Not Found\r\n") == 0);
+	REQUIRE(httpGet(server.Port(), "/desc.xml/").compare(0, 24, "HTTP/1.1 404 Not Found\r\n") == 0);
+	// RTSP goes on beside it.
+	Client c(server.Port());
+	REQUIRE(Client::status(c.ask("OPTIONS", c.base())) == 200);
+	server.Stop();
+}
+
+TEST_CASE("the SAT>IP server hands out the icons it was given", "[driver][satipserver]")
+{
+	satip::ServerConfig config = quick();
+	config.device = testDevice();
+	satip::Icon png;
+	png.path = "/icons/sm.png";
+	png.type = "image/png";
+	png.data = std::string("\x89PNG\r\n\x1a\n", 8) + std::string(1, '\0') + "rest";
+	config.icons.push_back(png);
+	FakeBackend backend;
+	CSatipServer server(backend, config);
+	REQUIRE(server.Start(0));
+
+	const std::string a = httpGet(server.Port(), "/icons/sm.png");
+	REQUIRE(a.compare(0, 17, "HTTP/1.1 200 OK\r\n") == 0);
+	REQUIRE(Client::header(a, "Content-Type") == "image/png");
+	REQUIRE(Client::header(a, "Content-Length") == "13");
+	REQUIRE(Client::header(a, "X-SATIP-RTSP-Port").empty());
+	REQUIRE(Client::body(a) == png.data);
+
+	// One the description names but the server was not given.
+	REQUIRE(httpGet(server.Port(), "/icons/lr.png").compare(0, 24, "HTTP/1.1 404 Not Found\r\n") == 0);
+	server.Stop();
+}
+
+TEST_CASE("an icon larger than the buffers of a connection reaches a client that reads late",
+	  "[driver][satipserver]")
+{
+	satip::ServerConfig config = quick();
+	config.sndbuf = 1;
+	config.device = testDevice();
+	satip::Icon jpg;
+	jpg.path = "/icons/lr.jpg";
+	jpg.type = "image/jpeg";
+	for (int i = 0; i < 60000; ++i)
+		jpg.data += (char) (i * 7 % 251);
+	config.icons.push_back(jpg);
+	FakeBackend backend;
+	CSatipServer server(backend, config);
+	REQUIRE(server.Start(0));
+
+	Client slow(server.Port(), 1);
+	slow.sendText("GET /icons/lr.jpg HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+	usleep(300 * 1000);
+	// The server is not held up by it.
+	Client other(server.Port());
+	const int64_t t0 = nowMs();
+	REQUIRE(Client::status(other.ask("OPTIONS", other.base())) == 200);
+	REQUIRE(nowMs() - t0 < 500);
+
+	const std::string a = slow.response(5000);
+	REQUIRE(Client::header(a, "Content-Length") == "60000");
+	REQUIRE(Client::body(a) == jpg.data);
+	REQUIRE(slow.closed());
+	server.Stop();
+}
+
+TEST_CASE("a GET that does not end is cut off like any request", "[driver][satipserver]")
+{
+	Running r;
+	Client c(r.server.Port());
+	// As much as a request may be long, so the server leaves nothing unread.
+	const std::string begin = "GET /desc.xml HTTP/1.1\r\nX: ";
+	c.sendText(begin + std::string(satip::kMaxRequest - begin.size(), 'x'));
+	REQUIRE(c.response() == satip::httpAnswer(400, "", "", 0));
+	REQUIRE(c.closed());
+}
+
+TEST_CASE("a SAT>IP server announces itself with two rounds a second apart", "[driver][satipserver]")
+{
+	Announced a;
+	a.start();
+
+	std::vector<std::string> got;
+	got.push_back(a.rx.get(1000));
+	const int64_t first = nowMs();
+	got.push_back(a.rx.get(300));
+	got.push_back(a.rx.get(300));
+	got.push_back(a.rx.get(2000));
+	const int64_t second = nowMs();
+	got.push_back(a.rx.get(300));
+	got.push_back(a.rx.get(300));
+	requireRound(got, 0, a.identity(), true, a.location());
+	requireRound(got, 3, a.identity(), true, a.location());
+	REQUIRE(second - first >= 900);
+	REQUIRE(second - first <= 1600);
+	// The round after these is minutes away.
+	REQUIRE(a.rx.silent(1500));
+}
+
+TEST_CASE("a search right after the start is answered with the port of the server", "[driver][satipserver]")
+{
+	Announced a;
+	a.start();
+
+	// To the group.
+	Udp me;
+	int from = 0;
+	me.toGroup(a.ssdp_port, searchFor(kDeviceType));
+	std::string r = me.get(1000, &from);
+	requireAnswer(r, a.identity(), satip::SsdpType, a.location());
+	REQUIRE(from == a.ssdp_port);
+	REQUIRE(me.silent(200));
+
+	// To the server itself.
+	me.to(a.ssdp_port, searchFor("upnp:rootdevice"));
+	r = me.get(1000, &from);
+	requireAnswer(r, a.identity(), satip::SsdpRoot, a.location());
+	REQUIRE(from == a.ssdp_port);
+
+	std::vector<std::string> got = a.search("uuid:" + a.config.device.uuid);
+	REQUIRE(got.size() == 1);
+	requireAnswer(got[0], a.identity(), satip::SsdpUuid, a.location());
+
+	// Not for another device, and not for another kind of device.
+	REQUIRE(a.unanswered("uuid:4e455554-5249-1e4f-8000-ffffffffffff"));
+	REQUIRE(a.unanswered("urn:schemas-upnp-org:device:MediaServer:1"));
+}
+
+TEST_CASE("a search for everything gets the three names of the server", "[driver][satipserver]")
+{
+	Announced a;
+	a.start();
+	const std::vector<std::string> got = a.search("ssdp:all");
+	REQUIRE(got.size() == 3);
+	for (int i = 0; i < satip::kSsdpNames; ++i)
+		requireAnswer(got[i], a.identity(), i, a.location());
+}
+
+TEST_CASE("what is no search for the server gets no answer and does not stop it answering",
+	  "[driver][satipserver]")
+{
+	Announced a;
+	a.start();
+	Udp me;
+
+	// Without the header that makes it a search.
+	me.to(a.ssdp_port, std::string("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMX: 2\r\nST: ") + kDeviceType +
+				   "\r\n\r\n");
+	std::string noise;
+	for (int i = 0; i < 700; ++i)
+		noise += (char) (i * 31 % 256);
+	me.to(a.ssdp_port, noise);
+	me.to(a.ssdp_port, "");
+	// Longer than a message may be, though it begins as a whole search.
+	me.to(a.ssdp_port, searchFor(kDeviceType) + std::string(1501 - searchFor(kDeviceType).size(), 'x'));
+	me.to(a.ssdp_port, searchFor(kDeviceType) + std::string(3000 - searchFor(kDeviceType).size(), 'x'));
+	// What another device announces or answers.
+	me.to(a.ssdp_port, satip::notify(a.identity(), satip::SsdpType, true, "http://127.0.0.1:1/desc.xml"));
+	me.to(a.ssdp_port, satip::searchAnswer(a.identity(), satip::SsdpType, "http://127.0.0.1:1/desc.xml",
+						  "Sat, 19 Dec 2026 20:00:00 GMT"));
+	REQUIRE(me.silent(400));
+
+	// As long as a message may be.
+	me.to(a.ssdp_port, searchFor(kDeviceType) + std::string(1500 - searchFor(kDeviceType).size(), 'x'));
+	requireAnswer(me.get(1000), a.identity(), satip::SsdpType, a.location());
+	REQUIRE(me.silent(200));
+}
+
+TEST_CASE("the searches answered in a second are limited", "[driver][satipserver]")
+{
+	Announced a;
+	a.start();
+	Udp me;
+	for (int i = 0; i < 200; ++i)
+		me.to(a.ssdp_port, searchFor(i % 4 == 3 ? "ssdp:all" : kDeviceType));
+	const std::vector<std::string> got = me.all(700);
+	REQUIRE(got.size() == satip::kAnswersPerSecond);
+	for (size_t i = 0; i < got.size(); ++i)
+		REQUIRE(got[i].compare(0, 17, "HTTP/1.1 200 OK\r\n") == 0);
+
+	// RTSP is served through it, and a second later searches are again.
+	Client c(a.server->Port());
+	REQUIRE(Client::status(c.ask("OPTIONS", c.base())) == 200);
+	usleep(500 * 1000);
+	me.to(a.ssdp_port, searchFor(kDeviceType));
+	requireAnswer(me.get(1000), a.identity(), satip::SsdpType, a.location());
+}
+
+TEST_CASE("switching the announcement off says goodbye and leaves the sessions alone", "[driver][satipserver]")
+{
+	Announced a;
+	a.backend.fallback = satip::AskGranted;
+	a.start();
+	Client c(a.server->Port());
+	REQUIRE(c.setup(kTune) == 200);
+	REQUIRE(c.play() == 200);
+	REQUIRE(a.backend.waitCount("update", 1, 1000));
+	REQUIRE(a.rx.all(1400).size() == 6);
+
+	a.server->SetAnnounce(false, 0);
+	std::vector<std::string> got = a.rx.all(400);
+	REQUIRE(got.size() == 3);
+	requireRound(got, 0, a.identity(), false, "");
+	// No search is answered, no round follows.
+	REQUIRE(a.unanswered(kDeviceType));
+	REQUIRE(a.rx.silent(1200));
+	// The session and the description are still there.
+	REQUIRE(Client::status(c.ask("OPTIONS", c.base(), "Session: " + c.session + "\r\n")) == 200);
+	REQUIRE(a.backend.count("end") == 0);
+	REQUIRE(httpGet(a.server->Port(), "/desc.xml").compare(0, 17, "HTTP/1.1 200 OK\r\n") == 0);
+	// Switched off once more: nothing.
+	a.server->SetAnnounce(false, 0);
+	REQUIRE(a.rx.silent(400));
+
+	// On again: a new announcement with its own count.
+	a.server->SetAnnounce(true, 8);
+	got = a.rx.all(400);
+	REQUIRE(got.size() == 3);
+	requireRound(got, 0, a.identity(8), true, a.location());
+	got = a.search(kDeviceType);
+	REQUIRE(got.size() == 1);
+	requireAnswer(got[0], a.identity(8), satip::SsdpType, a.location());
+	REQUIRE(Client::status(c.ask("OPTIONS", c.base(), "Session: " + c.session + "\r\n")) == 200);
+	REQUIRE(a.backend.count("end") == 0);
+	// Switched on once more: the announcement goes on as it is.
+	REQUIRE(a.rx.all(1200).size() == 3);
+	a.server->SetAnnounce(true, 9);
+	REQUIRE(a.rx.silent(400));
+	got = a.search(kDeviceType);
+	REQUIRE(got.size() == 1);
+	requireAnswer(got[0], a.identity(8), satip::SsdpType, a.location());
+
+	// Off once more: the goodbye is the one of this announcement.
+	a.server->SetAnnounce(false, 0);
+	got = a.rx.all(400);
+	REQUIRE(got.size() == 3);
+	requireRound(got, 0, a.identity(8), false, "");
+}
+
+TEST_CASE("a server that starts without announcing itself stays silent until told", "[driver][satipserver]")
+{
+	Announced a;
+	a.config.announce = false;
+	a.start();
+	REQUIRE(a.rx.silent(1300));
+	REQUIRE(a.unanswered(kDeviceType));
+
+	a.server->SetAnnounce(true, 12);
+	const std::vector<std::string> got = a.rx.all(400);
+	REQUIRE(got.size() == 3);
+	requireRound(got, 0, a.identity(12), true, a.location());
+	REQUIRE(a.search(kDeviceType).size() == 1);
+}
+
+TEST_CASE("a changed description is announced anew, under a new number", "[driver][satipserver]")
+{
+	Announced a;
+	a.start();
+	REQUIRE(a.rx.all(1400).size() == 6);
+
+	// One tuner instead of two.
+	const satip::Device one = testDevice(1);
+	REQUIRE(satip::configIdOf(one) != satip::configIdOf(a.config.device));
+	a.server->SetDevice(one, 8);
+	std::vector<std::string> got = a.rx.all(400);
+	REQUIRE(got.size() == 6);
+	requireRound(got, 0, a.identity(7), false, "");
+	requireRound(got, 3, a.identity(8, one), true, a.location());
+
+	const std::string xml = Client::body(httpGet(a.server->Port(), "/desc.xml"));
+	REQUIRE(xml == satip::description(one, satip::configIdOf(one)));
+	REQUIRE(xml.find("DVBS2-1") != std::string::npos);
+	got = a.search(kDeviceType);
+	REQUIRE(got.size() == 1);
+	requireAnswer(got[0], a.identity(8, one), satip::SsdpType, a.location());
+
+	// The same description once more: nothing, and the count stays.
+	REQUIRE(a.rx.all(1200).size() == 3);
+	a.server->SetDevice(one, 9);
+	REQUIRE(a.rx.silent(400));
+	got = a.search(kDeviceType);
+	REQUIRE(got.size() == 1);
+	requireAnswer(got[0], a.identity(8, one), satip::SsdpType, a.location());
+
+	// DESCRIBE counts the tuners as the description does.
+	Client c(a.server->Port());
+	REQUIRE(c.setup(kTune) == 200);
+	const std::string sdp = Client::body(c.ask("DESCRIBE", c.base(), "Accept: application/sdp\r\n"));
+	REQUIRE(sdp.find("\r\ns=SatIPServer:1 1\r\n") != std::string::npos);
+}
+
+TEST_CASE("an announcement that is replaced and switched off in one go says goodbye as itself",
+	  "[driver][satipserver]")
+{
+	Lent a;
+	REQUIRE(a.backend.stallServer(1000));
+	// The one of the new description is never heard: the goodbye is the old one's, and the only round.
+	a.server->SetDevice(testDevice(1), 8);
+	a.server->SetAnnounce(false, 0);
+	REQUIRE(a.backend.nextPass(1000));
+	const std::vector<std::string> got = a.rx.next(3, 1000);
+	REQUIRE(got.size() == 3);
+	requireRound(got, 0, a.identity(7), false, "");
+	a.backend.letGo();
+	REQUIRE(a.rx.silent(1500));
+	REQUIRE(a.unanswered(kDeviceType));
+}
+
+TEST_CASE("a search between the goodbye of an announcement and the first round of the next gets no answer",
+	  "[driver][satipserver]")
+{
+	Lent a;
+	const satip::Device one = testDevice(1);
+	Udp me;
+	REQUIRE(a.backend.stallServer(1000));
+	// The search waits in the server's socket for the pass that takes the new description.
+	a.searchHeld(me);
+	a.server->SetDevice(one, 8);
+	// That pass says goodbye and reads the search, the one after it sends the first round.
+	REQUIRE(a.backend.nextPass(1000));
+	REQUIRE(a.noSearchWaits());
+	std::vector<std::string> got = a.rx.next(3, 1000);
+	REQUIRE(got.size() == 3);
+	requireRound(got, 0, a.identity(7), false, "");
+	REQUIRE(a.backend.nextPass(1000));
+	got = a.rx.next(3, 1000);
+	REQUIRE(got.size() == 3);
+	requireRound(got, 0, a.identity(8, one), true, a.location());
+	// The thread is held: what the two passes sent has arrived.
+	REQUIRE(a.rx.silent(200));
+	a.backend.letGo();
+	// Once the round is out, a search is answered as the round says.
+	got = a.search(kDeviceType);
+	REQUIRE(got.size() == 1);
+	requireAnswer(got[0], a.identity(8, one), satip::SsdpType, a.location());
+	// The one read before it has had no answer, and gets none.
+	REQUIRE(me.silent(0));
+}
+
+TEST_CASE("a SAT>IP server that stops before the first round of a new announcement takes back the old one alone",
+	  "[driver][satipserver]")
+{
+	Lent a;
+	REQUIRE(a.backend.stallServer(1000));
+	a.server->SetDevice(testDevice(1), 8);
+	// The pass that takes the new description says goodbye for the old one; the stop is asked for within it.
+	REQUIRE(a.backend.nextPass(1000));
+	{
+		Stopper stop(*a.server, a.backend);
+		REQUIRE(stop.waits(2000));
+	}
+	// The server has ended: what it sent is all there is.
+	const std::vector<std::string> got = a.rx.all(300);
+	REQUIRE(got.size() == 3);
+	requireRound(got, 0, a.identity(7), false, "");
+}
+
+TEST_CASE("the count of a switch that changes nothing is not the count of an announcement",
+	  "[driver][satipserver]")
+{
+	Lent a;
+	const satip::Device one = testDevice(1);
+	REQUIRE(a.backend.stallServer(1000));
+	a.server->SetDevice(one, 8);
+	// On already: the call changes nothing, and its count is none.
+	a.server->SetAnnounce(true, 9);
+	REQUIRE(a.backend.nextPass(1000));
+	REQUIRE(a.backend.nextPass(1000));
+	const std::vector<std::string> got = a.rx.next(6, 1000);
+	REQUIRE(got.size() == 6);
+	requireRound(got, 0, a.identity(7), false, "");
+	requireRound(got, 3, a.identity(8, one), true, a.location());
+	// The thread is held: the two passes sent no round beyond these.
+	REQUIRE(a.rx.silent(200));
+}
+
+TEST_CASE("an announcement none of whose messages goes out is not answered for", "[driver][satipserver]")
+{
+	Announced a;
+	// Nothing is sent to port 0.
+	a.config.ssdp_to = Client::loopback(0);
+	a.backend.fallback = satip::AskGranted;
+	a.start();
+	// A session with a tuner, so that the server thread can be held.
+	Client client(a.server->Port());
+	REQUIRE(client.setup(kTune) == 200);
+	REQUIRE(client.play() == 200);
+	REQUIRE(a.backend.waitCount("update", 1, 1000));
+
+	Udp me;
+	for (int round = 0; round < 2; ++round)
+	{
+		REQUIRE(a.backend.stallServer(1000));
+		a.searchHeld(me);
+		// The pass takes the search from the socket and answers nothing.
+		REQUIRE(a.backend.nextPass(1000));
+		REQUIRE(a.noSearchWaits());
+		REQUIRE(me.silent(200));
+		a.backend.letGo();
+		// The second search comes behind further rounds that did not go out.
+		if (round == 0)
+			usleep(2200000);
+	}
+	REQUIRE(Client::body(httpGet(a.server->Port(), "/desc.xml")) ==
+		satip::description(a.config.device, satip::configIdOf(a.config.device)));
+}
+
+TEST_CASE("of two descriptions taken in one go the last gets a number the announced one does not have",
+	  "[driver][satipserver]")
+{
+	satip::Device before, after;
+	sameNumber(before, after);
+	const unsigned number = satip::configIdOf(before);
+	REQUIRE(satip::configIdOf(after) == number);
+	const satip::Device between = testDevice(1);
+	REQUIRE(satip::configIdOf(between) != number);
+	REQUIRE(satip::configIdOf(between) != (number + 1) % 16777216);
+
+	Lent a(&before);
+	REQUIRE(a.backend.stallServer(1000));
+	a.server->SetDevice(between, 8);
+	a.server->SetDevice(after, 9);
+	REQUIRE(a.backend.nextPass(1000));
+	REQUIRE(a.backend.nextPass(1000));
+	// The description in between was never there: one goodbye, then the first round of the last.
+	const std::vector<std::string> got = a.rx.next(6, 1000);
+	// The thread is held: the two passes sent no round beyond these.
+	const bool silent = a.rx.silent(200);
+	a.backend.letGo();
+	REQUIRE(got.size() == 6);
+	REQUIRE(silent);
+	requireRound(got, 0, a.identity(7), false, "");
+	satip::Identity next = a.identity(9);
+	next.config_id = (number + 1) % 16777216;
+	requireRound(got, 3, next, true, a.location());
+	REQUIRE(Client::body(httpGet(a.server->Port(), "/desc.xml")) == satip::description(after, next.config_id));
+}
+
+TEST_CASE("changes that undo each other in one go leave the announcement as it is", "[driver][satipserver]")
+{
+	Lent a;
+	REQUIRE(a.backend.stallServer(1000));
+	a.server->SetAnnounce(false, 0);
+	a.server->SetDevice(testDevice(1), 0);
+	a.server->SetDevice(a.config.device, 0);
+	a.server->SetAnnounce(true, 8);
+	a.backend.letGo();
+
+	// Nobody has seen a state in between: no goodbye, no new round, the count as it was.
+	REQUIRE(a.rx.silent(1500));
+	const std::vector<std::string> got = a.search(kDeviceType);
+	REQUIRE(got.size() == 1);
+	requireAnswer(got[0], a.identity(7), satip::SsdpType, a.location());
+	REQUIRE(Client::body(httpGet(a.server->Port(), "/desc.xml")) ==
+		satip::description(a.config.device, satip::configIdOf(a.config.device)));
+}
+
+TEST_CASE("two descriptions with the same number are announced under different ones", "[driver][satipserver]")
+{
+	satip::Device before, after;
+	sameNumber(before, after);
+	REQUIRE_FALSE(satip::sameDevice(before, after));
+	const unsigned number = satip::configIdOf(before);
+	REQUIRE(satip::configIdOf(after) == number);
+
+	Announced a;
+	a.config.device = before;
+	a.start();
+	REQUIRE(a.rx.all(1400).size() == 6);
+
+	a.server->SetDevice(after, 8);
+	std::vector<std::string> got = a.rx.all(400);
+	REQUIRE(got.size() == 6);
+	requireRound(got, 0, a.identity(7), false, "");
+	satip::Identity next = a.identity(8);
+	next.config_id = (number + 1) % 16777216;
+	requireRound(got, 3, next, true, a.location());
+	REQUIRE(Client::body(httpGet(a.server->Port(), "/desc.xml")) == satip::description(after, next.config_id));
+	got = a.search(kDeviceType);
+	REQUIRE(got.size() == 1);
+	requireAnswer(got[0], next, satip::SsdpType, a.location());
+}
+
+TEST_CASE("a description changed while the server is silent is announced when it speaks", "[driver][satipserver]")
+{
+	Announced a;
+	a.config.announce = false;
+	a.start();
+	const satip::Device one = testDevice(1);
+	a.server->SetDevice(one, 0);
+	REQUIRE(a.rx.silent(400));
+	REQUIRE(Client::body(httpGet(a.server->Port(), "/desc.xml")) == satip::description(one, satip::configIdOf(one)));
+
+	a.server->SetAnnounce(true, 3);
+	const std::vector<std::string> got = a.rx.all(400);
+	REQUIRE(got.size() == 3);
+	requireRound(got, 0, a.identity(3, one), true, a.location());
+}
+
+TEST_CASE("a SAT>IP server lends tuners where it cannot announce itself", "[driver][satipserver]")
+{
+	// No port to announce on.
+	{
+		Announced a;
+		a.config.ssdp_port = 0;
+		a.start();
+		Client c(a.server->Port());
+		REQUIRE(Client::status(c.ask("OPTIONS", c.base())) == 200);
+		REQUIRE(a.rx.silent(1300));
+		a.server->SetAnnounce(true, 8);
+		const satip::Device one = testDevice(1);
+		a.server->SetDevice(one, 9);
+		REQUIRE(a.rx.silent(400));
+		REQUIRE(Client::status(c.ask("OPTIONS", c.base())) == 200);
+		// Its description follows what it is told all the same.
+		REQUIRE(Client::body(httpGet(a.server->Port(), "/desc.xml")) ==
+			satip::description(one, satip::configIdOf(one)));
+	}
+	// The port belongs to a program that does not share it.
+	{
+		Announced a;
+		const int held = socket(AF_INET, SOCK_DGRAM, 0);
+		struct sockaddr_in any = Client::loopback(a.ssdp_port);
+		any.sin_addr.s_addr = htonl(INADDR_ANY);
+		REQUIRE(bind(held, (struct sockaddr *) &any, sizeof(any)) == 0);
+		a.start();
+		Client c(a.server->Port());
+		REQUIRE(Client::status(c.ask("OPTIONS", c.base())) == 200);
+		REQUIRE(a.rx.silent(1300));
+		REQUIRE(httpGet(a.server->Port(), "/desc.xml").compare(0, 17, "HTTP/1.1 200 OK\r\n") == 0);
+		close(held);
+	}
+}
+
+TEST_CASE("a SAT>IP server shares the port of the searches with a program that shares it", "[driver][satipserver]")
+{
+	Announced a;
+	const int other = socket(AF_INET, SOCK_DGRAM, 0);
+	const int on = 1;
+	REQUIRE(setsockopt(other, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on)) == 0);
+	struct sockaddr_in any = Client::loopback(a.ssdp_port);
+	any.sin_addr.s_addr = htonl(INADDR_ANY);
+	REQUIRE(bind(other, (struct sockaddr *) &any, sizeof(any)) == 0);
+
+	a.start();
+	REQUIRE(a.rx.all(300).size() == 3);
+	// A search to the group reaches every program on the port.
+	Udp me;
+	me.toGroup(a.ssdp_port, searchFor(kDeviceType));
+	requireAnswer(me.get(1000), a.identity(), satip::SsdpType, a.location());
+	close(other);
+}
+
+TEST_CASE("the rounds of a SAT>IP server reach the group, from the address they name and not far",
+	  "[driver][satipserver]")
+{
+	// A member of the group on the loopback interface, on a port of its own.
+	const int rx = socket(AF_INET, SOCK_DGRAM, 0);
+	const int on = 1;
+	struct sockaddr_in any = Client::loopback(0);
+	any.sin_addr.s_addr = htonl(INADDR_ANY);
+	socklen_t len = sizeof(any);
+	REQUIRE(bind(rx, (struct sockaddr *) &any, sizeof(any)) == 0);
+	REQUIRE(getsockname(rx, (struct sockaddr *) &any, &len) == 0);
+	struct ip_mreqn group;
+	memset(&group, 0, sizeof(group));
+	group.imr_multiaddr.s_addr = inet_addr(satip::kSsdpGroup);
+	group.imr_ifindex = (int) if_nametoindex("lo");
+	REQUIRE(setsockopt(rx, IPPROTO_IP, IP_ADD_MEMBERSHIP, &group, sizeof(group)) == 0);
+	REQUIRE(setsockopt(rx, IPPROTO_IP, IP_RECVTTL, &on, sizeof(on)) == 0);
+
+	Announced a;
+	a.config.ssdp_to = any;
+	a.config.ssdp_to.sin_addr.s_addr = inet_addr(satip::kSsdpGroup);
+	a.start();
+
+	for (int i = 0; i < satip::kSsdpNames; ++i)
+	{
+		struct pollfd p;
+		p.fd = rx;
+		p.events = POLLIN;
+		REQUIRE(poll(&p, 1, 1000) == 1);
+		char buf[2048];
+		union
+		{
+			struct cmsghdr align;
+			char           space[CMSG_SPACE(sizeof(int))];
+		} control;
+		struct sockaddr_in from;
+		struct iovec iov;
+		iov.iov_base = buf;
+		iov.iov_len = sizeof(buf);
+		struct msghdr msg;
+		memset(&msg, 0, sizeof(msg));
+		msg.msg_name = &from;
+		msg.msg_namelen = sizeof(from);
+		msg.msg_iov = &iov;
+		msg.msg_iovlen = 1;
+		msg.msg_control = control.space;
+		msg.msg_controllen = sizeof(control.space);
+		const ssize_t n = recvmsg(rx, &msg, 0);
+		REQUIRE(n > 0);
+		REQUIRE(std::string(buf, (size_t) n) == satip::notify(a.identity(), i, true, a.location()));
+		REQUIRE(from.sin_addr.s_addr == htonl(INADDR_LOOPBACK));
+		REQUIRE(ntohs(from.sin_port) == a.ssdp_port);
+		int ttl = -1;
+		for (struct cmsghdr *c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c))
+			if (c->cmsg_level == IPPROTO_IP && c->cmsg_type == IP_TTL)
+				memcpy(&ttl, CMSG_DATA(c), sizeof(ttl));
+		REQUIRE(ttl == 2);
+	}
+	close(rx);
+}
+
+TEST_CASE("what a SAT>IP server is told while it does not run is not kept", "[driver][satipserver]")
+{
+	Announced a;
+	a.server.reset(new CSatipServer(a.backend, a.config));
+	a.server->SetDevice(testDevice(1), 9);
+	a.server->SetAnnounce(false, 0);
+	REQUIRE(a.server->Start(0));
+	std::vector<std::string> got = a.rx.all(300);
+	REQUIRE(got.size() == 3);
+	requireRound(got, 0, a.identity(), true, a.location());
+	REQUIRE(Client::body(httpGet(a.server->Port(), "/desc.xml")) ==
+		satip::description(a.config.device, satip::configIdOf(a.config.device)));
+
+	a.server->Stop();
+	REQUIRE(a.rx.all(300).size() == 3);
+	a.server->SetDevice(testDevice(1), 9);
+	REQUIRE(a.server->Start(0));
+	got = a.rx.all(300);
+	REQUIRE(got.size() == 3);
+	requireRound(got, 0, a.identity(), true, a.location());
+}
+
+TEST_CASE("a stopped SAT>IP server has said goodbye and given its ports back", "[driver][satipserver]")
+{
+	Announced a;
+	a.start();
+	REQUIRE(a.rx.all(300).size() == 3);
+	const std::string location = a.location();
+	(void) location;
+	a.server->Stop();
+	const std::vector<std::string> got = a.rx.all(300);
+	REQUIRE(got.size() == 3);
+	requireRound(got, 0, a.identity(), false, "");
+
+	const int fd = socket(AF_INET, SOCK_DGRAM, 0);
+	struct sockaddr_in any = Client::loopback(a.ssdp_port);
+	any.sin_addr.s_addr = htonl(INADDR_ANY);
+	REQUIRE(bind(fd, (struct sockaddr *) &any, sizeof(any)) == 0);
+	close(fd);
+
+	// Started again, it announces itself again.
+	REQUIRE(a.server->Start(0));
+	REQUIRE(a.rx.all(300).size() == 3);
+	REQUIRE(a.search(kDeviceType).size() == 1);
+}
+
+TEST_CASE("a silent SAT>IP server says no goodbye when it stops", "[driver][satipserver]")
+{
+	Announced a;
+	a.start();
+	REQUIRE(a.rx.all(1400).size() == 6);
+	a.server->SetAnnounce(false, 0);
+	REQUIRE(a.rx.all(400).size() == 3);
+	a.server->Stop();
+	REQUIRE(a.rx.silent(400));
+}
+
+namespace
+{
+
+const char kMemberships[] = "/proc/sys/net/ipv4/igmp_max_memberships";
+
+/* The groups a socket of this network namespace may join. */
+bool setMemberships(const char *value)
+{
+	FILE *f = fopen(kMemberships, "w");
+	if (!f)
+		return false;
+	const bool put = fputs(value, f) >= 0;
+	return fclose(f) == 0 && put;
+}
+
+bool loopbackUp()
+{
+	const int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+	if (fd < 0)
+		return false;
+	struct ifreq ifr;
+	memset(&ifr, 0, sizeof(ifr));
+	strncpy(ifr.ifr_name, "lo", sizeof(ifr.ifr_name) - 1);
+	bool up = ioctl(fd, SIOCGIFFLAGS, &ifr) == 0;
+	if (up)
+	{
+		ifr.ifr_flags |= IFF_UP;
+		up = ioctl(fd, SIOCSIFFLAGS, &ifr) == 0;
+	}
+	close(fd);
+	return up;
+}
+
+const int kNoNamespace = 77;
+
+/* Leaves the process without the files it took over, but for keep and the
+   three every process has, which lead nowhere from now on. */
+void dropFiles(int keep)
+{
+	const int nowhere = open("/dev/null", O_RDWR);
+	for (int fd = 0; fd < 3 && nowhere >= 0; ++fd)
+		dup2(nowhere, fd);
+	std::vector<int> open_fds;
+	if (DIR *d = opendir("/proc/self/fd"))
+	{
+		while (struct dirent *e = readdir(d))
+			if (e->d_name[0] >= '0' && e->d_name[0] <= '9')
+				open_fds.push_back(atoi(e->d_name));
+		closedir(d);
+	}
+	for (size_t i = 0; i < open_fds.size(); ++i)
+		if (open_fds[i] > 2 && open_fds[i] != keep)
+			close(open_fds[i]);
+}
+
+/* Runs body in a process of its own, in a network namespace made for it
+   that holds the loopback interface and nothing else. body returns NULL, or
+   what did not go as it should, and uses nothing that asserts. The process
+   itself reports nothing: it writes to none of the files of this one, and
+   what it found comes back here. One that has not ended after ms, or whose
+   pipe cannot be read, is killed. 0: body went through. kNoNamespace: no
+   such namespace is to be had here. Else body failed, and what says how. */
+int inOwnNamespace(const char *(*body)(), int ms, std::string &what)
+{
+	what.clear();
+	int result[2];
+	if (pipe(result) != 0)
+		return -1;
+	fflush(NULL);
+	const pid_t pid = fork();
+	if (pid < 0)
+	{
+		close(result[0]);
+		close(result[1]);
+		return -1;
+	}
+	if (pid == 0)
+	{
+		dropFiles(result[1]);
+		int code = kNoNamespace;
+		if (unshare(CLONE_NEWUSER | CLONE_NEWNET) == 0 && loopbackUp() && setMemberships("20"))
+		{
+			const char *failed;
+			try
+			{
+				failed = body();
+			}
+			catch (...)
+			{
+				failed = "a step that is not body's own failed";
+			}
+			code = failed ? 1 : 0;
+			if (failed && write(result[1], failed, strlen(failed)) < 0)
+				code = 2;
+		}
+		_exit(code);
+	}
+	close(result[1]);
+	// The pipe ends when the process does.
+	const int64_t until = nowMs() + ms;
+	bool ended = false;
+	bool late = false;
+	while (!ended)
+	{
+		const int64_t left = until - nowMs();
+		struct pollfd p;
+		p.fd = result[0];
+		p.events = POLLIN;
+		const int ready = left > 0 ? poll(&p, 1, (int) left) : 0;
+		if (ready < 0 && errno == EINTR)
+			continue;
+		if (ready <= 0)
+		{
+			late = ready == 0;
+			break;
+		}
+		char buf[256];
+		const ssize_t n = read(result[0], buf, sizeof(buf));
+		if (n > 0)
+			what.append(buf, (size_t) n);
+		else if (n == 0)
+			ended = true;
+		else if (errno != EINTR)
+			break;
+	}
+	close(result[0]);
+	if (!ended)
+	{
+		// Killed, it ends, and is collected below like one that ended by itself.
+		kill(pid, SIGKILL);
+		what = late ? "the process did not end in time" : "what the process found could not be read";
+	}
+	int status = 0;
+	while (waitpid(pid, &status, 0) < 0)
+		if (errno != EINTR)
+			return -1;
+	return ended && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+const char *joinsLater()
+{
+	if (!setMemberships("0"))
+		return "the namespace does not take a limit of no group";
+	Datagrams rx, probe, asker, me;
+	if (!rx.open() || !probe.open() || !asker.open() || !me.open())
+		return "no datagram socket on the loopback address";
+	// A port that is free once this socket is closed.
+	const int ssdp_port = probe.port;
+	probe.shut();
+	FakeBackend backend;
+	CSatipServer server(backend, announcedConfig(ssdp_port, rx.port));
+	if (!server.Start(0))
+		return "the server did not start";
+	if (rx.all(1400).size() != 6)
+		return "the two rounds of the start did not come";
+	// Asked at its own address the server answers; what goes to the group does not reach it.
+	if (!asker.send(ssdp_port, searchFor(kDeviceType)))
+		return "a search could not be sent to the server's own address";
+	if (asker.all(300).size() != 1)
+		return "a search sent to the server's own address got no answer";
+	const std::string search = searchFor(kDeviceType);
+	if (!me.sendGroup(ssdp_port, search))
+		return "a search could not be sent to the group";
+	if (!me.silent(500))
+		return "a search sent to the group reached a server that had not joined it";
+
+	if (!setMemberships("20"))
+		return "the namespace does not take a limit of twenty groups";
+	// The interfaces are read again every half minute.
+	for (int i = 0; i < 40; ++i)
+	{
+		if (!me.sendGroup(ssdp_port, search))
+			return "a later search could not be sent to the group";
+		if (!me.get(1000).empty())
+			return NULL;
+	}
+	return "the group was not joined when the interfaces were read again";
+}
+
+}
+
+/* Waits for the half minute after which the interfaces are read again, so it
+   runs by hand: ./coreapi_tests "[satipnetns]" */
+TEST_CASE("a group the SAT>IP server could not join is joined when the interfaces are read again",
+	  "[.][satipnetns]")
+{
+	std::string what;
+	// The steps take three quarters of a minute at most.
+	const int code = inOwnNamespace(joinsLater, 120000, what);
+	if (code == kNoNamespace)
+	{
+		WARN("not run: no network namespace of its own is to be had here");
+		return;
+	}
+	INFO(what);
+	REQUIRE(code == 0);
+}
+
+TEST_CASE("fifty SAT>IP servers in a row name their port in the description and to a search",
+	  "[driver][satipserver]")
+{
+	for (int i = 0; i < 50; ++i)
+	{
+		Announced a;
+		a.start();
+		Udp me;
+		me.toGroup(a.ssdp_port, searchFor(kDeviceType));
+		Client c(a.server->Port());
+		c.sendText("GET /desc.xml HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+		REQUIRE(Client::header(c.response(), "X-SATIP-RTSP-Port") == std::to_string(a.server->Port()));
+		REQUIRE(Client::header(me.get(1000), "LOCATION") == a.location());
 	}
 }

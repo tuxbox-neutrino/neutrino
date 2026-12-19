@@ -54,6 +54,10 @@ struct SsdpIn
 	std::string st;         // what a search looks for
 };
 
+/* Where devices are announced and searched for. */
+extern const char kSsdpGroup[];
+const int kSsdpPort = 1900;
+
 /* A longer datagram is no message for this server. */
 const size_t kMaxSsdp = 1500;
 

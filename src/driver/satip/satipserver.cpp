@@ -33,6 +33,7 @@
 #include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <sys/types.h>
+#include <sys/uio.h>
 
 #include <algorithm>
 
@@ -53,6 +54,20 @@ const int kAcceptsARound = 8;
    lend sends on what its demux has taken in without waiting, and a datagram
    that finds no room is lost: this is more than the demux's buffer. */
 const int kSendBuffer = 1024 * 1024;
+/* Datagrams taken from the SSDP socket in one round. What waits beyond
+   them stays in the buffer of the socket, and is lost where that is full. */
+const int kSsdpARound = 32;
+/* How often the addresses of the box are read again, and how soon after a
+   message could not be sent. */
+const int kIfacesEveryMs = 30000;
+const int kIfacesAfterErrorMs = 1000;
+/* The pause between two rounds of a running announcement, in seconds:
+   chosen anew for each, and less than half of what a client keeps a message
+   for. */
+const unsigned kPauseFromS = 450;
+const unsigned kPauseBelowS = 900;
+/* The time to live of a round on its way to the group. */
+const int kSsdpTtl = 2;
 
 /* The system's limit for SO_SNDBUF can lie below what a lend sends in one
    run. A program that may pass the limit gets what is asked for; any other
@@ -140,6 +155,14 @@ ServerConfig defaultConfig(unsigned max_sessions)
 	c.max_conns = 16;
 	c.max_conns_per_peer = 4;
 	c.sndbuf = 0;
+	c.announce = false;
+	c.ssdp_port = 0;
+	memset(&c.ssdp_to, 0, sizeof(c.ssdp_to));
+	c.ssdp_to.sin_family = AF_INET;
+	c.ssdp_to.sin_port = htons((uint16_t) kSsdpPort);
+	c.ssdp_to.sin_addr.s_addr = inet_addr(kSsdpGroup);
+	c.loopback = false;
+	c.device.tuners = max_sessions;
 	return c;
 }
 
@@ -148,7 +171,8 @@ ServerConfig defaultConfig(unsigned max_sessions)
 CSatipServer::CSatipServer(satip::Backend &b, const satip::ServerConfig &c)
 	: backend(b), config(c), port(0), started_s(0), started(false), listen_fd(-1), stopping(false),
 	  sessions(c.sessions),
-	  next_conn(1), lend_stop(false)
+	  next_conn(1), ssdp_fd(-1), ifaces_due_ms(0), announcing(false), pause_seed(0),
+	  lend_stop(false)
 {
 	wake_fd[0] = wake_fd[1] = -1;
 	pthread_mutex_init(&lock, NULL);
@@ -189,11 +213,33 @@ bool CSatipServer::Start(int want_port)
 	if (pipe2(wake_fd, O_NONBLOCK | O_CLOEXEC) < 0)
 		goto failed;
 
-	// The server thread reads both: they are set before it starts.
+	// The server thread reads these: they are set before it starts.
 	port = ntohs(addr.sin_port);
 	started_s = time(NULL);
 	stopping = false;
 	lend_stop = false;
+
+	identity = config.identity;
+	identity.config_id = satip::configIdOf(config.device);
+	device = config.device;
+	announcer = satip::Announcer();
+	announcing = false;
+	heard = identity;
+	heard_device = device;
+	ifaces.clear();
+	unjoined.clear();
+	if (!randomBytes(&pause_seed, sizeof(pause_seed)))
+		pause_seed = (unsigned) started_s;
+	/* The socket is bound and in the group before this returns: a search
+	   sent right after it waits in the buffer of the socket. */
+	openSsdp();
+	if (ssdp_fd >= 0)
+	{
+		const int64_t now = monoMs();
+		readIfaces(now);
+		announcing = config.announce;
+		announcer.set(announcing, now);
+	}
 	{
 		/* The threads inherit the mask: the program's handler for these
 		   signals never runs on one of them. */
@@ -225,6 +271,7 @@ failed:
 	closeFd(listen_fd);
 	closeFd(wake_fd[0]);
 	closeFd(wake_fd[1]);
+	closeFd(ssdp_fd);
 	port = 0;
 	return false;
 }
@@ -252,9 +299,40 @@ void CSatipServer::Stop()
 	closeFd(listen_fd);
 	closeFd(wake_fd[0]);
 	closeFd(wake_fd[1]);
+	closeFd(ssdp_fd);
+	changes.clear();
 	port = 0;
 	started = false;
 	printf("[satip] stopped\n");
+}
+
+void CSatipServer::SetAnnounce(bool on, unsigned boot_id)
+{
+	Change c;
+	c.kind = Change::Announce;
+	c.on = on;
+	c.boot_id = boot_id;
+	change(c);
+}
+
+void CSatipServer::SetDevice(const satip::Device &d, unsigned boot_id)
+{
+	Change c;
+	c.kind = Change::NewDevice;
+	c.on = false;
+	c.boot_id = boot_id;
+	c.device = d;
+	change(c);
+}
+
+void CSatipServer::change(const Change &c)
+{
+	if (!started)
+		return;
+	pthread_mutex_lock(&lock);
+	changes.push_back(c);
+	pthread_mutex_unlock(&lock);
+	wake();
 }
 
 void CSatipServer::wake()
@@ -333,8 +411,10 @@ void CSatipServer::serve()
 	set_threadname("n:satipserver");
 	std::vector<struct pollfd> pfd;
 	std::vector<int> ids;
+	// The connections stand behind the listen socket, the wake pipe and the SSDP socket, where there is one.
+	const size_t first_conn = ssdp_fd >= 0 ? 3 : 2;
 
-	while (!stopping)
+	for (;;)
 	{
 		pfd.clear();
 		ids.clear();
@@ -345,6 +425,11 @@ void CSatipServer::serve()
 		pfd.push_back(p);
 		p.fd = wake_fd[0];
 		pfd.push_back(p);
+		if (ssdp_fd >= 0)
+		{
+			p.fd = ssdp_fd;
+			pfd.push_back(p);
+		}
 		for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
 		{
 			p.fd = it->second.fd;
@@ -363,11 +448,26 @@ void CSatipServer::serve()
 			while (read(wake_fd[0], drain, sizeof(drain)) > 0)
 				;
 		}
+		/* A stop ends the thread here, before the pass takes or sends
+		   anything. It is asked for before the thread is woken: one
+		   that comes after this look has its wake still to be read,
+		   and is seen in the next pass. */
+		if (stopping)
+			break;
+		/* What the caller changed and the rounds that are due come before
+		   the searches: an answer names nothing a round has not said. */
+		takeChanges(now);
+		if (ssdp_fd >= 0)
+		{
+			announce(now);
+			if (pfd[2].revents)
+				ssdpIn(now);
+		}
 		if (pfd[0].revents)
 			acceptSome(now);
 		for (size_t i = 0; i < ids.size(); ++i)
 		{
-			if (!pfd[i + 2].revents)
+			if (!pfd[i + first_conn].revents)
 				continue;
 			std::map<int, Conn>::iterator it = conns.find(ids[i]);
 			if (it == conns.end())
@@ -424,6 +524,16 @@ void CSatipServer::serve()
 	for (std::map<int, Media>::iterator m = media.begin(); m != media.end(); ++m)
 		release(m->second);
 	media.clear();
+
+	/* The announcement ends with the server: what the network has heard of
+	   it is taken back. One that ended before has had its byebye round in
+	   the pass that ended it. */
+	if (ssdp_fd >= 0)
+	{
+		announcer.set(false, now);
+		if (announcer.due(now, 0) == satip::Announcer::ByebyeRound)
+			sendRound(false, heard, now);
+	}
 }
 
 void CSatipServer::acceptSome(int64_t now)
@@ -521,7 +631,18 @@ void CSatipServer::handle(int id, Conn &c, const satip::Request &rq, int64_t now
 
 	if (rq.method == satip::HttpGet)
 	{
-		reply(id, satip::httpAnswer(404, "", "", 0), now);
+		std::string answer = satip::httpAnswer(404, "", "", 0);
+		if (rq.uri == satip::kDescriptionPath)
+			answer = satip::httpAnswer(200, "text/xml; charset=\"utf-8\"",
+						   satip::description(device, identity.config_id), port);
+		else
+			for (size_t i = 0; i < config.icons.size(); ++i)
+				if (config.icons[i].path == rq.uri)
+				{
+					answer = satip::httpAnswer(200, config.icons[i].type, config.icons[i].data, 0);
+					break;
+				}
+		reply(id, answer, now);
 		c.close = true;
 		return;
 	}
@@ -530,7 +651,7 @@ void CSatipServer::handle(int id, Conn &c, const satip::Request &rq, int64_t now
 	const satip::QueryResult qr = satip::parseQuery(rq.uri, q);
 
 	satip::DescribeContext about;
-	about.frontends = config.sessions.max_sessions;
+	about.frontends = device.tuners;
 	about.started_s = started_s;
 	if (rq.method == satip::Describe)
 	{
@@ -894,4 +1015,290 @@ void CSatipServer::sendNoLock(int64_t now)
 		if (n > 0)
 			(void) send(m->second.rtcp_fd, packet, n, MSG_DONTWAIT | MSG_NOSIGNAL);
 	}
+}
+
+/* The SSDP socket, shared with the other programs of the box that use the
+   port. Without it the server runs and is found by its address only. */
+void CSatipServer::openSsdp()
+{
+	if (config.ssdp_port <= 0)
+		return;
+	const int on = 1;
+	struct sockaddr_in a;
+	memset(&a, 0, sizeof(a));
+	a.sin_family = AF_INET;
+	a.sin_port = htons((uint16_t) config.ssdp_port);
+	a.sin_addr.s_addr = htonl(INADDR_ANY);
+	ssdp_fd = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+	if (ssdp_fd < 0 || setsockopt(ssdp_fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on)) < 0 ||
+	    bind(ssdp_fd, (struct sockaddr *) &a, sizeof(a)) < 0 ||
+	    // Tells the interface a search came in by.
+	    setsockopt(ssdp_fd, IPPROTO_IP, IP_PKTINFO, &on, sizeof(on)) < 0 ||
+	    setsockopt(ssdp_fd, IPPROTO_IP, IP_MULTICAST_TTL, &kSsdpTtl, sizeof(kSsdpTtl)) < 0)
+	{
+		printf("[satip] not announced, port %d: %s\n", config.ssdp_port, strerror(errno));
+		closeFd(ssdp_fd);
+	}
+}
+
+/* The home network addresses of the box as they are now. The socket joins
+   the group on an interface that came and leaves it on one that has no such
+   address any more; an address that came starts the rounds anew. A join
+   that failed is tried again each time. */
+void CSatipServer::readIfaces(int64_t now)
+{
+	std::vector<satip::Iface> list;
+	satip::lanIfaces(list, config.loopback);
+	satip::IfaceChange diff;
+	satip::ifaceDiff(ifaces, list, diff);
+
+	struct ip_mreqn group;
+	memset(&group, 0, sizeof(group));
+	group.imr_multiaddr.s_addr = inet_addr(satip::kSsdpGroup);
+	for (size_t i = 0; i < diff.leave.size(); ++i)
+	{
+		group.imr_ifindex = (int) diff.leave[i];
+		(void) setsockopt(ssdp_fd, IPPROTO_IP, IP_DROP_MEMBERSHIP, &group, sizeof(group));
+	}
+	std::vector<unsigned> join = diff.join;
+	for (size_t i = 0; i < unjoined.size(); ++i)
+		if (std::find(join.begin(), join.end(), unjoined[i]) == join.end() &&
+		    std::find(diff.leave.begin(), diff.leave.end(), unjoined[i]) == diff.leave.end())
+			join.push_back(unjoined[i]);
+	std::vector<unsigned> failed;
+	for (size_t i = 0; i < join.size(); ++i)
+	{
+		group.imr_ifindex = (int) join[i];
+		if (setsockopt(ssdp_fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &group, sizeof(group)) == 0)
+			continue;
+		// Its addresses are announced all the same. Said once for an interface.
+		if (std::find(unjoined.begin(), unjoined.end(), join[i]) == unjoined.end())
+			printf("[satip] no searches from interface %u: %s\n", join[i], strerror(errno));
+		failed.push_back(join[i]);
+	}
+	unjoined.swap(failed);
+	ifaces.swap(list);
+	if (!diff.fresh.empty())
+		announcer.ifaceAdded(now);
+	ifaces_due_ms = now + kIfacesEveryMs;
+}
+
+/* What the caller changed since the last pass, as one change: nobody has
+   seen a state between two of them. */
+void CSatipServer::takeChanges(int64_t now)
+{
+	std::list<Change> got;
+	pthread_mutex_lock(&lock);
+	got.swap(changes);
+	pthread_mutex_unlock(&lock);
+	if (got.empty())
+		return;
+
+	bool on = announcing;
+	satip::Device wanted = device;
+	unsigned boot_id = 0;
+	for (std::list<Change>::iterator c = got.begin(); c != got.end(); ++c)
+	{
+		bool changes_it;
+		if (c->kind == Change::NewDevice)
+		{
+			changes_it = !satip::sameDevice(wanted, c->device);
+			wanted = c->device;
+		}
+		else
+		{
+			// Without the socket there is nothing to switch.
+			changes_it = ssdp_fd >= 0 && c->on != on;
+			if (changes_it)
+				on = c->on;
+		}
+		/* The last count handed over with a change is the one of the
+		   announcement that begins; a call that changes nothing has
+		   none to give. */
+		if (changes_it && c->boot_id)
+			boot_id = c->boot_id;
+	}
+	const bool describes = !satip::sameDevice(device, wanted);
+	if (!describes && on == announcing)
+		return;
+
+	// A silent server gets its count when it is switched on.
+	if (boot_id)
+		identity.boot_id = boot_id;
+	if (describes)
+	{
+		/* Neither the number of the description this one replaces nor
+		   the one the network has heard last, where that was another
+		   description. */
+		unsigned taken[2];
+		size_t count = 0;
+		taken[count++] = identity.config_id;
+		if (!satip::sameDevice(heard_device, wanted))
+			taken[count++] = heard.config_id;
+		device = wanted;
+		identity.config_id = satip::freeConfigId(device, taken, count);
+	}
+	if (on != announcing)
+	{
+		announcing = on;
+		announcer.set(on, now);
+	}
+	else if (describes)
+		announcer.renew(now);
+}
+
+/* The round that is due. The byebye of an announcement that ended comes
+   first and names what its last alive round that went out said; the round
+   of what follows it is due the next time. */
+void CSatipServer::announce(int64_t now)
+{
+	if (now >= ifaces_due_ms)
+		readIfaces(now);
+
+	pause_seed = pause_seed * 1103515245u + 12345u;
+	const unsigned pause_s = kPauseFromS + (pause_seed >> 16) % (kPauseBelowS - kPauseFromS);
+	const satip::Announcer::Due due = announcer.due(now, pause_s);
+	if (due == satip::Announcer::ByebyeRound)
+		sendRound(false, heard, now);
+	else if (due == satip::Announcer::AliveRound && sendRound(true, identity, now))
+	{
+		announcer.wentOut();
+		heard = identity;
+		heard_device = device;
+	}
+}
+
+/* The three messages from every address of the list, each naming the
+   address it goes out from. True: one of them went out at least. */
+bool CSatipServer::sendRound(bool alive, const satip::Identity &id, int64_t now)
+{
+	bool all = true, any = false;
+	for (size_t i = 0; i < ifaces.size(); ++i)
+	{
+		const std::string where = location(ifaces[i].addr);
+		for (int which = 0; which < satip::kSsdpNames; ++which)
+		{
+			const bool sent = sendFrom(ifaces[i].index, ifaces[i].addr, config.ssdp_to,
+						   satip::notify(id, which, alive, where));
+			all = all && sent;
+			any = any || sent;
+		}
+	}
+	// An address of the list may be gone.
+	if (!all)
+		ifaces_due_ms = std::min(ifaces_due_ms, now + kIfacesAfterErrorMs);
+	return any;
+}
+
+/* The searches that wait. One is answered while the server announces
+   itself, to a peer of the home network, with the address of the interface
+   it came in by that lies in the peer's network. */
+void CSatipServer::ssdpIn(int64_t now)
+{
+	/* One byte more than a message may have: a longer datagram fills the
+	   buffer and is no message by its length, whatever its beginning says. */
+	char buf[satip::kMaxSsdp + 1];
+	for (int taken = 0; taken < kSsdpARound; ++taken)
+	{
+		union
+		{
+			struct cmsghdr align;
+			char           space[CMSG_SPACE(sizeof(struct in_pktinfo))];
+		} control;
+		struct sockaddr_in from;
+		struct iovec iov;
+		iov.iov_base = buf;
+		iov.iov_len = sizeof(buf);
+		struct msghdr msg;
+		memset(&msg, 0, sizeof(msg));
+		msg.msg_name = &from;
+		msg.msg_namelen = sizeof(from);
+		msg.msg_iov = &iov;
+		msg.msg_iovlen = 1;
+		msg.msg_control = control.space;
+		msg.msg_controllen = sizeof(control.space);
+		const ssize_t n = recvmsg(ssdp_fd, &msg, MSG_DONTWAIT);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n < 0)
+			return;
+		satip::SsdpIn in;
+		if (!satip::readSsdp(buf, (size_t) n, in) || !in.discover || !satip::lanPeer(from.sin_addr))
+			continue;
+
+		/* The address the search was sent to does not tell the interface:
+		   for a search to the group it is the group's. */
+		unsigned index = 0;
+		for (struct cmsghdr *c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c))
+			if (c->cmsg_level == IPPROTO_IP && c->cmsg_type == IP_PKTINFO)
+			{
+				struct in_pktinfo info;
+				memcpy(&info, CMSG_DATA(c), sizeof(info));
+				index = (unsigned) info.ipi_ifindex;
+			}
+		struct in_addr addr;
+		if (!satip::addressFor(ifaces, index, from.sin_addr, addr))
+			continue;
+
+		std::vector<int> which;
+		satip::answersFor(identity, in.st, which);
+		/* None while the server is silent, and none where the answers
+		   do not all fit. They are counted at the time they go out,
+		   which the rounds and the searches before this one may have
+		   moved away from the time of the pass. */
+		if (!announcer.mayAnswer(monoMs(), (unsigned) which.size()))
+			continue;
+		const std::string where = location(addr);
+		const std::string date = satip::httpDate(time(NULL));
+		bool sent = true;
+		for (size_t i = 0; i < which.size(); ++i)
+			sent = sendFrom(index, addr, from, satip::searchAnswer(identity, which[i], where, date)) && sent;
+		// The address the answers go out from may be gone.
+		if (!sent)
+			ifaces_due_ms = std::min(ifaces_due_ms, now + kIfacesAfterErrorMs);
+	}
+}
+
+/* One datagram by way of the interface index, with addr as its sender. */
+bool CSatipServer::sendFrom(unsigned index, const struct in_addr &addr, const struct sockaddr_in &to,
+			    const std::string &text)
+{
+	union
+	{
+		struct cmsghdr align;
+		char           space[CMSG_SPACE(sizeof(struct in_pktinfo))];
+	} control;
+	memset(&control, 0, sizeof(control));
+	struct sockaddr_in dest = to;
+	struct iovec iov;
+	iov.iov_base = const_cast<char *>(text.data());
+	iov.iov_len = text.size();
+	struct msghdr msg;
+	memset(&msg, 0, sizeof(msg));
+	msg.msg_name = &dest;
+	msg.msg_namelen = sizeof(dest);
+	msg.msg_iov = &iov;
+	msg.msg_iovlen = 1;
+	msg.msg_control = control.space;
+	msg.msg_controllen = sizeof(control.space);
+	struct cmsghdr *c = CMSG_FIRSTHDR(&msg);
+	c->cmsg_level = IPPROTO_IP;
+	c->cmsg_type = IP_PKTINFO;
+	c->cmsg_len = CMSG_LEN(sizeof(struct in_pktinfo));
+	struct in_pktinfo info;
+	memset(&info, 0, sizeof(info));
+	info.ipi_ifindex = (int) index;
+	info.ipi_spec_dst = addr;
+	memcpy(CMSG_DATA(c), &info, sizeof(info));
+	return sendmsg(ssdp_fd, &msg, MSG_DONTWAIT | MSG_NOSIGNAL) == (ssize_t) text.size();
+}
+
+/* Where the description is fetched from by way of addr. */
+std::string CSatipServer::location(const struct in_addr &addr) const
+{
+	char text[INET_ADDRSTRLEN] = "";
+	inet_ntop(AF_INET, &addr, text, sizeof(text));
+	char url[64];
+	snprintf(url, sizeof(url), "http://%s:%d%s", text, port, satip::kDescriptionPath);
+	return url;
 }

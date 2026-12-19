@@ -33,7 +33,8 @@
 namespace satip
 {
 
-/* Whether a peer may connect: an address of the home network. */
+/* Whether a peer may connect: an address of the home network, which is a
+   private one or one a device gave itself. */
 bool lanPeer(const struct in_addr &addr);
 
 /* One home network address of an interface. */
@@ -46,8 +47,9 @@ struct Iface
 };
 
 /* One entry for each home network address of an IPv4 interface that is up
-   and has a carrier, in the order the system names them. loopback: with the
-   loopback interface. */
+   and has a carrier, in the order the system names them. loopback: the
+   address 127.0.0.1 of the loopback interface alone, which then stands in
+   for all others. */
 void lanIfaces(std::vector<Iface> &out, bool loopback);
 
 /* What changed between two lists: the interfaces that came and went, by

@@ -96,11 +96,22 @@ bool onIface(const std::vector<Iface> &list, unsigned index)
 	return false;
 }
 
+/* The private networks, and the addresses a device gives itself where no
+   server hands them out. */
+std::vector<httpd::NetPrefix> lanPrefixes()
+{
+	std::vector<httpd::NetPrefix> lan = httpd::defaultLanPrefixes();
+	httpd::NetPrefix self;
+	if (httpd::parsePrefix("169.254.0.0/16", &self))
+		lan.push_back(self);
+	return lan;
+}
+
 }
 
 bool lanPeer(const struct in_addr &addr)
 {
-	static const std::vector<httpd::NetPrefix> lan = httpd::defaultLanPrefixes();
+	static const std::vector<httpd::NetPrefix> lan = lanPrefixes();
 	char text[INET_ADDRSTRLEN];
 	if (!inet_ntop(AF_INET, &addr, text, sizeof(text)))
 		return false;
@@ -119,7 +130,7 @@ void lanIfaces(std::vector<Iface> &out, bool loopback)
 			continue;
 		if (!(a->ifa_flags & IFF_UP) || !(a->ifa_flags & IFF_RUNNING))
 			continue;
-		if ((a->ifa_flags & IFF_LOOPBACK) && !loopback)
+		if (((a->ifa_flags & IFF_LOOPBACK) != 0) != loopback)
 			continue;
 		Iface i;
 		i.name = a->ifa_name;
@@ -127,6 +138,8 @@ void lanIfaces(std::vector<Iface> &out, bool loopback)
 		i.addr = ((const struct sockaddr_in *) a->ifa_addr)->sin_addr;
 		i.mask = ((const struct sockaddr_in *) a->ifa_netmask)->sin_addr;
 		if (i.index == 0 || !lanPeer(i.addr))
+			continue;
+		if (loopback && i.addr.s_addr != htonl(INADDR_LOOPBACK))
 			continue;
 		out.push_back(i);
 	}

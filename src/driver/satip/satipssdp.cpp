@@ -25,6 +25,8 @@
 namespace satip
 {
 
+const char kSsdpGroup[] = "239.255.255.250";
+
 namespace
 {
 

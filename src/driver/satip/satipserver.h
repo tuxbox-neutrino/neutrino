@@ -24,7 +24,14 @@
  * flag in RTCP. While a session may send and has no tuner, this thread
  * sends its RTCP, with lock 0. What a client's socket does not take of an
  * answer waits with the connection, which is not read from until it is out.
- * A GET of HTTP finds nothing on the port and ends its connection.
+ *
+ * The server thread also makes the server known in the home network. It
+ * sends the rounds of an announcement from every address of the box there,
+ * answers the searches that reach its SSDP socket, and hands out the
+ * description and the icons to a GET of HTTP on the RTSP port, which ends
+ * its connection. Lending does not depend on any of this: a server that
+ * cannot have the SSDP port runs without announcing itself. The thread
+ * reads no file for it; what the messages carry comes from the caller.
  *
  * The lend thread asks the box for a tuner and gives tuners back, one job
  * after the other, since an ask can take seconds. An answer comes back to
@@ -56,10 +63,12 @@
 
 #include <netinet/in.h>
 
+#include <driver/satip/satipdesc.h>
 #include <driver/satip/satipmatch.h>
 #include <driver/satip/satipnet.h>
 #include <driver/satip/satiprtp.h>
 #include <driver/satip/satipsession.h>
+#include <driver/satip/satipssdp.h>
 
 namespace satip
 {
@@ -119,6 +128,21 @@ struct ServerConfig
 	unsigned max_conns_per_peer;
 	/* The send buffer of a connection in bytes; 0: as the system sets it. */
 	int      sndbuf;
+	/* Whether the server announces itself from its start on. */
+	bool     announce;
+	/* The port searches arrive on. 0: the server neither announces itself
+	   nor answers a search. */
+	int      ssdp_port;
+	/* Where the rounds of an announcement go to. */
+	struct sockaddr_in ssdp_to;
+	/* The loopback interface stands in for the home network. */
+	bool     loopback;
+	/* What the messages of an announcement carry. Its config_id is not
+	   read: the server keeps the number of its description itself. */
+	Identity identity;
+	Device   device;
+	/* What a GET of the path of an icon brings. */
+	std::vector<Icon> icons;
 };
 
 /* The limits the box runs the server with, for max_sessions sessions. */
@@ -139,6 +163,21 @@ class CSatipServer
 		   both threads have ended, which is after the ask under way and
 		   after the backend has taken every lend back. */
 		void Stop();
+		/* The announcement on or off, carried out by the server thread.
+		   boot_id: the count of the announcement that begins, 0 where
+		   none does. Nothing where it is on or off already, where the
+		   server has no SSDP socket, or while it does not run. */
+		void SetAnnounce(bool on, unsigned boot_id);
+		/* A description that differs from the one the server has, taken
+		   over by the server thread. A running announcement ends, and one
+		   of d begins with boot_id as its count; without one only the
+		   description changes. Nothing while the server does not run.
+		   What this and SetAnnounce() hand over before the server thread
+		   comes by counts as one change: where it leaves the announcement
+		   and the description as they are, nothing happens; else the
+		   count is the last one a call that changed something handed
+		   over. */
+		void SetDevice(const satip::Device &d, unsigned boot_id);
 		bool Running() const { return started; }
 		/* The port while the server runs, else 0. */
 		int Port() const { return port; }
@@ -190,6 +229,13 @@ class CSatipServer
 			int      verdict;
 			satip::Backend::Lend lend;
 		};
+		struct Change
+		{
+			enum Kind { Announce, NewDevice } kind;
+			bool          on;
+			unsigned      boot_id;
+			satip::Device device;
+		};
 
 		static void *serverEntry(void *self);
 		static void *lendEntry(void *self);
@@ -213,7 +259,18 @@ class CSatipServer
 		void sendNoLock(int64_t now);
 		bool makeSockets(const Conn &c, int client_rtp, int client_rtcp, int fds[2], int ports[2]);
 		void post(const Job &j);
+		void change(const Change &c);
 		void wake();
+
+		void openSsdp();
+		void readIfaces(int64_t now);
+		void takeChanges(int64_t now);
+		void ssdpIn(int64_t now);
+		void announce(int64_t now);
+		bool sendRound(bool alive, const satip::Identity &id, int64_t now);
+		bool sendFrom(unsigned index, const struct in_addr &addr, const struct sockaddr_in &to,
+			      const std::string &text);
+		std::string location(const struct in_addr &addr) const;
 
 		satip::Backend &backend;
 		satip::ServerConfig config;
@@ -235,12 +292,35 @@ class CSatipServer
 		std::map<int, Media> media;
 		int next_conn;
 
+		/* The announcement. Set before the threads start, the server
+		   thread's own while they run. */
+		int ssdp_fd;
+		/* The addresses the rounds go out from, and when they are read
+		   again. */
+		std::vector<satip::Iface> ifaces;
+		int64_t ifaces_due_ms;
+		satip::Announcer announcer;
+		bool announcing;
+		/* The interfaces whose group the socket could not join. */
+		std::vector<unsigned> unjoined;
+		/* What the messages carry now, and the description they point to. */
+		satip::Identity identity;
+		satip::Device device;
+		/* What the last alive round that went out said, and the
+		   description it pointed to; before the first such round what
+		   the server started with. */
+		satip::Identity heard;
+		satip::Device heard_device;
+		unsigned pause_seed;
+
 		/* Between the two threads, under lock. */
 		pthread_mutex_t lock;
 		pthread_cond_t  work;
 		std::list<Job>  jobs;
 		std::list<Done> done;
 		bool            lend_stop;
+		/* From the caller to the server thread, under lock. */
+		std::list<Change> changes;
 };
 
 #endif
