@@ -47,10 +47,21 @@
  * way out.
  *
  * Which devices may borrow, the caller says with rules (satip::AccessRules).
- * The server thread knows the device of a connection by a key it settles at
- * the connection's first SETUP or DESCRIBE, turns a device away that may
- * not borrow, and ends the sessions of one that may no longer. It leaves a
- * note about every request it checked, for the caller to take.
+ * The server thread checks every request that can reach a session: SETUP,
+ * DESCRIBE, every request with a Session header, also an empty one, and
+ * every request of a connection that holds a session. The rest, OPTIONS
+ * before a SETUP for one, is answered for every device and looks nobody
+ * up. It knows the device of a connection by a key it settles at the first
+ * request it checks there: the hardware address where the neighbour table
+ * knows one, else the address. A key of the address is provisional: each
+ * checked request of the connection asks the table again, until it knows
+ * the hardware address, which then stays with the connection. A device
+ * that may not borrow is turned away with 403, and nothing else comes of
+ * the request. One that turns out to be such a device on a connection it
+ * was known on by its address loses that connection and its sessions with
+ * it, and the sessions of one that may no longer borrow by new rules end.
+ * It leaves a note about every SETUP and DESCRIBE it checked, for the
+ * caller to take.
  */
 
 #ifndef __satipserver_h__
@@ -243,8 +254,9 @@ class CSatipServer
 			int64_t     out_ms;
 			int64_t     last_request_ms;
 			bool        close;
-			/* The device, once the connection's first SETUP or
-			   DESCRIBE has settled it, and its key. */
+			/* The device, once the first request checked on the
+			   connection has settled it, and its key. One known by its
+			   address is settled anew at each request checked. */
 			bool        who_set;
 			satip::Peer who;
 			std::string key;

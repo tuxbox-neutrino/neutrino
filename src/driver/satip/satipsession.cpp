@@ -507,6 +507,14 @@ bool Sessions::view(int stream, View &out) const
 	return true;
 }
 
+bool Sessions::holds(int conn) const
+{
+	for (Table::const_iterator it = sessions.begin(); it != sessions.end(); ++it)
+		if (it->second.conn == conn)
+			return true;
+	return false;
+}
+
 void Sessions::playing(std::vector<int> &out) const
 {
 	for (Table::const_iterator it = sessions.begin(); it != sessions.end(); ++it)

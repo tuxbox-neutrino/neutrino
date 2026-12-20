@@ -152,6 +152,8 @@ class Sessions
 		void tick(int64_t now_ms, std::vector<Step> &out);
 
 		bool view(int stream, View &out) const;
+		/* Whether a session of the table belongs to conn. */
+		bool holds(int conn) const;
 		/* Sessions that may send and have tune data but no tuner. */
 		void playing(std::vector<int> &out) const;
 		/* Sessions in Held. */

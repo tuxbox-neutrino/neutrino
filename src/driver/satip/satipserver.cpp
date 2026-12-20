@@ -678,24 +678,50 @@ void CSatipServer::handle(int id, Conn &c, const satip::Request &rq, int64_t now
 	}
 
 	/* Who may borrow is settled before anything else of the request is
-	   looked at: a device that may not gets the same answer whatever it
-	   asks for, and nothing is made for it. */
-	if (rq.method == satip::Setup || rq.method == satip::Describe)
+	   looked at, for every request that can reach a session: SETUP,
+	   DESCRIBE, one with a Session header, also an empty one, and any
+	   request of a connection that holds a session. A device that may not
+	   borrow gets the same answer whatever it asks for and whichever
+	   session it names, and nothing is made, found or kept alive for it.
+	   The rest reaches no session and is answered for every device
+	   without a look-up: a client that sends OPTIONS before its SETUP
+	   gets as far as the SETUP. */
+	const bool asks = rq.method == satip::Setup || rq.method == satip::Describe;
+	if (asks || rq.has_session || sessions.holds(id))
 	{
-		if (!c.who_set)
+		const bool by_address = c.who_set && !c.who.has_hw;
+		if (!c.who_set || by_address)
 			identify(c);
+		// The device turned out to be one the connection was not taken for.
+		const bool rekeyed = by_address && c.who.has_hw;
 		const bool may = satip::mayLend(access, c.key);
-		note(c, rq.agent, may ? -1 : now);
+		// What asks for a tuner or a description is what a device is noted for.
+		if (asks)
+			note(c, rq.agent, may ? -1 : now);
 		if (!may)
 		{
+			char text[INET_ADDRSTRLEN] = "";
+			inet_ntop(AF_INET, &c.peer.sin_addr, text, sizeof(text));
 			if (!c.refused)
 			{
-				char text[INET_ADDRSTRLEN] = "";
-				inet_ntop(AF_INET, &c.peer.sin_addr, text, sizeof(text));
 				printf("[satip] request from %s not allowed\n", text);
 				c.refused = true;
 			}
 			reply(id, satip::response(403, rq.cseq, satip::Headers()), now);
+			if (!rekeyed)
+				return;
+			/* What the connection holds was set up for the device it was
+			   known as: its sessions end at once, whether the client
+			   takes the answer or not, and the connection ends behind
+			   the answer. */
+			printf("[satip] connection from %s ended: not allowed\n", text);
+			std::vector<satip::Step> steps;
+			pthread_mutex_lock(&lock);
+			sessions.closed(id, steps);
+			settleAsksLocked();
+			pthread_mutex_unlock(&lock);
+			carryOut(steps, now);
+			c.close = true;
 			return;
 		}
 	}
@@ -774,7 +800,9 @@ void CSatipServer::handle(int id, Conn &c, const satip::Request &rq, int64_t now
    came to, which on a box with several interfaces need not be the one its
    packets arrive on. The interfaces are read for it here, whether the
    server announces itself or not; where none of them has that address the
-   table is not asked. */
+   table is not asked. A device known by its address is looked up again at
+   each request of its connection that is checked, as the table may learn
+   its hardware address later; one known by that keeps it. */
 void CSatipServer::identify(Conn &c)
 {
 	c.who.has_hw = false;

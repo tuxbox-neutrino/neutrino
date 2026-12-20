@@ -3363,3 +3363,210 @@ TEST_CASE("rules handed to a SAT>IP server that does not run are not kept", "[dr
 	REQUIRE(c.setup(kTune) == 200);
 	server.Stop();
 }
+
+TEST_CASE("a blocked device gets 403 for every request that names a session and renews nothing",
+	  "[driver][satipserver]")
+{
+	Neighbours table;
+	satip::ServerConfig config = watched();
+	config.sessions.timeout_s = 2;
+	config.access = rulesOf(satip::AccessAll, "", hwKey(7));
+	Running r(config);
+	r.backend.fallback = satip::AskGranted;
+	Client owner(r.server.Port()), blocked(r.server.Port());
+	table.is(owner, 8);
+	table.is(blocked, 7);
+	REQUIRE(owner.setup(kTune) == 200);
+	REQUIRE(owner.play() == 200);
+	REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	const std::string owned = "Session: " + owner.session + "\r\n";
+
+	// The id of a live session, one nobody has and an empty header get the same answer, for every method.
+	const std::string ids[] = { owner.session, "0123456789", "" };
+	for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); ++i)
+	{
+		const std::string named = "Session: " + ids[i] + "\r\n";
+		std::vector<std::string> answers;
+		answers.push_back(blocked.ask("OPTIONS", blocked.base(), named));
+		answers.push_back(blocked.ask("DESCRIBE", blocked.base(), named + "Accept: application/sdp\r\n"));
+		answers.push_back(blocked.ask("SETUP", blocked.base() + kOther, blocked.transport() + named));
+		answers.push_back(blocked.ask("PLAY", owner.streamUri(kOther), named));
+		answers.push_back(blocked.ask("PAUSE", owner.streamUri(""), named));
+		answers.push_back(blocked.ask("TEARDOWN", owner.streamUri(""), named));
+		for (size_t j = 0; j < answers.size(); ++j)
+		{
+			CAPTURE(i, j);
+			CHECK(Client::status(answers[j]) == 403);
+			CHECK(Client::header(answers[j], "Session").empty());
+		}
+		// The owner keeps its session alive meanwhile.
+		REQUIRE(Client::status(owner.ask("OPTIONS", owner.base(), owned)) == 200);
+	}
+	// Nothing of it reached the session.
+	CHECK(r.backend.count("ask 12188000") == 0);
+	CHECK(r.backend.count("end") == 0);
+	CHECK(r.backend.last("update 1") == "update 1 play=1 pids=0,17");
+
+	// Named again and again by the blocked device alone, the session ends at its timeout.
+	bool ended = false;
+	for (const int64_t until = nowMs() + 6000; !ended && nowMs() < until;)
+	{
+		REQUIRE(Client::status(blocked.ask("PLAY", owner.streamUri(""), owned)) == 403);
+		REQUIRE(Client::status(blocked.ask("OPTIONS", blocked.base(), owned)) == 403);
+		usleep(100 * 1000);
+		ended = r.backend.count("end 1") > 0;
+	}
+	REQUIRE(ended);
+	// The answer does not tell that it is gone.
+	CHECK(Client::status(blocked.ask("PLAY", owner.streamUri(""), owned)) == 403);
+	CHECK(Client::status(owner.ask("PLAY", owner.streamUri(""), owned)) == 454);
+}
+
+TEST_CASE("a blocked device at the address of an allowed one cannot steer its session", "[driver][satipserver]")
+{
+	Neighbours table;
+	satip::ServerConfig config = watched();
+	config.access = rulesOf(satip::AccessAll, "", hwKey(7));
+	Running r(config);
+	r.backend.fallback = satip::AskGranted;
+	// Two keys on one address: the table knows the blocked device and not the allowed one.
+	Client allowed(r.server.Port()), blocked(r.server.Port());
+	table.is(blocked, 7);
+	REQUIRE(allowed.setup(kTune) == 200);
+	REQUIRE(allowed.play() == 200);
+	REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	const std::string named = "Session: " + allowed.session + "\r\n";
+
+	CHECK(Client::status(blocked.ask("PLAY", allowed.streamUri("?addpids=100&delpids=17"), named)) == 403);
+	CHECK(Client::status(blocked.ask("PLAY", allowed.streamUri(kOther), named)) == 403);
+	CHECK(Client::status(blocked.ask("OPTIONS", blocked.base(), named)) == 403);
+	CHECK(Client::status(blocked.ask("DESCRIBE", allowed.streamUri(""), named + "Accept: application/sdp\r\n")) ==
+	      403);
+	CHECK(Client::status(blocked.ask("TEARDOWN", allowed.streamUri(""), named)) == 403);
+
+	// Its session plays on as its owner set it up.
+	usleep(100 * 1000);
+	CHECK(r.backend.count("ask ") == 1);
+	CHECK(r.backend.count("end") == 0);
+	CHECK(r.backend.last("update 1") == "update 1 play=1 pids=0,17");
+	const std::string describe = allowed.ask("DESCRIBE", allowed.streamUri(""), named + "Accept: application/sdp\r\n");
+	REQUIRE(Client::status(describe) == 200);
+	CHECK(Client::body(describe).find("a=sendonly") != std::string::npos);
+	REQUIRE(allowed.play() == 200);
+	REQUIRE(allowed.teardown() == 200);
+	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
+}
+
+TEST_CASE("a device the neighbour table learns after the first request is known by its hardware address from then on",
+	  "[driver][satipserver]")
+{
+	Neighbours table;
+	Running r(watched());
+	r.backend.fallback = satip::AskGranted;
+	Client c(r.server.Port());
+	REQUIRE(c.setup(kTune) == 200);
+	{
+		const std::vector<satip::SeenEvent> seen = taken(r.server);
+		REQUIRE(seen.size() == 1);
+		CHECK(satip::peerKey(seen[0].peer) == "ip:127.0.0.1");
+	}
+	REQUIRE(table.asked().size() == 1);
+
+	// Looked up again at the next request it checks, which leaves no note.
+	table.is(c, 4);
+	REQUIRE(c.play() == 200);
+	REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	CHECK(table.asked().size() == 2);
+	CHECK(taken(r.server).empty());
+	REQUIRE(Client::status(c.ask("DESCRIBE", c.base(), "Accept: application/sdp\r\n")) == 200);
+	{
+		const std::vector<satip::SeenEvent> seen = taken(r.server);
+		REQUIRE(seen.size() == 1);
+		CHECK(satip::peerKey(seen[0].peer) == hwKey(4));
+		CHECK(seen[0].peer.addr.s_addr == htonl(INADDR_LOOPBACK));
+	}
+	// The hardware address stays with the connection: no more look-ups.
+	REQUIRE(Client::status(c.ask("OPTIONS", c.base(), "Session: " + c.session + "\r\n")) == 200);
+	CHECK(table.asked().size() == 2);
+
+	// Rules that let in that hardware address alone leave the connection its session; its next PLAY passes.
+	r.server.SetAccess(rulesOf(satip::AccessListed, hwKey(4)));
+	REQUIRE(c.play("?addpids=18") == 200);
+	REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0,17,18", 1000) == "update 1 play=1 pids=0,17,18");
+	CHECK(r.backend.count("end") == 0);
+	CHECK(table.asked().size() == 2);
+}
+
+TEST_CASE("a playing session of a device that turns out to be blocked ends at the next request of its connection, also "
+	  "a headless OPTIONS",
+	  "[driver][satipserver]")
+{
+	Neighbours table;
+	satip::ServerConfig config = watched();
+	config.access = rulesOf(satip::AccessAll, "", hwKey(7));
+	Running r(config);
+	r.backend.fallback = satip::AskGranted;
+	Client c(r.server.Port());
+	REQUIRE(c.setup(kTune) == 200);
+	REQUIRE(c.play() == 200);
+	REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	{
+		const std::vector<satip::SeenEvent> seen = taken(r.server);
+		REQUIRE(seen.size() == 1);
+		CHECK(satip::peerKey(seen[0].peer) == "ip:127.0.0.1");
+	}
+
+	// The table learns the hardware address of the device behind the connection, which is blocked.
+	table.is(c, 7);
+	std::string answer;
+	SECTION("a PLAY")
+	{
+		answer = c.ask("PLAY", c.streamUri(""), "Session: " + c.session + "\r\n");
+	}
+	SECTION("an OPTIONS without a Session header")
+	{
+		answer = c.ask("OPTIONS", c.base());
+	}
+	REQUIRE(Client::status(answer) == 403);
+	// Muted first, then given back; the connection ends behind its answer.
+	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
+	CHECK(r.backend.last("update 1") == "update 1 play=0 pids=");
+	CHECK(r.backend.at("update 1 play=0 pids=") < r.backend.at("end 1"));
+	REQUIRE(c.closed());
+	// A request that is no SETUP or DESCRIBE leaves no note.
+	CHECK(taken(r.server).empty());
+	CHECK(r.backend.count("ask ") == 1);
+}
+
+TEST_CASE("OPTIONS without a session on a connection without one stays unchecked, unnoted and not looked up",
+	  "[driver][satipserver]")
+{
+	Neighbours table;
+	satip::ServerConfig config = watched();
+	config.access = rulesOf(satip::AccessListed);
+	Running r(config);
+	// The table does not know the device: each check of its connection would ask it again.
+	Client c(r.server.Port());
+	REQUIRE(Client::status(c.ask("SETUP", c.base() + kTune, c.transport() + "User-Agent: TestPlayer/2.1\r\n")) ==
+		403);
+	REQUIRE(table.asked().size() == 1);
+
+	for (int i = 0; i < 3; ++i)
+		REQUIRE(Client::status(c.ask("OPTIONS", c.base(), "User-Agent: Other/1\r\n")) == 200);
+	REQUIRE(Client::status(c.ask("PAUSE", c.base(), "User-Agent: Other/1\r\n")) == 501);
+	CHECK(table.asked().size() == 1);
+	{
+		// What the SETUP said stays in the note.
+		const std::vector<satip::SeenEvent> seen = taken(r.server);
+		REQUIRE(seen.size() == 1);
+		CHECK(satip::peerKey(seen[0].peer) == "ip:127.0.0.1");
+		CHECK(seen[0].agent == "TestPlayer/2.1");
+		CHECK(seen[0].refused_ms >= 0);
+	}
+
+	// A Session header, also an empty one, makes OPTIONS a request that is checked, still without a note.
+	REQUIRE(Client::status(c.ask("OPTIONS", c.base(), "Session: \r\nUser-Agent: Other/1\r\n")) == 403);
+	CHECK(table.asked().size() == 2);
+	CHECK(taken(r.server).empty());
+	CHECK(r.backend.count("ask ") == 0);
+}
