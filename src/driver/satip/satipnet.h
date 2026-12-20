@@ -18,8 +18,9 @@
  * Which addresses of the box lie in the home network and how their list
  * changed, and the name a box keeps as a server: a uuid that is derived
  * from a hardware address once and then stays, with the count of its
- * announcements. Reading the interfaces of the box is the only I/O here;
- * what is kept between runs is text the caller reads and writes.
+ * announcements. The only I/O here is reading the interfaces of the box
+ * and asking its neighbour table for the hardware address of a peer; what
+ * is kept between runs is text the caller reads and writes.
  */
 
 #ifndef __SATIPNET_H__
@@ -68,6 +69,9 @@ void ifaceDiff(const std::vector<Iface> &before, const std::vector<Iface> &now, 
 bool addressFor(const std::vector<Iface> &ifaces, unsigned index, const struct in_addr &peer,
 		struct in_addr &out);
 
+/* The name of the interface that has the address local; "" for none. */
+std::string ifaceOf(const std::vector<Iface> &ifaces, const struct in_addr &local);
+
 /* An interface with a hardware address a box can be known by. */
 struct Hw
 {
@@ -82,6 +86,11 @@ bool usableHw(const unsigned char mac[6]);
 /* Every interface of the box with such an address, whatever its state,
    without the loopback. Sorted by name. */
 void hardware(std::vector<Hw> &out);
+
+/* The hardware address the box reaches peer by on the interface ifname.
+   False: none known, not a complete one, or not one a device can be known
+   by; mac is then left as it was. */
+bool neighbourHw(const struct sockaddr_in &peer, const std::string &ifname, unsigned char mac[6]);
 
 /* What a server keeps between runs. */
 struct State

@@ -24,8 +24,10 @@
 #include <net/if.h>
 #include <net/if_arp.h>
 #include <netpacket/packet.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/types.h>
+#include <unistd.h>
 
 #include <algorithm>
 
@@ -187,6 +189,14 @@ bool addressFor(const std::vector<Iface> &ifaces, unsigned index, const struct i
 	return found;
 }
 
+std::string ifaceOf(const std::vector<Iface> &ifaces, const struct in_addr &local)
+{
+	for (size_t i = 0; i < ifaces.size(); ++i)
+		if (ifaces[i].addr.s_addr == local.s_addr)
+			return ifaces[i].name;
+	return std::string();
+}
+
 bool usableHw(const unsigned char mac[6])
 {
 	static const unsigned char zeros[6] = { 0, 0, 0, 0, 0, 0 };
@@ -217,6 +227,35 @@ void hardware(std::vector<Hw> &out)
 	}
 	freeifaddrs(all);
 	std::sort(out.begin(), out.end(), byName);
+}
+
+bool neighbourHw(const struct sockaddr_in &peer, const std::string &ifname, unsigned char mac[6])
+{
+	struct arpreq rq;
+	memset(&rq, 0, sizeof(rq));
+	if (ifname.empty() || ifname.size() >= sizeof(rq.arp_dev))
+		return false;
+	struct sockaddr_in pa;
+	memset(&pa, 0, sizeof(pa));
+	pa.sin_family = AF_INET;
+	pa.sin_addr = peer.sin_addr;
+	memcpy(&rq.arp_pa, &pa, sizeof(pa));
+	memcpy(rq.arp_dev, ifname.c_str(), ifname.size());
+
+	// The table is asked through a socket of the family; nothing is sent.
+	const int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+	if (fd < 0)
+		return false;
+	const bool known = ioctl(fd, SIOCGARP, &rq) == 0;
+	close(fd);
+	if (!known || !(rq.arp_flags & ATF_COM) || rq.arp_ha.sa_family != ARPHRD_ETHER)
+		return false;
+	unsigned char got[6];
+	memcpy(got, rq.arp_ha.sa_data, sizeof(got));
+	if (!usableHw(got))
+		return false;
+	memcpy(mac, got, sizeof(got));
+	return true;
 }
 
 bool readState(const std::string &text, State &out)

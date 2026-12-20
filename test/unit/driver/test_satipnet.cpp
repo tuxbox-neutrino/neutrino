@@ -476,3 +476,41 @@ TEST_CASE("the loopback interface stands in for the network on request only", "[
 		REQUIRE((ntohl(without[i].addr.s_addr) >> 24) != 127);
 	}
 }
+
+TEST_CASE("the interface a local address belongs to is named, none for an address no interface has",
+	  "[driver][satipnet]")
+{
+	const Iface first = iface("eth0", 2, "192.168.1.10");
+	const Iface second = iface("eth0", 2, "10.0.0.10", "255.0.0.0");
+	const Iface wlan = iface("wlan0", 3, "192.168.2.10");
+	const std::vector<Iface> list = ifaces(&first, &second, &wlan);
+
+	REQUIRE(ifaceOf(list, addr("192.168.1.10")) == "eth0");
+	// The second address of an interface names it as the first does.
+	REQUIRE(ifaceOf(list, addr("10.0.0.10")) == "eth0");
+	REQUIRE(ifaceOf(list, addr("192.168.2.10")) == "wlan0");
+	// The address counts, not the network it is in.
+	REQUIRE(ifaceOf(list, addr("192.168.1.11")).empty());
+	REQUIRE(ifaceOf(list, addr("127.0.0.1")).empty());
+	REQUIRE(ifaceOf(ifaces(), addr("192.168.1.10")).empty());
+}
+
+TEST_CASE("a peer without a neighbour entry of an Ethernet address has no hardware address", "[driver][satipnet]")
+{
+	struct sockaddr_in peer;
+	memset(&peer, 0, sizeof(peer));
+	peer.sin_family = AF_INET;
+	peer.sin_addr = addr("127.0.0.1");
+	const unsigned char before[6] = { 1, 2, 3, 4, 5, 6 };
+	unsigned char mac[6];
+	memcpy(mac, before, 6);
+
+	// The loopback interface has no such addresses.
+	REQUIRE_FALSE(neighbourHw(peer, "lo", mac));
+	// An interface the machine does not have, none at all, a name longer than an interface has.
+	REQUIRE_FALSE(neighbourHw(peer, "nosuchif0", mac));
+	REQUIRE_FALSE(neighbourHw(peer, "", mac));
+	REQUIRE_FALSE(neighbourHw(peer, "lo0123456789abcd", mac));
+	REQUIRE_FALSE(neighbourHw(peer, std::string(300, 'x'), mac));
+	REQUIRE(memcmp(mac, before, 6) == 0);
+}
