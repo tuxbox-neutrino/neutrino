@@ -2228,6 +2228,11 @@ int CRCInput::translate(int code)
 			return RC_tv;
 		case KEY_SWITCHVIDEOMODE:
 			return RC_mode;
+#if BOXMODEL_OSMIO4K || BOXMODEL_OSMIO4KPLUS
+		/* the video format key of their remote sends KEY_VIDEO */
+		case KEY_VIDEO:
+			return RC_mode;
+#endif
 		case KEY_FASTFORWARD:
 			return RC_forward;
 		case 0xb0: // vuplus timer key
