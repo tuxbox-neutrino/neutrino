@@ -19,6 +19,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -30,14 +31,76 @@ namespace satip
 namespace
 {
 
-/* The file at path where it has at most limit bytes. A pipe under the name
-   is not waited for. */
-bool readFile(const std::string &path, size_t limit, std::string &out)
+/* path opened for reading, -1 with errno where that fails. A pipe under the
+   name is not waited for, and a terminal there does not become the one of
+   the program. regular: nothing but a regular file is handed out. A system
+   that takes O_PATH tells what is under the name from the name alone, so
+   that nothing else is opened at all: a pipe hears of no reader and a
+   device of nothing. Any other system opens what is there without waiting
+   and closes again what is no regular file. */
+int openForRead(const std::string &path, bool regular)
+{
+	const int flags = O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC;
+	if (!regular)
+		return open(path.c_str(), flags);
+#ifdef O_PATH
+	// The other flags are for a kernel that does not know O_PATH and opens for reading.
+	const int name = open(path.c_str(), O_PATH | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
+	if (name < 0)
+		return -1;
+	struct stat st;
+	int fd = -1;
+	int error = EINVAL;
+	if (fstat(name, &st) != 0)
+		error = errno;
+	else if (S_ISREG(st.st_mode))
+	{
+		// The file the name stood for, whatever stands under the name by now.
+		char link[40];
+		snprintf(link, sizeof(link), "/proc/self/fd/%d", name);
+		fd = open(link, flags);
+		// Without that folder the file is as good as one that cannot be read.
+		error = fd < 0 && errno == ENOENT ? EACCES : errno;
+	}
+	close(name);
+	errno = error;
+	return fd;
+#else
+	struct stat st;
+	if (stat(path.c_str(), &st) != 0)
+		return -1;
+	if (!S_ISREG(st.st_mode))
+	{
+		errno = EINVAL;
+		return -1;
+	}
+	const int fd = open(path.c_str(), flags);
+	if (fd >= 0 && (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)))
+	{
+		close(fd);
+		errno = EINVAL;
+		return -1;
+	}
+	return fd;
+#endif
+}
+
+/* The file at path where it has at most limit bytes. regular: nothing is
+   read from what is no regular file. missing, where asked for: there is
+   nothing under the name, not a link to nothing either. */
+bool readFile(const std::string &path, size_t limit, std::string &out, bool regular = false, bool *missing = NULL)
 {
 	out.clear();
-	const int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	if (missing)
+		*missing = false;
+	const int fd = openForRead(path, regular);
 	if (fd < 0)
+	{
+		struct stat st;
+		if (missing)
+			*missing = errno == ENOENT && lstat(path.c_str(), &st) != 0 && errno == ENOENT;
 		return false;
+	}
 	bool ok = true;
 	char buf[4096];
 	// One byte past the limit tells a longer file from one of that size.
@@ -89,6 +152,28 @@ bool syncFolderOf(const std::string &path)
 	return close(fd) == 0 && synced;
 }
 
+/* Writes text as a new file, path with ".new" behind it and for its owner
+   only, and puts that in the place of path once it is on the disk. True:
+   path holds the text for good. False: path is as it was, or it holds the
+   text under a name that could not be put on the disk. */
+bool storeText(const std::string &path, const std::string &text)
+{
+	const std::string fresh = path + ".new";
+	// What a store that was cut short left there, whatever it is.
+	unlink(fresh.c_str());
+	const int fd = open(fresh.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+	if (fd < 0)
+		return false;
+	bool ok = writeAll(fd, text) && fsync(fd) == 0;
+	ok = close(fd) == 0 && ok;
+	if (!ok || rename(fresh.c_str(), path.c_str()) != 0)
+	{
+		unlink(fresh.c_str());
+		return false;
+	}
+	return syncFolderOf(path);
+}
+
 }
 
 bool loadState(const std::string &path, State &out)
@@ -101,20 +186,23 @@ bool loadState(const std::string &path, State &out)
 
 bool storeState(const std::string &path, const State &s)
 {
-	const std::string fresh = path + ".new";
-	// What a store that was cut short left there, whatever it is.
-	unlink(fresh.c_str());
-	const int fd = open(fresh.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-	if (fd < 0)
-		return false;
-	bool ok = writeAll(fd, writeState(s)) && fsync(fd) == 0;
-	ok = close(fd) == 0 && ok;
-	if (!ok || rename(fresh.c_str(), path.c_str()) != 0)
-	{
-		unlink(fresh.c_str());
-		return false;
-	}
-	return syncFolderOf(path);
+	return storeText(path, writeState(s));
+}
+
+bool loadAccess(const std::string &path, AccessList &out, unsigned &skipped)
+{
+	std::string text;
+	bool missing = false;
+	if (readFile(path, kMaxAccessFile, text, true, &missing))
+		return out.read(text, skipped);
+	// read() empties out for text that is no list.
+	out.read(std::string(), skipped);
+	return missing;
+}
+
+bool storeAccess(const std::string &path, const AccessList &list)
+{
+	return storeText(path, list.write());
 }
 
 bool startState(const std::string &path, const std::vector<Hw> &hw, const unsigned char rnd[16], bool announce,

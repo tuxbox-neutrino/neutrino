@@ -15,8 +15,8 @@
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
- * What a server keeps between its runs, in one small file, and the icons
- * it hands out. The server's own threads touch neither: whoever starts the
+ * What a server keeps between its runs, in one small file, the list of the
+ * devices it has seen, in another, and the icons it hands out. The server's own threads touch neither: whoever starts the
  * server reads and writes here and hands it the values.
  */
 
@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 
+#include <driver/satip/satipaccess.h>
 #include <driver/satip/satipdesc.h>
 #include <driver/satip/satipnet.h>
 
@@ -62,6 +63,18 @@ bool startState(const std::string &path, const std::vector<Hw> &hw, const unsign
 /* A further announcement of the run begins: counts it and writes the file.
    False: not written for good; the count holds in s. */
 bool nextAnnouncement(const std::string &path, State &s);
+
+/* The list of devices in the file at path. True with an empty list where
+   nothing is under the name. False with an empty list where what is there
+   is no regular file, a link to nothing, cannot be read, is longer than
+   kMaxAccessFile or holds no list. Nothing is read from what is no regular
+   file; a system that takes O_PATH does not open it either. skipped: as
+   AccessList::read() counts. */
+bool loadAccess(const std::string &path, AccessList &out, unsigned &skipped);
+
+/* Writes the list the way storeState() writes the state, with what that
+   returns. */
+bool storeAccess(const std::string &path, const AccessList &list);
 
 /* A larger file is no icon of the server. */
 const size_t kMaxIcon = 64 * 1024;

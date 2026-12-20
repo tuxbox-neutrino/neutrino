@@ -13,11 +13,13 @@
 #include <driver/satip/satipfiles.h>
 
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/inotify.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -75,7 +77,7 @@ int removeEntry(const char *path, const struct stat *, int, struct FTW *)
 // A folder of its own for a case, gone with it.
 struct Dir
 {
-	std::string path, state;
+	std::string path, state, access;
 
 	Dir()
 	{
@@ -83,6 +85,7 @@ struct Dir
 		REQUIRE(mkdtemp(dir) != NULL);
 		path = dir;
 		state = path + "/satip_server.state";
+		access = path + "/satip_access.list";
 	}
 	~Dir()
 	{
@@ -145,6 +148,31 @@ State someState(unsigned boot)
 	identify(s, hws(&kEth, &kWlan), kRnd);
 	s.boot = boot;
 	return s;
+}
+
+// Whether the running kernel takes O_PATH: one that does not leaves the flag out of what it opened.
+bool kernelHasOPath()
+{
+#ifdef O_PATH
+	const int fd = open(".", O_PATH | O_CLOEXEC);
+	if (fd < 0)
+		return false;
+	const int flags = fcntl(fd, F_GETFL);
+	close(fd);
+	return flags >= 0 && (flags & O_PATH) != 0;
+#else
+	return false;
+#endif
+}
+
+// Two devices, one of them allowed.
+AccessList someList()
+{
+	AccessList l;
+	l.seen("hw:02005e100001", "192.0.2.10", "TestPlayer/2.1", -1, 1798000000);
+	l.seen("ip:192.0.2.20", "192.0.2.20", "", -1, 1798000000);
+	l.decide("hw:02005e100001", Allowed);
+	return l;
 }
 
 // Bytes as a picture has them, different for each i.
@@ -552,4 +580,225 @@ TEST_CASE("an icon that is missing, empty or too large is left out", "[driver][s
 	// No folder of icons.
 	loadIcons(d.path + "/none", icons);
 	REQUIRE(icons.empty());
+}
+
+TEST_CASE("the list of devices is read back as it was stored, for its owner only", "[driver][satipfiles]")
+{
+	Dir d;
+	const AccessList l = someList();
+
+	// Nothing of the mode is left to the mask of the program.
+	const mode_t mask = umask(0);
+	const bool stored = storeAccess(d.access, l);
+	umask(mask);
+	REQUIRE(stored);
+
+	const struct stat st = statOf(d.access);
+	REQUIRE(S_ISREG(st.st_mode));
+	REQUIRE((st.st_mode & 07777) == 0600);
+	REQUIRE(readFile(d.access) == l.write());
+	REQUIRE(entries(d.path) == 1);
+
+	AccessList back;
+	unsigned skipped = 9;
+	REQUIRE(loadAccess(d.access, back, skipped));
+	REQUIRE(skipped == 0);
+	REQUIRE(back.entries().size() == 2);
+	REQUIRE(back.write() == l.write());
+}
+
+TEST_CASE("a stored list of devices takes the place of the one before", "[driver][satipfiles]")
+{
+	Dir d;
+	const AccessList l = someList();
+
+	// A file others may read becomes one of the owner only.
+	writeFile(d.access, "old", 0644);
+	REQUIRE(storeAccess(d.access, l));
+	REQUIRE((statOf(d.access).st_mode & 07777) == 0600);
+	REQUIRE(readFile(d.access) == l.write());
+
+	// What a store that was cut short left behind is in no one's way.
+	writeFile(d.access + ".new", "half a list", 0644);
+	REQUIRE(storeAccess(d.access, AccessList()));
+	REQUIRE(readFile(d.access) == AccessList().write());
+	REQUIRE(entries(d.path) == 1);
+}
+
+TEST_CASE("a list of devices that cannot be stored leaves the file as it was", "[driver][satipfiles]")
+{
+	Dir d;
+	const AccessList l = someList();
+	// No folder to write to.
+	REQUIRE_FALSE(storeAccess(d.path + "/none/satip_access.list", l));
+	REQUIRE(entries(d.path) == 0);
+
+	// A folder that takes no new file. The system's user may write anywhere.
+	if (geteuid() != 0)
+	{
+		REQUIRE(storeAccess(d.access, l));
+		REQUIRE(chmod(d.path.c_str(), 0500) == 0);
+		REQUIRE_FALSE(storeAccess(d.access, AccessList()));
+		REQUIRE(chmod(d.path.c_str(), 0700) == 0);
+		REQUIRE(readFile(d.access) == l.write());
+		REQUIRE(entries(d.path) == 1);
+	}
+}
+
+TEST_CASE("no file is an empty list of devices, a file that is no list is told", "[driver][satipfiles]")
+{
+	Dir d;
+	unsigned skipped = 9;
+	AccessList l = someList();
+	REQUIRE(loadAccess(d.access, l, skipped));
+	REQUIRE(l.entries().empty());
+	REQUIRE(skipped == 0);
+	// Nor a folder the file could be in.
+	l = someList();
+	REQUIRE(loadAccess(d.path + "/none/satip_access.list", l, skipped));
+	REQUIRE(l.entries().empty());
+
+	writeFile(d.access, "no list\n");
+	l = someList();
+	REQUIRE_FALSE(loadAccess(d.access, l, skipped));
+	REQUIRE(l.entries().empty());
+
+	// A list as long as a file may be, and one byte more.
+	std::string longest = someList().write();
+	longest += "later\t" + std::string(kMaxAccessFile - longest.size() - 7, 'x') + "\n";
+	REQUIRE(longest.size() == kMaxAccessFile);
+	writeFile(d.access, longest);
+	REQUIRE(loadAccess(d.access, l, skipped));
+	REQUIRE(l.entries().size() == 2);
+	REQUIRE(l.write() == longest);
+	writeFile(d.access, longest + "\n");
+	REQUIRE_FALSE(loadAccess(d.access, l, skipped));
+	REQUIRE(l.entries().empty());
+
+	// A line about a device that is not right is passed over and counted.
+	writeFile(d.access, someList().write() + "client\tnonsense\n");
+	REQUIRE(loadAccess(d.access, l, skipped));
+	REQUIRE(skipped == 1);
+	REQUIRE(l.entries().size() == 2);
+}
+
+TEST_CASE("a pipe under the name of the list of devices is not read, nor opened where the kernel has O_PATH",
+	  "[driver][satipfiles]")
+{
+	Dir d;
+	REQUIRE(mkfifo(d.access.c_str(), 0600) == 0);
+	// The other end with something in it: an open or a read that waited for either comes back.
+	const int writer = open(d.access.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+	REQUIRE(writer >= 0);
+	REQUIRE(write(writer, "x\n", 2) == 2);
+	// Tells every open of the pipe from here on, however short.
+	const int watch = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+	REQUIRE(watch >= 0);
+	REQUIRE(inotify_add_watch(watch, d.access.c_str(), IN_OPEN) >= 0);
+
+	unsigned skipped = 9;
+	AccessList l = someList();
+	const bool loaded = loadAccess(d.access, l, skipped);
+	char events[256];
+	const ssize_t told = read(watch, events, sizeof(events));
+	const int told_errno = errno;
+
+	// The watch does tell an open: this one. What was written is still there.
+	const int reader = open(d.access.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	const ssize_t told_then = read(watch, events, sizeof(events));
+	char left[8];
+	const ssize_t unread = reader >= 0 ? read(reader, left, sizeof(left)) : -1;
+	if (reader >= 0)
+		close(reader);
+	close(watch);
+	close(writer);
+
+	REQUIRE_FALSE(loaded);
+	REQUIRE(l.entries().empty());
+	REQUIRE(reader >= 0);
+	REQUIRE(told_then >= (ssize_t) sizeof(struct inotify_event));
+	REQUIRE(unread == 2);
+	// A kernel without O_PATH opens the pipe to learn what it is.
+	if (!kernelHasOPath())
+		return;
+	REQUIRE(told == -1);
+	REQUIRE(told_errno == EAGAIN);
+}
+
+TEST_CASE("a link to nothing under the name of the list of devices is no missing list", "[driver][satipfiles]")
+{
+	Dir d;
+	unsigned skipped = 9;
+	AccessList l = someList();
+	// Nothing under the name: the box has no list yet.
+	REQUIRE(loadAccess(d.access, l, skipped));
+	REQUIRE(l.entries().empty());
+	// Nor where a folder on the way is not there.
+	l = someList();
+	REQUIRE(loadAccess(d.path + "/none/access", l, skipped));
+	REQUIRE(l.entries().empty());
+
+	// A link whose target is not there: a list that cannot be read.
+	const std::string target = d.path + "/target";
+	l = someList();
+	REQUIRE(symlink(target.c_str(), d.access.c_str()) == 0);
+	REQUIRE_FALSE(loadAccess(d.access, l, skipped));
+	REQUIRE(l.entries().empty());
+
+	// With its target the list is read through the link.
+	writeFile(target, someList().write());
+	REQUIRE(loadAccess(d.access, l, skipped));
+	REQUIRE(l.entries().size() == 2);
+	REQUIRE(unlink(target.c_str()) == 0);
+}
+
+TEST_CASE("what is no file under the name of the list of devices is not read", "[driver][satipfiles]")
+{
+	Dir d;
+	unsigned skipped = 9;
+	AccessList l = someList();
+
+	REQUIRE(mkdir(d.access.c_str(), 0700) == 0);
+	REQUIRE_FALSE(loadAccess(d.access, l, skipped));
+	REQUIRE(l.entries().empty());
+	REQUIRE(skipped == 0);
+	REQUIRE(rmdir(d.access.c_str()) == 0);
+
+	// A pipe is not waited for.
+	l = someList();
+	REQUIRE(mkfifo(d.access.c_str(), 0600) == 0);
+	REQUIRE_FALSE(loadAccess(d.access, l, skipped));
+	REQUIRE(l.entries().empty());
+	REQUIRE(unlink(d.access.c_str()) == 0);
+
+	// A device that would hand out a list is not asked for one.
+	const std::string source = d.path + "/source";
+	writeFile(source, someList().write());
+	REQUIRE(loadAccess(source, l, skipped));
+	REQUIRE(l.entries().size() == 2);
+	const int master = posix_openpt(O_RDWR | O_NOCTTY);
+	if (master >= 0 && grantpt(master) == 0 && unlockpt(master) == 0)
+	{
+		const char *slave = ptsname(master);
+		REQUIRE(slave != NULL);
+		// What is written to the one end can be read at the other.
+		const std::string text = someList().write();
+		REQUIRE(write(master, text.data(), text.size()) == (ssize_t) text.size());
+		REQUIRE(symlink(slave, d.access.c_str()) == 0);
+		l = someList();
+		REQUIRE_FALSE(loadAccess(d.access, l, skipped));
+		REQUIRE(l.entries().empty());
+		REQUIRE(unlink(d.access.c_str()) == 0);
+	}
+	if (master >= 0)
+		close(master);
+
+	// A file that may not be read is no list either. The system's user may read anything.
+	if (geteuid() != 0)
+	{
+		writeFile(d.access, someList().write(), 0000);
+		l = someList();
+		REQUIRE_FALSE(loadAccess(d.access, l, skipped));
+		REQUIRE(l.entries().empty());
+	}
 }
