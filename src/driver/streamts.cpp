@@ -1174,7 +1174,7 @@ void CStreamManager::run()
 			if (pfd[i].revents & (POLLIN | POLLPRI | POLLHUP | POLLRDHUP)) {
 				printf("fd %d has events %x\n", pfd[i].fd, pfd[i].revents);
 				if (pfd[i].fd == listenfd) {
-					int connfd = accept(listenfd, (struct sockaddr *) &servaddr, (socklen_t *) & clilen);
+					int connfd = accept4(listenfd, (struct sockaddr *) &servaddr, (socklen_t *) & clilen, SOCK_CLOEXEC);
 					printf("CStreamManager::run(): connection, fd %d\n", connfd);
 					if (connfd < 0) {
 						perror("CStreamManager::run(): accept");
@@ -1311,7 +1311,9 @@ bool CStreamManager::Listen()
 	struct sockaddr_in socketAddr;
 	int socketOptActive = 1;
 
-	if ((listenfd = socket (AF_INET, SOCK_STREAM, 0)) < 0) {
+	/* Closed on exec, as the connections it takes are: a program a script
+	   starts would keep the port bound past a restart of this one. */
+	if ((listenfd = socket (AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)) < 0) {
 		fprintf (stderr, "network port %u open: ", port);
 		perror ("socket");
 		return false;
