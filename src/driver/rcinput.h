@@ -355,6 +355,10 @@ class CRCInput
 		void getMsg_ms(neutrino_msg_t *msg, neutrino_msg_data_t *data, int Timeout, bool bAllowRepeatLR = false);      // get message, timeout in msecs
 		void getMsg_us(neutrino_msg_t *msg, neutrino_msg_data_t *data, uint64_t Timeout, bool bAllowRepeatLR = false); // get message, timeout in µsecs
 		bool postMsg(const neutrino_msg_t msg, const neutrino_msg_data_t data, const bool Priority = true);            // push message back into buffer, false if the queue would not take it
+		/* postMsg() without its line on the console where the queue does not
+		   take the message, for a caller that may not wait for the console
+		   either. The reason is left in errno. */
+		bool offerMsg(const neutrino_msg_t msg, const neutrino_msg_data_t data, const bool Priority = true);
 		/* Puts a message ahead of everything the next call of getMsg hands
 		   out: expired timers, keys, both pipes and the event socket; a call
 		   that is already waiting does not see it. Several come out in the

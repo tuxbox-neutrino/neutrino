@@ -3314,6 +3314,15 @@ bool CNeutrinoApp::postToScreens(neutrino_msg_t msg, neutrino_msg_data_t data)
 	return false;
 }
 
+bool CNeutrinoApp::offerToScreens(neutrino_msg_t msg, neutrino_msg_data_t data)
+{
+	if (inputPostLock().trylock() != 0)
+		return false;
+	const bool posted = g_RCInput && g_RCInput->offerMsg(msg, data);
+	inputPostLock().unlock();
+	return posted;
+}
+
 /* Takes over edit, which holds the gate, and gives it back once the daemon
    has confirmed what was sent under it, after saying what after names. Until
    then no new box edit is let in (coreapi::editgate::beginSettling). */
@@ -4366,6 +4375,9 @@ void CNeutrinoApp::RealRun()
 		/* A bouquet edit of the lists ends here at the latest, where no
 		   screen is open; before UnBlock, so a script finds it ended. */
 		finishBoxEdits();
+		/* What the SAT>IP server noted about devices is taken here at the
+		   latest: the message that tells of a note may have found no room. */
+		satip::accessTake();
 		/* Messages put back at the front are read before a client script
 		   is let in: one let in first would run, with this loop waiting,
 		   before them. */
@@ -5888,6 +5900,12 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 	}
 	else if (msg == NeutrinoMessages::EVT_ADZAP) {
 		return CAdZapMenu::handleMsg(msg, data);
+	}
+	else if (msg == NeutrinoMessages::EVT_SATIP_ACCESS) {
+		/* Into the list only: the question about a new device waits for
+		   the head of the main loop, where no screen is open. */
+		satip::accessTake();
+		return messages_return::handled;
 	}
 	else if( msg == NeutrinoMessages::EVT_RECORDMODE ) {
 		/* sent by rcinput, when got msg from zapit about record activated/deactivated */

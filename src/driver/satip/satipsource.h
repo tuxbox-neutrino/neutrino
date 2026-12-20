@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 
+#include <driver/satip/satipaccess.h>
 #include <driver/satip/satipmatch.h>
 
 namespace satip
@@ -60,6 +61,50 @@ int serverPort();
    without a restart and with its sessions left as they are. Nothing where
    it does not run or already does so. */
 void setAnnounce(bool on);
+
+/* The devices the server has seen and who of them may borrow. The list is
+   read from its file with the first start of the server and kept from then
+   on; none of the calls below shows anything on the screen. */
+
+/* Takes the notes of the server into the list, and writes the list where
+   that is due, with or without notes. */
+void accessTake();
+/* The setting of who may borrow becomes the one the server goes by. The
+   server, the questions and every change of the list go by the setting as
+   it was applied last: here, or at the start of the server. */
+void accessApply();
+/* The devices, the one heard of last first. */
+void accessEntries(std::vector<AccessEntry> &out);
+/* A new device finds no room in the list. */
+bool accessFull();
+/* A device with a decision may be set back to none. */
+bool accessRoomToWait();
+/* The decision about a device, in force at once and written down after
+   the server has heard of it. True: the entry changed. */
+bool accessDecide(const std::string &key, Decision d);
+bool accessRename(const std::string &key, const std::string &name);
+bool accessRemove(const std::string &key);
+/* Does what accessTake() does, then tells the device to ask the user about
+   now. False where there is none, the server does not run or every device
+   may borrow. Whether the screen is free for a question is for the caller
+   to tell. */
+bool accessQuestion(AccessEntry &out);
+/* A question about the device is being prepared: a write of that is tried
+   before anything of it shows. A run that ends from here on, until
+   accessShowing() has written, leaves a file that tells of a preparation
+   at most, by which the next run may ask. False: the device was turned away
+   too long ago by now, nothing of the question is to show, and the device
+   may be asked about later. */
+bool accessAsking(const std::string &key);
+/* The question about the device is on the screen, after accessAsking().
+   key_came: a key came in meanwhile, which would count as an answer nobody
+   gave. True: the question counts as put for this run, and a write of that
+   was tried before this returns; where it failed it is tried again later,
+   and a run that ends before leaves the file as accessAsking() tells.
+   False: the question is to be taken off the screen again, as a key came
+   or the device was turned away too long ago by now; the device may be
+   asked about later. */
+bool accessShowing(const std::string &key, bool key_came);
 
 /* The channel list or the tuner setup changed. Left as it is while a scan
    runs: its end changes the channel list and comes here again. A server

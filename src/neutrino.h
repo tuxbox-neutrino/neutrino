@@ -242,6 +242,10 @@ public:
 	   once under inputPostLock(): false, with a line in the log, where the
 	   input is not there or its queue is full. */
 	static bool postToScreens(neutrino_msg_t msg, neutrino_msg_data_t data);
+	/* The same for a thread that may not wait, for the log either: false,
+	   without a line in the log, also where another thread holds
+	   inputPostLock() at that moment. */
+	static bool offerToScreens(neutrino_msg_t msg, neutrino_msg_data_t data);
 
 	void channelsInit(bool bOnly = false);
 	int run(int argc, char **argv);

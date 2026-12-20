@@ -577,6 +577,7 @@ bool CScreenSaver::ignoredMsg(neutrino_msg_t msg)
 		|| msg == NeutrinoMessages::EVT_ZAP_GOTPIDS
 		|| msg == NeutrinoMessages::EVT_EIT_COMPLETE
 		|| msg == NeutrinoMessages::EVT_BACK_ZAP_COMPLETE
+		|| msg == NeutrinoMessages::EVT_SATIP_ACCESS
 		|| msg == CSectionsdClient::EVT_GOT_CN_EPG
 	)
 		return true;

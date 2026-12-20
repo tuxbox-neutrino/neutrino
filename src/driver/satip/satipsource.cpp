@@ -32,8 +32,12 @@
 
 #include <map>
 
+#include <arpa/inet.h>
+
 #include <global.h>
 #include <hardware_caps.h>
+#include <neutrino.h>
+#include <neutrinoMessages.h>
 
 #include <driver/satip/satipbackend.h>
 #include <driver/satip/satipfiles.h>
@@ -76,6 +80,105 @@ bool state_lost = false;
 
 const char kStateFile[] = CONFIGDIR "/satip_server.state";
 const char kIconDir[] = DATADIR "/neutrino/satip";
+
+/* The devices the server has seen. Under owner, with its file. */
+AccessList devices;
+// Read from the file, which happens once in a run of the program.
+bool devices_read = false;
+// The setting the server goes by.
+AccessMode applied = AccessAll;
+/* When the log last said that the file did not take the list, and that a
+   device found no room in it; -1: not yet. */
+int64_t store_told_s = -1;
+int64_t full_told_s = -1;
+
+const char kAccessFile[] = CONFIGDIR "/satip_access.list";
+// The pause between two lines of the log about the same trouble, in seconds.
+const int64_t kTellEveryS = 3600;
+
+/* Tells the main loop that the server has a note. Called on the server
+   thread, which the stop of the server waits for with owner held: neither
+   owner nor anything else of this file is taken here, and nothing is
+   waited for, the console included, as that stop may run in a signal
+   handler on a thread that holds the lock of the input. A message that
+   finds that lock held, no room, or no input any more while the program
+   closes, is not sent again: the main loop takes the notes by itself with
+   its next turn, the list of devices when it is shown, and the stop of
+   the server what is left. */
+class SeenPost : public Watcher
+{
+	public:
+		void deviceSeen()
+		{
+			CNeutrinoApp::offerToScreens(NeutrinoMessages::EVT_SATIP_ACCESS, 0);
+		}
+};
+SeenPost seen_post;
+
+// The clock the server tells the time of a refusal by.
+int64_t monoS()
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec;
+}
+
+// Who may borrow by the settings, which hold no choice about it.
+AccessMode settingMode()
+{
+	return AccessAll;
+}
+
+/* Writes the list where that is due; at_stop: whatever waits, without
+   regard to the pause between two writes. A write that fails is said once
+   an hour, and at the stop always. */
+void storeDevices(bool at_stop)
+{
+	const int64_t now = monoS();
+	if (!(at_stop ? devices.storePending() : devices.storeDue(now)))
+		return;
+	const bool ok = storeAccess(kAccessFile, devices);
+	devices.stored(now, ok);
+	if (ok || (!at_stop && store_told_s >= 0 && now - store_told_s < kTellEveryS))
+		return;
+	store_told_s = now;
+	printf("[satip] %s is not written, what changed in the list of devices may not outlast this run\n", kAccessFile);
+}
+
+/* The notes the server has into the list. Returns how many there were. */
+size_t takeNotes()
+{
+	std::vector<SeenEvent> seen;
+	server->TakeSeen(seen);
+	const int64_t now = monoS();
+	const int64_t wall = time(NULL);
+	for (size_t i = 0; i < seen.size(); ++i) {
+		const std::string key = peerKey(seen[i].peer);
+		char addr[INET_ADDRSTRLEN] = "";
+		inet_ntop(AF_INET, &seen[i].peer.addr, addr, sizeof(addr));
+		devices.seen(key, addr, seen[i].agent, seen[i].refused_ms < 0 ? -1 : seen[i].refused_ms / 1000, wall);
+		// A device that found no room is not in the list.
+		bool listed = false;
+		const std::vector<AccessEntry> &all = devices.entries();
+		for (size_t k = 0; k < all.size() && !listed; ++k)
+			listed = all[k].key == key;
+		if (!listed && devices.full() && (full_told_s < 0 || now - full_told_s >= kTellEveryS)) {
+			full_told_s = now;
+			printf("[satip] the list of devices is full, a new device is not listed\n");
+		}
+	}
+	return seen.size();
+}
+
+/* The rules the list makes with the applied setting, to the server. */
+void sendRules()
+{
+	if (!server)
+		return;
+	AccessRules rules;
+	devices.rules(applied, rules);
+	server->SetAccess(rules);
+}
 
 int goldOf(const FrontendParameters &p)
 {
@@ -290,6 +393,18 @@ bool startServer(std::string &reason)
 	config.device = device;
 	loadIcons(kIconDir, config.icons);
 
+	if (!devices_read) {
+		unsigned skipped = 0;
+		if (!loadAccess(kAccessFile, devices, skipped))
+			printf("[satip] %s is no list of devices, the list starts empty\n", kAccessFile);
+		else if (skipped)
+			printf("[satip] %s: %u lines about devices passed over\n", kAccessFile, skipped);
+		devices_read = true;
+	}
+	applied = settingMode();
+	devices.rules(applied, config.access);
+	config.watcher = &seen_post;
+
 	server = new CSatipServer(*backend, config);
 	if (!server->Start(g_settings.satip_server_port)) {
 		delete server;
@@ -308,6 +423,11 @@ void stopServer()
 	if (!server)
 		return;
 	server->Stop();
+	// What the server noted and the main loop did not come to take.
+	const size_t rest = takeNotes();
+	if (rest)
+		printf("[satip] %u notes about devices found at the stop\n", (unsigned) rest);
+	storeDevices(true);
 	delete server;
 	server = NULL;
 }
@@ -332,6 +452,115 @@ void setAnnounce(bool on)
 		return;
 	announced = on;
 	server->SetAnnounce(on, on ? countAnnouncement() : 0);
+}
+
+void accessTake()
+{
+	SignalHold hold;
+	OpenThreads::ScopedLock<OpenThreads::Mutex> o_lock(owner);
+	if (server)
+		takeNotes();
+	storeDevices(false);
+}
+
+void accessApply()
+{
+	SignalHold hold;
+	OpenThreads::ScopedLock<OpenThreads::Mutex> o_lock(owner);
+	applied = settingMode();
+	sendRules();
+}
+
+void accessEntries(std::vector<AccessEntry> &out)
+{
+	SignalHold hold;
+	OpenThreads::ScopedLock<OpenThreads::Mutex> o_lock(owner);
+	out = devices.entries();
+}
+
+bool accessFull()
+{
+	SignalHold hold;
+	OpenThreads::ScopedLock<OpenThreads::Mutex> o_lock(owner);
+	return devices.full();
+}
+
+bool accessRoomToWait()
+{
+	SignalHold hold;
+	OpenThreads::ScopedLock<OpenThreads::Mutex> o_lock(owner);
+	return devices.roomToWait();
+}
+
+bool accessDecide(const std::string &key, Decision d)
+{
+	SignalHold hold;
+	OpenThreads::ScopedLock<OpenThreads::Mutex> o_lock(owner);
+	if (!devices.decide(key, d))
+		return false;
+	// The server first: a write may take its time, and a block holds from now.
+	sendRules();
+	storeDevices(false);
+	return true;
+}
+
+bool accessRename(const std::string &key, const std::string &name)
+{
+	SignalHold hold;
+	OpenThreads::ScopedLock<OpenThreads::Mutex> o_lock(owner);
+	if (!devices.rename(key, name))
+		return false;
+	storeDevices(false);
+	return true;
+}
+
+bool accessRemove(const std::string &key)
+{
+	SignalHold hold;
+	OpenThreads::ScopedLock<OpenThreads::Mutex> o_lock(owner);
+	if (!devices.remove(key))
+		return false;
+	// A device that is not in the list is one nobody decided about.
+	sendRules();
+	storeDevices(false);
+	return true;
+}
+
+bool accessQuestion(AccessEntry &out)
+{
+	SignalHold hold;
+	OpenThreads::ScopedLock<OpenThreads::Mutex> o_lock(owner);
+	if (server)
+		takeNotes();
+	storeDevices(false);
+	return server && applied == AccessListed && devices.question(monoS(), out);
+}
+
+bool accessAsking(const std::string &key)
+{
+	SignalHold hold;
+	OpenThreads::ScopedLock<OpenThreads::Mutex> o_lock(owner);
+	devices.asking(key, monoS());
+	storeDevices(false);
+	// By the clock of now: the write took its time.
+	if (devices.fresh(key, monoS()))
+		return true;
+	devices.unasked(key);
+	return false;
+}
+
+bool accessShowing(const std::string &key, bool key_came)
+{
+	SignalHold hold;
+	OpenThreads::ScopedLock<OpenThreads::Mutex> o_lock(owner);
+	// By the clock of now: the drawing took its time.
+	if (key_came || !devices.showing(key, monoS()))
+	{
+		devices.unasked(key);
+		return false;
+	}
+	storeDevices(false);
+	return true;
 }
 
 void catalogChanged()

@@ -166,6 +166,11 @@ struct NeutrinoMessages
 		   is the one that changes them; data: the libstb-hal CEC event */
 		EVT_HDMI_CEC_REQUEST			= CRCInput::RC_Events + 70,
 
+		/* from the SAT>IP server: it noted a device that asked for a
+		   tuner; the notes are taken on the loop's own thread, where
+		   the list of the devices is kept; no data */
+		EVT_SATIP_ACCESS			= CRCInput::RC_Events + 71,
+
 		/* END of CRCInput::RC_Events */
 
 		EVT_CURRENTEPG				= CRCInput::RC_WithData +  1,
