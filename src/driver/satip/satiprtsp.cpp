@@ -62,6 +62,23 @@ bool nameIs(const std::string &name, const char *want)
 	return strcasecmp(name.c_str(), want) == 0;
 }
 
+/* Whether a comma-separated list of tokens, as in a Connection header,
+   holds want as a whole token, in any case. */
+bool hasToken(const std::string &list, const char *want)
+{
+	size_t start = 0;
+	while (start <= list.size())
+	{
+		size_t end = list.find(',', start);
+		if (end == std::string::npos)
+			end = list.size();
+		if (nameIs(trim(list.substr(start, end - start)), want))
+			return true;
+		start = end + 1;
+	}
+	return false;
+}
+
 /* What a client calls itself, from the value of its header as the lines of
    a request are read: no control character but a tab is left in it. */
 std::string agentOf(const std::string &value)
@@ -259,6 +276,8 @@ Read readRequest(const char *buf, size_t len, Request &out, size_t &used)
 	out.uri = first.substr(sp1 + 1, sp2 - sp1 - 1);
 	out.cseq = http ? 0 : -1;
 	out.session.clear();
+	out.has_session = false;
+	out.close = false;
 	out.transport = NoTransport;
 	out.port_rtp = 0;
 	out.port_rtcp = 0;
@@ -301,6 +320,11 @@ Read readRequest(const char *buf, size_t len, Request &out, size_t &used)
 				out.agent = agentOf(value);
 			had_agent = true;
 		}
+		else if (nameIs(name, "Connection"))
+		{
+			if (hasToken(value, "close"))
+				out.close = true;
+		}
 		else if (nameIs(name, "Content-Length"))
 		{
 			const int n = number(value);
@@ -317,7 +341,10 @@ Read readRequest(const char *buf, size_t len, Request &out, size_t &used)
 				return Bad;
 		}
 		else if (nameIs(name, "Session"))
+		{
 			out.session = trim(value.substr(0, value.find(';')));
+			out.has_session = true;
+		}
 		else if (nameIs(name, "Transport"))
 			readTransport(value, out);
 	}

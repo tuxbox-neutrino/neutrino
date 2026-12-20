@@ -46,7 +46,14 @@ struct Request
 	std::string   uri;
 	/* HttpGet: 0, as such a request has none. */
 	int           cseq;
+	/* The value of the Session header up to its first ';', without the
+	   blanks around it. has_session: the header was there, also with an
+	   empty value. */
 	std::string   session;
+	bool          has_session;
+	/* A Connection header names the token close, in any case: the client
+	   wants the connection closed after the answer. */
+	bool          close;
 	TransportKind transport;
 	int           port_rtp;
 	int           port_rtcp;

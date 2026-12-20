@@ -481,6 +481,75 @@ TEST_CASE("a response with a body names its length", "[satiprtsp]")
 	CHECK(response(200, 7, h, "") == "RTSP/1.0 200 OK\r\nCSeq: 7\r\nContent-Type: application/sdp\r\n\r\n");
 }
 
+TEST_CASE("Connection: close is read in any case, with or without the blank", "[satiprtsp]")
+{
+	const char *const headers[] = {
+		"Connection: close\r\n",
+		"Connection:close\r\n",
+		"connection: Close\r\n",
+		"CONNECTION:   CLOSE \t\r\n",
+	};
+	for (size_t i = 0; i < sizeof(headers) / sizeof(headers[0]); ++i)
+	{
+		Request rq;
+		REQUIRE(read(std::string("OPTIONS rtsp://192.0.2.1/ RTSP/1.0\r\nCSeq: 2\r\n") + headers[i] + "\r\n", rq) == Got);
+		CHECK(rq.close);
+	}
+	// In an HTTP request as well.
+	Request get;
+	REQUIRE(read("GET /desc.xml HTTP/1.0\r\nConnection: close\r\n\r\n", get) == Got);
+	CHECK(get.close);
+}
+
+TEST_CASE("close among other tokens counts, keep-alive does not", "[satiprtsp]")
+{
+	const std::string head = "OPTIONS rtsp://192.0.2.1/ RTSP/1.0\r\nCSeq: 2\r\n";
+	Request rq;
+	REQUIRE(read(head + "Connection: keep-alive, close\r\n\r\n", rq) == Got);
+	CHECK(rq.close);
+	REQUIRE(read(head + "Connection: Upgrade,close\r\n\r\n", rq) == Got);
+	CHECK(rq.close);
+	REQUIRE(read(head + "Connection: keep-alive\r\nConnection: close\r\n\r\n", rq) == Got);
+	CHECK(rq.close);
+	REQUIRE(read(head + "Connection: Keep-Alive\r\n\r\n", rq) == Got);
+	CHECK_FALSE(rq.close);
+	// A token is a whole word.
+	REQUIRE(read(head + "Connection: closed, unclose\r\n\r\n", rq) == Got);
+	CHECK_FALSE(rq.close);
+	REQUIRE(read(head + "Connection:\r\n\r\n", rq) == Got);
+	CHECK_FALSE(rq.close);
+}
+
+TEST_CASE("a request without the header keeps its connection", "[satiprtsp]")
+{
+	Request rq;
+	REQUIRE(read(kSetup, rq) == Got);
+	CHECK_FALSE(rq.close);
+	// What one request said does not stay with the next one read into the same place.
+	REQUIRE(read("OPTIONS rtsp://192.0.2.1/ RTSP/1.0\r\nCSeq: 2\r\nConnection: close\r\n\r\n", rq) == Got);
+	REQUIRE(rq.close);
+	REQUIRE(read("OPTIONS rtsp://192.0.2.1/ RTSP/1.0\r\nCSeq: 3\r\n\r\n", rq) == Got);
+	CHECK_FALSE(rq.close);
+}
+
+TEST_CASE("an empty Session header is a header, not none", "[satiprtsp]")
+{
+	const std::string head = "PLAY rtsp://192.0.2.1/stream=1 RTSP/1.0\r\nCSeq: 4\r\n";
+	Request rq;
+	REQUIRE(read(head + "Session:\r\n\r\n", rq) == Got);
+	CHECK(rq.has_session);
+	CHECK(rq.session.empty());
+	REQUIRE(read(head + "Session: ;timeout=60\r\n\r\n", rq) == Got);
+	CHECK(rq.has_session);
+	CHECK(rq.session.empty());
+	REQUIRE(read(head + "Session: 0123456789;timeout=60\r\n\r\n", rq) == Got);
+	CHECK(rq.has_session);
+	CHECK(rq.session == "0123456789");
+	REQUIRE(read(head + "\r\n", rq) == Got);
+	CHECK_FALSE(rq.has_session);
+	CHECK(rq.session.empty());
+}
+
 TEST_CASE("the base of the server's addresses names the port only when it is not the usual one", "[satiprtsp]")
 {
 	CHECK(rtspBase("192.168.1.2", 554) == "rtsp://192.168.1.2/");
