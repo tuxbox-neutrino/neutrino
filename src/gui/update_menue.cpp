@@ -83,12 +83,14 @@ int CSoftwareUpdate::showSoftwareUpdate()
 	softUpdate.addIntroItems(LOCALE_SERVICEMENU_UPDATE);
 
 	const bool allow_update = CFlashManager::isFlashAllowedNow();
-	const bool ofgwrite_flash = CFlashManager::isOfgwriteFlashAvailable();
 	const bool legacy_flash = CFlashManager::isLegacyFlashAvailable();
 
 	CFlashUpdate flash;
 	flash.enableNotify(false);
+#if !HAVE_CST_HARDWARE
+	const bool ofgwrite_flash = CFlashManager::isOfgwriteFlashAvailable();
 	CFlashManager flash_manager;
+#endif
 
 	if (legacy_flash)
 	{
@@ -114,6 +116,7 @@ int CSoftwareUpdate::showSoftwareUpdate()
 	}
 #endif
 
+#if !HAVE_CST_HARDWARE
 	if (ofgwrite_flash)
 	{
 		// The menu does not advance its shortcut counter by itself.
@@ -127,6 +130,7 @@ int CSoftwareUpdate::showSoftwareUpdate()
 		softUpdate.addItem(mf);
 		softUpdate.setNextShortcut((int)shortcut);
 	}
+#endif
 
 #if HAVE_CST_HARDWARE
 	softUpdate.addItem(GenericMenuSeparatorLine);

@@ -83,7 +83,6 @@ libneutrino_gui_a_SOURCES = \
 	eventlist.cpp \
 	favorites.cpp \
 	filebrowser.cpp \
-	flash_manager.cpp \
 	followscreenings.cpp \
 	frontend_label.cpp \
 	imageinfo.cpp \
@@ -174,6 +173,7 @@ libneutrino_gui_a_SOURCES += \
 	streaminfo1.cpp
 else
 libneutrino_gui_a_SOURCES += \
+	flash_manager.cpp \
 	streaminfo2.cpp
 endif
 

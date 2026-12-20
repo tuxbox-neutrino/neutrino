@@ -19,8 +19,32 @@
 #ifndef __flash_manager__
 #define __flash_manager__
 
+#ifdef HAVE_CONFIG_H
+#include <config.h>
+#endif
+
 #include <gui/widget/menue.h>
 
+#if HAVE_CST_HARDWARE
+#include <driver/record.h>
+
+/*
+ * A coolstream writes an update image to its mtd and has neither the
+ * ofgwrite handoff nor a flash machine profile, so flash_manager.cpp is
+ * not built for it. The update menus and the update check still ask
+ * whether the mtd update applies and whether a recording blocks it.
+ */
+class CFlashManager
+{
+public:
+	static bool isLegacyFlashAvailable() { return true; }
+	static bool isFlashAllowedNow()
+	{
+		return !CRecordManager::getInstance()->RecordingStatus()
+			|| CRecordManager::getInstance()->TimeshiftOnly();
+	}
+};
+#else
 #include <json/json.h>
 
 #include <map>
@@ -80,5 +104,6 @@ public:
 	static bool isFlashAllowedNow();
 	int exec(CMenuTarget *parent, const std::string &actionKey);
 };
+#endif
 
 #endif
