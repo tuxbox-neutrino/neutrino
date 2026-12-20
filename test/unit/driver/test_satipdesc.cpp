@@ -177,6 +177,16 @@ TEST_CASE("text that would break the description is masked", "[driver][satipdesc
 	REQUIRE(count(xml, "<x>") == 0);
 }
 
+TEST_CASE("no character begins at the end of a text or past it", "[driver][satipdesc]")
+{
+	REQUIRE(utf8Char("a", 0) == 1);
+	REQUIRE(utf8Char("", 0) == 0);
+	REQUIRE(utf8Char("a", 1) == 0);
+	REQUIRE(utf8Char("a", 5) == 0);
+	REQUIRE(utf8Char("K\xc3\xbc", 1) == 2);
+	REQUIRE(utf8Char("K\xc3\xbc", 3) == 0);
+}
+
 TEST_CASE("bytes that are no character stay out of the description", "[driver][satipdesc]")
 {
 	// One to four bytes of UTF-8 pass as they are.

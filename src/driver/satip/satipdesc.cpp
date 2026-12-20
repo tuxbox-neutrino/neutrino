@@ -55,11 +55,12 @@ void mix(uint32_t &h, const std::string &field)
 	}
 }
 
-/* The bytes of the character that begins at s[at], 0 where there is none:
-   UTF-8 in its shortest form, no half of a surrogate pair, nothing past
-   U+10FFFF, and neither U+FFFE nor U+FFFF. */
+}
+
 size_t utf8Char(const std::string &s, size_t at)
 {
+	if (at >= s.size())
+		return 0;
 	const unsigned char c = (unsigned char) s[at];
 	if (c < 0x80)
 		return 1;
@@ -80,6 +81,9 @@ size_t utf8Char(const std::string &s, size_t at)
 		return 0;
 	return n;
 }
+
+namespace
+{
 
 std::string element(const char *name, const std::string &text)
 {

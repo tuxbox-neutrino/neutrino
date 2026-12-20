@@ -78,6 +78,11 @@ Device deviceOf(const BoxNames &b, const std::string &uuid, unsigned tuners);
 /* The description, with config_id as its number. */
 std::string description(const Device &d, unsigned config_id);
 
+/* The bytes of the character that begins at s[at], 0 where there is none
+   or s ends before at: UTF-8 in its shortest form, no half of a surrogate
+   pair, nothing past U+10FFFF, and neither U+FFFE nor U+FFFF. */
+size_t utf8Char(const std::string &s, size_t at);
+
 /* s as the text of an XML element or attribute. Left out: the control
    characters up to U+001F and from U+007F to U+009F, U+FFFE, U+FFFF and
    bytes that are no UTF-8 character. */
