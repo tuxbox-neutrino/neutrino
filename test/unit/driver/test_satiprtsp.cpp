@@ -125,6 +125,61 @@ TEST_CASE("what a client accepts is read from any spelling of the header's name"
 	CHECK(rq.accept == "text/plain, application/sdp");
 }
 
+TEST_CASE("the name a client gives itself is read from its User-Agent header", "[satiprtsp]")
+{
+	Request rq;
+	REQUIRE(read("SETUP rtsp://h/?src=1 RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: TestClient/1.0 (box)\r\n\r\n", rq) == Got);
+	CHECK(rq.agent == "TestClient/1.0 (box)");
+	// None named: nothing left over from the request before.
+	REQUIRE(read(kSetup, rq) == Got);
+	CHECK(rq.agent.empty());
+}
+
+TEST_CASE("the User-Agent header is read in any spelling of its name, in an HTTP request as well", "[satiprtsp]")
+{
+	Request rq;
+	REQUIRE(read("DESCRIBE rtsp://h/ RTSP/1.0\r\nCSeq: 1\r\nuser-agent:  lower \r\n\r\n", rq) == Got);
+	CHECK(rq.agent == "lower");
+	REQUIRE(read("DESCRIBE rtsp://h/ RTSP/1.0\r\nCSeq: 1\r\nUSER-AGENT:UPPER\r\n\r\n", rq) == Got);
+	CHECK(rq.agent == "UPPER");
+	REQUIRE(read("GET /desc.xml HTTP/1.1\r\nHost: h\r\nUser-agent: Player/3\r\n\r\n", rq) == Got);
+	CHECK(rq.agent == "Player/3");
+}
+
+TEST_CASE("a client name past the limit is cut to it", "[satiprtsp]")
+{
+	Request rq;
+	const std::string first("OPTIONS rtsp://h/ RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: ");
+	REQUIRE(read(first + std::string(kMaxAgent, 'a') + "\r\n\r\n", rq) == Got);
+	CHECK(rq.agent == std::string(kMaxAgent, 'a'));
+	REQUIRE(read(first + std::string(kMaxAgent, 'a') + "b\r\n\r\n", rq) == Got);
+	CHECK(rq.agent == std::string(kMaxAgent, 'a'));
+	REQUIRE(read(first + std::string(300, 'c') + "\r\n\r\n", rq) == Got);
+	CHECK(rq.agent == std::string(kMaxAgent, 'c'));
+}
+
+TEST_CASE("bytes of a client name that are no printable ASCII become question marks", "[satiprtsp]")
+{
+	Request rq;
+	const std::string first("OPTIONS rtsp://h/ RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: ");
+	REQUIRE(read(first + "K\xc3\xbc" "che\tTV\x80 ~\xff!\r\n\r\n", rq) == Got);
+	CHECK(rq.agent == "K??che?TV? ~?!");
+	// Cut first: a byte past the limit does not count.
+	REQUIRE(read(first + std::string(kMaxAgent - 1, 'a') + "\xc3\xbc\r\n\r\n", rq) == Got);
+	CHECK(rq.agent == std::string(kMaxAgent - 1, 'a') + "?");
+}
+
+TEST_CASE("of two User-Agent headers the first one names the client", "[satiprtsp]")
+{
+	Request rq;
+	const std::string first("OPTIONS rtsp://h/ RTSP/1.0\r\nCSeq: 1\r\n");
+	REQUIRE(read(first + "User-Agent: first\r\nUser-Agent: second\r\n\r\n", rq) == Got);
+	CHECK(rq.agent == "first");
+	// Also where the first one is empty.
+	REQUIRE(read(first + "User-Agent:\r\nUser-Agent: second\r\n\r\n", rq) == Got);
+	CHECK(rq.agent.empty());
+}
+
 TEST_CASE("an HTTP GET is read with its path, any other HTTP request is refused", "[satiprtsp]")
 {
 	Request rq;

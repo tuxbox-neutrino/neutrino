@@ -62,6 +62,20 @@ bool nameIs(const std::string &name, const char *want)
 	return strcasecmp(name.c_str(), want) == 0;
 }
 
+/* What a client calls itself, from the value of its header as the lines of
+   a request are read: no control character but a tab is left in it. */
+std::string agentOf(const std::string &value)
+{
+	std::string out = value.substr(0, kMaxAgent);
+	for (size_t i = 0; i < out.size(); ++i)
+	{
+		const unsigned char c = (unsigned char) out[i];
+		if (c < 0x20 || c > 0x7e)
+			out[i] = '?';
+	}
+	return out;
+}
+
 void split(const std::string &s, char sep, std::vector<std::string> &out)
 {
 	size_t at = 0;
@@ -249,12 +263,14 @@ Read readRequest(const char *buf, size_t len, Request &out, size_t &used)
 	out.port_rtp = 0;
 	out.port_rtcp = 0;
 	out.accept.clear();
+	out.agent.clear();
 
 	/* Each of these at most once: with two of one, which of them counts
 	   is not for this side to pick. An HTTP request has the first two,
 	   one of the server's own protocol all but the second. */
 	static const char *const kOnce[] = { "Content-Length", "Host", "CSeq", "Session", "Transport" };
 	bool had[5] = { false, false, false, false, false };
+	bool had_agent = false;
 	size_t body = 0;
 	for (size_t i = 1; i < line.size(); ++i)
 	{
@@ -279,6 +295,12 @@ Read readRequest(const char *buf, size_t len, Request &out, size_t &used)
 			return Bad;
 		if (nameIs(name, "Accept"))
 			out.accept += (out.accept.empty() ? "" : ", ") + value;
+		else if (nameIs(name, "User-Agent"))
+		{
+			if (!had_agent)
+				out.agent = agentOf(value);
+			had_agent = true;
+		}
 		else if (nameIs(name, "Content-Length"))
 		{
 			const int n = number(value);

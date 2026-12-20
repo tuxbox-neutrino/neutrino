@@ -52,6 +52,11 @@ struct Request
 	int           port_rtcp;
 	/* The values of the Accept headers, joined with ", ". */
 	std::string   accept;
+	/* The value of the first User-Agent header without the blanks and
+	   tabs around it, cut to kMaxAgent bytes, with '?' for each tab and
+	   each byte past ASCII left in it. A request whose head holds another
+	   control character is no request. */
+	std::string   agent;
 };
 
 /* NeedMore: the request is not complete yet. Bad: not a request. TooLong:
@@ -62,6 +67,7 @@ enum Read { NeedMore, Bad, TooLong, Skip, Got };
 
 const size_t kMaxRequest = 4096;
 const int kMaxHeaders = 32;
+const size_t kMaxAgent = 64;
 
 Read readRequest(const char *buf, size_t len, Request &out, size_t &used);
 
