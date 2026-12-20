@@ -287,23 +287,42 @@ done
 
 # 4. Each change of the table of sessions that can renew or end an ask is
 #    made under the lock of the queue, and the queue is settled right after
-#    it, before the lock is given back.
+#    it, before the lock is given back. The call is a statement on a line
+#    of its own, however its blanks are set; one that runs over a line end
+#    is counted and does not pass. Where several sessions end in one hold,
+#    it is the whole body of a loop between the two. The lock is taken by
+#    a statement of its own behind the end of a statement or of a block,
+#    not as what a condition or a loop before it runs.
 strip "$SRC/src/driver/satip/satipserver.cpp" > "$tmp/server"
-for call in 'sessions.request(' 'sessions.closed(' 'sessions.tick('; do
-	n=`grep -c -F "$call" "$tmp/server" || true`
-	ok=`awk -v call="$call" '
+for name in request closed tick; do
+	call="sessions[ \t]*[.][ \t]*$name[ \t]*[(]"
+	set -- `awk -v call="$call" '
+		{ text = text " " $0 }
 		!/^[ \t]*$/ { l[++k] = $0 }
 		END {
-			for (i = 2; i + 2 <= k; i++)
-				if (index(l[i], call) &&
-				    l[i - 1] ~ /^[ \t]*pthread_mutex_lock\(&lock\);$/ &&
-				    l[i + 1] ~ /^[ \t]*settleAsksLocked\(\);$/ &&
-				    l[i + 2] ~ /^[ \t]*pthread_mutex_unlock\(&lock\);$/)
-					n++
-			print n + 0
+			while (match(text, call)) {
+				n++
+				text = substr(text, RSTART + RLENGTH)
+			}
+			alone = "^[ \t]*" call "[^;]*[)];[ \t]*$"
+			for (i = 2; i + 2 <= k; i++) {
+				if (l[i] !~ alone)
+					continue
+				j = i - 1
+				if (j > 1 && l[j] ~ /^[ \t]*for \(.*\)[ \t]*$/)
+					j--
+				if (j > 1 && l[j - 1] ~ /[;{}][ \t]*$/ &&
+				    l[j] ~ /^[ \t]*pthread_mutex_lock\(&lock\);[ \t]*$/ &&
+				    l[i + 1] ~ /^[ \t]*settleAsksLocked\(\);[ \t]*$/ &&
+				    l[i + 2] ~ /^[ \t]*pthread_mutex_unlock\(&lock\);[ \t]*$/)
+					ok++
+			}
+			print n + 0, ok + 0
 		}' "$tmp/server"`
-	if [ "$n" != 1 ] || [ "$ok" != 1 ]; then
-		echo "src/driver/satip/satipserver.cpp: $call...) is called in $n places, $ok of them with the queue of asks settled under its lock; one, so" >&2
+	n="$1"
+	ok="$2"
+	if [ "$n" -lt 1 ] || [ "$ok" != "$n" ]; then
+		echo "src/driver/satip/satipserver.cpp: sessions.$name(...) is called in $n places, $ok of them with the queue of asks settled under its lock; all of them, so" >&2
 		fail=1
 	fi
 done

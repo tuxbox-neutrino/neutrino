@@ -45,6 +45,12 @@
  * The two datagram sockets of a session are made at its SETUP and belong
  * to it. An ask gets copies of them, which the backend takes over on every
  * way out.
+ *
+ * Which devices may borrow, the caller says with rules (satip::AccessRules).
+ * The server thread knows the device of a connection by a key it settles at
+ * the connection's first SETUP or DESCRIBE, turns a device away that may
+ * not borrow, and ends the sessions of one that may no longer. It leaves a
+ * note about every request it checked, for the caller to take.
  */
 
 #ifndef __satipserver_h__
@@ -63,6 +69,7 @@
 
 #include <netinet/in.h>
 
+#include <driver/satip/satipaccess.h>
 #include <driver/satip/satipdesc.h>
 #include <driver/satip/satipmatch.h>
 #include <driver/satip/satipnet.h>
@@ -117,6 +124,27 @@ class Backend
 		virtual void end(const Lend &l) = 0;
 };
 
+/* A device whose request the server checked. refused_ms: when it was
+   turned away last, on the monotonic clock; -1 for never. */
+struct SeenEvent
+{
+	Peer        peer;
+	std::string agent;
+	int64_t     refused_ms;
+};
+
+class Watcher
+{
+	public:
+		virtual ~Watcher() {}
+		/* On the server thread, with no lock held: TakeSeen() has
+		   something where it had nothing. */
+		virtual void deviceSeen() = 0;
+};
+
+/* The devices the server keeps notes about until they are taken. */
+const size_t kMaxSeen = 32;
+
 struct ServerConfig
 {
 	Config   sessions;
@@ -143,6 +171,14 @@ struct ServerConfig
 	Device   device;
 	/* What a GET of the path of an icon brings. */
 	std::vector<Icon> icons;
+	/* The rules the server starts with. */
+	AccessRules access;
+	/* May be NULL. */
+	Watcher *watcher;
+	/* The hardware address of a peer on an interface, as
+	   satip::neighbourHw() tells it. NULL: every device is known by its
+	   address. */
+	bool (*hw_of)(const struct sockaddr_in &peer, const std::string &ifname, unsigned char mac[6]);
 };
 
 /* The limits the box runs the server with, for max_sessions sessions. */
@@ -178,6 +214,15 @@ class CSatipServer
 		   count is the last one a call that changed something handed
 		   over. */
 		void SetDevice(const satip::Device &d, unsigned boot_id);
+		/* The rules from now on, taken over by the server thread. In the
+		   pass that takes them over, the sessions of every device that
+		   loses its right to borrow with them end and its connections
+		   are closed. Nothing while the server does not run. */
+		void SetAccess(const satip::AccessRules &rules);
+		/* The notes that wait, one for each device and in the order of
+		   what each device sent last, also after Stop(). A start drops
+		   what was not taken. */
+		void TakeSeen(std::vector<satip::SeenEvent> &out);
 		bool Running() const { return started; }
 		/* The port while the server runs, else 0. */
 		int Port() const { return port; }
@@ -198,6 +243,13 @@ class CSatipServer
 			int64_t     out_ms;
 			int64_t     last_request_ms;
 			bool        close;
+			/* The device, once the connection's first SETUP or
+			   DESCRIBE has settled it, and its key. */
+			bool        who_set;
+			satip::Peer who;
+			std::string key;
+			/* A request of it was turned away, and the log says so. */
+			bool        refused;
 		};
 		/* What a session has beside its entry in the table. */
 		struct Media
@@ -231,10 +283,16 @@ class CSatipServer
 		};
 		struct Change
 		{
-			enum Kind { Announce, NewDevice } kind;
+			enum Kind { Announce, NewDevice, Access } kind;
 			bool          on;
 			unsigned      boot_id;
 			satip::Device device;
+			satip::AccessRules rules;
+		};
+		struct Seen
+		{
+			std::string      key;
+			satip::SeenEvent event;
 		};
 
 		static void *serverEntry(void *self);
@@ -265,6 +323,9 @@ class CSatipServer
 		void openSsdp();
 		void readIfaces(int64_t now);
 		void takeChanges(int64_t now);
+		void applyAccess(const satip::AccessRules &rules, int64_t now);
+		void identify(Conn &c);
+		void note(const Conn &c, const std::string &agent, int64_t refused_ms);
 		void ssdpIn(int64_t now);
 		void announce(int64_t now);
 		bool sendRound(bool alive, const satip::Identity &id, int64_t now);
@@ -321,6 +382,12 @@ class CSatipServer
 		bool            lend_stop;
 		/* From the caller to the server thread, under lock. */
 		std::list<Change> changes;
+
+		/* The rules in force. Set before the threads start, the server
+		   thread's own while they run. */
+		satip::AccessRules access;
+		/* From the server thread to the caller, under lock. */
+		std::vector<Seen> seen;
 };
 
 #endif

@@ -163,6 +163,9 @@ ServerConfig defaultConfig(unsigned max_sessions)
 	c.ssdp_to.sin_addr.s_addr = inet_addr(kSsdpGroup);
 	c.loopback = false;
 	c.device.tuners = max_sessions;
+	c.access.mode = AccessAll;
+	c.watcher = NULL;
+	c.hw_of = neighbourHw;
 	return c;
 }
 
@@ -218,6 +221,11 @@ bool CSatipServer::Start(int want_port)
 	started_s = time(NULL);
 	stopping = false;
 	lend_stop = false;
+
+	access = config.access;
+	pthread_mutex_lock(&lock);
+	seen.clear();
+	pthread_mutex_unlock(&lock);
 
 	identity = config.identity;
 	identity.config_id = satip::configIdOf(config.device);
@@ -323,6 +331,26 @@ void CSatipServer::SetDevice(const satip::Device &d, unsigned boot_id)
 	c.boot_id = boot_id;
 	c.device = d;
 	change(c);
+}
+
+void CSatipServer::SetAccess(const satip::AccessRules &rules)
+{
+	Change c;
+	c.kind = Change::Access;
+	c.on = false;
+	c.boot_id = 0;
+	c.rules = rules;
+	change(c);
+}
+
+void CSatipServer::TakeSeen(std::vector<satip::SeenEvent> &out)
+{
+	out.clear();
+	pthread_mutex_lock(&lock);
+	for (size_t i = 0; i < seen.size(); ++i)
+		out.push_back(seen[i].event);
+	seen.clear();
+	pthread_mutex_unlock(&lock);
 }
 
 void CSatipServer::change(const Change &c)
@@ -570,6 +598,8 @@ void CSatipServer::acceptSome(int64_t now)
 		c.last_request_ms = now;
 		c.out_ms = now;
 		c.close = false;
+		c.who_set = false;
+		c.refused = false;
 		conns[next_conn++] = c;
 	}
 }
@@ -647,6 +677,29 @@ void CSatipServer::handle(int id, Conn &c, const satip::Request &rq, int64_t now
 		return;
 	}
 
+	/* Who may borrow is settled before anything else of the request is
+	   looked at: a device that may not gets the same answer whatever it
+	   asks for, and nothing is made for it. */
+	if (rq.method == satip::Setup || rq.method == satip::Describe)
+	{
+		if (!c.who_set)
+			identify(c);
+		const bool may = satip::mayLend(access, c.key);
+		note(c, rq.agent, may ? -1 : now);
+		if (!may)
+		{
+			if (!c.refused)
+			{
+				char text[INET_ADDRSTRLEN] = "";
+				inet_ntop(AF_INET, &c.peer.sin_addr, text, sizeof(text));
+				printf("[satip] request from %s not allowed\n", text);
+				c.refused = true;
+			}
+			reply(id, satip::response(403, rq.cseq, satip::Headers()), now);
+			return;
+		}
+	}
+
 	satip::Query q;
 	const satip::QueryResult qr = satip::parseQuery(rq.uri, q);
 
@@ -713,6 +766,65 @@ void CSatipServer::handle(int id, Conn &c, const satip::Request &rq, int64_t now
 		closeFd(fds[1]);
 	}
 	carryOut(steps, now);
+}
+
+/* Who the other end of a connection is: the hardware address the box
+   reaches it at where the neighbour table knows one, else its address. The
+   table is asked for the interface that has the address the connection
+   came to, which on a box with several interfaces need not be the one its
+   packets arrive on. The interfaces are read for it here, whether the
+   server announces itself or not; where none of them has that address the
+   table is not asked. */
+void CSatipServer::identify(Conn &c)
+{
+	c.who.has_hw = false;
+	memset(c.who.mac, 0, sizeof(c.who.mac));
+	c.who.addr = c.peer.sin_addr;
+	if (config.hw_of)
+	{
+		std::vector<satip::Iface> at;
+		satip::lanIfaces(at, config.loopback);
+		const std::string name = satip::ifaceOf(at, c.local);
+		c.who.has_hw = !name.empty() && config.hw_of(c.peer, name, c.who.mac);
+	}
+	c.key = satip::peerKey(c.who);
+	c.who_set = true;
+}
+
+/* A note about a request that was checked. Until the notes are taken there
+   is one for each device: it tells what the device sent last and when it
+   was turned away last. The notes stand in the order of what each device
+   sent last. A device that finds kMaxSeen others noted gets none. The
+   watcher hears of the first note, with the lock free again. */
+void CSatipServer::note(const Conn &c, const std::string &agent, int64_t refused_ms)
+{
+	bool first = false;
+	pthread_mutex_lock(&lock);
+	size_t at = 0;
+	while (at < seen.size() && seen[at].key != c.key)
+		++at;
+	if (at < seen.size())
+	{
+		satip::SeenEvent &e = seen[at].event;
+		e.peer = c.who;
+		e.agent = agent;
+		e.refused_ms = std::max(e.refused_ms, refused_ms);
+		// Behind the notes of the devices that sent before this request.
+		std::rotate(seen.begin() + at, seen.begin() + at + 1, seen.end());
+	}
+	else if (seen.size() < satip::kMaxSeen)
+	{
+		first = seen.empty();
+		Seen s;
+		s.key = c.key;
+		s.event.peer = c.who;
+		s.event.agent = agent;
+		s.event.refused_ms = refused_ms;
+		seen.push_back(s);
+	}
+	pthread_mutex_unlock(&lock);
+	if (first && config.watcher)
+		config.watcher->deviceSeen();
 }
 
 /* Two datagram sockets on the address the client reached, connected to the
@@ -1083,8 +1195,49 @@ void CSatipServer::readIfaces(int64_t now)
 	ifaces_due_ms = now + kIfacesEveryMs;
 }
 
+/* The rules from now on. The sessions of every connection whose device
+   loses its right to borrow with them end in one hold of the lock the lend
+   thread takes its jobs under: when the lock is free again, the queue holds
+   no ask of such a device, whichever of its connections the session
+   belonged to. An ask the lend thread has taken already runs to its end,
+   and its tuner goes back when the answer finds no session. A connection
+   whose device was never settled has no session and stays, and so does
+   one whose device might not borrow before either: rules that change
+   nothing for a device end nothing of it. */
+void CSatipServer::applyAccess(const satip::AccessRules &rules, int64_t now)
+{
+	std::vector<int> out;
+	for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
+		if (it->second.who_set && satip::mayLend(access, it->second.key) &&
+		    !satip::mayLend(rules, it->second.key))
+			out.push_back(it->first);
+	access = rules;
+	if (out.empty())
+		return;
+
+	std::vector<satip::Step> steps;
+	pthread_mutex_lock(&lock);
+	for (size_t i = 0; i < out.size(); ++i)
+		sessions.closed(out[i], steps);
+	settleAsksLocked();
+	pthread_mutex_unlock(&lock);
+	carryOut(steps, now);
+	for (size_t i = 0; i < out.size(); ++i)
+	{
+		std::map<int, Conn>::iterator it = conns.find(out[i]);
+		if (it == conns.end())
+			continue;
+		char text[INET_ADDRSTRLEN] = "";
+		inet_ntop(AF_INET, &it->second.peer.sin_addr, text, sizeof(text));
+		printf("[satip] connection from %s ended: not allowed\n", text);
+		close(it->second.fd);
+		conns.erase(it);
+	}
+}
+
 /* What the caller changed since the last pass, as one change: nobody has
-   seen a state between two of them. */
+   seen a state between two of them. Of several sets of rules the last one
+   counts. */
 void CSatipServer::takeChanges(int64_t now)
 {
 	std::list<Change> got;
@@ -1094,12 +1247,21 @@ void CSatipServer::takeChanges(int64_t now)
 	if (got.empty())
 		return;
 
+	const satip::AccessRules *rules = NULL;
+	for (std::list<Change>::iterator c = got.begin(); c != got.end(); ++c)
+		if (c->kind == Change::Access)
+			rules = &c->rules;
+	if (rules)
+		applyAccess(*rules, now);
+
 	bool on = announcing;
 	satip::Device wanted = device;
 	unsigned boot_id = 0;
 	for (std::list<Change>::iterator c = got.begin(); c != got.end(); ++c)
 	{
 		bool changes_it;
+		if (c->kind == Change::Access)
+			continue;
 		if (c->kind == Change::NewDevice)
 		{
 			changes_it = !satip::sameDevice(wanted, c->device);

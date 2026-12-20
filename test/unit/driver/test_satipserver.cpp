@@ -75,10 +75,13 @@ struct FakeBackend : public satip::Backend
 	bool stall;                     // a look at a lend waits until this is taken away
 	int stalled;                    // looks that have waited
 	int passing;                    // looks that may go on while the stall stays
+	uint32_t mute_serial;           // the lend whose mute lets the held ask go; 0: none
+	bool mute_done;
+	std::string mute_saw;           // the ask that began behind that mute
 
 	FakeBackend()
 		: fallback(satip::AskBusy), hold(false), entered(0), serials(0), probe(false), fe(1), shift_khz(0),
-		  stall(false), stalled(0), passing(0)
+		  stall(false), stalled(0), passing(0), mute_serial(0), mute_done(false)
 	{
 	}
 
@@ -129,14 +132,56 @@ struct FakeBackend : public satip::Backend
 
 	bool update(const Lend &l, const std::set<uint16_t> &pids, bool play)
 	{
-		std::lock_guard<std::mutex> g(m);
+		std::unique_lock<std::mutex> g(m);
 		std::ostringstream line;
 		line << "update " << l.serial << " play=" << play << " pids=";
 		for (std::set<uint16_t>::const_iterator it = pids.begin(); it != pids.end(); ++it)
 			line << (it == pids.begin() ? "" : ",") << *it;
 		log.push_back(line.str());
 		changed.notify_all();
+		if (mute_serial && l.serial == mute_serial && !play)
+		{
+			// Once: the held ask goes on, and the server thread waits here for the ask that begins next.
+			mute_serial = 0;
+			const int before = entered;
+			const size_t from = log.size();
+			hold = false;
+			changed.notify_all();
+			// The first one from here on: the lend thread may be further by the time this thread runs again.
+			if (changed.wait_for(g, std::chrono::seconds(2), [&] { return entered > before; }))
+				for (size_t i = from; i < log.size() && mute_saw.empty(); ++i)
+					if (log[i].compare(0, 4, "ask ") == 0)
+						mute_saw = log[i];
+			mute_done = true;
+			changed.notify_all();
+		}
 		return states.count(l.serial) && states[l.serial] != Gone;
+	}
+
+	void holdAsks()
+	{
+		std::lock_guard<std::mutex> g(m);
+		hold = true;
+	}
+
+	/* When the lend with this serial is muted, the held ask goes on and
+	   the caller of the mute waits for the next ask to begin. */
+	void onMute(uint32_t serial)
+	{
+		std::lock_guard<std::mutex> g(m);
+		mute_serial = serial;
+		mute_done = false;
+		mute_saw.clear();
+	}
+
+	/* The ask that began behind that mute; "none" where none did within
+	   two seconds, "no mute" where the lend was not muted within ms. */
+	std::string afterMute(int ms)
+	{
+		std::unique_lock<std::mutex> g(m);
+		if (!changed.wait_for(g, std::chrono::milliseconds(ms), [&] { return mute_done; }))
+			return "no mute";
+		return mute_saw.empty() ? "none" : mute_saw;
 	}
 
 	State state(const Lend &l)
@@ -322,6 +367,14 @@ struct Client
 		if (tcp >= 0)
 			close(tcp);
 		tcp = -1;
+	}
+
+	// The port the connection comes from, 0 where it is not known.
+	int localPort() const
+	{
+		struct sockaddr_in a;
+		socklen_t len = sizeof(a);
+		return getsockname(tcp, (struct sockaddr *) &a, &len) == 0 ? ntohs(a.sin_port) : 0;
 	}
 
 	static struct sockaddr_in loopback(int p)
@@ -968,6 +1021,131 @@ void sameNumber(satip::Device &a, satip::Device &b)
 		seen[id] = d.friendly_name;
 	}
 	FAIL("no two names with the same number");
+}
+
+/* Stands in for the neighbour table of the box. Every connection of a test
+   comes from the loopback address, so the device behind one is told by the
+   port it comes from. */
+std::mutex neighbours_lock;
+std::map<int, int> neighbours;           // the port of a peer and the number of its device
+std::vector<std::string> neighbours_on;  // the interface each call asked for
+
+bool hwOf(const struct sockaddr_in &peer, const std::string &ifname, unsigned char mac[6])
+{
+	std::lock_guard<std::mutex> g(neighbours_lock);
+	neighbours_on.push_back(ifname);
+	const std::map<int, int>::const_iterator it = neighbours.find(ntohs(peer.sin_port));
+	if (it == neighbours.end())
+		return false;
+	const unsigned char of[6] = { 0x02, 0x00, 0x5e, 0x10, 0x00, (unsigned char) it->second };
+	memcpy(mac, of, sizeof(of));
+	return true;
+}
+
+/* The key the server knows the device with that number by. */
+std::string hwKey(int device)
+{
+	char key[32];
+	snprintf(key, sizeof(key), "hw:02005e1000%02x", device);
+	return key;
+}
+
+/* The table for one test case, empty before and after it. */
+struct Neighbours
+{
+	Neighbours()
+	{
+		clear();
+	}
+
+	~Neighbours()
+	{
+		clear();
+	}
+
+	static void clear()
+	{
+		std::lock_guard<std::mutex> g(neighbours_lock);
+		neighbours.clear();
+		neighbours_on.clear();
+	}
+
+	/* The connection of c comes from the device with that number. To be
+	   said before the connection's first SETUP or DESCRIBE. */
+	void is(const Client &c, int device)
+	{
+		std::lock_guard<std::mutex> g(neighbours_lock);
+		neighbours[c.localPort()] = device;
+	}
+
+	std::vector<std::string> asked()
+	{
+		std::lock_guard<std::mutex> g(neighbours_lock);
+		return neighbours_on;
+	}
+};
+
+/* A server on the loopback interface that knows a device by what the table
+   above tells about its connection. */
+satip::ServerConfig watched(unsigned sessions = 2)
+{
+	satip::ServerConfig c = quick(sessions);
+	c.loopback = true;
+	c.hw_of = hwOf;
+	return c;
+}
+
+satip::AccessRules rulesOf(satip::AccessMode mode, const std::string &allowed = "", const std::string &blocked = "")
+{
+	satip::AccessRules r;
+	r.mode = mode;
+	if (!allowed.empty())
+		r.allowed.insert(allowed);
+	if (!blocked.empty())
+		r.blocked.insert(blocked);
+	return r;
+}
+
+std::vector<satip::SeenEvent> taken(CSatipServer &server)
+{
+	std::vector<satip::SeenEvent> out;
+	server.TakeSeen(out);
+	return out;
+}
+
+struct CountingWatcher : public satip::Watcher
+{
+	std::atomic<int> calls;
+
+	CountingWatcher() : calls(0)
+	{
+	}
+
+	void deviceSeen()
+	{
+		++calls;
+	}
+};
+
+/* The files this process has open. */
+size_t openFiles()
+{
+	size_t n = 0;
+	if (DIR *d = opendir("/proc/self/fd"))
+	{
+		while (struct dirent *e = readdir(d))
+			if (e->d_name[0] >= '0' && e->d_name[0] <= '9')
+				++n;
+		closedir(d);
+	}
+	return n;
+}
+
+std::string tune(int mhz)
+{
+	std::ostringstream q;
+	q << "?src=1&freq=" << mhz << "&pol=h&msys=dvbs&sr=27500&pids=0";
+	return q.str();
 }
 
 } // namespace
@@ -2641,4 +2819,547 @@ TEST_CASE("fifty SAT>IP servers in a row name their port in the description and 
 		REQUIRE(Client::header(c.response(), "X-SATIP-RTSP-Port") == std::to_string(a.server->Port()));
 		REQUIRE(Client::header(me.get(1000), "LOCATION") == a.location());
 	}
+}
+
+TEST_CASE("the limits the box runs the SAT>IP server with let every device borrow", "[driver][satipserver]")
+{
+	const satip::ServerConfig c = satip::defaultConfig(2);
+	CHECK(c.access.mode == satip::AccessAll);
+	CHECK(c.access.allowed.empty());
+	CHECK(c.access.blocked.empty());
+	CHECK(c.watcher == NULL);
+	CHECK(c.hw_of == satip::neighbourHw);
+}
+
+TEST_CASE("a device nobody decided about borrows while every device may, and the server notes it",
+	  "[driver][satipserver]")
+{
+	Neighbours table;
+	// Without a watcher: nobody is told, the note waits all the same.
+	Running r(watched());
+	Client c(r.server.Port());
+	table.is(c, 7);
+	REQUIRE(Client::status(c.ask("SETUP", c.base() + kTune, c.transport() + "User-Agent: TestPlayer/2.1\r\n")) ==
+		200);
+
+	const std::vector<satip::SeenEvent> seen = taken(r.server);
+	REQUIRE(seen.size() == 1);
+	CHECK(satip::peerKey(seen[0].peer) == hwKey(7));
+	CHECK(seen[0].peer.addr.s_addr == htonl(INADDR_LOOPBACK));
+	CHECK(seen[0].agent == "TestPlayer/2.1");
+	CHECK(seen[0].refused_ms == -1);
+	// What was taken does not come again.
+	CHECK(taken(r.server).empty());
+}
+
+TEST_CASE("a device the neighbour table does not know is known by its address", "[driver][satipserver]")
+{
+	Neighbours table;
+	Running r(watched());
+	Client c(r.server.Port());
+	REQUIRE(c.setup(kTune) == 200);
+
+	const std::vector<satip::SeenEvent> seen = taken(r.server);
+	REQUIRE(seen.size() == 1);
+	CHECK(satip::peerKey(seen[0].peer) == "ip:127.0.0.1");
+	CHECK(seen[0].agent.empty());
+	CHECK(table.asked() == std::vector<std::string>(1, "lo"));
+}
+
+TEST_CASE("the neighbour table is asked once for a connection, with the interface that has the address it came to",
+	  "[driver][satipserver]")
+{
+	Neighbours table;
+	SECTION("a server that does not announce itself")
+	{
+		Running r(watched());
+		Client c(r.server.Port());
+		table.is(c, 3);
+		REQUIRE(c.setup(kTune) == 200);
+		REQUIRE(Client::status(c.ask("DESCRIBE", c.base(), "Accept: application/sdp\r\n")) == 200);
+		REQUIRE(c.play() == 200);
+		CHECK(table.asked() == std::vector<std::string>(1, "lo"));
+		const std::vector<satip::SeenEvent> seen = taken(r.server);
+		REQUIRE(seen.size() == 1);
+		CHECK(satip::peerKey(seen[0].peer) == hwKey(3));
+	}
+	SECTION("a server that announces itself")
+	{
+		Announced a;
+		a.config.hw_of = hwOf;
+		a.start();
+		Client c(a.server->Port());
+		table.is(c, 3);
+		REQUIRE(c.setup(kTune) == 200);
+		CHECK(table.asked() == std::vector<std::string>(1, "lo"));
+		const std::vector<satip::SeenEvent> seen = taken(*a.server);
+		REQUIRE(seen.size() == 1);
+		CHECK(satip::peerKey(seen[0].peer) == hwKey(3));
+	}
+	SECTION("a connection on an interface that is not one of the home network")
+	{
+		// The loopback interface does not stand in here, so the local address is on no interface that counts.
+		satip::ServerConfig config = quick();
+		config.hw_of = hwOf;
+		Running r(config);
+		Client c(r.server.Port());
+		table.is(c, 3);
+		REQUIRE(c.setup(kTune) == 200);
+		CHECK(table.asked().empty());
+		const std::vector<satip::SeenEvent> seen = taken(r.server);
+		REQUIRE(seen.size() == 1);
+		CHECK(satip::peerKey(seen[0].peer) == "ip:127.0.0.1");
+	}
+	SECTION("a server without a way to ask")
+	{
+		satip::ServerConfig config = watched();
+		config.hw_of = NULL;
+		Running r(config);
+		Client c(r.server.Port());
+		table.is(c, 3);
+		REQUIRE(c.setup(kTune) == 200);
+		const std::vector<satip::SeenEvent> seen = taken(r.server);
+		REQUIRE(seen.size() == 1);
+		CHECK(satip::peerKey(seen[0].peer) == "ip:127.0.0.1");
+	}
+}
+
+TEST_CASE("a device that is not allowed is turned away where only allowed devices may borrow",
+	  "[driver][satipserver]")
+{
+	Neighbours table;
+	satip::ServerConfig config = watched();
+	config.access = rulesOf(satip::AccessListed);
+	config.device = testDevice();
+	Running r(config);
+	Client c(r.server.Port());
+	table.is(c, 7);
+	/* A refusal is told with the clock of the pass that read the request,
+	   and that may be the pass that answered the request before it. */
+	const int64_t before = nowMs();
+	// The server has taken the connection once this is answered.
+	REQUIRE(Client::status(c.ask("OPTIONS", c.base())) == 200);
+	const size_t files = openFiles();
+	// Counted for real: without that the comparisons below would tell nothing.
+	REQUIRE(files > 0);
+
+	const std::string setup = c.ask("SETUP", c.base() + kTune, c.transport() + "User-Agent: TestPlayer/2.1\r\n");
+	const int64_t after = nowMs();
+	REQUIRE(Client::status(setup) == 403);
+	CHECK(Client::header(setup, "CSeq") == "2");
+	CHECK(Client::header(setup, "Session").empty());
+	// Nothing is left open for the session it asked for.
+	CHECK(openFiles() == files);
+	{
+		const std::vector<satip::SeenEvent> seen = taken(r.server);
+		REQUIRE(seen.size() == 1);
+		CHECK(satip::peerKey(seen[0].peer) == hwKey(7));
+		CHECK(seen[0].agent == "TestPlayer/2.1");
+		CHECK(seen[0].refused_ms >= before);
+		CHECK(seen[0].refused_ms <= after);
+	}
+
+	const std::string describe = c.ask("DESCRIBE", c.base(), "Accept: application/sdp\r\n");
+	REQUIRE(Client::status(describe) == 403);
+	CHECK(Client::header(describe, "CSeq") == "3");
+	// The answer does not tell what else is wrong with a request.
+	REQUIRE(Client::status(c.ask("SETUP", c.base() + kTune)) == 403);
+	REQUIRE(Client::status(c.ask("SETUP", c.base() + "?src=1&freq=none", c.transport())) == 403);
+	REQUIRE(Client::status(c.ask("DESCRIBE", c.base() + "stream=9", "Accept: application/sdp\r\n")) == 403);
+	REQUIRE(Client::status(c.ask("DESCRIBE", c.base(), "Accept: text/html\r\n")) == 403);
+	CHECK(openFiles() == files);
+
+	// What is there for every device stays there.
+	REQUIRE(Client::status(c.ask("OPTIONS", c.base())) == 200);
+	REQUIRE(httpGet(r.server.Port(), "/desc.xml").compare(0, 17, "HTTP/1.1 200 OK\r\n") == 0);
+
+	// One note for the device, whatever it sent.
+	const std::vector<satip::SeenEvent> seen = taken(r.server);
+	REQUIRE(seen.size() == 1);
+	CHECK(satip::peerKey(seen[0].peer) == hwKey(7));
+	CHECK(seen[0].refused_ms >= after);
+	usleep(100 * 1000);
+	CHECK(r.backend.count("ask ") == 0);
+}
+
+TEST_CASE("what is no request is answered as before for a device that may not borrow", "[driver][satipserver]")
+{
+	Neighbours table;
+	satip::ServerConfig config = watched();
+	config.access = rulesOf(satip::AccessListed);
+	Running r(config);
+	Client c(r.server.Port());
+	table.is(c, 7);
+	SECTION("a line without a method")
+	{
+		c.sendText(" rtsp://127.0.0.1/ RTSP/1.0\r\nCSeq: 1\r\n\r\n");
+	}
+	SECTION("a request that has no end at the limit")
+	{
+		// Exactly the limit: nothing is left unread that would reset the connection when the server closes it.
+		c.sendText("SETUP " + std::string(satip::kMaxRequest - 6, 'a'));
+	}
+	REQUIRE(Client::status(c.response()) == 400);
+	REQUIRE(c.closed());
+	CHECK(taken(r.server).empty());
+	CHECK(table.asked().empty());
+	CHECK(r.backend.count("ask ") == 0);
+}
+
+TEST_CASE("a blocked device is turned away while every other device may borrow", "[driver][satipserver]")
+{
+	Neighbours table;
+	satip::ServerConfig config = watched();
+	config.access = rulesOf(satip::AccessAll, "", hwKey(7));
+	Running r(config);
+	r.backend.fallback = satip::AskGranted;
+	Client blocked(r.server.Port()), other(r.server.Port());
+	table.is(blocked, 7);
+	table.is(other, 8);
+
+	REQUIRE(blocked.setup(kTune) == 403);
+	REQUIRE(other.setup(kOther) == 200);
+	REQUIRE(other.play() == 200);
+	REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0,18", 1000) == "update 1 play=1 pids=0,18");
+	CHECK(r.backend.count("ask 11954000") == 0);
+	CHECK(taken(r.server).size() == 2);
+}
+
+TEST_CASE("an allowed device borrows where only allowed devices may", "[driver][satipserver]")
+{
+	Neighbours table;
+	satip::ServerConfig config = watched();
+	config.access = rulesOf(satip::AccessListed, hwKey(7));
+	Running r(config);
+	r.backend.fallback = satip::AskGranted;
+	Client c(r.server.Port());
+	table.is(c, 7);
+
+	REQUIRE(c.setup(kTune) == 200);
+	REQUIRE(c.play() == 200);
+	REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	const std::vector<satip::SeenEvent> seen = taken(r.server);
+	REQUIRE(seen.size() == 1);
+	CHECK(seen[0].refused_ms == -1);
+}
+
+TEST_CASE("a device that may no longer borrow loses its lend at once, the others play on", "[driver][satipserver]")
+{
+	Neighbours table;
+	Running r(watched());
+	r.backend.fallback = satip::AskGranted;
+	Client a(r.server.Port()), b(r.server.Port());
+	table.is(a, 1);
+	table.is(b, 2);
+	REQUIRE(a.setup(kTune) == 200);
+	REQUIRE(a.play() == 200);
+	REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	REQUIRE(b.setup(kOther) == 200);
+	REQUIRE(b.play() == 200);
+	REQUIRE(r.backend.waitLast("update 2", "update 2 play=1 pids=0,18", 1000) == "update 2 play=1 pids=0,18");
+
+	SECTION("it is blocked")
+	{
+		r.server.SetAccess(rulesOf(satip::AccessAll, "", hwKey(1)));
+		REQUIRE(a.closed());
+	}
+	SECTION("only allowed devices may borrow from now on, and nobody decided about it")
+	{
+		r.server.SetAccess(rulesOf(satip::AccessListed, hwKey(2)));
+		REQUIRE(a.closed());
+	}
+	// Muted first, then given back.
+	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
+	CHECK(r.backend.last("update 1") == "update 1 play=0 pids=");
+	CHECK(r.backend.at("update 1 play=0 pids=") < r.backend.at("end 1"));
+
+	REQUIRE(b.play() == 200);
+	CHECK(r.backend.count("end 2") == 0);
+	CHECK(r.backend.last("update 2") == "update 2 play=1 pids=0,18");
+
+	// And it is turned away when it comes again.
+	Client again(r.server.Port());
+	table.is(again, 1);
+	REQUIRE(again.setup(kTune) == 403);
+}
+
+TEST_CASE("rules that leave a device its right leave its lend alone", "[driver][satipserver]")
+{
+	Neighbours table;
+	Running r(watched());
+	r.backend.fallback = satip::AskGranted;
+	Client a(r.server.Port());
+	table.is(a, 1);
+	REQUIRE(a.setup(kTune) == 200);
+	REQUIRE(a.play() == 200);
+	REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+
+	r.server.SetAccess(rulesOf(satip::AccessAll));
+	r.server.SetAccess(rulesOf(satip::AccessAll, "", hwKey(9)));
+	r.server.SetAccess(rulesOf(satip::AccessListed, hwKey(1)));
+	// The server thread takes what it was told before it reads a request that was sent after.
+	REQUIRE(Client::status(a.ask("OPTIONS", a.base())) == 200);
+	REQUIRE(a.play() == 200);
+	CHECK(r.backend.count("end") == 0);
+	CHECK(r.backend.last("update 1") == "update 1 play=1 pids=0,17");
+}
+
+TEST_CASE("a device that is blocked loses the sessions of all its connections in one go", "[driver][satipserver]")
+{
+	Neighbours table;
+	Running r(watched(4));
+	r.backend.fallback = satip::AskGranted;
+	// The connection of device 1 that was made first holds a tuner.
+	Client a1(r.server.Port());
+	table.is(a1, 1);
+	REQUIRE(a1.setup(tune(11000)) == 200);
+	REQUIRE(a1.play() == 200);
+	REQUIRE(r.backend.waitCount("update 1", 1, 1000));
+
+	/* The backend holds the ask of device 2. Behind it wait the ask of the
+	   second connection of device 1 and then the one of device 3. */
+	r.backend.holdAsks();
+	Client b(r.server.Port()), a2(r.server.Port()), c(r.server.Port());
+	table.is(b, 2);
+	table.is(a2, 1);
+	table.is(c, 3);
+	REQUIRE(b.setup(tune(11200)) == 200);
+	REQUIRE(r.backend.waitCount("ask 11200000", 1, 1000));
+	REQUIRE(a2.setup(tune(11400)) == 200);
+	REQUIRE(c.setup(tune(11600)) == 200);
+
+	/* When the lend of device 1 is muted, the held ask goes on and the
+	   backend waits for the ask the lend thread takes next. A server that
+	   ended the connections one after the other had the second ask of
+	   device 1 still in its queue then. */
+	r.backend.onMute(1);
+	r.server.SetAccess(rulesOf(satip::AccessAll, "", hwKey(1)));
+	REQUIRE(r.backend.afterMute(3000) == "ask 11600000");
+	REQUIRE(a1.closed());
+	REQUIRE(a2.closed());
+	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
+	REQUIRE(r.backend.waitCount("asked ", 3, 1000));
+	usleep(100 * 1000);
+	CHECK(r.backend.count("ask 11400000") == 0);
+}
+
+TEST_CASE("a tuner granted to a device that was blocked meanwhile goes back", "[driver][satipserver]")
+{
+	Neighbours table;
+	Running r(watched());
+	r.backend.fallback = satip::AskGranted;
+	r.backend.holdAsks();
+	Client a(r.server.Port());
+	table.is(a, 1);
+	REQUIRE(a.setup(kTune) == 200);
+	REQUIRE(a.play() == 200);
+	// The lend thread has taken the ask; the backend holds it.
+	REQUIRE(r.backend.waitCount("ask 11954000", 1, 1000));
+
+	r.server.SetAccess(rulesOf(satip::AccessAll, "", hwKey(1)));
+	REQUIRE(a.closed());
+	r.backend.letGo();
+	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
+	// No session got it: it never played.
+	CHECK(r.backend.count("update 1 play=1") == 0);
+	CHECK(r.backend.last("update 1") == "update 1 play=0 pids=");
+}
+
+TEST_CASE("the server keeps notes about no more devices than its limit", "[driver][satipserver]")
+{
+	Neighbours table;
+	Running r(watched());
+	for (int device = 1; device <= 40; ++device)
+	{
+		Client c(r.server.Port());
+		table.is(c, device);
+		REQUIRE(Client::status(c.ask("DESCRIBE", c.base(), "Accept: application/sdp\r\n")) != 403);
+	}
+	std::vector<satip::SeenEvent> seen = taken(r.server);
+	REQUIRE(seen.size() == satip::kMaxSeen);
+	// The devices that came first.
+	for (size_t i = 0; i < seen.size(); ++i)
+		CHECK(satip::peerKey(seen[i].peer) == hwKey((int) i + 1));
+
+	// There is room again once the notes are taken.
+	Client c(r.server.Port());
+	table.is(c, 40);
+	REQUIRE(Client::status(c.ask("DESCRIBE", c.base(), "Accept: application/sdp\r\n")) != 403);
+	seen = taken(r.server);
+	REQUIRE(seen.size() == 1);
+	CHECK(satip::peerKey(seen[0].peer) == hwKey(40));
+}
+
+TEST_CASE("the watcher is told when a note waits where none did, and not again until the notes are taken",
+	  "[driver][satipserver]")
+{
+	Neighbours table;
+	CountingWatcher watcher;
+	satip::ServerConfig config = watched();
+	config.access = rulesOf(satip::AccessListed);
+	config.watcher = &watcher;
+	Running r(config);
+	Client c(r.server.Port()), d(r.server.Port());
+	table.is(c, 5);
+	table.is(d, 6);
+
+	for (int i = 0; i < 10; ++i)
+		REQUIRE(c.setup(kTune) == 403);
+	CHECK(watcher.calls == 1);
+	// A second device while the note of the first waits.
+	REQUIRE(d.setup(kTune) == 403);
+	CHECK(watcher.calls == 1);
+	CHECK(taken(r.server).size() == 2);
+
+	REQUIRE(d.setup(kTune) == 403);
+	CHECK(watcher.calls == 2);
+	REQUIRE(c.setup(kTune) == 403);
+	CHECK(watcher.calls == 2);
+	const std::vector<satip::SeenEvent> seen = taken(r.server);
+	REQUIRE(seen.size() == 2);
+	// In the order they came in.
+	CHECK(satip::peerKey(seen[0].peer) == hwKey(6));
+	CHECK(satip::peerKey(seen[1].peer) == hwKey(5));
+}
+
+TEST_CASE("a note keeps the time its device was turned away when the device is let in afterwards",
+	  "[driver][satipserver]")
+{
+	Neighbours table;
+	satip::ServerConfig config = watched();
+	config.access = rulesOf(satip::AccessListed);
+	Running r(config);
+	Client c(r.server.Port());
+	table.is(c, 5);
+
+	const int64_t before = nowMs();
+	REQUIRE(Client::status(c.ask("SETUP", c.base() + kTune, c.transport() + "User-Agent: First/1\r\n")) == 403);
+	const int64_t after = nowMs();
+	// The connection of a device that is allowed now stays.
+	r.server.SetAccess(rulesOf(satip::AccessListed, hwKey(5)));
+	REQUIRE(Client::status(c.ask("SETUP", c.base() + kTune, c.transport() + "User-Agent: Second/2\r\n")) == 200);
+
+	std::vector<satip::SeenEvent> seen = taken(r.server);
+	REQUIRE(seen.size() == 1);
+	CHECK(seen[0].refused_ms >= before);
+	CHECK(seen[0].refused_ms <= after);
+	// What the device calls itself is what it said last.
+	CHECK(seen[0].agent == "Second/2");
+
+	// A note of its own for what comes after the notes were taken.
+	REQUIRE(Client::status(c.ask("DESCRIBE", c.base(), "Accept: application/sdp\r\n")) == 200);
+	seen = taken(r.server);
+	REQUIRE(seen.size() == 1);
+	CHECK(seen[0].refused_ms == -1);
+	CHECK(seen[0].agent.empty());
+}
+
+TEST_CASE("a device that was turned away keeps its connection while rules come by which it still may not borrow",
+	  "[driver][satipserver]")
+{
+	Neighbours table;
+	satip::ServerConfig config = watched();
+	config.access = rulesOf(satip::AccessListed);
+	Running r(config);
+	Client c(r.server.Port());
+	table.is(c, 5);
+	REQUIRE(c.setup(kTune) == 403);
+
+	// The same rules again, from a caller that changed nothing.
+	r.server.SetAccess(rulesOf(satip::AccessListed));
+	REQUIRE(Client::status(c.ask("OPTIONS", c.base())) == 200);
+	REQUIRE(c.setup(kTune) == 403);
+	// Other rules by which it may not borrow either.
+	r.server.SetAccess(rulesOf(satip::AccessListed, hwKey(6)));
+	REQUIRE(c.setup(kTune) == 403);
+	r.server.SetAccess(rulesOf(satip::AccessAll, "", hwKey(5)));
+	REQUIRE(c.setup(kTune) == 403);
+	// Its next request on that connection is answered by the rules of then.
+	r.server.SetAccess(rulesOf(satip::AccessAll));
+	REQUIRE(c.setup(kTune) == 200);
+}
+
+TEST_CASE("the notes are in the order of what each device sent last", "[driver][satipserver]")
+{
+	Neighbours table;
+	satip::ServerConfig config = watched();
+	config.access = rulesOf(satip::AccessListed);
+	Running r(config);
+	Client a(r.server.Port()), b(r.server.Port());
+	table.is(a, 5);
+	table.is(b, 6);
+	REQUIRE(a.setup(kTune) == 403);
+	REQUIRE(b.setup(kTune) == 403);
+	REQUIRE(a.setup(kTune) == 403);
+
+	const std::vector<satip::SeenEvent> seen = taken(r.server);
+	REQUIRE(seen.size() == 2);
+	CHECK(satip::peerKey(seen[0].peer) == hwKey(6));
+	CHECK(satip::peerKey(seen[1].peer) == hwKey(5));
+
+	// A list that takes them in that order has the device that sent last as the one heard of last.
+	satip::AccessList list;
+	for (size_t i = 0; i < seen.size(); ++i)
+		list.seen(satip::peerKey(seen[i].peer), "192.0.2.10", seen[i].agent, seen[i].refused_ms / 1000, 1700000000);
+	REQUIRE(list.entries().size() == 2);
+	CHECK(list.entries()[0].key == hwKey(5));
+}
+
+TEST_CASE("a note that was not taken outlasts the stop of the server and not its next start", "[driver][satipserver]")
+{
+	Neighbours table;
+	FakeBackend backend;
+	CSatipServer server(backend, watched());
+	REQUIRE(server.Start(0));
+	{
+		Client c(server.Port());
+		table.is(c, 5);
+		REQUIRE(c.setup(kTune) == 200);
+	}
+	server.Stop();
+
+	SECTION("it is there after the stop")
+	{
+		const std::vector<satip::SeenEvent> seen = taken(server);
+		REQUIRE(seen.size() == 1);
+		CHECK(satip::peerKey(seen[0].peer) == hwKey(5));
+	}
+	SECTION("the next start clears it")
+	{
+		REQUIRE(server.Start(0));
+		CHECK(taken(server).empty());
+		server.Stop();
+	}
+}
+
+TEST_CASE("a connection that asked for no tuner is not looked up and outlasts every change of the rules",
+	  "[driver][satipserver]")
+{
+	Neighbours table;
+	Running r(watched());
+	Client c(r.server.Port());
+	table.is(c, 5);
+	REQUIRE(Client::status(c.ask("OPTIONS", c.base())) == 200);
+
+	r.server.SetAccess(rulesOf(satip::AccessAll, "", hwKey(5)));
+	REQUIRE(Client::status(c.ask("OPTIONS", c.base())) == 200);
+	r.server.SetAccess(rulesOf(satip::AccessListed));
+	REQUIRE(Client::status(c.ask("OPTIONS", c.base())) == 200);
+	REQUIRE(Client::status(c.ask("OPTIONS", c.base())) == 200);
+	CHECK(table.asked().empty());
+	CHECK(taken(r.server).empty());
+}
+
+TEST_CASE("rules handed to a SAT>IP server that does not run are not kept", "[driver][satipserver]")
+{
+	Neighbours table;
+	FakeBackend backend;
+	CSatipServer server(backend, watched());
+	server.SetAccess(rulesOf(satip::AccessListed));
+	REQUIRE(server.Start(0));
+	Client c(server.Port());
+	table.is(c, 5);
+	// It runs with the rules it was made with.
+	REQUIRE(c.setup(kTune) == 200);
+	server.Stop();
 }
