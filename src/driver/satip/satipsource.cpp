@@ -123,10 +123,9 @@ int64_t monoS()
 	return t.tv_sec;
 }
 
-// Who may borrow by the settings, which hold no choice about it.
 AccessMode settingMode()
 {
-	return AccessAll;
+	return g_settings.satip_server_access == 1 ? AccessListed : AccessAll;
 }
 
 /* Writes the list where that is due; at_stop: whatever waits, without

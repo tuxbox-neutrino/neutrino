@@ -33,6 +33,7 @@
 #include <system/helpers.h>
 
 #include <stdio.h>
+#include <poll.h>
 #include <sys/ioctl.h>
 #include <sys/types.h>
 #include <sys/time.h>
@@ -190,6 +191,8 @@ CRCInput::CRCInput()
 	release_events = false;
 	releases_seen = false;
 	last_key_repeated = false;
+	posted_keys = 0;
+	posting_keys = 0;
 
 	// pipe for internal event-queue
 	// -----------------------------
@@ -1780,9 +1783,20 @@ bool CRCInput::offerMsg(const neutrino_msg_t msg, const neutrino_msg_data_t data
 
 	const int fd = Priority ? fd_pipe_high_priority[1] : fd_pipe_low_priority[1];
 
-	if (write(fd, &buf, sizeof(buf)) == (ssize_t) sizeof(buf))
-		return true;
+	/* A key is counted before the pipe has it and told as on its way until
+	   then, in that order, see keyMark(). */
+	const bool key = msg < RC_Events;
+	if (key)
+	{
+		++posting_keys;
+		++posted_keys;
+	}
+	const bool taken = write(fd, &buf, sizeof(buf)) == (ssize_t) sizeof(buf);
 	const int refused = errno;
+	if (key)
+		--posting_keys;
+	if (taken)
+		return true;
 
 	/* A record this small never lands in a pipe by halves, so a short count
 	   means nothing arrived and the reader will not free the payload. */
@@ -1819,8 +1833,67 @@ bool CRCInput::firstPending(void)
 	return !first_msgs.empty();
 }
 
+bool CRCInput::postedPending(void)
+{
+	struct pollfd p[2];
+	p[0].fd = fd_pipe_high_priority[0];
+	p[1].fd = fd_pipe_low_priority[0];
+	p[0].events = p[1].events = POLLIN;
+	p[0].revents = p[1].revents = 0;
+	return poll(p, 2, 0) > 0 && ((p[0].revents | p[1].revents) & POLLIN);
+}
+
+bool CRCInput::keyboardPending(void)
+{
+#ifdef KEYBOARD_INSTEAD_OF_REMOTE_CONTROL
+	/* The characters that wait, not whether a read would come back: at the
+	   end of a file, and on a device that has none, one comes back at once
+	   with nothing. */
+	int waiting = 0;
+	return ioctl(fd_keyb, FIONREAD, &waiting) == 0 && waiting > 0;
+#else
+	return false;
+#endif
+}
+
+bool CRCInput::eventPending(void)
+{
+	struct pollfd p;
+	p.fd = fd_event;
+	p.events = POLLIN;
+	p.revents = 0;
+	return poll(&p, 1, 0) > 0 && (p.revents & POLLIN);
+}
+
+bool CRCInput::nodePending(void)
+{
+	bool cut = false;
+	return keyAhead(&cut) || cut;
+}
+
+bool CRCInput::inputPending(void)
+{
+	/* A key on its way first: by the time the pipes are looked at it is in
+	   one of them or still counted as on its way. */
+	return posting_keys != 0 || firstPending() || postedPending() || eventPending() || keyboardPending() || nodePending();
+}
+
+unsigned int CRCInput::keyMark(void) const
+{
+	return posted_keys;
+}
+
+bool CRCInput::keysSince(unsigned int mark)
+{
+	return posted_keys != mark || firstPending() || keyboardPending() || nodePending();
+}
 
 bool CRCInput::keyPending(void)
+{
+	return keyAhead(NULL);
+}
+
+bool CRCInput::keyAhead(bool *cut)
 {
 	/* bounds what is held back, should a node never run dry */
 	static const size_t max_peeked = 64;
@@ -1844,16 +1917,20 @@ bool CRCInput::keyPending(void)
 			continue;
 		t_input_event ev;
 		unsigned int reads = 0;
+		bool dry = false;
 		/* the nodes are opened O_NONBLOCK: this ends with what is there */
-		while (d.peeked.size() < max_peeked && reads++ < max_reads &&
-		       read(d.fd, &ev, sizeof(t_input_event)) == sizeof(t_input_event))
+		while (!dry && d.peeked.size() < max_peeked && reads++ < max_reads)
 		{
+			if (read(d.fd, &ev, sizeof(t_input_event)) != sizeof(t_input_event))
+				dry = true;
 			/* what getMsg drops anyway (EV_SYN after every key, the
 			   coolstream driver's echo as key 0) is not kept */
-			if (ev.type != EV_KEY || ev.code == KEY_RESERVED)
-				continue;
-			d.peeked.push_back(ev);
+			else if (ev.type == EV_KEY && ev.code != KEY_RESERVED)
+				d.peeked.push_back(ev);
 		}
+		// Ended at a bound: what the node has behind that is not known.
+		if (!dry && cut)
+			*cut = true;
 		for (std::deque<t_input_event>::const_iterator it = d.peeked.begin(); it != d.peeked.end(); ++it)
 			if (it->value != 0)
 				pending = true;

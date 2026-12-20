@@ -23,30 +23,30 @@ body members the examples carry	25
 bounds compared against a screen	29
 bounds read off the screens	47
 bounds read with both ends resolved	45
-choice value names compared	248
-choices compared against a screen	55
+choice value names compared	250
+choices compared against a screen	56
 choices named as unreadable	5
-chooser call sites read	212
-chooser call sites read whole	201
+chooser call sites read	213
+chooser call sites read whole	202
 conditions checked	43
-defaults compared against the program	242
+defaults compared against the program	243
 error codes the header declares	196
 fields the bound scan read	46
-fields the chooser scan read	208
+fields the chooser scan read	209
 fields with a stated label	92
 flags compared against a screen	125
-key to field pairs read out of the program	427
+key to field pairs read out of the program	428
 keys an applier lists	40
-keys compared against what the program reads	363
-keys read anywhere in the tree	732
-keys whose default the scan can compare	290
-labels compared against a chooser	190
+keys compared against what the program reads	364
+keys read anywhere in the tree	733
+keys whose default the scan can compare	291
+labels compared against a chooser	191
 labels compared against a number chooser	30
 labels compared against a stated field	82
-labels compared against the locale names	343
+labels compared against the locale names	344
 labels stated beside a field	102
 listed keys compared against the table	30
-locale names the program has	3200
+locale names the program has	3224
 memory backed folders tried	1
 options an applier or its notifier branches on	59
 parameters the document describes	206
@@ -55,9 +55,9 @@ refusals the routes declare of their own	311
 refusals the shipped routes were seen to give	414
 routes the document describes	141
 rows an applier acts on	30
-rows compared against the load and save pass	359
-rows in a section with an applier	238
-rows this build links	377
+rows compared against the load and save pass	360
+rows in a section with an applier	239
+rows this build links	378
 rows whose set of values the box decides	3
 rows whose value is not in the settings file	14
 rule refusals the document states	20

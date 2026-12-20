@@ -112,6 +112,8 @@ class CMsgBox : public CHintBox
 		msg_result_t	default_result;
 		///enable/disable default result on timeout
 		bool enable_timeout_result;
+		///the box ends where a standby begins under it, see also closeOnStandby()
+		bool close_on_standby;
 		///initialize basic timeout
 		void initTimeOut();
 
@@ -329,6 +331,15 @@ class CMsgBox : public CHintBox
 		* 	@li 	expects type bool, default = true
 		*/
 		void 	enableDefaultResultOnTimeOut(bool enable = true);
+
+		/**
+		* The box ends with the result of its back key where a standby begins
+		* while it is open. Without this it stays open across the standby and
+		* shows again after it.
+		* @param[in]	enable
+		* 	@li 	expects type bool, default = true
+		*/
+		void 	closeOnStandby(bool enable = true) {close_on_standby = enable;}
 
 		/**
 		* Default defined button text is already predefiend with parameter 'ShowButtons' from constructor.

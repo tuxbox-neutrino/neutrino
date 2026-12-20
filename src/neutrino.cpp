@@ -122,6 +122,7 @@ static void queueNeutrinoChannelReload(const std::function<bool()> &job);
 #include "gui/pictureviewer.h"
 #include "gui/plugins.h"
 #include "gui/rc_lock.h"
+#include "gui/satip_devices.h"
 #include "gui/scan_setup.h"
 #include "gui/screensaver.h"
 #include "gui/sleeptimer.h"
@@ -950,6 +951,7 @@ int CNeutrinoApp::loadSetup(const char *fname)
 	g_settings.streaming_port = configfile.getInt32("streaming_port", 31339);
 	g_settings.streaming_switch_picture = configfile.getInt32("streaming_switch_picture", 1);
 	g_settings.satip_server = configfile.getInt32("satip_server", 0);
+	g_settings.satip_server_access = configfile.getInt32("satip_server_access", 0);
 	g_settings.satip_server_announce = configfile.getInt32("satip_server_announce", 1);
 	g_settings.satip_server_port = configfile.getInt32("satip_server_port", 554);
 	g_settings.satip_server_sessions = configfile.getInt32("satip_server_sessions", 2);
@@ -2058,6 +2060,7 @@ bool CNeutrinoApp::saveSetup(const char *fname)
 	configfile.setInt32("streaming_port", g_settings.streaming_port);
 	configfile.setInt32("streaming_switch_picture", g_settings.streaming_switch_picture);
 	configfile.setInt32("satip_server", g_settings.satip_server);
+	configfile.setInt32("satip_server_access", g_settings.satip_server_access);
 	configfile.setInt32("satip_server_announce", g_settings.satip_server_announce);
 	configfile.setInt32("satip_server_port", g_settings.satip_server_port);
 	configfile.setInt32("satip_server_sessions", g_settings.satip_server_sessions);
@@ -4376,8 +4379,10 @@ void CNeutrinoApp::RealRun()
 		   screen is open; before UnBlock, so a script finds it ended. */
 		finishBoxEdits();
 		/* What the SAT>IP server noted about devices is taken here at the
-		   latest: the message that tells of a note may have found no room. */
-		satip::accessTake();
+		   latest, and a device it turned away is asked about here, where
+		   no screen is open. Before a client script is let in: the keys
+		   the question leaves count against its turn. */
+		CSatipDevices::askIfDue();
 		/* Messages put back at the front are read before a client script
 		   is let in: one let in first would run, with this loop waiting,
 		   before them. */
@@ -7157,6 +7162,8 @@ void CNeutrinoApp::standbyMode(bool bOnOff, bool fromDeepStandby)
 	live_rezap.reset();
 
 	if( bOnOff ) {
+		// an answer to a question about a SAT>IP device no longer counts
+		CSatipDevices::standbyBegan();
 		// set standby flag
 		if (FILE *f = fopen("/tmp/.standby", "w"))
 			fclose(f);

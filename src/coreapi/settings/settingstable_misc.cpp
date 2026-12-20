@@ -47,6 +47,13 @@ constexpr EnumValue kShutdownReal[] =
 	option(1).label("options.off")
 };
 
+// src/gui/satip_setup.cpp
+constexpr EnumValue kSatipAccess[] =
+{
+	option(0).label("satip.server_access_all"),
+	option(1).label("satip.server_access_listed")
+};
+
 // src/gui/miscsettings_menu.cpp:194
 constexpr EnumValue kFilesystemUtf8[] =
 {
@@ -687,6 +694,18 @@ constexpr Descriptor kMisc[] =
 		.range(1, 4)
 		.defaultValue(2)
 		.field(COREAPI_NUMBER_FIELD(satip_server_sessions)),
+	/* Who may borrow a tuner: every device of the home network, or only
+	   those the list of devices allows. The server and the questions about
+	   new devices go by the value as it was applied last, which is where
+	   the server starts and where its menu page is opened; a change here
+	   switches nothing by itself. A blocked device borrows with neither. */
+	enumRow("satip_server_access")
+		.section("misc")
+		.label("satip.server_access")
+		.hint("menu.hint_satip_server_access")
+		.defaultValue(0)
+		.values(kSatipAccess)
+		.field(COREAPI_NUMBER_FIELD(satip_server_access)),
 
 	/* The thirteen steps the screen offers, src/gui/miscsettings_menu.cpp:220.
 	   Both rows are offered only where the box can change its clock, and the

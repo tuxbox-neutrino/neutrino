@@ -36,6 +36,7 @@
 #include <linux/input.h>
 #include <stdint.h>
 #include <sys/types.h>
+#include <atomic>
 #include <deque>
 #include <string>
 #include <vector>
@@ -135,6 +136,11 @@ class CRCInput
 		bool releases_seen;
 		/* whether the key handed out last came from a key held down */
 		bool last_key_repeated;
+		/* counts the keys sent to the pipes, each before its pipe has it,
+		   see keyMark() */
+		std::atomic<unsigned int> posted_keys;
+		/* the keys that are counted and not yet in their pipe */
+		std::atomic<unsigned int> posting_keys;
 		bool longPressAny;
 		int fd_pipe_high_priority[2];
 		int fd_pipe_low_priority[2];
@@ -162,6 +168,18 @@ class CRCInput
 		int translate(int code);
 		int translate_revert(int code);
 		void calculateMaxFd(void);
+		/* in a build that reads the keyboard: a character waits at the
+		   standard input */
+		bool keyboardPending(void);
+		/* a sender waits at the event socket; what it brings is known only
+		   once it is read */
+		bool eventPending(void);
+		/* keyPending(); cut, where given, is set where the look at a node
+		   ended at one of its bounds and not with the node run dry */
+		bool keyAhead(bool *cut);
+		/* a key waits at an input node, or the look at one ended at a
+		   bound, behind which a key may wait */
+		bool nodePending(void);
 		void writeKeyRepeatDelay(size_t first);
 		int checkTimers();
 		bool mayRepeat(uint32_t key, bool bAllowRepeatLR = false);
@@ -375,6 +393,28 @@ class CRCInput
 		/* whether a message postMsgFirst() or putMsgBack() put ahead waits
 		   to be read */
 		bool firstPending(void);
+		/* whether a message postMsg() sent waits to be read */
+		bool postedPending(void);
+		/* Whether the next getMsg would find something, or may: a message
+		   put ahead or sent, a key that is being sent, a sender at the
+		   event socket, a key at an input node, in a build that reads the
+		   keyboard a character at the standard input. A look at an input
+		   node that ended at one of its bounds counts as well. */
+		bool inputPending(void);
+		/* For a caller that is about to show something whose keys have to
+		   be meant for it, on the thread that reads the messages. keyMark()
+		   is read before the caller makes sure that nothing waits
+		   (inputPending()). keysSince() with that mark tells whether a key
+		   came in since: one sent with postMsg() or postInjectedKey(), read
+		   by now or not, also one the queue had no room for; one that waits
+		   at an input node, with a look that ended at a bound counting as
+		   one; in a build that reads the keyboard a character at the
+		   standard input; any message put ahead counts as one. Other
+		   messages sent do not count, so that a sender of events does not
+		   hold the caller up. For the same reason the event socket is not
+		   looked at: a key that comes through it in between is not seen. */
+		unsigned int keyMark(void) const;
+		bool keysSince(unsigned int mark);
 		void clearRCMsg();
 		/* Drops the keys at the very front of what was put ahead, up to the
 		   first message; that message and all after it stay. */

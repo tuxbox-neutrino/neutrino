@@ -178,6 +178,7 @@ coreapi_tests_SOURCES = \
 	driver/test_tsgrid.cpp \
 	driver/test_captureguard.cpp \
 	driver/test_keyrepeat.cpp \
+	driver/test_inputahead.cpp \
 	driver/test_streamformat.cpp \
 	driver/test_lendask.cpp \
 	driver/test_lockwait.cpp \

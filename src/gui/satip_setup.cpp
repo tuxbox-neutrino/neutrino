@@ -24,6 +24,7 @@
 #include <neutrino.h>
 #include <neutrino_menue.h>
 
+#include <gui/satip_devices.h>
 #include <gui/satip_setup.h>
 #include <gui/widget/icons.h>
 #include <gui/widget/menue_options.h>
@@ -34,6 +35,13 @@
 #include <system/helpers.h>
 
 #include <vector>
+
+static const CMenuOptionChooser::keyval SATIP_ACCESS_OPTIONS[] =
+{
+	{ 0, LOCALE_SATIP_SERVER_ACCESS_ALL    },
+	{ 1, LOCALE_SATIP_SERVER_ACCESS_LISTED }
+};
+#define SATIP_ACCESS_OPTION_COUNT (sizeof(SATIP_ACCESS_OPTIONS)/sizeof(CMenuOptionChooser::keyval))
 
 int CSatipSetup::exec(CMenuTarget *parent, const std::string & /*actionKey*/)
 {
@@ -57,6 +65,8 @@ int CSatipSetup::exec(CMenuTarget *parent, const std::string & /*actionKey*/)
 		satip::stopServer();
 	// Likewise the announcement, where its switch was set outside this page.
 	satip::setAnnounce(g_settings.satip_server_announce != 0);
+	// And who may borrow: the server goes by what this page shows.
+	satip::accessApply();
 	/* The port the server has, which need not be the one in the settings:
 	   a change made elsewhere waits for the next start. */
 	last_port = satip::serverRunning() ? satip::serverPort() : g_settings.satip_server_port;
@@ -86,6 +96,16 @@ int CSatipSetup::exec(CMenuTarget *parent, const std::string & /*actionKey*/)
 	nc->setHint("", LOCALE_MENU_HINT_SATIP_SERVER_SESSIONS);
 	menu.addItem(nc);
 
+	// Nobody borrows while no tuner is lent.
+	access_row = new CMenuOptionChooser(LOCALE_SATIP_SERVER_ACCESS, &g_settings.satip_server_access, SATIP_ACCESS_OPTIONS, SATIP_ACCESS_OPTION_COUNT, g_settings.satip_server != 0, this);
+	access_row->setHint("", LOCALE_MENU_HINT_SATIP_SERVER_ACCESS);
+	menu.addItem(access_row);
+
+	CSatipDevices devices;
+	devices_row = new CMenuForwarder(LOCALE_SATIP_DEVICES, g_settings.satip_server != 0, NULL, &devices);
+	devices_row->setHint("", LOCALE_MENU_HINT_SATIP_DEVICES);
+	menu.addItem(devices_row);
+
 	// what a client has to name as src to reach a satellite, as the running server takes it
 	std::vector<std::string> sources;
 	satip::sourceNames(sources);
@@ -98,17 +118,25 @@ int CSatipSetup::exec(CMenuTarget *parent, const std::string & /*actionKey*/)
 	// the menu has deleted them
 	port_input = NULL;
 	announce_row = NULL;
+	access_row = NULL;
+	devices_row = NULL;
 	return res;
 }
 
 /* A change takes effect at once. The announcement begins or ends while the
-   server runs on. Port and number are read where the server starts, so the
-   server starts anew for them and for its own switch. */
+   server runs on, and so does a change of who may borrow. Port and number
+   are read where the server starts, so the server starts anew for them and
+   for its own switch. */
 bool CSatipSetup::changeNotify(const neutrino_locale_t OptionName, void * /*data*/)
 {
 	if (ARE_LOCALES_EQUAL(OptionName, LOCALE_SATIP_SERVER_ANNOUNCE))
 	{
 		satip::setAnnounce(g_settings.satip_server_announce != 0);
+		return false;
+	}
+	if (ARE_LOCALES_EQUAL(OptionName, LOCALE_SATIP_SERVER_ACCESS))
+	{
+		satip::accessApply();
 		return false;
 	}
 	if (!ARE_LOCALES_EQUAL(OptionName, LOCALE_SATIP_SERVER_PORT) &&
@@ -119,6 +147,10 @@ bool CSatipSetup::changeNotify(const neutrino_locale_t OptionName, void * /*data
 	const bool repaint = restart();
 	if (announce_row)
 		announce_row->setActive(g_settings.satip_server != 0);
+	if (access_row)
+		access_row->setActive(g_settings.satip_server != 0);
+	if (devices_row)
+		devices_row->setActive(g_settings.satip_server != 0);
 	return repaint;
 }
 

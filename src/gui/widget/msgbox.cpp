@@ -102,6 +102,7 @@ void CMsgBox::init(	const int& Height,
 	cc_item_type.name = "msgbox";
 
 	initTimeOut();
+	close_on_standby = false;
 
 	col_frame	= color_frame;
 	col_body_std	= color_body;
@@ -335,13 +336,22 @@ int CMsgBox::exec()
 		   second for as long as the infobar stands under this box. Hand it
 		   on the way CMenuWidget does, but neither repaint nor restart the
 		   deadline for it -- doing so made the box flicker once a second
-		   and kept it from ever timing out. */
-		else if (msg == NeutrinoMessages::EVT_TIMER)
+		   and kept it from ever timing out. A note of the SAT>IP server is
+		   of that kind: the application takes it into its list of devices
+		   and draws nothing, and a device that keeps asking brings one
+		   after the other. */
+		else if (msg == NeutrinoMessages::EVT_TIMER || msg == NeutrinoMessages::EVT_SATIP_ACCESS)
 		{
+			const bool awake = CNeutrinoApp::getInstance()->getMode() != NeutrinoModes::mode_standby;
 			if (CNeutrinoApp::getInstance()->handleMsg(msg, data) & messages_return::cancel_all)
 			{
 				result = getBackResult();
 				res  = menu_return::RETURN_EXIT_ALL;
+				loop = false;
+			}
+			else if (close_on_standby && awake && CNeutrinoApp::getInstance()->getMode() == NeutrinoModes::mode_standby)
+			{
+				result = getBackResult();
 				loop = false;
 			}
 		}
@@ -360,6 +370,7 @@ int CMsgBox::exec()
 			uint64_t t_app = time_monotonic_us();
 			clearTimeOutBar();
 
+			const bool awake = CNeutrinoApp::getInstance()->getMode() != NeutrinoModes::mode_standby;
 			int handled = CNeutrinoApp::getInstance()->handleMsg(msg, data);
 
 			if (handled & messages_return::cancel_all)
@@ -367,6 +378,15 @@ int CMsgBox::exec()
 				dprintf(DEBUG_INFO, "\033[32m[CMsgBox]   [%s - %d]  messages_return::cancel_all\033[0m\n", __func__, __LINE__);
 				result = getBackResult();
 				res  = menu_return::RETURN_EXIT_ALL;
+				loop = false;
+			}
+			/* A standby that began with this message has cleared the screen
+			   and frozen it. A box that is to end with it ends here: drawn
+			   anew, its bar and its button icons stayed on that screen, and
+			   nobody is there to answer it. */
+			else if (close_on_standby && awake && CNeutrinoApp::getInstance()->getMode() == NeutrinoModes::mode_standby)
+			{
+				result = getBackResult();
 				loop = false;
 			}
 			else

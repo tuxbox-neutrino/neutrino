@@ -1750,7 +1750,9 @@ menu.hint_reset Zurücksetzen der Einstellungen auf Standardwerte. Tuner-Einstel
 menu.hint_restore Wiederherstellen von vorher erstellten Sicherungen
 menu.hint_rotor_swap Tauschen der Rotordrehrichtung Ost/West in den Motor-Einstellungen
 menu.hint_rounded_corners Aktiviert die Darstellung abgerundeter Ecken für die Menüs
+menu.hint_satip_devices Geräte, die bei dieser Box einen Tuner angefragt haben: erlauben, sperren, benennen oder löschen. Eine Entscheidung gilt für die Adresse, an der das Gerät erkannt wurde
 menu.hint_satip_server Andere Geräte im Heimnetz dürfen freie Tuner dieser Box nutzen, wie bei einem Stream. Bild und Aufnahmen gehen vor. Ohne Anmeldung, nur aus dem Heimnetz
+menu.hint_satip_server_access Nur erlaubte: Ein neues Gerät löst einmal eine Frage am Fernseher aus. Gesperrte Geräte bekommen nie einen Tuner. Schützt vor Versehen, nicht vor gefälschten Adressen im eigenen Netz
 menu.hint_satip_server_announce Clients finden diese Box von selbst. Ist das aus, muss ihre Adresse dort von Hand eingetragen werden
 menu.hint_satip_server_port Clients erwarten Port 554, solange bei ihnen kein anderer eingetragen ist
 menu.hint_satip_server_sessions So viele Geräte bekommen zur gleichen Zeit einen Tuner
@@ -2665,7 +2667,29 @@ reset_channels Lösche Kanäle
 reset_confirm Sind Sie sich sicher?
 reset_removed Entferne gelöschte Kanäle
 reset_settings Einstellungen auf Standardwerte
+satip.ask_head Tuner im Heimnetz
+satip.ask_text %s (%s) möchte einen Tuner dieser Box nutzen. Erlauben?\nSpäter änderbar unter Tuner im Heimnetz > Geräte.
+satip.device Gerät
+satip.device_address Adresse
+satip.device_allowed erlaubt
+satip.device_blocked gesperrt
+satip.device_hw Hardware-Adresse
+satip.device_ip IP-Adresse
+satip.device_known_by Erkannt an
+satip.device_lend Leihen
+satip.device_name Name
+satip.device_remove Eintrag löschen
+satip.device_seen Zuletzt gesehen
+satip.device_seen_unknown unbekannt
+satip.device_wait_refused Es warten schon 16 Geräte auf eine Entscheidung. Erst eines davon erlauben, sperren oder löschen.
+satip.device_waits wartet
+satip.devices Geräte
+satip.devices_full Liste voll: Einträge löschen oder entscheiden
+satip.devices_none Noch kein Gerät hat angefragt
 satip.server Tuner verleihen
+satip.server_access Wer darf leihen
+satip.server_access_all alle Geräte
+satip.server_access_listed nur erlaubte
 satip.server_announce Im Heimnetz bekannt geben
 satip.server_failed Der SAT>IP-Server startet nicht und ist wieder ausgeschaltet. Meist ist der Stream-Server aus oder der Port nicht frei.
 satip.server_head Tuner im Heimnetz (SAT>IP)
