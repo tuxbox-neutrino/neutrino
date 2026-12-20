@@ -21,6 +21,14 @@
  * between, over two connected datagram sockets of its own. Which pids, and
  * whether it sends at all, is told from outside and may change while it runs.
  *
+ * It sends only while it has its session's turn (satiprtp.h): it takes the
+ * turn in a round in which it plays, and sends empty RTP packets where no
+ * data comes, also without pids. It gives the turn to the server before it
+ * changes its filter, once it cannot go on and when its thread ends, each
+ * time before it closes its demux, and the server sends meanwhile. Playing
+ * without the turn, it takes it back in the same round, also after a failed
+ * read.
+ *
  * Its RTCP says "lock" for as long as it runs: the frontend locked when the
  * lend was set up, and the thread reads no frontend, so a signal lost since
  * is not seen. Level and quality are 0.
@@ -45,8 +53,9 @@ class CSatipStream : public CStreamInstance, private satip::Datagrams
 		/* stand_in: the channel the stream is entered under. serial: the
 		   number the lend is found by. demux: the demux zapit set to the
 		   held frontend. The sockets are closed when the lend is deleted.
-		   count: where the sender of the session stands; the lend counts
-		   on from it and keeps it up to date. */
+		   count: where the sender of the session stands and whose turn
+		   it is; the lend counts on from it while it has the turn and
+		   keeps it up to date. */
 		CSatipStream(t_channel_id stand_in, uint32_t serial, int demux, int rtp_fd, int rtcp_fd,
 			     uint32_t ssrc, const satip::Tuned &tuned,
 			     const std::shared_ptr<satip::SenderCount> &count);
@@ -77,10 +86,11 @@ class CSatipStream : public CStreamInstance, private satip::Datagrams
 		CStreamManager::LendState State();
 		/* Whether the demux still has the input the lend started with. */
 		bool Sourced();
-		/* Brings the demux from the pids it has to the wanted ones. anew:
-		   the demux was closed for it. False once the lend cannot go on;
-		   state says why. */
-		bool Filter(std::set<uint16_t> &installed, const std::set<uint16_t> &wanted, bool &anew);
+		/* Brings the demux from the pids it has to the wanted ones by
+		   plan, pidPlan() of the two. anew: the demux was closed for it.
+		   False once the lend cannot go on; state says why. */
+		bool Filter(std::set<uint16_t> &installed, const std::set<uint16_t> &wanted,
+			    const satip::PidPlan &plan, bool &anew);
 		void Ended(CStreamManager::LendState why);
 
 		uint32_t serial;

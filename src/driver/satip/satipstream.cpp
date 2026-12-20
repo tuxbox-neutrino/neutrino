@@ -27,12 +27,10 @@
 #include <map>
 #include <sys/socket.h>
 #include <sys/types.h>
-#include <time.h>
 #include <unistd.h>
 
 #include <dmx_hal.h>
 
-#include <driver/abstime.h>
 #include <driver/satip/satipstream.h>
 #include <driver/signalhold.h>
 #include <driver/tsgrid.h>
@@ -70,7 +68,7 @@ CSatipStream::CSatipStream(t_channel_id stand_in, uint32_t _serial, int _demux, 
 			   const std::shared_ptr<satip::SenderCount> &_count)
 	: CStreamInstance(stand_in), serial(_serial), demux(_demux), source(-1), rtp_fd(_rtp_fd),
 	  rtcp_fd(_rtcp_fd), ssrc(_ssrc), tuned(_tuned),
-	  count(_count ? _count : std::make_shared<satip::SenderCount>()), play(false),
+	  count(_count ? _count : std::make_shared<satip::SenderCount>(satip::kRtcpEveryMs)), play(false),
 	  state(CStreamManager::LendRuns)
 {
 	printf("CSatipStream:: new lend %u on channel %" PRIx64 ", demux %d\n", serial, stand_in, demux);
@@ -160,12 +158,12 @@ void CSatipStream::rtcp(const unsigned char *p, size_t n)
 	(void) send(rtcp_fd, p, n, MSG_DONTWAIT | MSG_NOSIGNAL);
 }
 
+/* Only the state: the demux is closed by run() once the lend has given the
+   session's turn to the server, which sends meanwhile. */
 void CSatipStream::Ended(CStreamManager::LendState why)
 {
 	printf("CSatipStream: lend %u on demux %d ends: %s\n", serial, demux,
 	       why == CStreamManager::LendDisplaced ? "the demux has another input" : "the demux could not be set up");
-	delete dmx;
-	dmx = NULL;
 	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
 	state = why;
 }
@@ -181,10 +179,10 @@ bool CSatipStream::Sourced()
 /* A pid is added to the running filter; a pid that goes makes the demux
    anew, as does the first one. A filter starts only with a pid a PES filter
    takes; without one the demux stays closed and delivers nothing. */
-bool CSatipStream::Filter(std::set<uint16_t> &installed, const std::set<uint16_t> &wanted, bool &anew)
+bool CSatipStream::Filter(std::set<uint16_t> &installed, const std::set<uint16_t> &wanted,
+			  const satip::PidPlan &plan, bool &anew)
 {
 	anew = false;
-	const satip::PidPlan plan = satip::pidPlan(installed, wanted);
 	if (!plan.reopen && plan.add.empty())
 		return true;
 	if (!plan.reopen) {
@@ -224,10 +222,10 @@ void CSatipStream::run()
 	printf("CSatipStream::run: lend %u\n", serial);
 	set_threadname("n:satipstream");
 
-	struct timespec wall;
-	clock_gettime(CLOCK_REALTIME, &wall);
-	const int64_t wall_ms = (int64_t) wall.tv_sec * 1000 + wall.tv_nsec / 1000000;
-	satip::RtpOut out(*this, ssrc, tuned, wall_ms - time_monotonic_ms(), count->get());
+	/* It sends only while it has the session's turn, which it takes in
+	   the sending part of a round in which it plays, with the count to go
+	   on from. */
+	satip::RtpOut out(*this, ssrc, tuned, satip::wallMinusMonoMs(), count->reportEveryMs());
 
 	/* What the filter is set to, empty for no filter, and what the device
 	   was last told it gets. */
@@ -237,9 +235,11 @@ void CSatipStream::run()
 
 	while (running) {
 		std::set<uint16_t> wanted;
+		bool playing;
 		{
 			OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
 			wanted = want;
+			playing = play;
 		}
 		/* Looked at every round, and so before every change to the
 		   filter. A change of the input between this and the driver's
@@ -247,38 +247,71 @@ void CSatipStream::run()
 		if (alive)
 			alive = Sourced();
 		if (alive && wanted != installed) {
-			bool anew = false;
-			alive = Filter(installed, wanted, anew);
-			if (anew || !alive) {
-				/* What came through the old filter is not sent on: the
-				   part of a packet the last read ended in, and the RTP
-				   packet being filled. */
-				grid = tsgrid::Collector();
+			const satip::PidPlan plan = satip::pidPlan(installed, wanted);
+			if (plan.reopen || !plan.add.empty()) {
+				/* The server sends for the session while the filter is
+				   built, which may take longer than an empty packet
+				   may wait. The RTP packet being filled holds what came
+				   through the old filter and is not sent on. */
 				out.drop();
+				count->lendYield();
+				bool anew = false;
+				alive = Filter(installed, wanted, plan, anew);
+				// nor is the part of a packet the last read ended in
+				if (anew || !alive)
+					grid = tsgrid::Collector();
 			}
 		}
-		// A lend that cannot go on sends nothing more and waits for its end.
+		/* A lend that cannot go on leaves the session to the server,
+		   sends nothing more and waits for its end. Its demux is closed
+		   once the server has the turn. */
 		if (!alive) {
+			out.drop();
+			count->lendYield();
+			delete dmx;
+			dmx = NULL;
 			usleep(100000);
 			continue;
 		}
-		// Without a filter there is nothing to read; RTCP still goes out.
-		if (installed.empty())
-			usleep(100000);
+		/* Without a filter there is nothing to read. Playing without the
+		   turn, it goes on at once and takes it; otherwise it sleeps
+		   until something is due, and without play the longest. */
+		if (installed.empty()) {
+			const int64_t wait = satip::idleWaitMs(playing, count->lendHasTurn(), satip::monoMs(),
+							       out.nextDue(playing));
+			if (wait > 0)
+				usleep((useconds_t) wait * 1000);
+		}
 
 		size_t whole = 0;
 		if (!installed.empty()) {
 			/* A read need not end on a packet: the part of one it ends
-			   in waits at the front of buf. */
-			const ssize_t r = dmx->Read(buf + grid.carry(), kReadSize - grid.carry(), 100);
+			   in waits at the front of buf. It waits no longer than
+			   until something is due. */
+			const int64_t wait = satip::waitMs(satip::monoMs(), out.nextDue(playing), satip::kLendWaitMinMs,
+							   satip::kLendWaitMaxMs);
+			const ssize_t r = dmx->Read(buf + grid.carry(), kReadSize - grid.carry(), (int) wait);
 			whole = grid.add(r);
 			// An error may come back at once; the next round reads again.
-			if (r < 0)
-				usleep(10000);
+			if (r < 0) {
+				const int64_t pause = satip::readErrorWaitMs(playing, count->lendHasTurn(), satip::monoMs(),
+									     out.nextDue(playing));
+				if (pause > 0)
+					usleep((useconds_t) pause * 1000);
+			}
 		}
-		const int64_t now = time_monotonic_ms();
 		{
 			OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
+			/* Taken right before sending: once the lend has the turn,
+			   the server sends no more, so nothing that may block lies
+			   between. The time is read after it and so is not older
+			   than the server's last packet. */
+			if (play && !count->lendHasTurn()) {
+				bool after_yield = false;
+				const satip::RtpCount from = count->takeForLend(after_yield);
+				out.resume(from, after_yield);
+			}
+			const int64_t now = satip::monoMs();
 			if (installed != told) {
 				told = installed;
 				out.setPids(told);
@@ -294,13 +327,18 @@ void CSatipStream::run()
 			else if (whole && play)
 				out.ts(buf, whole, now);
 			out.tick(now, play);
-			count->set(out.count());
+			// taken only while the lend has the turn
+			if (play)
+				count->lendSet(out.count());
 		}
 		if (!installed.empty())
 			grid.next(buf);
 	}
 
 	printf("CSatipStream::run: exiting lend %u\n", serial);
+	// The server sends for the session while the demux is closed.
+	out.drop();
+	count->lendYield();
 	delete dmx;
 	dmx = NULL;
 	delete [] buf;

@@ -162,6 +162,8 @@ struct ServerConfig
 	/* A connection without a session ends after this long without a
 	   request. */
 	unsigned idle_conn_s;
+	/* The beat of the reports of a playing session in milliseconds,
+	   whoever sends them; 0 takes kRtcpEveryMs. */
 	unsigned rtcp_ms;
 	unsigned max_conns;
 	unsigned max_conns_per_peer;

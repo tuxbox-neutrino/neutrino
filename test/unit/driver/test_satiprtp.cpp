@@ -7,15 +7,18 @@
  *
  * The cases drive the shipped object: packets are compared byte by byte,
  * the RTCP packet is read back the way a SAT>IP client reads it, and the
- * packer runs over a recorded sink with a clock the case sets.
+ * packer, the server's side of the count and the turn between them run over
+ * recorded sinks with a clock the case sets.
  */
 
 #include "support/catch.hpp"
 
 #include <driver/satip/satiprtp.h>
 
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <future>
 #include <set>
 #include <string>
 #include <vector>
@@ -88,15 +91,56 @@ struct Sink : public Datagrams
 {
 	std::vector<Bytes> rtps, rtcps;
 	bool refuse;                    // the socket takes no RTP
-	Sink() : refuse(false) {}
+	size_t tried;                   // RTP packets handed to the socket, taken or not
+	Sink() : refuse(false), tried(0) {}
 	bool rtp(const unsigned char *p, size_t n)
 	{
+		++tried;
 		if (!refuse)
 			rtps.push_back(Bytes(p, p + n));
 		return !refuse;
 	}
 	void rtcp(const unsigned char *p, size_t n) { rtcps.push_back(Bytes(p, p + n)); }
 };
+
+uint16_t seqOf(const Bytes &p)
+{
+	return (uint16_t) ((p[2] << 8) | p[3]);
+}
+
+uint32_t stampOf(const Bytes &p)
+{
+	return get32(&p[4]);
+}
+
+/* sender report: RTP time, packets, octets */
+uint32_t reportStamp(const Bytes &r)
+{
+	return get32(&r[16]);
+}
+
+uint32_t reportPackets(const Bytes &r)
+{
+	return get32(&r[20]);
+}
+
+uint32_t reportOctets(const Bytes &r)
+{
+	return get32(&r[24]);
+}
+
+/* A count after one packet at last_ms and one report at report_ms. */
+RtpCount countAt(uint16_t seq, int64_t last_ms, int64_t report_ms)
+{
+	RtpCount c;
+	c.seq = seq;
+	c.packets = seq;
+	c.last_ms = last_ms;
+	c.any = true;
+	c.report_ms = report_ms;
+	c.reported = true;
+	return c;
+}
 
 /* k transport stream packets, each filled with its number from first on. */
 Bytes tsPackets(unsigned first, unsigned k)
@@ -229,7 +273,7 @@ TEST_CASE("a line too long for the packet loses PIDs from its end", "[satiprtp]"
 TEST_CASE("seven transport stream packets make one RTP packet", "[satiprtp]")
 {
 	Sink sink;
-	RtpOut out(sink, 0x01020304, tuned(), 0);
+	RtpOut out(sink, 0x01020304, tuned(), 0, kRtcpEveryMs);
 	const Bytes ts = tsPackets(1, 7);
 
 	out.ts(ts.data(), 6 * kTsPacket, 1000);
@@ -246,7 +290,7 @@ TEST_CASE("seven transport stream packets make one RTP packet", "[satiprtp]")
 TEST_CASE("sequence numbers rise by one and many packets split by seven", "[satiprtp]")
 {
 	Sink sink;
-	RtpOut out(sink, 1, tuned(), 0);
+	RtpOut out(sink, 1, tuned(), 0, kRtcpEveryMs);
 	const Bytes ts = tsPackets(0, 16);
 
 	out.ts(ts.data(), ts.size(), 500);
@@ -255,38 +299,46 @@ TEST_CASE("sequence numbers rise by one and many packets split by seven", "[sati
 	CHECK(sink.rtps[1][3] == 1);
 	CHECK(sink.rtps[1][kRtpHeader + 1] == 7);
 
-	/* the two left over wait */
-	out.tick(599, true);
+	/* the two left over wait until the session has been quiet for as long
+	   as an empty packet waits, and go out in its place */
+	out.tick(589, true);
 	CHECK(sink.rtps.size() == 2);
-	out.tick(600, true);
+	out.tick(590, true);
 	REQUIRE(sink.rtps.size() == 3);
 	CHECK(sink.rtps[2].size() == kRtpHeader + 2 * kTsPacket);
 	CHECK(sink.rtps[2][3] == 2);
 	CHECK(sink.rtps[2][kRtpHeader + 1] == 14);
-	CHECK(get32(&sink.rtps[2][4]) == rtpClock(600));
+	CHECK(get32(&sink.rtps[2][4]) == rtpClock(590));
 }
 
 TEST_CASE("RTCP goes out every 200 ms while playing, with the counts so far", "[satiprtp]")
 {
 	Sink sink;
-	RtpOut out(sink, 9, tuned(), 5000);
+	RtpOut out(sink, 9, tuned(), 5000, kRtcpEveryMs);
 	out.setPids(pidsOf(0, 17));
 
+	/* an empty packet at once, nothing having gone out before, then the
+	   report that counts it */
 	out.tick(1000, true);
 	REQUIRE(sink.rtcps.size() == 1);
-	out.tick(1199, true);
-	CHECK(sink.rtcps.size() == 1);
+	CHECK(reportPackets(sink.rtcps[0]) == 1);
+	CHECK(reportOctets(sink.rtcps[0]) == 0);
 
 	const Bytes ts = tsPackets(0, 7);
 	out.ts(ts.data(), ts.size(), 1100);
+	out.tick(1100, true);
+	// an empty packet 90 ms after the data
+	out.tick(1199, true);
+	CHECK(sink.rtcps.size() == 1);
 	out.tick(1200, true);
 	REQUIRE(sink.rtcps.size() == 2);
+	REQUIRE(sink.rtps.size() == 3);
 
 	const Bytes &r = sink.rtcps[1];
 	CHECK(get32(&r[4]) == 9);
 	CHECK(get32(&r[8]) == 2208988800U + 6);   // wall clock: 1200 + 5000 ms
 	CHECK(get32(&r[16]) == rtpClock(1200));
-	CHECK(get32(&r[20]) == 1);
+	CHECK(get32(&r[20]) == 3);
 	CHECK(get32(&r[24]) == 7 * kTsPacket);
 	const Seen seen = readAsClient(r.data(), r.size());
 	CHECK(seen.lock == 1);
@@ -297,10 +349,17 @@ TEST_CASE("a sender counts on from where the one before it stood", "[satiprtp]")
 {
 	Sink sink;
 	RtpCount start;
+	CHECK(start.seq == 0);
+	CHECK(start.packets == 0);
+	CHECK(start.octets == 0);
+	CHECK(start.last_ms == 0);
+	CHECK_FALSE(start.any);
+	CHECK(start.report_ms == 0);
+	CHECK_FALSE(start.reported);
 	start.seq = 0xffff;
 	start.packets = 40;
 	start.octets = 40 * 7 * kTsPacket;
-	RtpOut out(sink, 9, tuned(), 0, start);
+	RtpOut out(sink, 9, tuned(), 0, kRtcpEveryMs, start);
 	CHECK(out.count().seq == 0xffff);
 
 	const Bytes ts = tsPackets(0, 14);
@@ -322,9 +381,11 @@ TEST_CASE("a sender counts on from where the one before it stood", "[satiprtp]")
 	CHECK(end.packets == 42);
 	CHECK(end.octets == 42 * 7 * kTsPacket);
 
-	SenderCount kept;
+	SenderCount kept(kRtcpEveryMs);
 	CHECK(kept.get().packets == 0);
-	kept.set(end);
+	bool after_yield = true;
+	kept.takeForLend(after_yield);
+	CHECK(kept.lendSet(end));
 	CHECK(kept.get().seq == 1);
 	CHECK(kept.get().octets == 42 * 7 * kTsPacket);
 }
@@ -332,7 +393,7 @@ TEST_CASE("a sender counts on from where the one before it stood", "[satiprtp]")
 TEST_CASE("a packet that does not go out leaves a gap and is not counted", "[satiprtp]")
 {
 	Sink sink;
-	RtpOut out(sink, 9, tuned(), 0);
+	RtpOut out(sink, 9, tuned(), 0, kRtcpEveryMs);
 	const Bytes ts = tsPackets(0, 7);
 
 	out.ts(ts.data(), ts.size(), 1000);
@@ -353,7 +414,7 @@ TEST_CASE("a packet that does not go out leaves a gap and is not counted", "[sat
 TEST_CASE("without play nothing is sent and a waiting packet is dropped", "[satiprtp]")
 {
 	Sink sink;
-	RtpOut out(sink, 1, tuned(), 0);
+	RtpOut out(sink, 1, tuned(), 0, kRtcpEveryMs);
 	const Bytes ts = tsPackets(0, 3);
 
 	out.ts(ts.data(), ts.size(), 100);
@@ -374,7 +435,7 @@ TEST_CASE("without play nothing is sent and a waiting packet is dropped", "[sati
 TEST_CASE("drop forgets the packet being filled", "[satiprtp]")
 {
 	Sink sink;
-	RtpOut out(sink, 1, tuned(), 0);
+	RtpOut out(sink, 1, tuned(), 0, kRtcpEveryMs);
 	const Bytes old = tsPackets(0, 4);
 	const Bytes next = tsPackets(100, 7);
 
@@ -385,8 +446,653 @@ TEST_CASE("drop forgets the packet being filled", "[satiprtp]")
 	REQUIRE(sink.rtps[0].size() == kRtpMax);
 	for (unsigned i = 0; i < 7; ++i)
 		CHECK(sink.rtps[0][kRtpHeader + i * kTsPacket + 1] == 100 + i);
+	/* after a long quiet, playing brings an empty packet, not what was
+	   dropped */
 	out.tick(1000, true);
-	CHECK(sink.rtps.size() == 1);
+	REQUIRE(sink.rtps.size() == 2);
+	CHECK(sink.rtps[1].size() == kRtpHeader);
+	CHECK(seqOf(sink.rtps[1]) == 1);
+}
+
+TEST_CASE("a playing sender without data sends an empty packet 90 ms after the last packet", "[satiprtp]")
+{
+	Sink sink;
+	RtpOut out(sink, 7, tuned(), 0, kRtcpEveryMs);
+
+	for (int64_t t = 1000; t < 1300; t += 10)
+		out.tick(t, false);
+	CHECK(sink.rtps.empty());
+	CHECK(sink.rtcps.empty());
+
+	/* nothing went out before: the first at once, then one every 90 ms */
+	for (int64_t t = 1300; t <= 2200; t += 10)
+		out.tick(t, true);
+	REQUIRE(sink.rtps.size() == 11);
+	for (size_t i = 0; i < sink.rtps.size(); ++i)
+	{
+		INFO("packet " << i);
+		CHECK(sink.rtps[i].size() == kRtpHeader);
+		CHECK(seqOf(sink.rtps[i]) == i);
+		CHECK(stampOf(sink.rtps[i]) == rtpClock(1300 + 90 * (int64_t) i));
+	}
+
+	/* while data flows, every packet carries it */
+	const Bytes ts = tsPackets(0, 7);
+	for (int64_t t = 2210; t <= 2600; t += 10)
+	{
+		out.ts(ts.data(), ts.size(), t);
+		out.tick(t, true);
+	}
+	REQUIRE(sink.rtps.size() == 11 + 40);
+	for (size_t i = 11; i < sink.rtps.size(); ++i)
+		CHECK(sink.rtps[i].size() == kRtpMax);
+
+	/* when it stops, the next empty packet 90 ms after the last data */
+	for (int64_t t = 2610; t <= 2770; t += 10)
+		out.tick(t, true);
+	REQUIRE(sink.rtps.size() == 52);
+	CHECK(sink.rtps[51].size() == kRtpHeader);
+	CHECK(stampOf(sink.rtps[51]) == rtpClock(2690));
+
+	/* and none without play */
+	for (int64_t t = 2780; t <= 3200; t += 10)
+		out.tick(t, false);
+	CHECK(sink.rtps.size() == 52);
+}
+
+TEST_CASE("an empty packet is a bare header and counts as a packet without octets", "[satiprtp]")
+{
+	Sink sink;
+	RtpCount c;
+	c.seq = 0x1234;
+	c.packets = 5;
+	c.octets = 5 * 7 * kTsPacket;
+	unsigned char packet[kRtpMax];
+	CHECK(sendRtp(sink, c, packet, 0, 0x01020304, 1000));
+	REQUIRE(sink.rtps.size() == 1);
+	REQUIRE(sink.rtps[0].size() == kRtpHeader);
+	unsigned char want[kRtpHeader];
+	rtpHeader(want, 0x1234, rtpClock(1000), 0x01020304);
+	CHECK(memcmp(sink.rtps[0].data(), want, kRtpHeader) == 0);
+	CHECK(sink.rtps[0][1] == 33);
+	CHECK(c.seq == 0x1235);
+	CHECK(c.packets == 6);
+	CHECK(c.octets == 5 * 7 * kTsPacket);
+	CHECK(c.any);
+	CHECK(c.last_ms == 1000);
+
+	/* a data packet goes the same way */
+	const Bytes ts = tsPackets(0, 7);
+	memcpy(packet + kRtpHeader, ts.data(), ts.size());
+	CHECK(sendRtp(sink, c, packet, ts.size(), 0x01020304, 1010));
+	REQUIRE(sink.rtps.size() == 2);
+	CHECK(sink.rtps[1].size() == kRtpMax);
+	CHECK(seqOf(sink.rtps[1]) == 0x1235);
+	CHECK(c.packets == 7);
+	CHECK(c.octets == 6 * 7 * kTsPacket);
+
+	/* the report of a sender that sent only empty packets */
+	Sink quiet;
+	RtpOut out(quiet, 7, tuned(), 0, kRtcpEveryMs);
+	for (int64_t t = 1000; t <= 1200; t += 10)
+		out.tick(t, true);
+	REQUIRE(quiet.rtps.size() == 3);
+	REQUIRE(quiet.rtcps.size() == 2);
+	CHECK(reportPackets(quiet.rtcps[1]) == 3);
+	CHECK(reportOctets(quiet.rtcps[1]) == 0);
+}
+
+TEST_CASE("a refused empty packet leaves a gap, counts nothing and is tried again 90 ms later", "[satiprtp]")
+{
+	Sink sink;
+	RtpOut out(sink, 7, tuned(), 0, kRtcpEveryMs);
+	out.tick(1000, true);
+	REQUIRE(sink.tried == 1);
+
+	sink.refuse = true;
+	for (int64_t t = 1010; t <= 1090; t += 10)
+		out.tick(t, true);
+	CHECK(sink.tried == 2);
+	sink.refuse = false;
+	for (int64_t t = 1100; t < 1180; t += 10)
+		out.tick(t, true);
+	CHECK(sink.tried == 2);
+	out.tick(1180, true);
+	CHECK(sink.tried == 3);
+
+	REQUIRE(sink.rtps.size() == 2);
+	CHECK(seqOf(sink.rtps[0]) == 0);
+	CHECK(seqOf(sink.rtps[1]) == 2);
+	CHECK(stampOf(sink.rtps[1]) == rtpClock(1180));
+	CHECK(out.count().seq == 3);
+	CHECK(out.count().packets == 2);
+
+	out.tick(1200, true);
+	REQUIRE(sink.rtcps.size() == 2);
+	CHECK(reportPackets(sink.rtcps[1]) == 2);
+	CHECK(reportOctets(sink.rtcps[1]) == 0);
+}
+
+TEST_CASE("a waiting data packet goes out instead of an empty one", "[satiprtp]")
+{
+	Sink sink;
+	RtpOut out(sink, 7, tuned(), 0, kRtcpEveryMs);
+	const Bytes full = tsPackets(0, 7);
+	const Bytes part = tsPackets(50, 3);
+
+	out.ts(full.data(), full.size(), 1000);
+	out.tick(1000, true);
+	out.ts(part.data(), part.size(), 1010);
+	for (int64_t t = 1010; t < 1090; t += 10)
+		out.tick(t, true);
+	REQUIRE(sink.rtps.size() == 1);
+
+	out.tick(1090, true);
+	REQUIRE(sink.rtps.size() == 2);
+	CHECK(sink.rtps[1].size() == kRtpHeader + 3 * kTsPacket);
+	CHECK(sink.rtps[1][kRtpHeader + 1] == 50);
+	CHECK(seqOf(sink.rtps[1]) == 1);
+	CHECK(stampOf(sink.rtps[1]) == rtpClock(1090));
+
+	/* the empty one comes 90 ms after it */
+	for (int64_t t = 1100; t < 1180; t += 10)
+		out.tick(t, true);
+	CHECK(sink.rtps.size() == 2);
+	out.tick(1180, true);
+	REQUIRE(sink.rtps.size() == 3);
+	CHECK(sink.rtps[2].size() == kRtpHeader);
+}
+
+TEST_CASE("nextDue names the earliest of linger, empty packet and RTCP, and nothing without play", "[satiprtp]")
+{
+	Sink sink;
+	RtpOut out(sink, 7, tuned(), 0, 200);
+	CHECK(out.nextDue(false) == kNoDue);
+	// nothing went out yet: due at once
+	CHECK(out.nextDue(true) < 1000);
+
+	out.tick(1000, true);
+	REQUIRE(sink.rtps.size() == 1);
+	REQUIRE(sink.rtcps.size() == 1);
+	CHECK(out.nextDue(true) == 1090);
+	CHECK(out.nextDue(false) == kNoDue);
+
+	/* the report first: 950 + 200 before 1100 + 90 */
+	out.resume(countAt(1, 1100, 950), true);
+	CHECK(out.nextDue(true) == 1150);
+
+	/* the linger first: a part read at 1040, before the last packet's
+	   time, waits until 1140 */
+	const Bytes part = tsPackets(0, 3);
+	out.ts(part.data(), part.size(), 1040);
+	CHECK(out.nextDue(true) == 1140);
+	CHECK(out.nextDue(false) == kNoDue);
+
+	/* the empty packet first */
+	out.drop();
+	out.resume(countAt(1, 1100, 1100), true);
+	CHECK(out.nextDue(true) == 1190);
+}
+
+TEST_CASE("waitMs keeps the wait between its bounds", "[satiprtp]")
+{
+	CHECK(waitMs(1000, 1050, 0, 100) == 50);
+	CHECK(waitMs(1000, 1100, 0, 100) == 100);
+	CHECK(waitMs(1000, 1250, 0, 100) == 100);
+	CHECK(waitMs(1000, 1000, 0, 100) == 0);
+	CHECK(waitMs(1000, 990, 0, 100) == 0);
+	CHECK(waitMs(1000, 1000, 1, 100) == 1);
+	CHECK(waitMs(1000, 500, 1, 100) == 1);
+	CHECK(waitMs(1000, INT64_MIN, 1, 100) == 1);
+	CHECK(waitMs(1000, 1001, 1, 100) == 1);
+	CHECK(waitMs(1000, 1002, 1, 100) == 2);
+	CHECK(waitMs(1000, 1007, 1, 10) == 7);
+	CHECK(waitMs(1000, 1030, 1, 10) == 10);
+	CHECK(waitMs(1000, kNoDue, 0, 100) == 100);
+	CHECK(waitMs(1000, kNoDue, 1, 10) == 10);
+	CHECK(waitMs(-5, kNoDue, 0, 100) == 100);
+	CHECK(waitMs(kNoDue - 5, kNoDue, 0, 100) == 5);
+}
+
+TEST_CASE("a lend without a filter does not sleep while it plays without the turn", "[satiprtp]")
+{
+	Sink sink;
+	RtpOut out(sink, 7, tuned(), 0, kRtcpEveryMs);
+	CHECK(idleWaitMs(true, false, 1000, out.nextDue(true)) == 0);
+	CHECK(idleWaitMs(true, false, 1000, kNoDue) == 0);
+
+	/* with the turn: until what is due next, between 1 and 100 ms */
+	out.tick(1000, true);
+	REQUIRE(out.nextDue(true) == 1090);
+	CHECK(idleWaitMs(true, true, 1000, out.nextDue(true)) == 90);
+	CHECK(idleWaitMs(true, true, 1089, out.nextDue(true)) == 1);
+	CHECK(idleWaitMs(true, true, 1090, out.nextDue(true)) == 1);
+	CHECK(idleWaitMs(true, true, 1500, out.nextDue(true)) == 1);
+	CHECK(idleWaitMs(true, true, 900, out.nextDue(true)) == 100);
+	CHECK(idleWaitMs(true, false, 1000, out.nextDue(true)) == 0);
+
+	/* without play: 100 ms */
+	CHECK(idleWaitMs(false, true, 1000, out.nextDue(false)) == 100);
+	CHECK(idleWaitMs(false, false, 1000, out.nextDue(false)) == 100);
+}
+
+TEST_CASE("a lend whose read failed does not pause while it plays without the turn", "[satiprtp]")
+{
+	/* playing without the turn: none, it takes the turn in the same round */
+	CHECK(readErrorWaitMs(true, false, 1000, 1005) == 0);
+	CHECK(readErrorWaitMs(true, false, 1000, kNoDue) == 0);
+
+	/* at its turn: until its next due time, at least 1 ms, at most 10 ms */
+	CHECK(readErrorWaitMs(true, true, 1000, 1005) == 5);
+	CHECK(readErrorWaitMs(true, true, 1000, 1090) == kLendErrorWaitMs);
+	CHECK(readErrorWaitMs(true, true, 1000, 990) == kLendWaitMinMs);
+
+	/* without play: the longest */
+	CHECK(readErrorWaitMs(false, false, 1000, kNoDue) == kLendErrorWaitMs);
+	CHECK(readErrorWaitMs(false, true, 1000, kNoDue) == kLendErrorWaitMs);
+}
+
+TEST_CASE("the lend takes the turn with the count and the time of the last packet", "[satiprtp]")
+{
+	Sink server, lend;
+	SenderCount sc(kRtcpEveryMs);
+	CHECK_FALSE(sc.lendHasTurn());
+	CHECK(sc.serverEmpty(server, 7, 1000));
+	REQUIRE(server.rtps.size() == 1);
+
+	/* taken at 1040: its first packet comes at 1090 */
+	bool after_yield = true;
+	const RtpCount c = sc.takeForLend(after_yield);
+	CHECK_FALSE(after_yield);
+	CHECK(sc.lendHasTurn());
+	CHECK(c.any);
+	CHECK(c.last_ms == 1000);
+	CHECK(c.seq == 1);
+	CHECK(c.packets == 1);
+	RtpOut out(lend, 7, tuned(), 0, sc.reportEveryMs());
+	out.resume(c, after_yield);
+	for (int64_t t = 1040; t < 1090; t += 10)
+		out.tick(t, true);
+	CHECK(lend.rtps.empty());
+	out.tick(1090, true);
+	REQUIRE(lend.rtps.size() == 1);
+	CHECK(lend.rtps[0].size() == kRtpHeader);
+	CHECK(seqOf(lend.rtps[0]) == 1);
+	CHECK(stampOf(lend.rtps[0]) == rtpClock(1090));
+
+	/* taken long after: at once */
+	Sink server2, lend2;
+	SenderCount late(kRtcpEveryMs);
+	CHECK(late.serverEmpty(server2, 7, 1000));
+	const RtpCount c2 = late.takeForLend(after_yield);
+	RtpOut out2(lend2, 7, tuned(), 0, late.reportEveryMs());
+	out2.resume(c2, after_yield);
+	out2.tick(1500, true);
+	REQUIRE(lend2.rtps.size() == 1);
+	CHECK(seqOf(lend2.rtps[0]) == 1);
+	CHECK(stampOf(lend2.rtps[0]) == rtpClock(1500));
+}
+
+TEST_CASE("the server sends no empty packet while the lend has the turn, and a late write of the lend after the "
+	  "turn came back is dropped", "[satiprtp]")
+{
+	Sink server, lend;
+	SenderCount sc(kRtcpEveryMs);
+	const std::string line = sesLine(tuned(), false, pidsOf(0));
+	CHECK(sc.dueOf(1000) == 1000);
+	CHECK(sc.serverEmpty(server, 7, 1000));
+	CHECK(sc.serverReport(server, 7, 1000, line));
+	CHECK(sc.dueOf(1000) == 1090);
+	CHECK_FALSE(sc.serverEmpty(server, 7, 1089));
+
+	bool after_yield = false;
+	const RtpCount c = sc.takeForLend(after_yield);
+	CHECK(sc.dueOf(1100) == kNoDue);
+	for (int64_t t = 1090; t <= 1500; t += 10)
+	{
+		CHECK_FALSE(sc.serverEmpty(server, 7, t));
+		CHECK_FALSE(sc.serverReport(server, 7, t, line));
+	}
+	CHECK(server.tried == 1);
+	CHECK(server.rtcps.size() == 1);
+
+	RtpOut out(lend, 7, tuned(), 0, sc.reportEveryMs());
+	out.resume(c, after_yield);
+	out.tick(1500, true);
+	CHECK(sc.lendSet(out.count()));
+	CHECK(sc.get().seq == 2);
+	CHECK(sc.get().last_ms == 1500);
+
+	sc.backToServer();
+	CHECK_FALSE(sc.lendHasTurn());
+	RtpCount later = out.count();
+	later.seq += 5;
+	later.last_ms = 1600;
+	CHECK_FALSE(sc.lendSet(later));
+	CHECK(sc.get().seq == 2);
+	CHECK(sc.get().last_ms == 1500);
+
+	/* the server goes on from the count the lend left while it had the turn */
+	CHECK(sc.dueOf(1500) == 1500);
+	CHECK(sc.serverEmpty(server, 7, 1590));
+	REQUIRE(server.rtps.size() == 2);
+	CHECK(seqOf(server.rtps[1]) == 2);
+}
+
+TEST_CASE("the RTP timestamp goes on across a change of sender", "[satiprtp]")
+{
+	/* both senders on the wire one client reads */
+	Sink wire;
+	SenderCount sc(kRtcpEveryMs);
+	CHECK(sc.serverEmpty(wire, 7, 1000));
+	// right before the lend takes the turn
+	CHECK(sc.serverEmpty(wire, 7, 1090));
+
+	bool after_yield = true;
+	RtpCount c = sc.takeForLend(after_yield);
+	RtpOut out(wire, 7, tuned(), 0, sc.reportEveryMs());
+	out.resume(c, after_yield);
+	out.tick(1095, true);
+	const Bytes ts = tsPackets(0, 7);
+	out.ts(ts.data(), ts.size(), 1100);
+	out.tick(1100, true);
+	for (int64_t t = 1110; t <= 1190; t += 10)
+		out.tick(t, true);
+	CHECK(sc.lendSet(out.count()));
+	sc.lendYield();
+
+	/* the server after the lend's yield */
+	CHECK_FALSE(sc.serverEmpty(wire, 7, 1279));
+	CHECK(sc.serverEmpty(wire, 7, 1280));
+
+	/* and the lend again after the server gave it back */
+	c = sc.takeForLend(after_yield);
+	out.resume(c, after_yield);
+	out.tick(1370, true);
+	CHECK(sc.lendSet(out.count()));
+	sc.backToServer();
+	CHECK(sc.serverEmpty(wire, 7, 1460));
+
+	const int64_t at[] = { 1000, 1090, 1100, 1190, 1280, 1370, 1460 };
+	REQUIRE(wire.rtps.size() == sizeof(at) / sizeof(at[0]));
+	for (size_t i = 0; i < wire.rtps.size(); ++i)
+	{
+		INFO("packet " << i);
+		CHECK(seqOf(wire.rtps[i]) == i);
+		CHECK(stampOf(wire.rtps[i]) == rtpClock(at[i]));
+	}
+}
+
+TEST_CASE("a sender whose clock reading is older than the last packet stamps the time of the last packet",
+	  "[satiprtp]")
+{
+	/* two empty packets read at 990 and 980 after one at 1000 */
+	Sink sink;
+	RtpCount c;
+	unsigned char packet[kRtpMax];
+	CHECK(sendRtp(sink, c, packet, 0, 7, 1000));
+	CHECK(sendRtp(sink, c, packet, 0, 7, 990));
+	CHECK(sendRtp(sink, c, packet, 0, 7, 980));
+	REQUIRE(sink.rtps.size() == 3);
+	CHECK(stampOf(sink.rtps[1]) == rtpClock(1000));
+	CHECK(stampOf(sink.rtps[2]) == rtpClock(1000));
+	CHECK(c.last_ms == 1000);
+	sink.refuse = true;
+	CHECK_FALSE(sendRtp(sink, c, packet, 0, 7, 970));
+	CHECK(c.last_ms == 1000);
+	CHECK(c.seq == 4);
+	CHECK(c.packets == 3);
+
+	/* data packets of a lend whose reading is older than the server's
+	   last packet */
+	Sink wire;
+	RtpOut out(wire, 7, tuned(), 0, kRtcpEveryMs);
+	out.resume(countAt(4, 1000, 1000), true);
+	const Bytes ts = tsPackets(0, 7);
+	out.ts(ts.data(), ts.size(), 990);
+	out.ts(ts.data(), ts.size(), 980);
+	REQUIRE(wire.rtps.size() == 2);
+	CHECK(stampOf(wire.rtps[0]) == rtpClock(1000));
+	CHECK(stampOf(wire.rtps[1]) == rtpClock(1000));
+	CHECK(out.count().last_ms == 1000);
+	CHECK(out.nextDue(true) == 1090);
+	wire.refuse = true;
+	out.ts(ts.data(), ts.size(), 970);
+	CHECK(out.count().last_ms == 1000);
+	CHECK(out.count().seq == 7);
+	CHECK(out.nextDue(true) == 1090);
+}
+
+TEST_CASE("a lend that yields drops its waiting packet and leaves the count to the server", "[satiprtp]")
+{
+	Sink wire;
+	SenderCount sc(kRtcpEveryMs);
+	bool after_yield = true;
+	RtpCount c = sc.takeForLend(after_yield);
+	RtpOut out(wire, 7, tuned(), 0, sc.reportEveryMs());
+	out.resume(c, after_yield);
+
+	const Bytes full = tsPackets(0, 7);
+	const Bytes part = tsPackets(50, 3);
+	out.ts(full.data(), full.size(), 1000);
+	out.tick(1000, true);
+	CHECK(sc.lendSet(out.count()));
+	out.ts(part.data(), part.size(), 1010);
+	out.tick(1010, true);
+	CHECK(sc.lendSet(out.count()));
+	REQUIRE(wire.rtps.size() == 1);
+
+	out.drop();
+	sc.lendYield();
+	CHECK_FALSE(sc.lendHasTurn());
+	CHECK(sc.get().seq == 1);
+	CHECK(sc.get().last_ms == 1000);
+
+	CHECK_FALSE(sc.serverEmpty(wire, 7, 1089));
+	CHECK(sc.serverEmpty(wire, 7, 1090));
+	REQUIRE(wire.rtps.size() == 2);
+	CHECK(wire.rtps[1].size() == kRtpHeader);
+	CHECK(seqOf(wire.rtps[1]) == 1);
+
+	/* what was dropped does not come back with the turn */
+	c = sc.takeForLend(after_yield);
+	CHECK(after_yield);
+	out.resume(c, after_yield);
+	for (int64_t t = 1100; t <= 1180; t += 10)
+		out.tick(t, true);
+	REQUIRE(wire.rtps.size() == 3);
+	CHECK(wire.rtps[2].size() == kRtpHeader);
+	CHECK(seqOf(wire.rtps[2]) == 2);
+	CHECK(stampOf(wire.rtps[2]) == rtpClock(1180));
+}
+
+TEST_CASE("the server reports only while it has the turn; the lend reports at once when it takes the turn from "
+	  "the server and keeps the beat when it takes it back after its own yield", "[satiprtp]")
+{
+	Sink server, lend;
+	SenderCount sc(40);
+	REQUIRE(sc.reportEveryMs() == 40);
+	const std::string line = sesLine(tuned(), false, pidsOf(0));
+
+	CHECK(sc.serverEmpty(server, 7, 1000));
+	CHECK(sc.serverReport(server, 7, 1000, line));
+	CHECK_FALSE(sc.serverReport(server, 7, 1039, line));
+	CHECK(sc.dueOf(1039) == 1040);
+	CHECK(sc.serverReport(server, 7, 1040, line));
+	REQUIRE(server.rtcps.size() == 2);
+	CHECK(readAsClient(server.rtcps[1].data(), server.rtcps[1].size()).lock == 0);
+	CHECK(reportPackets(server.rtcps[1]) == 1);
+	CHECK(reportOctets(server.rtcps[1]) == 0);
+	CHECK(reportStamp(server.rtcps[1]) == rtpClock(1040));
+
+	/* from the server: the lend's first report at once, not at 1080 */
+	bool after_yield = true;
+	RtpCount c = sc.takeForLend(after_yield);
+	CHECK_FALSE(after_yield);
+	RtpOut out(lend, 7, tuned(), 0, sc.reportEveryMs());
+	out.resume(c, after_yield);
+	out.tick(1050, true);
+	REQUIRE(lend.rtcps.size() == 1);
+	CHECK(readAsClient(lend.rtcps[0].data(), lend.rtcps[0].size()).lock == 1);
+	CHECK_FALSE(sc.serverReport(server, 7, 1080, line));
+	out.tick(1089, true);
+	CHECK(lend.rtcps.size() == 1);
+	out.tick(1090, true);
+	CHECK(lend.rtcps.size() == 2);
+	CHECK(sc.lendSet(out.count()));
+
+	/* the lend's yield: the server keeps the beat */
+	sc.lendYield();
+	CHECK(sc.dueOf(1100) == 1130);
+	CHECK_FALSE(sc.serverReport(server, 7, 1129, line));
+	CHECK(sc.serverReport(server, 7, 1130, line));
+	REQUIRE(server.rtcps.size() == 3);
+
+	/* back after its own yield: the lend keeps it too */
+	c = sc.takeForLend(after_yield);
+	CHECK(after_yield);
+	out.resume(c, after_yield);
+	out.tick(1140, true);
+	out.tick(1169, true);
+	CHECK(lend.rtcps.size() == 2);
+	out.tick(1170, true);
+	CHECK(lend.rtcps.size() == 3);
+	CHECK(sc.lendSet(out.count()));
+
+	/* back to the server: its report at once, and then the lend's at once */
+	sc.backToServer();
+	CHECK(sc.dueOf(1175) == 1175);
+	CHECK(sc.serverReport(server, 7, 1175, line));
+	REQUIRE(server.rtcps.size() == 4);
+	c = sc.takeForLend(after_yield);
+	CHECK_FALSE(after_yield);
+	out.resume(c, after_yield);
+	out.tick(1180, true);
+	CHECK(lend.rtcps.size() == 4);
+	CHECK(server.rtcps.size() == 4);
+}
+
+TEST_CASE("a report is stamped no earlier than the session's last report and last packet, whoever sent them",
+	  "[satiprtp]")
+{
+	const std::string line = sesLine(tuned(), false, pidsOf(0));
+	bool after_yield = true;
+
+	/* The lend reports at 1040, after its packet at 1000; the server's
+	   clock reads 1005 when it reports after the lend. */
+	Sink lend, server;
+	SenderCount sc(40);
+	RtpCount c = sc.takeForLend(after_yield);
+	RtpOut out(lend, 7, tuned(), 0, sc.reportEveryMs());
+	out.resume(c, after_yield);
+	out.tick(1000, true);
+	out.tick(1040, true);
+	REQUIRE(lend.rtps.size() == 1);
+	REQUIRE(lend.rtcps.size() == 2);
+	CHECK(reportStamp(lend.rtcps[1]) == rtpClock(1040));
+	CHECK(sc.lendSet(out.count()));
+	sc.backToServer();
+	CHECK(sc.serverReport(server, 7, 1005, line));
+	REQUIRE(server.rtcps.size() == 1);
+	CHECK(reportStamp(server.rtcps[0]) == rtpClock(1040));
+	CHECK(sc.get().report_ms == 1040);
+	// the beat goes on from the report's time
+	CHECK_FALSE(sc.serverReport(server, 7, 1079, line));
+	CHECK(sc.serverReport(server, 7, 1080, line));
+	CHECK(reportStamp(server.rtcps[1]) == rtpClock(1080));
+
+	/* The lend's last packet came after its last report. */
+	Sink lend2, server2;
+	SenderCount sc2(kRtcpEveryMs);
+	c = sc2.takeForLend(after_yield);
+	RtpOut out2(lend2, 7, tuned(), 0, sc2.reportEveryMs());
+	out2.resume(c, after_yield);
+	out2.tick(1000, true);
+	out2.tick(1090, true);
+	REQUIRE(lend2.rtps.size() == 2);
+	REQUIRE(lend2.rtcps.size() == 1);
+	CHECK(sc2.lendSet(out2.count()));
+	sc2.backToServer();
+	CHECK(sc2.serverReport(server2, 7, 1050, line));
+	REQUIRE(server2.rtcps.size() == 1);
+	CHECK(reportStamp(server2.rtcps[0]) == rtpClock(1090));
+}
+
+TEST_CASE("a beat of reports of 0 ms or less is the default beat", "[satiprtp]")
+{
+	const int64_t beat = GENERATE(0, -40);
+	INFO("beat " << beat);
+	SenderCount sc(beat);
+	CHECK(sc.reportEveryMs() == kRtcpEveryMs);
+	Sink server;
+	const std::string line = sesLine(tuned(), false, pidsOf(0));
+	CHECK(sc.serverReport(server, 7, 1000, line));
+	CHECK_FALSE(sc.serverReport(server, 7, 1000, line));
+	CHECK_FALSE(sc.serverReport(server, 7, 1000 + kRtcpEveryMs - 1, line));
+	CHECK(sc.serverReport(server, 7, 1000 + kRtcpEveryMs, line));
+	CHECK(server.rtcps.size() == 2);
+}
+
+namespace
+{
+
+/* What a yield calls: it counts the calls and, from another thread, takes
+   the count's lock, which that thread gets in time only when the call is
+   not made under it. The other thread is waited for after the yield. */
+struct Waker
+{
+	SenderCount *sc;
+	int calls;
+	bool unlocked;
+	std::future<bool> turn;
+};
+
+void wakeUp(void *ctx)
+{
+	Waker *w = static_cast<Waker *>(ctx);
+	++w->calls;
+	SenderCount *sc = w->sc;
+	w->turn = std::async(std::launch::async, [sc] { return sc->lendHasTurn(); });
+	w->unlocked = w->turn.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+}
+
+}
+
+TEST_CASE("a yield wakes the server", "[satiprtp]")
+{
+	SenderCount sc(kRtcpEveryMs);
+	Waker w;
+	w.sc = &sc;
+	w.calls = 0;
+	w.unlocked = false;
+	sc.setWake(wakeUp, &w);
+
+	/* no turn, no yield */
+	sc.lendYield();
+	CHECK(w.calls == 0);
+
+	bool after_yield = false;
+	sc.takeForLend(after_yield);
+	sc.lendYield();
+	CHECK(w.calls == 1);
+	CHECK(w.unlocked);
+	REQUIRE(w.turn.valid());
+	CHECK_FALSE(w.turn.get());
+
+	sc.lendYield();
+	CHECK(w.calls == 1);
+
+	/* the server taking the turn back wakes nobody */
+	sc.takeForLend(after_yield);
+	sc.backToServer();
+	CHECK(w.calls == 1);
+
+	sc.takeForLend(after_yield);
+	sc.lendYield();
+	CHECK(w.calls == 2);
+	CHECK(w.unlocked);
+	if (w.turn.valid())
+		CHECK_FALSE(w.turn.get());
 }
 
 TEST_CASE("a filter opens with a PID a PES filter takes", "[satiprtp]")

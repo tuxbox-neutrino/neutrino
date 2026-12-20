@@ -16,8 +16,31 @@
  * GNU General Public License for more details.
  *
  * Builds the packets a SAT>IP client reads: transport stream packets in RTP,
- * and RTCP with the line that tells the tuner's state. The clock comes from
- * the caller. Plain code over bytes: no I/O, no global state.
+ * and RTCP with the line that tells the tuner's state.
+ *
+ * One clock, monoMs(), serves the server's thread and every lend's: it
+ * stamps the RTP packets and the RTP time of the sender reports and sets
+ * every time here at which something is due. Times are passed in by the
+ * caller; a clock is read only by monoMs(), by wallMinusMonoMs() and by a
+ * report of the server, for its time of day.
+ *
+ * A session has one sender at a time, the one whose turn it is: the server
+ * or the lend that serves it. The turn and the count of what was sent are
+ * kept together in the session's SenderCount, under one lock, so that the
+ * server checks the turn, sends and counts while no lend can take the turn
+ * in between. Whoever has the turn sends the session's RTP and RTCP, and no
+ * one else does. A lend takes the turn when it plays; it gives it to the
+ * server before it rebuilds its filter and when it cannot go on, and wakes
+ * the server for it. The server takes it back only where the lend sends
+ * nothing more.
+ *
+ * While a session plays and no data packet goes out, its sender sends an
+ * empty RTP packet, the bare header, kRtpEmptyMs after the last packet of
+ * the session, whoever sent that: the client sees that the server still
+ * sends (SAT>IP asks for one at least every 100 ms). A data packet that
+ * waits to be filled goes out in its place. The reports keep one beat per
+ * session, whoever sends them, and none is stamped before the session's last
+ * report or last packet.
  */
 
 #ifndef __SATIPRTP_H__
@@ -40,10 +63,47 @@ const size_t kTsPerRtp = 7;
 const size_t kRtpMax = kRtpHeader + kTsPerRtp * kTsPacket;
 const size_t kRtcpMax = 1400;
 
-/* An RTP packet not yet full goes out after kRtpLingerMs; RTCP goes out
-   every kRtcpEveryMs. */
+/* An RTP packet not yet full goes out after kRtpLingerMs, and at the latest
+   when an empty packet would be due. A playing session gets an empty packet
+   kRtpEmptyMs after its last packet. RTCP goes out every kRtcpEveryMs where
+   the server sets nothing else. */
 const int64_t kRtpLingerMs = 100;
+const int64_t kRtpEmptyMs = 90;
 const int64_t kRtcpEveryMs = 200;
+
+/* A time that never comes: nothing is due. */
+const int64_t kNoDue = INT64_MAX;
+
+/* How long a lend waits for its demux or sleeps without one, at least and
+   at most: at least a millisecond, because a demux asked to wait for no
+   time may not wait at all. */
+const int64_t kLendWaitMinMs = 1;
+const int64_t kLendWaitMaxMs = 100;
+/* The longest pause of a lend after a failed read of its demux, which may
+   fail again at once. */
+const int64_t kLendErrorWaitMs = 10;
+
+/* CLOCK_MONOTONIC in milliseconds. */
+int64_t monoMs();
+
+/* What to add to monoMs() for the time of day, in milliseconds. */
+int64_t wallMinusMonoMs();
+
+/* How long to wait at now_ms for due_ms: due_ms - now_ms, held between lo_ms
+   and cap_ms (0 <= lo_ms <= cap_ms). A time that has passed gives lo_ms,
+   kNoDue gives cap_ms. */
+int64_t waitMs(int64_t now_ms, int64_t due_ms, int64_t lo_ms, int64_t cap_ms);
+
+/* How long a lend without a filter sleeps: not at all while it plays
+   without the turn, which it then takes in the same round; else until
+   due_ms, the lend's next due time, between kLendWaitMinMs and
+   kLendWaitMaxMs. */
+int64_t idleWaitMs(bool play, bool has_turn, int64_t now_ms, int64_t due_ms);
+
+/* How long a lend pauses after a failed read: not at all while it plays
+   without the turn, which it then takes in the same round; else until
+   due_ms, its next due time, between kLendWaitMinMs and kLendErrorWaitMs. */
+int64_t readErrorWaitMs(bool play, bool has_turn, int64_t now_ms, int64_t due_ms);
 
 /* 12 bytes: version 2, payload type 33 (MPEG-2 transport stream). */
 size_t rtpHeader(unsigned char *out, uint16_t seq, uint32_t ts, uint32_t ssrc);
@@ -82,57 +142,126 @@ class Datagrams
 		virtual void rtcp(const unsigned char *p, size_t n) = 0;
 };
 
-/* Where a sender stands: the sequence number of its next packet, and the
-   packets and bytes of transport stream it has sent. */
+/* Where the sender of a session stands: the sequence number of its next
+   packet, the packets and bytes of transport stream the socket took, the
+   time of the last packet handed to the socket, whether it took that one or
+   refused it (last_ms, where any says there was one), and the time of its
+   last report (report_ms, where reported says one went out in the current
+   beat; without, the next report is due at once). */
 struct RtpCount
 {
 	uint16_t seq;
 	uint32_t packets;
 	uint32_t octets;
-	RtpCount() : seq(0), packets(0), octets(0) {}
+	int64_t  last_ms;
+	bool     any;
+	int64_t  report_ms;
+	bool     reported;
+	RtpCount() : seq(0), packets(0), octets(0), last_ms(0), any(false), report_ms(0), reported(false) {}
 };
 
-/* The count of the sender of one session. It outlives the RtpOut that
-   counts: the next one of the session goes on from it, and another thread
-   may read it. */
+/* Sends one RTP packet, the one way every RTP packet goes: packet holds room
+   for the header, then payload bytes of transport stream; payload 0 makes an
+   empty packet. Its time is t = max(now_ms, c.last_ms), so that no packet is
+   stamped before the one before it, whichever sender sent that. The
+   sequence number rises in any case: a packet the socket refused leaves a
+   gap, as one lost on the way does. packets and octets count only what the
+   socket took. last_ms becomes t in any case, so that the next empty packet
+   is due kRtpEmptyMs later, after a refusal too. False: refused. */
+bool sendRtp(Datagrams &out, RtpCount &c, unsigned char *packet, size_t payload, uint32_t ssrc, int64_t now_ms);
+
+/* The count of the sender of one session and whose turn it is to send, the
+   server's or the lend's; the server's at first. It outlives every lend of
+   the session. The server's thread and a lend's use it; each call is one
+   hold of its lock. */
 class SenderCount
 {
 	public:
-		RtpCount get() const
-		{
-			std::lock_guard<std::mutex> hold(lock);
-			return count;
-		}
-		void set(const RtpCount &c)
-		{
-			std::lock_guard<std::mutex> hold(lock);
-			count = c;
-		}
+		/* report_every_ms: the beat of the session's reports, for the
+		   server and for its lends; 0 or less takes kRtcpEveryMs, as a
+		   beat of none would make every report due at once. */
+		explicit SenderCount(int64_t report_every_ms);
+
+		RtpCount get() const;
+		/* Sets the count, whoever has the turn. */
+		void set(const RtpCount &c);
+		int64_t reportEveryMs() const { return report_every_ms; }
+		/* What a yield of a lend calls, with ctx, outside the lock. fn
+		   lives longer than every lend of the session. */
+		void setWake(void (*fn)(void *), void *ctx);
+
+		/* The turn goes to the lend, with the count to go on from.
+		   after_yield: the turn comes back after the lend gave it up
+		   itself, and the beat of the reports goes on; otherwise the
+		   server had it, and the lend's first report is due at once. */
+		RtpCount takeForLend(bool &after_yield);
+		/* The lend's count, taken while the lend has the turn and
+		   dropped once the turn went back to the server. False: dropped. */
+		bool lendSet(const RtpCount &c);
+		/* The lend gives the turn to the server and wakes it; nothing
+		   where the lend does not have the turn. */
+		void lendYield();
+		bool lendHasTurn() const;
+
+		/* The turn goes back to the server, called only where the lend
+		   sends nothing more. Where the lend had the turn or had given it
+		   up for a while, the server's next report is due at once;
+		   otherwise, and in a second call, nothing changes. */
+		void backToServer();
+		/* Where the server has the turn and an empty packet is due, sends
+		   one to out by sendRtp(). True: one was due. */
+		bool serverEmpty(Datagrams &out, uint32_t ssrc, int64_t now_ms);
+		/* Where the server has the turn and a report is due, sends one
+		   with line to out. True: one was due. */
+		bool serverReport(Datagrams &out, uint32_t ssrc, int64_t now_ms, const std::string &line);
+		/* When the server has to send next: now_ms where something is due
+		   already, kNoDue while the lend has the turn. */
+		int64_t dueOf(int64_t now_ms) const;
 
 	private:
 		mutable std::mutex lock;
 		RtpCount count;
+		const int64_t report_every_ms;
+		bool lend_turn;
+		/* The server has the turn because the lend gave it up. */
+		bool yielded;
+		void (*wake)(void *);
+		void *wake_ctx;
 };
 
-/* Packs whole transport stream packets into RTP packets of seven and sends
-   RTCP in between. Times are a monotonic clock in milliseconds;
-   wall_minus_mono_ms is what to add to it for the time of day. It counts on
-   from start. */
+/* What a lend sends: packs whole transport stream packets into RTP packets
+   of seven and sends empty packets and RTCP in between, as long as it plays.
+   The lend calls it only while it has the session's turn. Times are
+   monoMs(); wall_minus_mono_ms is what to add for the time of day, and
+   report_every_ms is the session's beat of reports. It counts on from
+   start, or from where resume() puts it. */
 class RtpOut
 {
 	public:
 		RtpOut(Datagrams &out, uint32_t ssrc, const Tuned &tuned, int64_t wall_minus_mono_ms,
-		       const RtpCount &start = RtpCount());
+		       int64_t report_every_ms, const RtpCount &start = RtpCount());
 
 		/* for the line in RTCP */
 		void setPids(const std::set<uint16_t> &pids);
 		/* n is a multiple of kTsPacket */
 		void ts(const unsigned char *p, size_t n, int64_t now_ms);
-		/* Sends a packet that waited kRtpLingerMs, and RTCP when due.
-		   Without play nothing is sent and a waiting packet is dropped. */
+		/* Sends what is due: a waiting packet once it waited kRtpLingerMs
+		   or once an empty packet would be due, else an empty packet when
+		   one is due; then RTCP when due. Without play nothing is sent and
+		   a waiting packet is dropped. */
 		void tick(int64_t now_ms, bool play);
-		/* Forgets the packet being filled. */
+		/* Forgets the packet being filled. Called before a yield: what was
+		   read before it does not go out later. */
 		void drop();
+		/* Goes on from c, as takeForLend() handed it over: the next empty
+		   packet is due kRtpEmptyMs after c's last packet, at once where
+		   that has passed. after_yield as there: the beat of the reports
+		   goes on; otherwise the first report is due at once. */
+		void resume(const RtpCount &c, bool after_yield);
+		/* When tick() has to send next: the earliest of the waiting
+		   packet's linger, the empty packet and the report; INT64_MIN where
+		   something is due at once, kNoDue without play. */
+		int64_t nextDue(bool play) const;
 		RtpCount count() const { return sent; }
 
 	private:
@@ -142,13 +271,12 @@ class RtpOut
 		uint32_t ssrc;
 		Tuned tuned;
 		int64_t wall_minus_mono_ms;
+		int64_t report_every_ms;
 		std::set<uint16_t> pids;
 		unsigned char buf[kRtpMax];
 		size_t fill;            // transport stream packets in buf
 		int64_t started_ms;     // when the first of them came
 		RtpCount sent;
-		bool rtcp_sent;
-		int64_t rtcp_ms;
 };
 
 /* How a demux gets from the PIDs it has to the PIDs wanted. reopen: it is

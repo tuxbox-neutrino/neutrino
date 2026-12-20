@@ -18,6 +18,9 @@
 
 #include "satiprtp.h"
 
+#include <time.h>
+
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -165,10 +168,211 @@ size_t rtcp(unsigned char *out, size_t max, uint32_t ssrc, int64_t wall_ms, uint
 	return (size_t) (p - out);
 }
 
+namespace
+{
+
+/* When the next empty packet is due; at_once where none went out yet. */
+int64_t emptyDue(const RtpCount &c, int64_t at_once)
+{
+	return c.any ? c.last_ms + kRtpEmptyMs : at_once;
+}
+
+/* When the next report is due; at_once where none went out in the current
+   beat. */
+int64_t reportDue(const RtpCount &c, int64_t every_ms, int64_t at_once)
+{
+	return c.reported ? c.report_ms + every_ms : at_once;
+}
+
+/* A report of where c stands, at t = the latest of now_ms, the session's
+   last report and its last packet, so that a sender whose clock reading is
+   older than what another sender sent last does not report back in time.
+   Its time of day and its RTP time are both of t, and the beat goes on from
+   t. */
+void sendReport(Datagrams &out, RtpCount &c, uint32_t ssrc, int64_t now_ms, int64_t wall_minus_mono_ms,
+		const std::string &line)
+{
+	int64_t t = std::max(now_ms, c.report_ms);
+	if (c.any)
+		t = std::max(t, c.last_ms);
+	unsigned char packet[kRtcpMax];
+	const size_t n = rtcp(packet, sizeof(packet), ssrc, t + wall_minus_mono_ms, rtpClock(t), c.packets, c.octets,
+			      line);
+	if (n > 0)
+		out.rtcp(packet, n);
+	c.reported = true;
+	c.report_ms = t;
+}
+
+int64_t clockMs(clockid_t which)
+{
+	struct timespec t;
+	clock_gettime(which, &t);
+	return (int64_t) t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+}
+
+int64_t monoMs()
+{
+	return clockMs(CLOCK_MONOTONIC);
+}
+
+int64_t wallMinusMonoMs()
+{
+	return clockMs(CLOCK_REALTIME) - monoMs();
+}
+
+int64_t waitMs(int64_t now_ms, int64_t due_ms, int64_t lo_ms, int64_t cap_ms)
+{
+	if (due_ms <= now_ms)
+		return lo_ms;
+	// positive, and without overflow for any two times, kNoDue included
+	const uint64_t left = (uint64_t) due_ms - (uint64_t) now_ms;
+	if (left >= (uint64_t) cap_ms)
+		return cap_ms;
+	return (int64_t) left < lo_ms ? lo_ms : (int64_t) left;
+}
+
+int64_t idleWaitMs(bool play, bool has_turn, int64_t now_ms, int64_t due_ms)
+{
+	if (play && !has_turn)
+		return 0;
+	return waitMs(now_ms, due_ms, kLendWaitMinMs, kLendWaitMaxMs);
+}
+
+int64_t readErrorWaitMs(bool play, bool has_turn, int64_t now_ms, int64_t due_ms)
+{
+	if (play && !has_turn)
+		return 0;
+	return waitMs(now_ms, due_ms, kLendWaitMinMs, kLendErrorWaitMs);
+}
+
+bool sendRtp(Datagrams &out, RtpCount &c, unsigned char *packet, size_t payload, uint32_t ssrc, int64_t now_ms)
+{
+	const int64_t t = c.any && c.last_ms > now_ms ? c.last_ms : now_ms;
+	rtpHeader(packet, c.seq++, rtpClock(t), ssrc);
+	const bool taken = out.rtp(packet, kRtpHeader + payload);
+	if (taken)
+	{
+		++c.packets;
+		c.octets += (uint32_t) payload;
+	}
+	c.last_ms = t;
+	c.any = true;
+	return taken;
+}
+
+SenderCount::SenderCount(int64_t _report_every_ms)
+	: report_every_ms(_report_every_ms > 0 ? _report_every_ms : kRtcpEveryMs), lend_turn(false), yielded(false),
+	  wake(NULL), wake_ctx(NULL)
+{
+}
+
+RtpCount SenderCount::get() const
+{
+	std::lock_guard<std::mutex> hold(lock);
+	return count;
+}
+
+void SenderCount::set(const RtpCount &c)
+{
+	std::lock_guard<std::mutex> hold(lock);
+	count = c;
+}
+
+void SenderCount::setWake(void (*fn)(void *), void *ctx)
+{
+	std::lock_guard<std::mutex> hold(lock);
+	wake = fn;
+	wake_ctx = ctx;
+}
+
+RtpCount SenderCount::takeForLend(bool &after_yield)
+{
+	std::lock_guard<std::mutex> hold(lock);
+	after_yield = yielded;
+	yielded = false;
+	lend_turn = true;
+	return count;
+}
+
+bool SenderCount::lendSet(const RtpCount &c)
+{
+	std::lock_guard<std::mutex> hold(lock);
+	if (!lend_turn)
+		return false;
+	count = c;
+	return true;
+}
+
+void SenderCount::lendYield()
+{
+	void (*fn)(void *) = NULL;
+	void *ctx = NULL;
+	{
+		std::lock_guard<std::mutex> hold(lock);
+		if (!lend_turn)
+			return;
+		lend_turn = false;
+		yielded = true;
+		fn = wake;
+		ctx = wake_ctx;
+	}
+	// what the server does when woken may look at the count
+	if (fn)
+		fn(ctx);
+}
+
+bool SenderCount::lendHasTurn() const
+{
+	std::lock_guard<std::mutex> hold(lock);
+	return lend_turn;
+}
+
+void SenderCount::backToServer()
+{
+	std::lock_guard<std::mutex> hold(lock);
+	/* The client last heard of the lend, or of a turn the lend gave up
+	   for a while: the server tells it at once how things stand. */
+	if (lend_turn || yielded)
+		count.reported = false;
+	lend_turn = false;
+	yielded = false;
+}
+
+bool SenderCount::serverEmpty(Datagrams &out, uint32_t ssrc, int64_t now_ms)
+{
+	std::lock_guard<std::mutex> hold(lock);
+	if (lend_turn || now_ms < emptyDue(count, now_ms))
+		return false;
+	unsigned char head[kRtpHeader];
+	(void) sendRtp(out, count, head, 0, ssrc, now_ms);
+	return true;
+}
+
+bool SenderCount::serverReport(Datagrams &out, uint32_t ssrc, int64_t now_ms, const std::string &line)
+{
+	std::lock_guard<std::mutex> hold(lock);
+	if (lend_turn || now_ms < reportDue(count, report_every_ms, now_ms))
+		return false;
+	sendReport(out, count, ssrc, now_ms, wallMinusMonoMs(), line);
+	return true;
+}
+
+int64_t SenderCount::dueOf(int64_t now_ms) const
+{
+	std::lock_guard<std::mutex> hold(lock);
+	if (lend_turn)
+		return kNoDue;
+	const int64_t due = std::min(emptyDue(count, now_ms), reportDue(count, report_every_ms, now_ms));
+	return due < now_ms ? now_ms : due;
+}
+
 RtpOut::RtpOut(Datagrams &_out, uint32_t _ssrc, const Tuned &_tuned, int64_t _wall_minus_mono_ms,
-	       const RtpCount &start)
-	: out(_out), ssrc(_ssrc), tuned(_tuned), wall_minus_mono_ms(_wall_minus_mono_ms), fill(0), started_ms(0),
-	  sent(start), rtcp_sent(false), rtcp_ms(0)
+	       int64_t _report_every_ms, const RtpCount &start)
+	: out(_out), ssrc(_ssrc), tuned(_tuned), wall_minus_mono_ms(_wall_minus_mono_ms),
+	  report_every_ms(_report_every_ms), fill(0), started_ms(0), sent(start)
 {
 }
 
@@ -181,14 +385,7 @@ void RtpOut::flush(int64_t now_ms)
 {
 	if (fill == 0)
 		return;
-	/* A packet that does not go out leaves a gap in the sequence, as one
-	   lost on the way does, and is not counted as sent. */
-	rtpHeader(buf, sent.seq++, rtpClock(now_ms), ssrc);
-	if (out.rtp(buf, kRtpHeader + fill * kTsPacket))
-	{
-		++sent.packets;
-		sent.octets += (uint32_t) (fill * kTsPacket);
-	}
+	(void) sendRtp(out, sent, buf, fill * kTsPacket, ssrc, now_ms);
 	fill = 0;
 }
 
@@ -211,22 +408,38 @@ void RtpOut::tick(int64_t now_ms, bool play)
 		fill = 0;
 		return;
 	}
-	if (fill > 0 && now_ms - started_ms >= kRtpLingerMs)
+	const bool empty_due = now_ms >= emptyDue(sent, now_ms);
+	if (fill > 0 && (empty_due || now_ms - started_ms >= kRtpLingerMs))
 		flush(now_ms);
-	if (rtcp_sent && now_ms - rtcp_ms < kRtcpEveryMs)
-		return;
-	unsigned char packet[kRtcpMax];
-	const size_t n = rtcp(packet, sizeof(packet), ssrc, now_ms + wall_minus_mono_ms, rtpClock(now_ms),
-			      sent.packets, sent.octets, sesLine(tuned, true, pids));
-	if (n > 0)
-		out.rtcp(packet, n);
-	rtcp_sent = true;
-	rtcp_ms = now_ms;
+	else if (empty_due)
+	{
+		unsigned char head[kRtpHeader];
+		(void) sendRtp(out, sent, head, 0, ssrc, now_ms);
+	}
+	if (now_ms >= reportDue(sent, report_every_ms, now_ms))
+		sendReport(out, sent, ssrc, now_ms, wall_minus_mono_ms, sesLine(tuned, true, pids));
 }
 
 void RtpOut::drop()
 {
 	fill = 0;
+}
+
+void RtpOut::resume(const RtpCount &c, bool after_yield)
+{
+	sent = c;
+	if (!after_yield)
+		sent.reported = false;
+}
+
+int64_t RtpOut::nextDue(bool play) const
+{
+	if (!play)
+		return kNoDue;
+	int64_t due = std::min(emptyDue(sent, INT64_MIN), reportDue(sent, report_every_ms, INT64_MIN));
+	if (fill > 0)
+		due = std::min(due, started_ms + kRtpLingerMs);
+	return due;
 }
 
 int anchorPid(const std::set<uint16_t> &pids)

@@ -28,7 +28,9 @@
 # runs the setup.
 #
 # A lend's thread reads its demux and sends; it does not touch a frontend,
-# the frontend manager, the channel list or the GUI's queue.
+# the frontend manager, the channel list or the GUI's queue. It gives its
+# session's turn to the server before it closes its demux, so that the
+# server sends while the demux is gone.
 #
 # In the SAT>IP server the table of sessions changes under the lock of the
 # queue of asks, and the asks that wait are settled in the same hold of it:
@@ -284,6 +286,38 @@ for f in $THREADS; do
 		fail=1
 	fi
 done
+
+# 3a. A lend's thread gives its session's turn to the server before it
+#     closes its demux, where it cannot go on and where it ends: what is
+#     found out about the demux closes nothing itself, and in the thread
+#     each close of the demux is the statement right after the yield.
+strip "$SRC/src/driver/satip/satipstream.cpp" > "$tmp/stream"
+body 'void CSatipStream::Ended(' < "$tmp/stream" > "$tmp/fn"
+[ -s "$tmp/fn" ] || { echo "check-stream-lend.sh: no CSatipStream::Ended in src/driver/satip/satipstream.cpp" >&2; exit 1; }
+if grep -n -E '(^|[^[:alnum:]_])delete([^[:alnum:]_]|$)' "$tmp/fn" > "$tmp/hits"; then
+	echo "src/driver/satip/satipstream.cpp: CSatipStream::Ended closes the demux before the lend gave the turn up:" >&2
+	sed 's/^/  /' "$tmp/hits" >&2
+	fail=1
+fi
+body 'void CSatipStream::run(' < "$tmp/stream" > "$tmp/fn"
+[ -s "$tmp/fn" ] || { echo "check-stream-lend.sh: no CSatipStream::run in src/driver/satip/satipstream.cpp" >&2; exit 1; }
+set -- `awk '
+	!/^[ \t]*$/ { l[++k] = $0 }
+	END {
+		for (i = 1; i <= k; i++) {
+			if (l[i] !~ /(^|[^[:alnum:]_])delete[ \t]+dmx([^[:alnum:]_]|$)/)
+				continue
+			n++
+			if (i > 1 && l[i] ~ /^[ \t]*delete[ \t]+dmx[ \t]*;[ \t]*$/ &&
+			    l[i - 1] ~ /^[ \t]*count[ \t]*->[ \t]*lendYield[ \t]*\([ \t]*\)[ \t]*;[ \t]*$/)
+				ok++
+		}
+		print n + 0, ok + 0
+	}' "$tmp/fn"`
+if [ "$1" -lt 2 ] || [ "$2" != "$1" ]; then
+	echo "src/driver/satip/satipstream.cpp: CSatipStream::run has $1 closes of its demux, $2 of them right after the yield of the turn; it needs at least two, each right after it" >&2
+	fail=1
+fi
 
 # 4. Each change of the table of sessions that can renew or end an ask is
 #    made under the lock of the queue, and the queue is settled right after

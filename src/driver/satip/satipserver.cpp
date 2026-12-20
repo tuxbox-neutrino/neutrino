@@ -89,11 +89,6 @@ int64_t clockMs(clockid_t which)
 	return (int64_t) t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
-int64_t monoMs()
-{
-	return clockMs(CLOCK_MONOTONIC);
-}
-
 bool randomBytes(void *p, size_t n)
 {
 	const int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
@@ -180,6 +175,9 @@ CSatipServer::CSatipServer(satip::Backend &b, const satip::ServerConfig &c)
 	wake_fd[0] = wake_fd[1] = -1;
 	pthread_mutex_init(&lock, NULL);
 	pthread_cond_init(&work, NULL);
+	// A beat of none would make every report due at once.
+	if (config.rtcp_ms == 0)
+		config.rtcp_ms = (unsigned) satip::kRtcpEveryMs;
 }
 
 CSatipServer::~CSatipServer()
@@ -243,7 +241,7 @@ bool CSatipServer::Start(int want_port)
 	openSsdp();
 	if (ssdp_fd >= 0)
 	{
-		const int64_t now = monoMs();
+		const int64_t now = satip::monoMs();
 		readIfaces(now);
 		announcing = config.announce;
 		announcer.set(announcing, now);
@@ -469,7 +467,7 @@ void CSatipServer::serve()
 		if (poll(&pfd[0], pfd.size(), kPollMs) < 0 && errno != EINTR)
 			break;
 
-		int64_t now = monoMs();
+		int64_t now = satip::monoMs();
 		if (pfd[1].revents)
 		{
 			char drain[64];
@@ -546,7 +544,7 @@ void CSatipServer::serve()
 	std::vector<int> all;
 	for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
 		all.push_back(it->first);
-	const int64_t now = monoMs();
+	const int64_t now = satip::monoMs();
 	for (size_t i = 0; i < all.size(); ++i)
 		dropConn(all[i], now);
 	for (std::map<int, Media>::iterator m = media.begin(); m != media.end(); ++m)
@@ -780,7 +778,7 @@ void CSatipServer::handle(int id, Conn &c, const satip::Request &rq, int64_t now
 		m.rtp_fd = fds[0];
 		m.rtcp_fd = fds[1];
 		m.ssrc = ssrc;
-		m.count = std::make_shared<satip::SenderCount>();
+		m.count = std::make_shared<satip::SenderCount>((int64_t) config.rtcp_ms);
 		m.has_lend = false;
 		m.rtcp_due_ms = now;
 		media[steps[i].stream] = m;
@@ -1436,7 +1434,7 @@ void CSatipServer::ssdpIn(int64_t now)
 		   do not all fit. They are counted at the time they go out,
 		   which the rounds and the searches before this one may have
 		   moved away from the time of the pass. */
-		if (!announcer.mayAnswer(monoMs(), (unsigned) which.size()))
+		if (!announcer.mayAnswer(satip::monoMs(), (unsigned) which.size()))
 			continue;
 		const std::string where = location(addr);
 		const std::string date = satip::httpDate(time(NULL));
