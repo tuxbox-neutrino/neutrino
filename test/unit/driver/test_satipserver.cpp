@@ -170,6 +170,24 @@ struct FakeBackend : public satip::Backend
 		return true;
 	}
 
+	/* The last entry that starts with prefix: as soon as it is line, or
+	   as it is when ms have passed. A server that took the grant of a
+	   tuner before it read the PLAY has updated the lend once already,
+	   and for a request it hands the answer to the connection before it
+	   updates the lend. */
+	std::string waitLast(const std::string &prefix, const std::string &line, int ms)
+	{
+		const int64_t until = nowMs() + ms;
+		for (;;)
+		{
+			const int64_t left = until - nowMs();
+			const std::string at = last(prefix);
+			if (at == line || left <= 0)
+				return at;
+			usleep((useconds_t) (left < 5 ? left : 5) * 1000);
+		}
+	}
+
 	void letGo()
 	{
 		std::lock_guard<std::mutex> g(m);
@@ -484,8 +502,7 @@ TEST_CASE("a granted tuner is told the pids and the play, and the server stops i
 	REQUIRE(c.setup(kTune) == 200);
 	REQUIRE(c.play() == 200);
 
-	REQUIRE(r.backend.waitCount("update 1", 1, 1000));
-	REQUIRE(r.backend.last("update 1") == "update 1 play=1 pids=0,17");
+	REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
 	// The sockets the ask got reach the client's two ports.
 	REQUIRE(Client::datagram(c.rtp, 1000) == "R");
 	std::string d;
@@ -500,8 +517,7 @@ TEST_CASE("a granted tuner is told the pids and the play, and the server stops i
 
 	// A change of the pids reaches the lend.
 	REQUIRE(c.play("?addpids=100&delpids=17") == 200);
-	REQUIRE(r.backend.waitCount("update 1", 2, 1000));
-	REQUIRE(r.backend.last("update 1") == "update 1 play=1 pids=0,100");
+	REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0,100", 1000) == "update 1 play=1 pids=0,100");
 	REQUIRE(r.backend.count("ask ") == 1);
 
 	REQUIRE(c.teardown() == 200);
