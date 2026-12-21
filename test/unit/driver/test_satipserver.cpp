@@ -27,6 +27,7 @@
 #include <sys/ioctl.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -987,8 +988,8 @@ std::string optionsBatch(int &count)
 	return all;
 }
 
-/* A datagram socket on the loopback address. Its steps tell whether they
-   went through and assert nothing. */
+/* A datagram socket, bound to the loopback address or to every address. Its
+   steps tell whether they went through and assert nothing. */
 struct Datagrams
 {
 	int fd;
@@ -1003,11 +1004,15 @@ struct Datagrams
 		shut();
 	}
 
-	bool open()
+	/* A free port on the loopback address, or one that is free on every
+	   address. */
+	bool open(bool every_address = false)
 	{
 		fd = socket(AF_INET, SOCK_DGRAM, 0);
 		struct sockaddr_in a = Client::loopback(0);
 		socklen_t len = sizeof(a);
+		if (every_address)
+			a.sin_addr.s_addr = htonl(INADDR_ANY);
 		if (fd < 0 || bind(fd, (struct sockaddr *) &a, sizeof(a)) != 0 ||
 		    getsockname(fd, (struct sockaddr *) &a, &len) != 0)
 			return false;
@@ -1135,27 +1140,36 @@ struct Udp : public Datagrams
 	}
 };
 
-/* The UDP sockets of this network namespace that are bound to port: the
-   inode of each, and the receive memory the datagrams that wait in it
-   take, 0 where none waits. */
+/* The UDP sockets of this process that are bound to port: the inode of
+   each, and the size of the first datagram that waits in it, 0 where none
+   waits or that one is empty. The descriptors are asked, not
+   /proc/net/udp: that lists the sockets of every process in the network
+   namespace, and a read of it can leave one out while another process
+   closes a socket. */
 std::map<unsigned long, long> udpSockets(int port)
 {
 	std::map<unsigned long, long> out;
-	FILE *f = fopen("/proc/net/udp", "r");
-	if (!f)
+	DIR *d = opendir("/proc/self/fd");
+	if (!d)
 		return out;
-	char line[512];
-	while (fgets(line, sizeof(line), f))
+	while (struct dirent *e = readdir(d))
 	{
-		// sl: local remote st tx_queue:rx_queue tr:when retrnsmt uid timeout inode ...; the first line names the columns.
-		unsigned local = 0, rx = 0;
-		unsigned long inode = 0;
-		if (sscanf(line, " %*d: %*8x:%4x %*8x:%*4x %*2x %*8x:%8x %*2x:%*8x %*8x %*u %*d %lu", &local, &rx,
-			   &inode) == 3 &&
-		    (int) local == port)
-			out[inode] = (long) rx;
+		if (e->d_name[0] == '.')
+			continue;
+		const int fd = atoi(e->d_name);
+		struct stat st;
+		int type = 0, waits = 0;
+		socklen_t type_len = sizeof(type);
+		struct sockaddr_in a;
+		socklen_t len = sizeof(a);
+		memset(&a, 0, sizeof(a));
+		if (fstat(fd, &st) == 0 && S_ISSOCK(st.st_mode) &&
+		    getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &type_len) == 0 && type == SOCK_DGRAM &&
+		    getsockname(fd, (struct sockaddr *) &a, &len) == 0 && a.sin_family == AF_INET &&
+		    ntohs(a.sin_port) == port && ioctl(fd, FIONREAD, &waits) == 0)
+			out[(unsigned long) st.st_ino] = waits;
 	}
-	fclose(f);
+	closedir(d);
 	return out;
 }
 
@@ -1201,6 +1215,11 @@ satip::ServerConfig announcedConfig(int ssdp_port, int rx_port)
 struct Announced
 {
 	Udp rx;
+	/* Holds the port of the searches until the server has it: a port
+	   given up before could go to a socket of another process. */
+	Datagrams port_hold;
+	// port_hold keeps the port to itself, so the server cannot bind it.
+	bool keep_port;
 	int ssdp_port;
 	// The socket the server takes its searches from, 0 where it is not known.
 	unsigned long ssdp_inode;
@@ -1208,14 +1227,18 @@ struct Announced
 	FakeBackend backend;
 	std::unique_ptr<CSatipServer> server;
 
-	Announced() : ssdp_port(0), ssdp_inode(0)
+	Announced() : keep_port(false), ssdp_port(0), ssdp_inode(0)
 	{
-		{
-			// A port that is free once this socket is closed.
-			Udp probe;
-			ssdp_port = probe.port;
-		}
+		REQUIRE(port_hold.open(true));
+		ssdp_port = port_hold.port;
 		config = announcedConfig(ssdp_port, rx.port);
+	}
+
+	/* From here on a socket that shares the port can bind it as well. */
+	void sharePort()
+	{
+		const int on = 1;
+		REQUIRE(setsockopt(port_hold.fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on)) == 0);
 	}
 
 	~Announced()
@@ -1229,11 +1252,21 @@ struct Announced
 
 	void start()
 	{
+		if (!keep_port)
+			sharePort();
 		const std::map<unsigned long, long> before = udpSockets(config.ssdp_port);
+		// Held by now, where the server has a port for searches at all.
+		REQUIRE(before.empty() == (config.ssdp_port == 0));
 		server.reset(new CSatipServer(backend, config));
 		REQUIRE(server->Start(0));
-		// The server's socket is the one that is new at the port of the searches.
 		const std::map<unsigned long, long> after = udpSockets(config.ssdp_port);
+		// What was at the port of the searches held it all the while.
+		for (std::map<unsigned long, long>::const_iterator it = before.begin(); it != before.end(); ++it)
+			REQUIRE(after.count(it->first) == 1);
+		// A search could go to this socket instead of the server's.
+		if (!keep_port)
+			port_hold.shut();
+		// The server's socket is the one that is new there.
 		size_t fresh = 0;
 		for (std::map<unsigned long, long>::const_iterator it = after.begin(); it != after.end(); ++it)
 			if (!before.count(it->first))
@@ -1283,8 +1316,9 @@ struct Announced
 		return me.silent(ms);
 	}
 
-	/* The receive memory of the datagrams that wait in the server's
-	   socket, 0 for none, -1 where the socket is not known or is gone. */
+	/* The size of the first datagram that waits in the server's socket, 0
+	   where none waits or that one is empty, -1 where the socket is not
+	   known or is gone. */
 	long searchBytes() const
 	{
 		const std::map<unsigned long, long> at = udpSockets(config.ssdp_port);
@@ -1292,17 +1326,11 @@ struct Announced
 		return ssdp_inode == 0 || it == at.end() ? -1 : it->second;
 	}
 
-	/* Nothing waits in the server's socket. */
-	bool noSearchWaits() const
-	{
-		return searchBytes() == 0;
-	}
-
 	/* Puts a search from me into the socket of a server whose thread is
 	   held: the socket was empty, and the search waits there afterwards. */
 	void searchHeld(Udp &me)
 	{
-		REQUIRE(noSearchWaits());
+		REQUIRE(searchBytes() == 0);
 		me.to(ssdp_port, searchFor(kDeviceType));
 		const int64_t until = nowMs() + 1000;
 		while (searchBytes() <= 0 && nowMs() < until)
@@ -3148,7 +3176,7 @@ TEST_CASE("a search between the goodbye of an announcement and the first round o
 	a.server->SetDevice(one, 8);
 	// That pass says goodbye and reads the search, the one after it sends the first round.
 	REQUIRE(a.backend.nextPass(1000));
-	REQUIRE(a.noSearchWaits());
+	REQUIRE(a.searchBytes() == 0);
 	std::vector<std::string> got = a.rx.next(3, 1000);
 	REQUIRE(got.size() == 3);
 	requireRound(got, 0, a.identity(7), false, "");
@@ -3224,7 +3252,7 @@ TEST_CASE("an announcement none of whose messages goes out is not answered for",
 		a.searchHeld(me);
 		// The pass takes the search from the socket and answers nothing.
 		REQUIRE(a.backend.nextPass(1000));
-		REQUIRE(a.noSearchWaits());
+		REQUIRE(a.searchBytes() == 0);
 		REQUIRE(me.silent(200));
 		a.backend.letGo();
 		// The second search comes behind further rounds that did not go out.
@@ -3349,28 +3377,26 @@ TEST_CASE("a SAT>IP server lends tuners where it cannot announce itself", "[driv
 	// The port belongs to a program that does not share it.
 	{
 		Announced a;
-		const int held = socket(AF_INET, SOCK_DGRAM, 0);
-		struct sockaddr_in any = Client::loopback(a.ssdp_port);
-		any.sin_addr.s_addr = htonl(INADDR_ANY);
-		REQUIRE(bind(held, (struct sockaddr *) &any, sizeof(any)) == 0);
+		a.keep_port = true;
 		a.start();
 		Client c(a.server->Port());
 		REQUIRE(Client::status(c.ask("OPTIONS", c.base())) == 200);
 		REQUIRE(a.rx.silent(1300));
 		REQUIRE(httpGet(a.server->Port(), "/desc.xml").compare(0, 17, "HTTP/1.1 200 OK\r\n") == 0);
-		close(held);
 	}
 }
 
 TEST_CASE("a SAT>IP server shares the port of the searches with a program that shares it", "[driver][satipserver]")
 {
 	Announced a;
-	const int other = socket(AF_INET, SOCK_DGRAM, 0);
+	Datagrams other;
+	other.fd = socket(AF_INET, SOCK_DGRAM, 0);
 	const int on = 1;
-	REQUIRE(setsockopt(other, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on)) == 0);
+	REQUIRE(setsockopt(other.fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on)) == 0);
 	struct sockaddr_in any = Client::loopback(a.ssdp_port);
 	any.sin_addr.s_addr = htonl(INADDR_ANY);
-	REQUIRE(bind(other, (struct sockaddr *) &any, sizeof(any)) == 0);
+	a.sharePort();
+	REQUIRE(bind(other.fd, (struct sockaddr *) &any, sizeof(any)) == 0);
 
 	a.start();
 	REQUIRE(a.rx.all(300).size() == 3);
@@ -3378,7 +3404,6 @@ TEST_CASE("a SAT>IP server shares the port of the searches with a program that s
 	Udp me;
 	me.toGroup(a.ssdp_port, searchFor(kDeviceType));
 	requireAnswer(me.get(1000), a.identity(), satip::SsdpType, a.location());
-	close(other);
 }
 
 TEST_CASE("the rounds of a SAT>IP server reach the group, from the address they name and not far",
@@ -3448,6 +3473,7 @@ TEST_CASE("what a SAT>IP server is told while it does not run is not kept", "[dr
 	a.server.reset(new CSatipServer(a.backend, a.config));
 	a.server->SetDevice(testDevice(1), 9);
 	a.server->SetAnnounce(false, 0);
+	a.sharePort();
 	REQUIRE(a.server->Start(0));
 	std::vector<std::string> got = a.rx.all(300);
 	REQUIRE(got.size() == 3);
