@@ -308,8 +308,10 @@ class CZapitClient:public CBasicClient
 	bool holdForStream(const t_channel_id channel_id, unsigned budget_ms, responseStreamHold &reply,
 			   bool ask_switch = false, bool uses_ca = true, bool needs_pids = true);
 	/* Whether a stream of channel_id would get a frontend now, without
-	   holding one. */
-	bool probeStream(const t_channel_id channel_id, responseStreamHold &reply, bool ask_switch = false);
+	   holding one. uses_ca and needs_pids as for holdForStream: a probe
+	   answers for the hold asked the same way. */
+	bool probeStream(const t_channel_id channel_id, responseStreamHold &reply, bool ask_switch = false,
+			 bool uses_ca = true, bool needs_pids = true);
 
 	/* What zapit answers the GUI asking it to switch the picture for a
 	   stream: 1 when the picture shows the channel, 2 when a frontend is free
