@@ -172,8 +172,13 @@ CProgressBarCache *CProgressBarCache::pbcLookup(int dy, int dx, int active_col, 
 
 void CProgressBarCache::pbcPaint(int x, int y, int pbc_active_width, int pbc_passive_width) const
 {
-	y += yoff;
 	static CFrameBuffer *frameBuffer = CFrameBuffer::getInstance();
+	/* The pixels go straight into the framebuffer memory, past the paint
+	   functions of CFrameBuffer, which do nothing while it is switched off. */
+	if (!frameBuffer->getActive())
+		return;
+
+	y += yoff;
 	unsigned int stride = frameBuffer->getStride() / (unsigned int)sizeof(fb_pixel_t);
 	fb_pixel_t *p = frameBuffer->getFrameBufferPointer() + y * stride + x;
 	int off = stride - pbc_width;
