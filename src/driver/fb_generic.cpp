@@ -1956,6 +1956,9 @@ void CFrameBuffer::fbCopyArea(uint32_t width, uint32_t height, uint32_t dst_x, u
  */
 void CFrameBuffer::blit2FB(void *fbbuff, uint32_t width, uint32_t height, uint32_t xoff, uint32_t yoff, uint32_t xp, uint32_t yp, bool transp)
 {
+	if (!getActive())
+		return;
+
 	uint32_t xc, yc;
 	xc = (width > xRes) ? xRes + xp : width;
 	yc = (height > yRes) ? yRes + yp: height;
@@ -2016,6 +2019,9 @@ void CFrameBuffer::blit2FB(void *fbbuff, uint32_t width, uint32_t height, uint32
 
 void CFrameBuffer::blitBox2FB(const fb_pixel_t* boxBuf, const uint32_t& width, const uint32_t& height, const uint32_t& xoff, const uint32_t& yoff)
 {
+	if (!getActive())
+		return;
+
 	if(width <1 || height <1 || !boxBuf )
 		return;
 

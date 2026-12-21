@@ -283,6 +283,9 @@ void CFbAccelSTi::paintRect(const int x, const int y, const int dx, const int dy
  * xp / yp        => offset in source */
 void CFbAccelSTi::blit2FB(void *fbbuff, uint32_t width, uint32_t height, uint32_t xoff, uint32_t yoff, uint32_t xp, uint32_t yp, bool transp)
 {
+	if (!getActive())
+		return;
+
 	int x, y, dw, dh, bottom;
 	x = xoff;
 	y = yoff;
