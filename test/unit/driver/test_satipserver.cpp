@@ -242,6 +242,7 @@ struct FakeBackend : public satip::Backend
 	uint32_t mute_serial;           // the lend whose mute lets the held ask go; 0: none
 	bool mute_done;
 	std::string mute_saw;           // the ask that began behind that mute
+	std::vector<satipmatch::ListEntry> list;  // what channels() gives, under m
 
 	FakeBackend()
 		: fallback(satip::AskBusy), hold(false), entered(0), serials(0), clock(satip::monoMs), data_every_ms(0),
@@ -475,6 +476,12 @@ struct FakeBackend : public satip::Backend
 		states.erase(l.serial);
 		dropLend(l.serial);
 		changed.notify_all();
+	}
+
+	void channels(std::vector<satipmatch::ListEntry> &out)
+	{
+		std::lock_guard<std::mutex> g(m);
+		out = list;
 	}
 
 	/* Gone: the box took the lend, which ends with its thread and its

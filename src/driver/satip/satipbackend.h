@@ -52,6 +52,7 @@ class ZapitBackend : public Backend
 		bool update(const Lend &l, const std::set<uint16_t> &pids, bool play);
 		State state(const Lend &l);
 		void end(const Lend &l);
+		void channels(std::vector<satipmatch::ListEntry> &out);
 
 	private:
 		OpenThreads::Mutex mutex;

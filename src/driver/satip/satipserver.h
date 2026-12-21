@@ -179,6 +179,10 @@ class Backend
 		enum State { Runs, Gone, Failed, Displaced };
 		virtual State state(const Lend &l) = 0;
 		virtual void end(const Lend &l) = 0;
+		/* The lines of the channel list, a copy of those the last
+		   catalog came with. Called on the server thread for each
+		   request of the list. */
+		virtual void channels(std::vector<satipmatch::ListEntry> &out) = 0;
 };
 
 /* A device whose request the server checked. refused_ms: when it was

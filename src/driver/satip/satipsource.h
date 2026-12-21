@@ -27,6 +27,7 @@
 #include <vector>
 
 #include <driver/satip/satipaccess.h>
+#include <driver/satip/satiplist.h>
 #include <driver/satip/satipmatch.h>
 
 namespace satip
@@ -34,9 +35,11 @@ namespace satip
 
 /* The satellites set up on the satellite frontends with their DiSEqC port,
    and every satellite transponder of the channel list with the channels on
-   it that are present, in the order they stand in for it. Returns how many
-   frontends the satellites come from. */
-unsigned buildCatalog(satipmatch::Catalog &out);
+   it that are present, in the order they stand in for it. With list, the
+   values of each of those channels as well, read in the same hold of the
+   channel lock. Returns how many frontends the satellites come from. Not
+   to be called with the channel lock held. */
+unsigned buildCatalog(satipmatch::Catalog &out, std::vector<ListSource> *list);
 
 /* The satellite each src of a request names, by name, src 1 first: as the
    running server takes them, which follows a change of the frontends'

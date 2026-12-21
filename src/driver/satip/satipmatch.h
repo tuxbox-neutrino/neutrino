@@ -90,10 +90,13 @@ struct ListEntry
 	std::string query;
 };
 
+/* list: the channel list built with these satellites and entries; each of
+   its lines reads back against them. */
 struct Catalog
 {
-	std::vector<Sat>   sats;
-	std::vector<Entry> entries;
+	std::vector<Sat>       sats;
+	std::vector<Entry>     entries;
+	std::vector<ListEntry> list;
 };
 
 const int kNone = -1;

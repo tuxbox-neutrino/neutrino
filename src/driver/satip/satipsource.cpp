@@ -66,6 +66,8 @@ OpenThreads::Mutex owner;
 std::vector<satipmatch::Sat> served;
 // The frontends those satellites come from. Under owner.
 unsigned frontends = 0;
+// The last full set of pids of each channel the list has seen. Under owner.
+PidMemory pid_memory;
 
 /* What the running server was started with and told since. Under owner. */
 // The lends at a time.
@@ -229,7 +231,25 @@ void refresh()
 	if (CServiceScan::getInstance()->Scanning())
 		return;
 	satipmatch::Catalog c;
-	frontends = buildCatalog(c);
+	std::vector<ListSource> sources;
+	frontends = buildCatalog(c, &sources);
+	pid_memory.fill(sources);
+	pid_memory.keep(sources);
+	ListCount n;
+	listEntries(c, sources, c.list, n);
+
+	std::string src;
+	for (int i = 1; ; ++i) {
+		const int16_t p = satipmatch::position(c.sats, i);
+		if (p == satipmatch::kNoPosition)
+			break;
+		char one[24];
+		snprintf(one, sizeof(one), "%s%d:%d", i > 1 ? "," : "", i, (int) p);
+		src += one;
+	}
+	printf("[satip] channel list: taken=%u other_type=%u scrambled=%u no_pids=%u no_src=%u ambiguous=%u src=%s\n",
+		n.taken, n.other_type, n.scrambled, n.no_pids, n.no_src, n.ambiguous, src.c_str());
+
 	served = c.sats;
 	backend->setCatalog(c);
 }
@@ -286,10 +306,13 @@ BoxNames boxNames()
 
 }
 
-unsigned buildCatalog(satipmatch::Catalog &out)
+unsigned buildCatalog(satipmatch::Catalog &out, std::vector<ListSource> *list)
 {
 	const unsigned with = buildSats(out.sats);
 	out.entries.clear();
+	out.list.clear();
+	if (list)
+		list->clear();
 
 	// A reload frees the channels and the transponders under this lock.
 	CServiceManager::ChannelGuard guard;
@@ -324,6 +347,40 @@ unsigned buildCatalog(satipmatch::Catalog &out)
 		s.tv = television(c);
 		s.sid = c.getServiceId();
 		out.entries[at->second].services.push_back(s);
+		if (!list)
+			continue;
+		/* A scan marks a channel it no longer finds as removed and may
+		   leave its mark as new beside it: the list offers neither. */
+		if (c.flags & CZapitChannel::REMOVED)
+			continue;
+		// Copied here: the list is made after this lock is given back.
+		ListSource l;
+		l.name = c.getName();
+		l.number = c.number;
+		l.real_type = c.getServiceType(true);
+		l.scrambled = c.scrambled != 0;
+		l.sid = c.getServiceId();
+		l.id = it->first;
+		l.entry = at->second;
+		l.transponder = c.getTransponderId();
+		l.pmt = c.getPmtPid();
+		/* The other pids only where the channel vouches for them: a new
+		   PMT pid takes that away until its PMT is read. A channel without
+		   them may get the set the pid memory keeps for this PMT pid. */
+		l.pcr = l.video = l.teletext = l.pre_audio = 0;
+		if (c.getPidsFlag()) {
+			l.pcr = c.getPcrPid();
+			l.video = c.getVideoPid();
+			l.teletext = c.getTeletextPid();
+			l.pre_audio = c.getPreAudioPid();
+			// Index 0xff would name the current track.
+			for (unsigned i = 0; i < c.getAudioChannelCount() && i < 0xff; ++i) {
+				CZapitAudioChannel *a = c.getAudioChannel((unsigned char) i);
+				if (a)
+					l.audio.push_back(a->pid);
+			}
+		}
+		list->push_back(l);
 	}
 	for (size_t i = 0; i < out.entries.size(); ++i)
 		satipmatch::order(out.entries[i].services);

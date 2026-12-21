@@ -54,8 +54,16 @@ void ZapitBackend::setCatalog(const satipmatch::Catalog &c)
 		OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
 		std::swap(catalog.sats, next.sats);
 		std::swap(catalog.entries, next.entries);
+		std::swap(catalog.list, next.list);
 	}
-	printf("[satip] catalog: %d satellites, %d transponders\n", (int) c.sats.size(), (int) c.entries.size());
+	printf("[satip] catalog: %d satellites, %d transponders, %d channels in the list\n",
+		(int) c.sats.size(), (int) c.entries.size(), (int) c.list.size());
+}
+
+void ZapitBackend::channels(std::vector<satipmatch::ListEntry> &out)
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
+	out = catalog.list;
 }
 
 int ZapitBackend::ask(const satipmatch::Ask &ask, const Sender &to, Lend &out)
