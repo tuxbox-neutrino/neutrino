@@ -879,7 +879,9 @@ int CScanSetup::showScanMenuFrontendSetup()
 	}
 	addScanMenuFrontendOptions(setupMenu);
 
+#ifndef DYNAMIC_DEMUX
 	CSatipSetup satip_setup;
+#endif
 	std::string zapit_lat_str;
 	std::string zapit_long_str;
 
@@ -929,11 +931,13 @@ int CScanSetup::showScanMenuFrontendSetup()
 		mf->setHint("", LOCALE_MENU_HINT_SCAN_USALS);
 		setupMenu->addItem(mf);
 
-		// lending satellite tuners to other devices of the home network
+#ifndef DYNAMIC_DEMUX
+		// lending satellite tuners to other devices of the home network; not with dynamic demux (satip::startServer)
 		setupMenu->addItem(GenericMenuSeparatorLine);
 		mf = new CMenuForwarder(LOCALE_SATIP_SERVER_HEAD, true, NULL, &satip_setup);
 		mf->setHint("", LOCALE_MENU_HINT_SATIP_SERVER);
 		setupMenu->addItem(mf);
+#endif
 	}
 
 	int res = setupMenu->exec(NULL, "");

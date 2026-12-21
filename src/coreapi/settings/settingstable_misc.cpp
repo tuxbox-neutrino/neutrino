@@ -47,12 +47,14 @@ constexpr EnumValue kShutdownReal[] =
 	option(1).label("options.off")
 };
 
+#ifndef DYNAMIC_DEMUX
 // src/gui/satip_setup.cpp
 constexpr EnumValue kSatipAccess[] =
 {
 	option(0).label("satip.server_access_all"),
 	option(1).label("satip.server_access_listed")
 };
+#endif
 
 // src/gui/miscsettings_menu.cpp:194
 constexpr EnumValue kFilesystemUtf8[] =
@@ -658,6 +660,8 @@ constexpr Descriptor kMisc[] =
 		.hint("menu.hint_streaming_switch_picture")
 		.defaultValue(1)
 		.field(COREAPI_NUMBER_FIELD(streaming_switch_picture)),
+#ifndef DYNAMIC_DEMUX
+	// The SAT>IP server's rows; a build with dynamic demux does not lend (satip::startServer).
 	/* Off unless switched on: other devices of the home network may take a
 	   tuner the box does not need, by SAT>IP. Read where the server starts;
 	   a change here starts and stops nothing. It takes effect with the next
@@ -706,6 +710,7 @@ constexpr Descriptor kMisc[] =
 		.defaultValue(0)
 		.values(kSatipAccess)
 		.field(COREAPI_NUMBER_FIELD(satip_server_access)),
+#endif
 
 	/* The thirteen steps the screen offers, src/gui/miscsettings_menu.cpp:220.
 	   Both rows are offered only where the box can change its clock, and the

@@ -414,6 +414,16 @@ bool startServer(std::string &reason)
 	reason.clear();
 	if (server || !g_settings.satip_server)
 		return server != NULL;
+#ifdef DYNAMIC_DEMUX
+	/* With dynamic demux only the channel knows the demux of a lend, so a
+	   lend would have to read it under the lock of the channel list. The
+	   stop of the server waits for a lend that is being set up, and the
+	   thread the shutdown signal interrupted may hold that lock: the stop
+	   could wait for ever. Such a build does not lend. */
+	reason = "the build uses dynamic demux";
+	printf("[satip] not started: %s\n", reason.c_str());
+	return false;
+#endif
 	if (g_settings.satip_server_port < 1 || g_settings.satip_server_port > 65535) {
 		reason = "the port is none";
 		printf("[satip] not started: %s\n", reason.c_str());
