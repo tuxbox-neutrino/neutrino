@@ -266,6 +266,7 @@ class CMoviePlayerGui : public CMenuTarget
 	   time (CAudioView); what the bar showed last, to repaint it on a
 	   change */
 	bool audio_view;
+	bool av_radio;		// web radio in the background: the bars alone
 	bool av_repaint;
 	int av_prozent, av_minute, av_playstate;
 	void keepInfoViewer();
@@ -462,6 +463,8 @@ class CMoviePlayerGui : public CMenuTarget
 	   the user is looking at */
 	bool getLiveUrl(const std::string &url, const std::string &script, std::string &realUrl, std::string &_pretty_name, std::string &info1, std::string &info2, std::string &header, std::string &url2);
 	bool IsAudioPlaying() { return is_audio_playing; };
+	/* the PTS of what is heard now (90 kHz); false: nothing plays */
+	bool GetAudioPts(uint64_t &pts);
 	bool IsLive() { return is_live; };
 	void showMovieInfo();
 };

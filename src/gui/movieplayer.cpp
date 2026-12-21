@@ -947,6 +947,7 @@ void CMoviePlayerGui::Init(void)
 	currentOsdResolution = 0;
 	is_audio_playing = false;
 	audio_view = false;
+	av_radio = false;
 	av_repaint = false;
 	av_prozent = av_minute = av_playstate = -1;
 	is_live = false;
@@ -2029,6 +2030,13 @@ bool CMoviePlayerGui::StartWebtv(void)
 	}
 	mutex.unlock();
 
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	/* the spectrum's tap before the start, as in PlayFileStart() */
+	bool av_prepared = isWebChannel;
+	if (av_prepared)
+		CAudioView::getInstance()->prepare();
+#endif
+
 	/* Start() without mutex — blocks on network I/O in libstb-hal,
 	 * releasing the mutex keeps the GUI responsive and allows
 	 * RequestAbort() from other threads. */
@@ -2039,6 +2047,19 @@ bool CMoviePlayerGui::StartWebtv(void)
 		res = playback->Start((char *) file_name.c_str(), cookie_header);
 #endif
 	}
+
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	/* web radio in radio mode: the spectrum over the radio picture */
+	if (res && isWebChannel && playback && !playback->HasVideo()) {
+		int mode = CNeutrinoApp::getInstance()->getMode();
+		if (mode == NeutrinoModes::mode_radio || mode == NeutrinoModes::mode_webradio) {
+			av_radio = true;
+			CAudioView::getInstance()->startRadio();
+		}
+	}
+	if (av_prepared && !av_radio)
+		CAudioView::getInstance()->cancel();
+#endif
 
 	mutex.lock();
 	if (res) {
@@ -3032,6 +3053,14 @@ bool CMoviePlayerGui::PlayFileStart(void)
 #endif
 
 	printf("IS FILE PLAYER: %s\n", is_file_player ?  "true": "false" );
+	/* An audio file: the picture before Open(), as radio mode has it while
+	   web radio starts. Open() takes the video decoder over and the plane
+	   keeps the picture; shown later, beside the player, it goes black
+	   after a few seconds. Sound alone found only after the start gets
+	   the picture on the OSD (CAudioView). */
+	bool av_still = false;
+	if (this == instance_mp && timeshift == TSHIFT_MODE_OFF && (is_audio_playing || filefilter_audio.matchFilter(file_name)))
+		av_still = frameBuffer->showFrame("mp3.jpg");
 	mutex.lock();
 	if (playback) {
 		playback->Open(is_file_player ? PLAYMODE_FILE : PLAYMODE_TS);
@@ -3061,7 +3090,7 @@ bool CMoviePlayerGui::PlayFileStart(void)
 		pthread_create(&thrStartHint, NULL, CMoviePlayerGui::ShowStartHint, this);
 	}
 
-	if (is_audio_playing)
+	if (is_audio_playing && !av_still)
 		frameBuffer->showFrame("mp3.jpg");
 
 #if HAVE_CST_HARDWARE
@@ -3110,7 +3139,7 @@ bool CMoviePlayerGui::PlayFileStart(void)
 		if (av_prepared && (is_audio_playing || !playback->HasVideo())) {
 			audio_view = true;
 			av_repaint = true;
-			CAudioView::getInstance()->start();
+			CAudioView::getInstance()->start(!av_still);
 		} else if (av_prepared)
 			CAudioView::getInstance()->cancel();
 #endif
@@ -3876,6 +3905,11 @@ void CMoviePlayerGui::PlayFileEnd(bool restore)
 		CAudioView::getInstance()->stop();
 		g_InfoViewer->killTitle();
 	}
+	if (av_radio) {
+		// the background player's thread: the bars alone, no infobar here
+		av_radio = false;
+		CAudioView::getInstance()->stop();
+	}
 
 	mutex.lock();
 	if (playback) {
@@ -4087,6 +4121,18 @@ void CMoviePlayerGui::callInfoViewer(bool init_vzap_it)
 	g_InfoViewer->stay_up = audio_view;
 	g_InfoViewer->showMovieTitle(playstate, 0, pretty_name, i1, i2, duration, position, repeat_mode);
 	g_InfoViewer->stay_up = false;
+}
+
+bool CMoviePlayerGui::GetAudioPts(uint64_t &pts)
+{
+	pts = 0;
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	mutex.lock();
+	if (playback)
+		playback->GetPts(pts);
+	mutex.unlock();
+#endif
+	return pts != 0;
 }
 
 /* The infobar while sound alone plays: up all the time, painted again when

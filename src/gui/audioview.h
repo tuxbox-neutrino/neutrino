@@ -23,20 +23,32 @@
    spectrum of what is heard, 32 bars mirrored on the floor (after evo's
    Spectrum screen). The movie player owns the keys and calls in here.
 
-   The picture is the OSD's, not the video plane's: while libeplayer3 plays
-   sound alone the video decoder does not keep a still picture (it shows
-   for a few seconds, then the plane goes black; evo draws its backdrop
-   itself for the same reason). Whatever leaves the OSD transparent - a
-   window closing, the infobar taken down - gets the picture back with the
-   next fill(). */
+   The picture is the video plane's when it was shown before the player
+   took the video decoder over (an audio file, as radio mode does it for
+   web radio); the bars then stand on the transparent OSD. Shown beside
+   the running player the plane goes black after a few seconds, so sound
+   alone found only after the start gets the picture on the OSD instead:
+   whatever leaves the OSD transparent - a window closing, the infobar
+   taken down - gets it back with the next fill().
+
+   Web radio in radio mode keeps the radio picture on the video plane;
+   there the bars stand on the transparent OSD, painted from neutrino's
+   main loop on a timer (handleTimer()) while the radio plays in the
+   background.
+
+   The bars are only painted while their area is theirs: each pixel
+   transparent, the picture's or what they painted last. A window over it
+   stops them until it is gone. */
 
 #ifndef __AUDIOVIEW_H__
 #define __AUDIOVIEW_H__
 
 #include <stdint.h>
+#include <mutex>
 #include <vector>
 
 #include <driver/framebuffer.h>
+#include <driver/rcinput.h>
 
 class CAudioView
 {
@@ -48,11 +60,16 @@ class CAudioView
 		void prepare();
 		/* the playback has video after all: the tap off again */
 		void cancel();
-		/* sound alone plays: the picture */
-		void start();
-		/* the playback is over: picture, bars and tap gone */
+		/* sound alone plays in the movie player; osd_pic: the picture on
+		   the OSD (the video plane has none) */
+		void start(bool osd_pic);
+		/* web radio plays in the background: the bars on a timer */
+		void startRadio();
+		/* the playback is over: picture, bars, timer and tap gone; from
+		   either the GUI or the background player's thread */
 		void stop();
-		bool isActive() const { return active; }
+		/* neutrino's timer events: true for the bars' timer */
+		bool handleTimer(neutrino_msg_data_t data);
 
 		/* the picture into what is transparent on the OSD */
 		void fill();
@@ -64,11 +81,15 @@ class CAudioView
 		CAudioView();
 		bool loadPicture();
 		void calcArea();
+		bool areaFree();
 		void render(const std::vector<int> &b);
 		void restoreArea();
 
 		CFrameBuffer *frameBuffer;
+		std::mutex m;
 		bool active;
+		bool osd_picture;	// the movie player's: the picture on the OSD
+		uint32_t timer;		// web radio's bars
 		bool painted;
 		int x, y, w, h;		// the bars' area: bars and floor
 		int bars_h, floor_h;

@@ -29,6 +29,7 @@
 #include <driver/pictureviewer/pictureviewer.h>
 #include <gui/color.h>
 #include <gui/infoviewer.h>
+#include <gui/movieplayer.h>
 
 #include <cs_api.h>
 
@@ -36,6 +37,9 @@
 #include <cstring>
 
 extern CPictureViewer *g_PicViewer;
+
+// web radio's bars: 20 a second
+#define RADIO_FRAME_US (50 * 1000)
 
 CAudioView *CAudioView::getInstance()
 {
@@ -47,6 +51,8 @@ CAudioView::CAudioView()
 {
 	frameBuffer = CFrameBuffer::getInstance();
 	active = false;
+	osd_picture = false;
+	timer = 0;
 	painted = false;
 	x = y = w = h = 0;
 	bars_h = floor_h = 0;
@@ -62,28 +68,61 @@ void CAudioView::prepare()
 
 void CAudioView::cancel()
 {
+	std::lock_guard<std::mutex> l(m);
 	if (!active)
 		CAudioSpectrum::getInstance()->detach();
 }
 
-void CAudioView::start()
+void CAudioView::start(bool osd_pic)
 {
+	std::lock_guard<std::mutex> l(m);
 	active = true;
+	osd_picture = osd_pic;
 	painted = false;
 	w = 0; // fitted again to the infobar
-	fill();
+	buf.clear();
+}
+
+void CAudioView::startRadio()
+{
+	std::lock_guard<std::mutex> l(m);
+	active = true;
+	osd_picture = false;
+	painted = false;
+	w = 0;
+	buf.clear();
+	if (!timer)
+		timer = g_RCInput->addTimer(RADIO_FRAME_US, false);
 }
 
 void CAudioView::stop()
 {
+	std::lock_guard<std::mutex> l(m);
 	if (!active)
 		return;
 	CAudioSpectrum::getInstance()->detach();
+	if (timer)
+		g_RCInput->killTimer(timer);
 	active = false;
+	if (osd_picture) {
+		// the picture and the bars off the OSD; whatever is up on it goes too
+		frameBuffer->paintBackground();
+		frameBuffer->blit();
+	} else if (painted && areaFree()) {
+		frameBuffer->paintBackgroundBoxRel(x, y, w, h);
+		frameBuffer->blit();
+	}
 	painted = false;
-	// the picture and the bars off the OSD; whatever is up on it goes too
-	frameBuffer->paintBackground();
-	frameBuffer->blit();
+}
+
+bool CAudioView::handleTimer(neutrino_msg_data_t data)
+{
+	if (!timer || data != (neutrino_msg_data_t)timer)
+		return false;
+	uint64_t pts = 0;
+	CMoviePlayerGui::getInstance(true).GetAudioPts(pts);
+	paint((int64_t)pts);
+	return true;
 }
 
 /* the radio picture, scaled to the OSD and opaque */
@@ -108,7 +147,8 @@ bool CAudioView::loadPicture()
 
 void CAudioView::fill()
 {
-	if (!active || !frameBuffer->getActive() || !loadPicture())
+	std::lock_guard<std::mutex> l(m);
+	if (!active || !osd_picture || !frameBuffer->getActive() || !loadPicture())
 		return;
 	fb_pixel_t *fb = frameBuffer->getFrameBufferPointer();
 	int stride = frameBuffer->getStride() / sizeof(fb_pixel_t);
@@ -152,7 +192,7 @@ void CAudioView::calcArea()
 		bars_h = h - floor_h - gap;
 	}
 	y = sy + (room - h) / 2;
-	buf.assign((size_t)w * h, 0);
+	buf.clear();
 
 	/* the theme's accent, lighter towards the top; the floor the accent
 	   fading out downwards */
@@ -171,17 +211,46 @@ void CAudioView::calcArea()
 	}
 }
 
-/* the picture back where the bars were */
+/* nothing else on the bars' area: each pixel transparent, the picture's
+   or the bars' as painted last */
+bool CAudioView::areaFree()
+{
+	if (w <= 0 || h <= 0)
+		return false;
+	const fb_pixel_t *fb = frameBuffer->getFrameBufferPointer();
+	int stride = frameBuffer->getStride() / sizeof(fb_pixel_t);
+	bool have_buf = buf.size() == (size_t)w * h;
+	bool have_pic = osd_picture && !pic.empty();
+	for (int j = 0; j < h; j++) {
+		const fb_pixel_t *d = fb + (size_t)(y + j) * stride + x;
+		const fb_pixel_t *b = have_buf ? &buf[(size_t)j * w] : NULL;
+		const fb_pixel_t *p = have_pic ? &pic[(size_t)(y + j) * pic_w + x] : NULL;
+		for (int i = 0; i < w; i++) {
+			fb_pixel_t v = d[i];
+			if (v == 0 || (b && v == b[i]) || (p && v == p[i]))
+				continue;
+			return false;
+		}
+	}
+	return true;
+}
+
+/* the picture (or nothing) back where the bars were */
 void CAudioView::restoreArea()
 {
-	if (!painted || w <= 0 || pic.empty())
+	if (!painted || w <= 0)
 		return;
-	fb_pixel_t *fb = frameBuffer->getFrameBufferPointer();
-	int stride = frameBuffer->getStride() / sizeof(fb_pixel_t);
-	for (int j = 0; j < h && y + j < pic_h; j++)
-		memcpy(fb + (size_t)(y + j) * stride + x, &pic[(size_t)(y + j) * pic_w + x], w * sizeof(fb_pixel_t));
-	frameBuffer->blit();
 	painted = false;
+	if (!areaFree())
+		return;
+	if (osd_picture && !pic.empty()) {
+		fb_pixel_t *fb = frameBuffer->getFrameBufferPointer();
+		int stride = frameBuffer->getStride() / sizeof(fb_pixel_t);
+		for (int j = 0; j < h && y + j < pic_h; j++)
+			memcpy(fb + (size_t)(y + j) * stride + x, &pic[(size_t)(y + j) * pic_w + x], w * sizeof(fb_pixel_t));
+	} else
+		frameBuffer->paintBackgroundBoxRel(x, y, w, h);
+	frameBuffer->blit();
 }
 
 static inline fb_pixel_t blend(fb_pixel_t bg, fb_pixel_t fg, int a)
@@ -199,9 +268,15 @@ void CAudioView::render(const std::vector<int> &b)
 	int bw = (w - (n - 1) * gap) / n;
 	int x0 = (w - (n * bw + (n - 1) * gap)) / 2;
 	int floor_y = h - floor_h;
-	// the picture under it all
-	for (int j = 0; j < h; j++)
-		memcpy(&buf[(size_t)j * w], &pic[(size_t)(y + j) * pic_w + x], w * sizeof(fb_pixel_t));
+	bool on_pic = osd_picture && !pic.empty();
+	buf.resize((size_t)w * h);
+	// the picture under it all, or nothing over the video plane's
+	if (on_pic) {
+		for (int j = 0; j < h; j++)
+			memcpy(&buf[(size_t)j * w], &pic[(size_t)(y + j) * pic_w + x], w * sizeof(fb_pixel_t));
+	} else
+		std::fill(buf.begin(), buf.end(), 0);
+	fb_pixel_t rgb = acc & 0x00ffffff;
 	for (int i = 0; i < n; i++) {
 		int v = std::max(2, std::min(100, b[i]));
 		int bh = std::max(1, bars_h * v / 100);
@@ -215,8 +290,11 @@ void CAudioView::render(const std::vector<int> &b)
 		int mh = std::min(floor_h, bh);
 		for (int j = 0; j < mh; j++) {
 			fb_pixel_t *p = &buf[(size_t)(floor_y + j) * w + bx];
-			for (int k = 0; k < bw; k++)
-				p[k] = blend(p[k], acc, falpha[j]);
+			if (on_pic) {
+				for (int k = 0; k < bw; k++)
+					p[k] = blend(p[k], acc, falpha[j]);
+			} else
+				std::fill(p, p + bw, ((fb_pixel_t)std::min(255, falpha[j]) << 24) | rgb);
 		}
 	}
 	frameBuffer->blit2FB(buf.data(), w, h, x, y, 0, 0, true);
@@ -226,7 +304,10 @@ void CAudioView::render(const std::vector<int> &b)
 
 void CAudioView::paint(int64_t pts)
 {
-	if (!active || !frameBuffer->getActive() || pic.empty())
+	std::lock_guard<std::mutex> l(m);
+	if (!active || !frameBuffer->getActive())
+		return;
+	if (osd_picture && pic.empty())
 		return;
 	int top = g_InfoViewer ? g_InfoViewer->BoxStartY : 0;
 	if (w == 0 || (top > 0 && top != infobar_y)) {
@@ -235,6 +316,9 @@ void CAudioView::paint(int64_t pts)
 	}
 	std::vector<int> b;
 	if (pts <= 0 || !CAudioSpectrum::getInstance()->bands(pts, b))
+		return;
+	// something else on the area: the bars wait until it is gone
+	if (!areaFree())
 		return;
 	render(b);
 }

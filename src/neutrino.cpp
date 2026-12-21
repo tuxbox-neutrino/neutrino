@@ -96,6 +96,7 @@ static void queueNeutrinoChannelReload(const std::function<bool()> &job);
 #endif
 #include "gui/adzap.h"
 #include "gui/audiomute.h"
+#include "gui/audioview.h"
 #include "gui/audioplayer.h"
 #include "gui/bouquetlist.h"
 #include "gui/cam/cam_dialog.h"
@@ -5549,6 +5550,9 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		}
 	}
 	if ((msg == NeutrinoMessages::EVT_TIMER)) {
+		// web radio's spectrum
+		if (CAudioView::getInstance()->handleTimer(data))
+			return messages_return::handled;
 		if (rezap_timer && data == rezap_timer) {
 			rezap_timer = 0;
 			rezapAfterStreams(mode, channelList);
