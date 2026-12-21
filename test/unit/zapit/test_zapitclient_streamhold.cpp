@@ -433,6 +433,47 @@ TEST_CASE("a hold says when the stream needs no PIDs of its channel, a probe ask
 	}
 }
 
+TEST_CASE("a probe asks for a stream of the transponder when told, as a hold does", "[zapit][client][streamhold]")
+{
+	{
+		Peer peer(bytesOf(granted(0, 1)), sizeof(CZapitClient::responseStreamHold), 0);
+		ZapitClientHere client;
+		CZapitClient::responseStreamHold r;
+		REQUIRE(client.probeStream(0x1001, r, false, false, false));
+		peer.finish();
+		REQUIRE(peer.got_body);
+		REQUIRE(peer.header.cmd == CZapitMessages::CMD_STREAM_PROBE);
+		REQUIRE(peer.body.no_ca == 1);
+		REQUIRE(peer.body.no_pids == 1);
+		REQUIRE(peer.body.ask_switch == 0);
+		REQUIRE(r.verdict == 0);
+		REQUIRE(r.fenumber == 1);
+	}
+	// Each flag goes to its own member.
+	{
+		Peer peer(bytesOf(granted(0, 1)), sizeof(CZapitClient::responseStreamHold), 0);
+		ZapitClientHere client;
+		CZapitClient::responseStreamHold r;
+		REQUIRE(client.probeStream(0x1001, r, true, false, true));
+		peer.finish();
+		REQUIRE(peer.got_body);
+		REQUIRE(peer.body.no_ca == 1);
+		REQUIRE(peer.body.no_pids == 0);
+		REQUIRE(peer.body.ask_switch == 1);
+	}
+	{
+		Peer peer(bytesOf(granted(0, 1)), sizeof(CZapitClient::responseStreamHold), 0);
+		ZapitClientHere client;
+		CZapitClient::responseStreamHold r;
+		REQUIRE(client.probeStream(0x1001, r, false, true, false));
+		peer.finish();
+		REQUIRE(peer.got_body);
+		REQUIRE(peer.body.no_ca == 0);
+		REQUIRE(peer.body.no_pids == 1);
+		REQUIRE(peer.body.ask_switch == 0);
+	}
+}
+
 TEST_CASE("a switch for a stream sends its channel and reads whether the picture was switched", "[zapit][client][streamhold][switch]")
 {
 	CZapitClient::responseStreamSwitch yes;
