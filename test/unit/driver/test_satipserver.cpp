@@ -47,6 +47,7 @@
 #include <vector>
 
 #include <driver/satip/satipdesc.h>
+#include <driver/satip/satiplist.h>
 #include <driver/satip/satiprtsp.h>
 #include <driver/satip/satipserver.h>
 #include <driver/satip/satipssdp.h>
@@ -482,6 +483,12 @@ struct FakeBackend : public satip::Backend
 	{
 		std::lock_guard<std::mutex> g(m);
 		out = list;
+	}
+
+	void setList(const std::vector<satipmatch::ListEntry> &l)
+	{
+		std::lock_guard<std::mutex> g(m);
+		list = l;
 	}
 
 	/* Gone: the box took the lend, which ends with its thread and its
@@ -942,6 +949,14 @@ struct Running
 
 	explicit Running(const satip::ServerConfig &c = quick()) : server(backend, c)
 	{
+		REQUIRE(server.Start(0));
+		REQUIRE(server.Port() > 0);
+	}
+
+	// The backend has its channel list before the server starts.
+	Running(const satip::ServerConfig &c, const std::vector<satipmatch::ListEntry> &list) : server(backend, c)
+	{
+		backend.setList(list);
 		REQUIRE(server.Start(0));
 		REQUIRE(server.Port() > 0);
 	}
@@ -5965,4 +5980,400 @@ TEST_CASE("the server's first RTCP after a lend counts its packets and the empty
 	CHECK(empty >= 3);
 	CHECK(reportPackets(report) == data + empty);
 	CHECK(reportOctets(report) == data * kLendData);
+}
+
+namespace
+{
+
+const char kListRequest[] = "GET /channellist.m3u HTTP/1.1\r\nHost: example.invalid\r\nUser-Agent: TestPlayer/2.1\r\n\r\n";
+const char kListType[] = "audio/x-mpegurl; charset=ISO-8859-1";
+const char kForbidden[] = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+
+/* What comes on fd, read in blocks, until the peer closes or ms are over.
+   ended: the peer closed. */
+std::string readToEnd(int fd, int ms, bool &ended)
+{
+	std::string got;
+	ended = false;
+	const int64_t until = nowMs() + ms;
+	for (;;)
+	{
+		struct pollfd p;
+		p.fd = fd;
+		p.events = POLLIN;
+		const int64_t left = until - nowMs();
+		if (left <= 0 || poll(&p, 1, (int) left) <= 0)
+			break;
+		char block[65536];
+		const ssize_t n = recv(fd, block, sizeof(block), 0);
+		if (n <= 0)
+		{
+			ended = n == 0;
+			break;
+		}
+		got.append(block, (size_t) n);
+	}
+	return got;
+}
+
+/* A connection to the server at the loopback address to. */
+struct Plain
+{
+	int fd;
+
+	Plain(const char *to, int port) : fd(socket(AF_INET, SOCK_STREAM, 0))
+	{
+		REQUIRE(fd >= 0);
+		struct sockaddr_in a = Client::loopback(port);
+		a.sin_addr.s_addr = inet_addr(to);
+		REQUIRE(connect(fd, (struct sockaddr *) &a, sizeof(a)) == 0);
+	}
+
+	~Plain()
+	{
+		close(fd);
+	}
+};
+
+/* The whole answer to request, sent to the server at to, which closes the
+   connection behind it. */
+std::string getAt(const char *to, int port, const std::string &request = kListRequest)
+{
+	Plain p(to, port);
+	REQUIRE(send(p.fd, request.data(), request.size(), MSG_NOSIGNAL) == (ssize_t) request.size());
+	bool ended = false;
+	const std::string a = readToEnd(p.fd, 5000, ended);
+	REQUIRE(ended);
+	return a;
+}
+
+/* The same for the channel list over c, whose device the neighbour table
+   may know. */
+std::string listOver(Client &c, const std::string &request = kListRequest)
+{
+	c.sendText(request);
+	bool ended = false;
+	const std::string a = readToEnd(c.tcp, 5000, ended);
+	REQUIRE(ended);
+	return a;
+}
+
+int httpStatus(const std::string &a)
+{
+	return a.compare(0, 9, "HTTP/1.1 ") == 0 ? atoi(a.c_str() + 9) : -1;
+}
+
+std::string numberText(long n)
+{
+	std::ostringstream t;
+	t << n;
+	return t.str();
+}
+
+std::string baseAt(const char *address, int port)
+{
+	return std::string("rtsp://") + address + ":" + numberText(port) + "/";
+}
+
+std::vector<satipmatch::ListEntry> twoChannels()
+{
+	std::vector<satipmatch::ListEntry> l(2);
+	l[0].name = "Das Erste HD";
+	l[0].query = "src=1&freq=11494&pol=h&msys=dvbs2&sr=22000&pids=0,100,101,102";
+	l[1].name = "Radio K\xf6ln, Kultur";
+	l[1].query = "src=1&freq=12265.5&pol=h&msys=dvbs&sr=27500&pids=0,200,201";
+	return l;
+}
+
+std::vector<satipmatch::ListEntry> oneChannel()
+{
+	std::vector<satipmatch::ListEntry> l(1);
+	l[0].name = "ZDF HD";
+	l[0].query = "src=2&freq=11362&pol=h&msys=dvbs2&sr=22000&pids=0,6100,6110,6120";
+	return l;
+}
+
+// The number in the root element of a description.
+std::string configIdIn(const std::string &xml)
+{
+	const std::string open = "configId=\"";
+	const size_t from = xml.find(open);
+	if (from == std::string::npos)
+		return "?";
+	const size_t to = xml.find('"', from + open.size());
+	return xml.substr(from + open.size(), to - from - open.size());
+}
+
+int64_t fixedClock()
+{
+	return 4242000;
+}
+
+/* A send that takes at most 1000 bytes and refuses every third call as a
+   full socket would. */
+std::atomic<int> chunk_calls(0);
+std::atomic<int> chunk_sends(0);
+std::atomic<int> chunk_refusals(0);
+std::atomic<long> chunk_bytes_after_refusal(0);
+
+ssize_t chunkSend(int fd, const void *buf, size_t len, int flags)
+{
+	if (++chunk_calls % 3 == 0)
+	{
+		++chunk_refusals;
+		errno = EAGAIN;
+		return -1;
+	}
+	const ssize_t r = send(fd, buf, len < 1000 ? len : 1000, flags);
+	if (r > 0)
+	{
+		++chunk_sends;
+		if (chunk_refusals > 0)
+			chunk_bytes_after_refusal += r;
+	}
+	return r;
+}
+
+} // namespace
+
+TEST_CASE("the channel list is served with the address the client reached", "[driver][satipserver]")
+{
+	Running r;
+	r.backend.setList(twoChannels());
+	const char *const to[] = { "127.0.0.1", "127.0.0.2" };
+	for (int i = 0; i < 2; ++i)
+	{
+		const std::string a = getAt(to[i], r.server.Port());
+		const std::string base = baseAt(to[i], r.server.Port());
+		REQUIRE(a.compare(0, 17, "HTTP/1.1 200 OK\r\n") == 0);
+		CHECK(Client::header(a, "Content-Type") == kListType);
+		CHECK(Client::header(a, "Connection") == "close");
+		CHECK(a.find("X-SATIP-RTSP-Port") == std::string::npos);
+		const std::string body = Client::body(a);
+		CHECK((size_t) atoi(Client::header(a, "Content-Length").c_str()) == body.size());
+		CHECK(body == satip::m3u(twoChannels(), base));
+		CHECK(body.find("\n" + base + "?src=1&freq=11494&pol=h&msys=dvbs2&sr=22000&pids=0,100,101,102\n") !=
+		      std::string::npos);
+		CHECK(body.find("#EXTINF:0,2. Radio K\xf6ln, Kultur\n") != std::string::npos);
+		// The Host header names no address of the server and counts for nothing.
+		CHECK(body.find("example.invalid") == std::string::npos);
+	}
+}
+
+TEST_CASE("a channel list with a query is not found", "[driver][satipserver]")
+{
+	Running r;
+	r.backend.setList(twoChannels());
+	const char *const paths[] = { "/channellist.m3u?x=1", "/channellist.m3u/", "/channellist.M3U", "/channellist" };
+	for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i)
+	{
+		const std::string rq = std::string("GET ") + paths[i] + " HTTP/1.1\r\nHost: example.invalid\r\n\r\n";
+		CHECK(getAt("127.0.0.1", r.server.Port(), rq) == satip::httpAnswer(404, "", "", 0));
+	}
+	// What is no channel list notes nothing.
+	CHECK(taken(r.server).empty());
+}
+
+TEST_CASE("a blocked device gets 403 for the channel list and is noted", "[driver][satipserver]")
+{
+	Neighbours table;
+	satip::ServerConfig config = watched();
+	config.access = rulesOf(satip::AccessAll, "", hwKey(7));
+	Running r(config, twoChannels());
+	Client blocked(r.server.Port()), other(r.server.Port());
+	table.is(blocked, 7);
+	table.is(other, 8);
+
+	const int64_t before = nowMs();
+	CHECK(listOver(blocked) == kForbidden);
+	const int64_t after = nowMs();
+	{
+		const std::vector<satip::SeenEvent> seen = taken(r.server);
+		REQUIRE(seen.size() == 1);
+		CHECK(satip::peerKey(seen[0].peer) == hwKey(7));
+		CHECK(seen[0].agent == "TestPlayer/2.1");
+		CHECK(seen[0].refused_ms >= before);
+		CHECK(seen[0].refused_ms <= after);
+	}
+
+	const std::string a = listOver(other);
+	REQUIRE(httpStatus(a) == 200);
+	CHECK(Client::body(a) == satip::m3u(twoChannels(), baseAt("127.0.0.1", r.server.Port())));
+	const std::vector<satip::SeenEvent> seen = taken(r.server);
+	REQUIRE(seen.size() == 1);
+	CHECK(satip::peerKey(seen[0].peer) == hwKey(8));
+	CHECK(seen[0].agent == "TestPlayer/2.1");
+	CHECK(seen[0].refused_ms == -1);
+}
+
+TEST_CASE("a device found blocked by its hardware address when it asks for the list loses its sessions",
+	  "[driver][satipserver]")
+{
+	Neighbours table;
+	satip::ServerConfig config = watched();
+	config.access = rulesOf(satip::AccessAll, "", hwKey(7));
+	Running r(config, twoChannels());
+	r.backend.fallback = satip::AskGranted;
+	// Known by its address while the table knows nothing of it.
+	Client a(r.server.Port());
+	REQUIRE(a.setup(kTune) == 200);
+	REQUIRE(a.play() == 200);
+	REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	REQUIRE(taken(r.server).size() == 1);
+
+	// The table learns the device at that address, which is blocked; a request for the list meets it first.
+	Client e(r.server.Port());
+	table.is(e, 7);
+	CHECK(listOver(e) == kForbidden);
+	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
+	const std::vector<satip::SeenEvent> seen = taken(r.server);
+	REQUIRE(seen.size() == 1);
+	CHECK(satip::peerKey(seen[0].peer) == hwKey(7));
+	CHECK(seen[0].refused_ms >= 0);
+	// The connection the session was steered through ends as well.
+	REQUIRE(a.closed());
+}
+
+TEST_CASE("with only allowed devices a new device gets 403 and a note that leads to the question",
+	  "[driver][satipserver]")
+{
+	Neighbours table;
+	satip::ServerConfig config = watched();
+	config.access = rulesOf(satip::AccessListed, hwKey(8));
+	config.clock = fixedClock;
+	Running r(config, twoChannels());
+	Client fresh(r.server.Port()), allowed(r.server.Port());
+	table.is(fresh, 7);
+	table.is(allowed, 8);
+
+	CHECK(listOver(fresh) == kForbidden);
+	{
+		const std::vector<satip::SeenEvent> seen = taken(r.server);
+		REQUIRE(seen.size() == 1);
+		CHECK(satip::peerKey(seen[0].peer) == hwKey(7));
+		CHECK(seen[0].agent == "TestPlayer/2.1");
+		// The time of the refusal, which the question goes by.
+		CHECK(seen[0].refused_ms == fixedClock());
+	}
+
+	REQUIRE(httpStatus(listOver(allowed)) == 200);
+	const std::vector<satip::SeenEvent> seen = taken(r.server);
+	REQUIRE(seen.size() == 1);
+	CHECK(satip::peerKey(seen[0].peer) == hwKey(8));
+	CHECK(seen[0].refused_ms == -1);
+}
+
+TEST_CASE("the description and the icons stay open to a blocked device and note nothing", "[driver][satipserver]")
+{
+	Neighbours table;
+	satip::ServerConfig config = watched();
+	config.access = rulesOf(satip::AccessListed, "", hwKey(7));
+	config.device = testDevice();
+	satip::Icon png;
+	png.path = "/icons/sm.png";
+	png.type = "image/png";
+	png.data = std::string("\x89PNG\r\n\x1a\n", 8);
+	config.icons.push_back(png);
+	Running r(config, twoChannels());
+	const char *const paths[] = { "/desc.xml", "/icons/sm.png" };
+	for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i)
+	{
+		Client c(r.server.Port());
+		table.is(c, 7);
+		const std::string rq = std::string("GET ") + paths[i] +
+				       " HTTP/1.1\r\nHost: example.invalid\r\nUser-Agent: TestPlayer/2.1\r\n\r\n";
+		const std::string a = listOver(c, rq);
+		CHECK(httpStatus(a) == 200);
+	}
+	CHECK(taken(r.server).empty());
+	CHECK(table.asked().empty());
+}
+
+TEST_CASE("an empty channel list is a header alone", "[driver][satipserver]")
+{
+	Running r;
+	const std::string a = getAt("127.0.0.1", r.server.Port());
+	REQUIRE(httpStatus(a) == 200);
+	CHECK(Client::header(a, "Content-Type") == kListType);
+	CHECK(Client::header(a, "Content-Length") == "8");
+	CHECK(Client::body(a) == "#EXTM3U\n");
+}
+
+TEST_CASE("the list is there with the first request", "[driver][satipserver]")
+{
+	Running r(quick(), twoChannels());
+	const std::string a = getAt("127.0.0.1", r.server.Port());
+	REQUIRE(httpStatus(a) == 200);
+	CHECK(Client::body(a) == satip::m3u(twoChannels(), baseAt("127.0.0.1", r.server.Port())));
+}
+
+TEST_CASE("a new list replaces the old one as a whole", "[driver][satipserver]")
+{
+	Running r(quick(), twoChannels());
+	const std::string base = baseAt("127.0.0.1", r.server.Port());
+	CHECK(Client::body(getAt("127.0.0.1", r.server.Port())) == satip::m3u(twoChannels(), base));
+	r.backend.setList(oneChannel());
+	const std::string body = Client::body(getAt("127.0.0.1", r.server.Port()));
+	CHECK(body == satip::m3u(oneChannel(), base));
+	CHECK(body.find("Das Erste") == std::string::npos);
+}
+
+TEST_CASE("description and announcement carry the same config id, and a new list keeps it", "[driver][satipserver]")
+{
+	Announced a;
+	a.backend.setList(twoChannels());
+	a.start();
+	const std::vector<std::string> notes = a.rx.all(1400);
+	REQUIRE(notes.size() == 6);
+	const std::string id = numberText(satip::configIdOf(a.config.device));
+	for (size_t i = 0; i < notes.size(); ++i)
+		CHECK(Client::header(notes[i], "CONFIGID.UPNP.ORG") == id);
+	for (int round = 0; round < 2; ++round)
+	{
+		const std::vector<std::string> got = a.search(kDeviceType);
+		REQUIRE(got.size() == 1);
+		CHECK(Client::header(got[0], "CONFIGID.UPNP.ORG") == id);
+		const std::string xml = Client::body(httpGet(a.server->Port(), "/desc.xml"));
+		CHECK(configIdIn(xml) == id);
+		CHECK(xml.find(">/channellist.m3u</satip:X_SATIPM3U>") != std::string::npos);
+		// The list is the new one, and nothing is announced for it.
+		a.backend.setList(oneChannel());
+		CHECK(Client::body(getAt("127.0.0.1", a.server->Port())) ==
+		      satip::m3u(oneChannel(), baseAt("127.0.0.1", a.server->Port())));
+		CHECK(a.rx.silent(400));
+	}
+}
+
+TEST_CASE("a long channel list goes out whole across many sends", "[driver][satipserver]")
+{
+	chunk_calls = 0;
+	chunk_sends = 0;
+	chunk_refusals = 0;
+	chunk_bytes_after_refusal = 0;
+	std::vector<satipmatch::ListEntry> many(5000);
+	for (size_t i = 0; i < many.size(); ++i)
+	{
+		std::ostringstream name, query;
+		name << "Sender " << i + 1;
+		query << "src=1&freq=" << 10700 + i % 2000 << "&pol=h&msys=dvbs2&sr=27500&pids=0," << 100 + i % 8000 << ","
+		      << 101 + i % 8000;
+		many[i].name = name.str();
+		many[i].query = query.str();
+	}
+	satip::ServerConfig config = quick();
+	config.clock = fixedClock;
+	config.send = chunkSend;
+	Running r(config, many);
+
+	const std::string a = getAt("127.0.0.1", r.server.Port());
+	REQUIRE(a.compare(0, 17, "HTTP/1.1 200 OK\r\n") == 0);
+	const std::string body = Client::body(a);
+	const std::string want = satip::m3u(many, baseAt("127.0.0.1", r.server.Port()));
+	REQUIRE(want.size() > 300000);
+	CHECK((size_t) atoi(Client::header(a, "Content-Length").c_str()) == want.size());
+	CHECK(body.size() == want.size());
+	CHECK(body == want);
+	CHECK(chunk_sends > 300);
+	CHECK(chunk_refusals > 100);
+	CHECK(chunk_bytes_after_refusal > 0);
 }

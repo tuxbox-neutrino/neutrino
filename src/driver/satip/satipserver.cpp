@@ -39,6 +39,7 @@
 #include <algorithm>
 
 #include <driver/satip/satipdesc.h>
+#include <driver/satip/satiplist.h>
 #include <driver/satip/satipquery.h>
 #include <driver/satip/satiprtp.h>
 #include <driver/satip/satiprtsp.h>
@@ -747,9 +748,32 @@ void CSatipServer::handle(int id, Conn &c, const satip::Request &rq, int64_t now
 	if (rq.method == satip::HttpGet)
 	{
 		std::string answer = satip::httpAnswer(404, "", "", 0);
+		bool end_device = false;
 		if (rq.uri == satip::kDescriptionPath)
 			answer = satip::httpAnswer(200, "text/xml; charset=\"utf-8\"",
 						   satip::description(device, identity.config_id), port);
+		else if (rq.uri == satip::kChannelListPath)
+		{
+			/* The list tells which channels the box receives: it goes
+			   to a device that may borrow, which is noted for it as
+			   for a SETUP. Its lines name the address the client
+			   reached, not what its Host header says. */
+			bool rekeyed = false;
+			if (admit(c, rq.agent, true, now, rekeyed))
+			{
+				std::vector<satipmatch::ListEntry> lines;
+				backend.channels(lines);
+				char address[INET_ADDRSTRLEN] = "";
+				inet_ntop(AF_INET, &c.local, address, sizeof(address));
+				answer = satip::httpAnswer(200, "audio/x-mpegurl; charset=ISO-8859-1",
+							   satip::m3u(lines, satip::rtspBase(address, port)), 0);
+			}
+			else
+			{
+				answer = satip::httpAnswer(403, "", "", 0);
+				end_device = rekeyed;
+			}
+		}
 		else
 			for (size_t i = 0; i < config.icons.size(); ++i)
 				if (config.icons[i].path == rq.uri)
@@ -759,6 +783,8 @@ void CSatipServer::handle(int id, Conn &c, const satip::Request &rq, int64_t now
 				}
 		reply(id, answer, now);
 		c.ending = true;
+		if (end_device)
+			endRefused(c);
 		return;
 	}
 
@@ -774,63 +800,13 @@ void CSatipServer::handle(int id, Conn &c, const satip::Request &rq, int64_t now
 	const bool asks = rq.method == satip::Setup || rq.method == satip::Describe;
 	if (asks || rq.has_session || sessions.holds(id))
 	{
-		const bool by_address = c.who_set && !c.who.has_hw;
-		const bool settles = !c.who_set || by_address;
-		if (settles)
-			identify(c);
-		const bool may = satip::mayLend(access, c.key);
-		/* The hardware address behind an address is known now: what is
-		   still known by the address was set up by that device and takes
-		   its key. Where the device may not borrow, those sessions end at
-		   once, whether a client takes an answer or not. */
-		bool rekeyed = false;
-		if (settles && c.who.has_hw)
-		{
-			satip::Peer by;
-			by.addr = c.peer.sin_addr;
-			const std::string from = satip::peerKey(by);
-			std::set<std::string> owners;
-			sessions.ownerKeys(owners);
-			bool carried = by_address || owners.count(from);
-			for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end() && !carried; ++it)
-				carried = it->second.who_set && it->second.key == from;
-			if (carried)
-			{
-				std::vector<satip::Step> steps;
-				pthread_mutex_lock(&lock);
-				sessions.rekey(from, c.key, !may, steps);
-				settleAsksLocked();
-				pthread_mutex_unlock(&lock);
-				carryOut(steps, now);
-				for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
-					if (it->second.who_set && it->second.key == from)
-					{
-						it->second.key = c.key;
-						it->second.who = c.who;
-					}
-				rekeyed = true;
-			}
-		}
 		// What asks for a tuner or a description is what a device is noted for.
-		if (asks)
-			note(c, rq.agent, may ? -1 : now);
-		if (!may)
+		bool rekeyed = false;
+		if (!admit(c, rq.agent, asks, now, rekeyed))
 		{
-			char text[INET_ADDRSTRLEN] = "";
-			inet_ntop(AF_INET, &c.peer.sin_addr, text, sizeof(text));
-			if (!c.refused)
-			{
-				printf("[satip] request from %s not allowed\n", text);
-				c.refused = true;
-			}
 			reply(id, satip::response(403, rq.cseq, satip::Headers()), now);
-			if (!rekeyed)
-				return;
-			// Its connections end behind what they owe: none steers a session any more.
-			printf("[satip] connections from %s ended: not allowed\n", text);
-			for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
-				if (it->second.who_set && it->second.key == c.key)
-					it->second.ending = true;
+			if (rekeyed)
+				endRefused(c);
 			return;
 		}
 	}
@@ -911,6 +887,68 @@ void CSatipServer::handle(int id, Conn &c, const satip::Request &rq, int64_t now
 		closeFd(fds[1]);
 	}
 	carryOut(steps, now);
+}
+
+bool CSatipServer::admit(Conn &c, const std::string &agent, bool noted, int64_t now, bool &rekeyed)
+{
+	rekeyed = false;
+	const bool by_address = c.who_set && !c.who.has_hw;
+	const bool settles = !c.who_set || by_address;
+	if (settles)
+		identify(c);
+	const bool may = satip::mayLend(access, c.key);
+	/* The hardware address behind an address is known now: what is
+	   still known by the address was set up by that device and takes
+	   its key. Where the device may not borrow, those sessions end at
+	   once, whether a client takes an answer or not. */
+	if (settles && c.who.has_hw)
+	{
+		satip::Peer by;
+		by.addr = c.peer.sin_addr;
+		const std::string from = satip::peerKey(by);
+		std::set<std::string> owners;
+		sessions.ownerKeys(owners);
+		bool carried = by_address || owners.count(from);
+		for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end() && !carried; ++it)
+			carried = it->second.who_set && it->second.key == from;
+		if (carried)
+		{
+			std::vector<satip::Step> steps;
+			pthread_mutex_lock(&lock);
+			sessions.rekey(from, c.key, !may, steps);
+			settleAsksLocked();
+			pthread_mutex_unlock(&lock);
+			carryOut(steps, now);
+			for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
+				if (it->second.who_set && it->second.key == from)
+				{
+					it->second.key = c.key;
+					it->second.who = c.who;
+				}
+			rekeyed = true;
+		}
+	}
+	if (noted)
+		note(c, agent, may ? -1 : now);
+	if (!may && !c.refused)
+	{
+		char text[INET_ADDRSTRLEN] = "";
+		inet_ntop(AF_INET, &c.peer.sin_addr, text, sizeof(text));
+		printf("[satip] request from %s not allowed\n", text);
+		c.refused = true;
+	}
+	return may;
+}
+
+void CSatipServer::endRefused(const Conn &c)
+{
+	char text[INET_ADDRSTRLEN] = "";
+	inet_ntop(AF_INET, &c.peer.sin_addr, text, sizeof(text));
+	// Its connections end behind what they owe: none steers a session any more.
+	printf("[satip] connections from %s ended: not allowed\n", text);
+	for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
+		if (it->second.who_set && it->second.key == c.key)
+			it->second.ending = true;
 }
 
 /* Who the other end of a connection is: the hardware address the box

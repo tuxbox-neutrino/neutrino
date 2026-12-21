@@ -132,18 +132,36 @@ TEST_CASE("the description names the device, its icons and its tuners", "[driver
 	REQUIRE(count(xml, "<width>48</width><height>48</height>") == 2);
 	REQUIRE(count(xml, "<width>120</width><height>120</height>") == 2);
 
-	// The tuners come last in the device.
+	// The tuners come after the icons.
 	const std::string cap = "<satip:X_SATIPCAP xmlns:satip=\"urn:ses-com:satip\">DVBS2-2</satip:X_SATIPCAP>";
 	const size_t at = xml.find(cap);
 	REQUIRE(at != std::string::npos);
 	REQUIRE(at > xml.find("</iconList>"));
-	std::string rest = xml.substr(at + cap.size());
-	rest.erase(0, rest.find_first_not_of(" \r\n\t"));
-	REQUIRE(rest.compare(0, 9, "</device>") == 0);
+	REQUIRE(count(xml, "X_SATIPCAP") == 2);
 
 	REQUIRE(xml.find("presentationURL") == std::string::npos);
-	REQUIRE(xml.find("X_SATIPM3U") == std::string::npos);
 	REQUIRE(count(xml, "</root>") == 1);
+}
+
+TEST_CASE("the description points to the channel list after the capabilities", "[driver][satipdesc]")
+{
+	REQUIRE(std::string(kChannelListPath) == "/channellist.m3u");
+	const std::string m3u = "<satip:X_SATIPM3U xmlns:satip=\"urn:ses-com:satip\">/channellist.m3u</satip:X_SATIPM3U>";
+	for (unsigned tuners = 1; tuners <= 4; tuners += 3)
+	{
+		Device d = box();
+		d.tuners = tuners;
+		const std::string xml = description(d, 4711);
+		// Once, opening and closing tag, with a namespace of its own.
+		REQUIRE(count(xml, "X_SATIPM3U") == 2);
+		const size_t at = xml.find(m3u);
+		REQUIRE(at != std::string::npos);
+		REQUIRE(at > xml.find("</satip:X_SATIPCAP>"));
+		// It ends the device.
+		std::string rest = xml.substr(at + m3u.size());
+		rest.erase(0, rest.find_first_not_of(" \r\n\t"));
+		REQUIRE(rest.compare(0, 9, "</device>") == 0);
+	}
 }
 
 TEST_CASE("the description names the number of tuners it is given", "[driver][satipdesc]")
@@ -245,6 +263,17 @@ TEST_CASE("the number of a description follows its fields", "[driver][satipdesc]
 	REQUIRE(configIdOf(a) != configIdOf(b));
 }
 
+TEST_CASE("the config id follows the layout of the description", "[driver][satipdesc]")
+{
+	// The description of the first layout had no channel list; its box had this number.
+	REQUIRE(configIdOf(box(), 1) == 4704663);
+	REQUIRE(kDescriptionLayout == 2);
+	REQUIRE(configIdOf(box()) == configIdOf(box(), 2));
+	REQUIRE(configIdOf(box()) != 4704663);
+	REQUIRE(configIdOf(box()) < 16777216);
+	REQUIRE(configIdOf(box(), 3) != configIdOf(box(), 2));
+}
+
 TEST_CASE("a changed description takes a number that is not taken", "[driver][satipdesc]")
 {
 	const Device d = box();
@@ -267,7 +296,7 @@ TEST_CASE("a changed description takes a number that is not taken", "[driver][sa
 
 	// After the last number comes the first. This name gives the box the last number as its checksum.
 	Device last = d;
-	last.friendly_name = "box 813726";
+	last.friendly_name = "box 2966427";
 	REQUIRE(configIdOf(last) == 16777215);
 	const unsigned end[] = { 16777215 };
 	REQUIRE(freeConfigId(last, end, 1) == 0);
@@ -344,6 +373,12 @@ TEST_CASE("the HTTP answer for what is no request says so and has no body", "[dr
 	REQUIRE(bad == "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
 	// Any other status is the one for what is not there.
 	REQUIRE(httpAnswer(500, "", "", 0) == httpAnswer(404, "", "", 0));
+}
+
+TEST_CASE("a 403 has a status line, no body and Content-Length 0", "[driver][satipdesc]")
+{
+	REQUIRE(httpAnswer(403, "audio/x-mpegurl", "ignored", 554) ==
+		"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
 }
 
 TEST_CASE("an icon is known by one of the four paths only", "[driver][satipdesc]")

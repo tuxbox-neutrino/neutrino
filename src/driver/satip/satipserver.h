@@ -435,6 +435,17 @@ class CSatipServer
 		void applyAccess(const satip::AccessRules &rules, int64_t now);
 		void identify(Conn &c);
 		void note(const Conn &c, const std::string &agent, int64_t refused_ms);
+		/* Settles the device on c and whether it may borrow, for a
+		   request that is checked (see handle()), and logs a refusal
+		   once per connection. noted: the request is one a device is
+		   noted for, with agent as its User-Agent. rekeyed: what was
+		   still known by the device's address, its connections and any
+		   sessions, now goes by its hardware key; where the device may
+		   not borrow, those sessions have ended. */
+		bool admit(Conn &c, const std::string &agent, bool noted, int64_t now, bool &rekeyed);
+		/* After a refusal that rekeyed: every connection of the device
+		   ends behind what it owes. */
+		void endRefused(const Conn &c);
 		void ssdpIn(int64_t now);
 		void announce(int64_t now);
 		bool sendRound(bool alive, const satip::Identity &id, int64_t now);

@@ -25,6 +25,7 @@ namespace satip
 {
 
 const char kDescriptionPath[] = "/desc.xml";
+const char kChannelListPath[] = "/channellist.m3u";
 
 /* The small and the large icon, each as PNG and as JPEG. */
 const char *const kIconPaths[kIcons] = { "/icons/sm.png", "/icons/lr.png", "/icons/sm.jpg", "/icons/lr.jpg" };
@@ -104,7 +105,7 @@ std::string clip(const std::string &s, size_t limit)
 
 }
 
-unsigned configIdOf(const Device &d)
+unsigned configIdOf(const Device &d, unsigned layout)
 {
 	uint32_t h = 2166136261u;
 	mix(h, d.friendly_name);
@@ -114,6 +115,9 @@ unsigned configIdOf(const Device &d)
 	mix(h, d.serial);
 	mix(h, d.uuid);
 	mix(h, number(d.tuners));
+	// The first layout mixed in nothing: its numbers stay as they were.
+	if (layout > 1)
+		mix(h, number(layout));
 	return (h >> 24 ^ h) % kConfigIds;
 }
 
@@ -196,6 +200,7 @@ std::string description(const Device &d, unsigned config_id)
 	}
 	x += "</iconList>\n"
 	     "<satip:X_SATIPCAP xmlns:satip=\"urn:ses-com:satip\">DVBS2-" + number(d.tuners) + "</satip:X_SATIPCAP>\n"
+	     "<satip:X_SATIPM3U xmlns:satip=\"urn:ses-com:satip\">" + kChannelListPath + "</satip:X_SATIPM3U>\n"
 	     "</device>\n"
 	     "</root>\n";
 	return x;
@@ -204,8 +209,14 @@ std::string description(const Device &d, unsigned config_id)
 std::string httpAnswer(int status, const std::string &content_type, const std::string &body, int rtsp_port)
 {
 	if (status != 200)
-		return std::string(status == 400 ? "HTTP/1.1 400 Bad Request" : "HTTP/1.1 404 Not Found") +
-		       "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+	{
+		const char *line = "HTTP/1.1 404 Not Found";
+		if (status == 400)
+			line = "HTTP/1.1 400 Bad Request";
+		else if (status == 403)
+			line = "HTTP/1.1 403 Forbidden";
+		return std::string(line) + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+	}
 	std::string a = "HTTP/1.1 200 OK\r\nContent-Type: " + content_type + "\r\nContent-Length: " +
 			number((unsigned) body.size()) + "\r\n";
 	if (rtsp_port > 0)

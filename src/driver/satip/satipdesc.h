@@ -45,9 +45,13 @@ struct Device
 	Device() : tuners(0) {}
 };
 
+/* What the description holds beside the fields of the device: 1 without
+   the channel list, 2 with it. */
+const unsigned kDescriptionLayout = 2;
+
 /* The number of a description, 0 to 16777215: the same for the same
-   fields. Two descriptions can share a number. */
-unsigned configIdOf(const Device &d);
+   fields and layout. Two descriptions can share a number. */
+unsigned configIdOf(const Device &d, unsigned layout = kDescriptionLayout);
 
 /* The number for now beside count numbers that are taken: configIdOf(now),
    or the first number after it that is not among them. After the last
@@ -88,9 +92,9 @@ size_t utf8Char(const std::string &s, size_t at);
    bytes that are no UTF-8 character. */
 std::string xmlText(const std::string &s);
 
-/* An HTTP answer that ends its connection: 200 with the body, 400 without
-   one, or 404 without one for every other status. rtsp_port 0: the answer
-   does not name the RTSP port. */
+/* An HTTP answer that ends its connection: 200 with the body, 400 or 403
+   without one, or 404 without one for every other status. rtsp_port 0: the
+   answer does not name the RTSP port. */
 std::string httpAnswer(int status, const std::string &content_type, const std::string &body, int rtsp_port);
 
 /* An icon as the server holds it. */
@@ -111,6 +115,9 @@ const char *iconType(const std::string &path);
 
 /* The path the description is fetched from. */
 extern const char kDescriptionPath[];
+
+/* The path the channel list is fetched from. */
+extern const char kChannelListPath[];
 
 }
 
