@@ -950,6 +950,8 @@ void CMoviePlayerGui::Init(void)
 	av_radio = false;
 	av_repaint = false;
 	av_prozent = av_minute = av_playstate = -1;
+	av_clock = 0;
+	av_vzap_end = 0;
 	is_live = false;
 
 	frameBuffer = CFrameBuffer::getInstance();
@@ -3143,6 +3145,7 @@ bool CMoviePlayerGui::PlayFileStart(void)
 		if (av_prepared && !playback->HasVideo()) {
 			audio_view = true;
 			av_repaint = true;
+			av_vzap_end = 0;
 			CAudioView::getInstance()->start(!av_still);
 		} else if (av_prepared)
 			CAudioView::getInstance()->cancel();
@@ -3529,8 +3532,9 @@ void CMoviePlayerGui::PlayFileLoop(void)
 
 		const bool back_key = CNeutrinoApp::getInstance()->backKey(msg);
 		// If infoviewer is currently visible, back/home should close overlays first,
-		// not immediately terminate playback.
-		const bool back_key_stop = back_key && (!g_InfoViewer || !g_InfoViewer->is_visible);
+		// not immediately terminate playback. While sound alone plays the infobar
+		// is no overlay: it stands all the time.
+		const bool back_key_stop = back_key && (audio_view || !g_InfoViewer || !g_InfoViewer->is_visible);
 		if (msg == (neutrino_msg_t) g_settings.mpkey_plugin) {
 			g_Plugins->startPlugin_by_name(g_settings.movieplayer_plugin.c_str ());
 		} else if ((msg == (neutrino_msg_t) g_settings.mpkey_stop) || back_key_stop) {
@@ -3563,13 +3567,21 @@ void CMoviePlayerGui::PlayFileLoop(void)
 					callInfoViewer();
 					break;
 				case SNeutrinoSettings::VZAP:
-					if (fromInfoviewer)
+					/* a standing infobar has no loop of its own that
+					   would hand the key over */
+					if (fromInfoviewer || audio_view)
 					{
 						set_vzap_it(msg == CRCInput::RC_right);
 						reset_vzap_it = false;
 						fromInfoviewer = false;
 					}
 					callInfoViewer(reset_vzap_it);
+					if (audio_view)
+					{
+						int sec = g_settings.handling_infobar[is_audio_playing ? SNeutrinoSettings::HANDLING_INFOBAR_MEDIA_AUDIO : SNeutrinoSettings::HANDLING_INFOBAR_MEDIA_VIDEO];
+						av_vzap_end = time_monotonic_ms() + (sec > 0 ? sec : 10) * 1000;
+						av_repaint = false;
+					}
 					break;
 				case SNeutrinoSettings::VOLUME:
 					g_volume->setVolume(msg);
@@ -3580,7 +3592,7 @@ void CMoviePlayerGui::PlayFileLoop(void)
 			}
 		} else if (msg == (neutrino_msg_t) g_settings.key_quickzap_up || msg == (neutrino_msg_t) g_settings.key_quickzap_down) {
 			quickZap(msg);
-		} else if (fromInfoviewer && msg == CRCInput::RC_ok) {
+		} else if ((fromInfoviewer || av_vzap_end) && msg == CRCInput::RC_ok) {
 			if (!filelist.empty() && (filelist_it != vzap_it))
 			{
 				printf("CMoviePlayerGui::%s: start playlist movie #%d\n", __func__, (int)(vzap_it - filelist.begin()));
@@ -3588,6 +3600,7 @@ void CMoviePlayerGui::PlayFileLoop(void)
 				filelist_it = vzap_it;
 			}
 			fromInfoviewer = false;
+			av_vzap_end = 0;
 		} else if (timeshift == TSHIFT_MODE_OFF && !isWebChannel && (msg == (neutrino_msg_t) g_settings.mpkey_next_repeat_mode)) {
 			repeat_mode = (repeat_mode_enum)((int)repeat_mode + 1);
 			if (repeat_mode > (int) REPEAT_ALL)
@@ -3768,6 +3781,11 @@ void CMoviePlayerGui::PlayFileLoop(void)
 			disableOsdElements(NO_MUTE);
 			showHelp();
 			enableOsdElements(NO_MUTE);
+		} else if (audio_view && (msg == CRCInput::RC_info || msg == CRCInput::RC_tv || msg == CRCInput::RC_radio)) {
+			// the infobar stands already: what the keys do while it is up
+			showMovieInfo();
+			update_lcd = true;
+			clearSubtitle();
 		} else if (msg == CRCInput::RC_info) {
 			callInfoViewer();
 			update_lcd = true;
@@ -3906,6 +3924,7 @@ void CMoviePlayerGui::PlayFileEnd(bool restore)
 	clearSubtitle();
 	if (audio_view) {
 		audio_view = false;
+		av_vzap_end = 0;
 		CAudioView::getInstance()->stop();
 		g_InfoViewer->killTitle();
 	}
@@ -4140,12 +4159,21 @@ bool CMoviePlayerGui::GetAudioPts(uint64_t &pts)
 }
 
 /* The infobar while sound alone plays: up all the time, painted again when
-   what it shows changed (the progress, the minute, play or pause) or when
-   something else took it down or painted over it (av_repaint). */
+   what it shows changed (the progress, the minute of the title or of the
+   clock, play or pause) or when something else took it down or painted over
+   it (av_repaint). A title picked by left/right stays on it as long as an
+   infobar would and is dropped by any other key. */
 void CMoviePlayerGui::keepInfoViewer()
 {
+	if (av_vzap_end) {
+		if (!av_repaint && time_monotonic_ms() < av_vzap_end)
+			return;
+		av_vzap_end = 0;
+		av_repaint = true;
+	}
 	int minute = position / 60000;
-	if (!av_repaint && g_InfoViewer->is_visible && av_minute == minute && av_playstate == playstate) {
+	time_t clock_minute = time(NULL) / 60;
+	if (!av_repaint && g_InfoViewer->is_visible && av_minute == minute && av_clock == clock_minute && av_playstate == playstate) {
 		// only the progress: the bar alone, a whole repaint flickers
 		if (av_prozent != file_prozent) {
 			av_prozent = file_prozent;
@@ -4156,6 +4184,7 @@ void CMoviePlayerGui::keepInfoViewer()
 	av_repaint = false;
 	av_prozent = file_prozent;
 	av_minute = minute;
+	av_clock = clock_minute;
 	av_playstate = playstate;
 	callInfoViewer();
 }

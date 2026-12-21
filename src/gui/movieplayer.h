@@ -269,6 +269,10 @@ class CMoviePlayerGui : public CMenuTarget
 	bool av_radio;		// web radio in the background: the bars alone
 	bool av_repaint;
 	int av_prozent, av_minute, av_playstate;
+	time_t av_clock;	// the minute the bar's clock shows
+	/* until when (time_monotonic_ms()) a title picked by left/right in the
+	   play list waits for OK; 0: none does */
+	int64_t av_vzap_end;
 	void keepInfoViewer();
 	void waitAudioView(neutrino_msg_t *msg, neutrino_msg_data_t *data);
 	/* a live stream from a UPnP server or a script: its length is only
