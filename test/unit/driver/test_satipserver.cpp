@@ -37,6 +37,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -1585,8 +1586,14 @@ struct Stage
 	// The clock becomes jump_to once a send to the client at jump_port took bytes; 0: none.
 	int jump_port;
 	int64_t jump_to;
+	/* Run in the server thread, with the server's descriptor, once a send
+	   to the client at after_port handed over all it was given; 0: none. */
+	int after_port;
+	std::function<void(int)> after;
 	bool hold;
 	bool parked;
+	// The server thread is in its wait: the round before has ended, clock readings and all.
+	bool waiting;
 	unsigned long polls;
 	// The connections of these clients are readable in the round that is let go.
 	std::vector<int> ready;
@@ -1610,8 +1617,11 @@ struct Stage
 		now = kT0;
 		jump_port = 0;
 		jump_to = 0;
+		after_port = 0;
+		after = nullptr;
 		hold = false;
 		parked = false;
+		waiting = false;
 		polls = 0;
 		ready.clear();
 		hidden.clear();
@@ -1650,9 +1660,17 @@ struct Stage
 		changed.notify_all();
 	}
 
+	/* The clock at t, once the server thread has ended the round it is
+	   in: a round that sent an answer the client has read already may
+	   still read the clock after it, and does so before the change. */
 	void set(int64_t t)
 	{
-		std::lock_guard<std::mutex> g(m);
+		std::unique_lock<std::mutex> g(m);
+		if (!changed.wait_for(g, std::chrono::milliseconds(2000), [&] { return waiting; }))
+		{
+			g.unlock();
+			FAIL("the server thread did not end its round within two seconds");
+		}
 		now = t;
 	}
 
@@ -1719,6 +1737,13 @@ struct Stage
 		jump_port = port;
 		jump_to = t;
 	}
+
+	void afterSend(int port, std::function<void(int)> f)
+	{
+		std::lock_guard<std::mutex> g(m);
+		after_port = port;
+		after = f;
+	}
 };
 
 Stage stage;
@@ -1732,6 +1757,7 @@ int64_t stagedClock()
 ssize_t stagedSend(int fd, const void *buf, size_t len, int flags)
 {
 	const int port = peerPort(fd);
+	const size_t given = len;
 	{
 		std::lock_guard<std::mutex> g(stage.m);
 		const std::map<int, long>::const_iterator b = stage.budget.find(port);
@@ -1759,6 +1785,18 @@ ssize_t stagedSend(int fd, const void *buf, size_t len, int flags)
 			stage.jump_port = 0;
 		}
 	}
+	std::function<void(int)> after;
+	if (r > 0 && (size_t) r == given)
+	{
+		std::lock_guard<std::mutex> g(stage.m);
+		if (stage.after_port != 0 && stage.after_port == port)
+		{
+			after.swap(stage.after);
+			stage.after_port = 0;
+		}
+	}
+	if (after)
+		after(fd);
 	return r;
 }
 
@@ -1772,6 +1810,7 @@ int stagedPoll(struct pollfd *fds, nfds_t n, int timeout)
 	{
 		std::unique_lock<std::mutex> g(stage.m);
 		++stage.polls;
+		stage.waiting = true;
 		stage.waits.push_back(std::make_pair(stage.now, timeout));
 		sleepy = stage.sleepy;
 		stage.changed.notify_all();
@@ -1819,6 +1858,10 @@ int stagedPoll(struct pollfd *fds, nfds_t n, int timeout)
 	for (nfds_t i = 0; i < n; ++i)
 		if (std::find(hide.begin(), hide.end(), ports[i]) != hide.end())
 			fds[i].revents &= ~POLLIN;
+	{
+		std::lock_guard<std::mutex> g(stage.m);
+		stage.waiting = false;
+	}
 	return r;
 }
 
@@ -4113,6 +4156,65 @@ TEST_CASE("a note keeps the time its device was turned away when the device is l
 	CHECK(seen[0].agent.empty());
 }
 
+TEST_CASE("a request sent once the rest of a queued answer went out meets the rules changed before it",
+	  "[driver][satipserver]")
+{
+	Neighbours table;
+	satip::ServerConfig config = watched();
+	config.access = rulesOf(satip::AccessListed);
+	Staged s(config);
+	Client c(s.port());
+	table.is(c, 5);
+	// The answer that turns the SETUP away goes out in two parts.
+	stage.limit(c.localPort(), 10);
+	c.sendText(c.text("SETUP", c.base() + kTune, c.transport()));
+	for (const int64_t until = nowMs() + 1000; c.waiting() < 10 && nowMs() < until;)
+		usleep(1000);
+	REQUIRE(c.waiting() == 10);
+	// The round that sent the first part has ended; the rest waits in the server.
+	REQUIRE(stage.holdRound());
+	/* Once the rest is out, in the server thread, the device is let in and
+	   the client asks again, before that round comes to reading. */
+	struct Again
+	{
+		int fd;
+		std::atomic<bool> ran, sent, queued;
+		Again() : fd(-1), ran(false), sent(false), queued(false) {}
+		~Again()
+		{
+			if (fd >= 0)
+				close(fd);
+		}
+	};
+	// Its own descriptor: the client may close while the server still holds the hook.
+	const std::shared_ptr<Again> again = std::make_shared<Again>();
+	again->fd = dup(c.tcp);
+	REQUIRE(again->fd >= 0);
+	const std::string text = c.text("SETUP", c.base() + kTune, c.transport());
+	CSatipServer *server = s.server.get();
+	stage.afterSend(c.localPort(), [server, again, text](int fd) {
+		server->SetAccess(rulesOf(satip::AccessListed, hwKey(5)));
+		again->ran = true;
+		// No test macro in the server thread; the test checks the flags.
+		if (send(again->fd, text.data(), text.size(), MSG_NOSIGNAL | MSG_DONTWAIT) != (ssize_t) text.size())
+			return;
+		again->sent = true;
+		int queued = 0;
+		const int64_t until = nowMs() + 1000;
+		while (ioctl(fd, FIONREAD, &queued) == 0 && queued < (int) text.size() && nowMs() < until)
+			usleep(1000);
+		again->queued = queued >= (int) text.size();
+	});
+	stage.unlimit(c.localPort());
+	stage.release(stagedClock());
+	REQUIRE(Client::status(c.response()) == 403);
+	const int second = Client::status(c.response());
+	REQUIRE(again->ran);
+	REQUIRE(again->sent);
+	REQUIRE(again->queued);
+	CHECK(second == 200);
+}
+
 TEST_CASE("a device that was turned away keeps its connection while rules come by which it still may not borrow",
 	  "[driver][satipserver]")
 {
@@ -5908,6 +6010,8 @@ TEST_CASE("the server goes on after a lend that is gone and after a lend that ga
 	SECTION("gone, seen when its next packet is due")
 	{
 		REQUIRE(stage.holdRound());
+		// What the server reported before the lend had the turn is not what is looked at.
+		c.drain(c.rtcp);
 		s.backend.set(1, satip::Backend::Gone);
 		stage.release(kT0 + 90);
 		// The server sends in that round, and reports at once.
