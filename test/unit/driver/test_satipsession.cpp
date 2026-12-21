@@ -339,14 +339,14 @@ TEST_CASE("a SETUP alone lets nothing be sent, PLAY does", "[satipsession]")
 	Table t;
 	REQUIRE(t.setup(1, kAstra) == 200);
 	std::vector<int> playing;
-	t.sessions.playing(playing);
+	t.sessions.playingAll(playing);
 	CHECK(playing.empty());
 
 	REQUIRE(t.play(1, 1) == 200);
 	CHECK(t.header("Session") == "0000000001;timeout=60");
 	CHECK(t.header("RTP-Info") == "url=rtsp://192.168.1.2:554/stream=1");
 	CHECK(t.view(1).play);
-	t.sessions.playing(playing);
+	t.sessions.playingAll(playing);
 	REQUIRE(playing.size() == 1);
 	CHECK(playing[0] == 1);
 }
@@ -358,11 +358,13 @@ TEST_CASE("a SETUP without tune data makes a session without a tuner", "[satipse
 	CHECK(t.view(1).tuner == NoTuner);
 	CHECK(t.sessions.nextAsk(t.now) == -1);
 
-	/* it may send, but there is nothing to tell a tuner's state about */
+	/* it plays without a tuner: the server sends for it */
 	REQUIRE(t.play(1, 1) == 200);
 	std::vector<int> playing;
-	t.sessions.playing(playing);
-	CHECK(playing.empty());
+	t.sessions.playingAll(playing);
+	REQUIRE(playing.size() == 1);
+	CHECK(playing[0] == 1);
+	CHECK(t.view(1).tuner == NoTuner);
 
 	REQUIRE(t.play(1, 1, kAstra) == 200);
 	CHECK(t.view(1).tuner == Wanted);
@@ -542,9 +544,12 @@ TEST_CASE("a granted ask gives the session its tuner", "[satipsession]")
 	CHECK(t.view(stream).tuner == Held);
 	CHECK(t.sessions.nextAsk(t.now + 100000) == -1);
 
+	// It plays on with its tuner; whether the server sends for it is the turn's matter.
 	std::vector<int> list;
-	t.sessions.playing(list);
-	CHECK(list.empty());
+	t.sessions.playingAll(list);
+	REQUIRE(list.size() == 1);
+	CHECK(list[0] == stream);
+	list.clear();
 	t.sessions.held(list);
 	REQUIRE(list.size() == 1);
 	CHECK(list[0] == stream);
@@ -562,7 +567,7 @@ TEST_CASE("a busy tuner is asked for again after the wait", "[satipsession]")
 	CHECK(t.sessions.nextAsk(t.now + 5000) == stream);
 
 	std::vector<int> list;
-	t.sessions.playing(list);
+	t.sessions.playingAll(list);
 	REQUIRE(list.size() == 1);
 	CHECK(list[0] == stream);
 }
@@ -619,7 +624,7 @@ TEST_CASE("new tune data give the tuner back and ask anew", "[satipsession]")
 
 	/* it tells its state again until the new tuner comes */
 	std::vector<int> list;
-	t.sessions.playing(list);
+	t.sessions.playingAll(list);
 	CHECK(list.size() == 1);
 }
 

@@ -605,10 +605,10 @@ bool Sessions::holds(int conn) const
 	return false;
 }
 
-void Sessions::playing(std::vector<int> &out) const
+void Sessions::playingAll(std::vector<int> &out) const
 {
 	for (Table::const_iterator it = sessions.begin(); it != sessions.end(); ++it)
-		if (it->second.play && it->second.tuner != Held && it->second.tuner != NoTuner)
+		if (it->second.play)
 			out.push_back(it->first);
 }
 

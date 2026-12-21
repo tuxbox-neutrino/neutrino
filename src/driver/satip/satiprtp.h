@@ -183,8 +183,6 @@ class SenderCount
 		explicit SenderCount(int64_t report_every_ms);
 
 		RtpCount get() const;
-		/* Sets the count, whoever has the turn. */
-		void set(const RtpCount &c);
 		int64_t reportEveryMs() const { return report_every_ms; }
 		/* What a yield of a lend calls, with ctx, outside the lock. fn
 		   lives longer than every lend of the session. */

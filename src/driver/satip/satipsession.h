@@ -209,8 +209,9 @@ class Sessions
 		bool view(int stream, View &out) const;
 		/* Whether a live session is managed through conn. */
 		bool holds(int conn) const;
-		/* Sessions that may send and have tune data but no tuner. */
-		void playing(std::vector<int> &out) const;
+		/* Every session that may send, whatever its tuner, NoTuner and
+		   Held included. */
+		void playingAll(std::vector<int> &out) const;
 		/* Sessions in Held. */
 		void held(std::vector<int> &out) const;
 		size_t count() const { return sessions.size(); }

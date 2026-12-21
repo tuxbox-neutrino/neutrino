@@ -104,6 +104,12 @@ int ZapitBackend::ask(const satipmatch::Ask &ask, const Sender &to, Lend &out)
 	return verdict;
 }
 
+/* The stream server's lends keep the contract of Backend: the lend's thread
+   reads play under the lock this sets it under and sends only within that
+   hold, so a call with play false returns once it sends nothing more. Every
+   way the stream server takes a published lend stops its thread with a join
+   before the lend is deleted, and the destructor takes it out of the lends
+   update() and state() find: a lend they no longer find has ended. */
 bool ZapitBackend::update(const Lend &l, const std::set<uint16_t> &pids, bool play)
 {
 	return CStreamManager::getInstance()->UpdateLend(lendOf(l), pids, play);

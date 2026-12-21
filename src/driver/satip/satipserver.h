@@ -21,10 +21,19 @@
  * requests, keeps the table of sessions (satip::Sessions) and carries out
  * what the table decides. It answers every request at once and never waits
  * for a tuner: whether a session has one, its client reads from the lock
- * flag in RTCP. While a session may send and has no tuner, this thread
- * sends its RTCP, with lock 0. What a client's socket does not take of an
- * answer waits with the connection, which is not read from until it is out.
- * It reads its clock anew for each request it hands to the table.
+ * flag in RTCP. A playing session's sender is one at a time, the server
+ * thread or the session's lend, by the turn (satip::SenderCount). While the
+ * turn is this thread's, without a tuner, before the lend has taken it or
+ * while the lend has given it up, this thread sends for the session: an
+ * empty RTP packet kRtpEmptyMs after the session's last packet, whoever
+ * sent that, and RTCP with lock 0 on the session's beat. It waits for the
+ * earliest of what it has to send and of the time the next packet of a lend
+ * that has the turn is due; a lend found behind then that still runs is
+ * looked at again 20 ms later. A lend that gives the turn up wakes it. What
+ * a client's socket does not take of an answer waits with the connection,
+ * which is not read from until it is out. It reads its clock anew for each
+ * request it hands to the table, and once more after the requests of a
+ * round, for what runs out, closes, is taken and is sent in it.
  *
  * A session belongs to the address that set it up and outlives the
  * connections it is managed through (SAT>IP 3.5.1). A connection closes
@@ -125,7 +134,11 @@ namespace satip
 
 /* What lends tuners. ask and end are called on the lend thread, update and
    state on the server thread; update and state wait neither for a tuner nor
-   for a stream of another kind that is being set up. */
+   for a stream of another kind that is being set up. A lend sends for its
+   session only while it has the turn of the session's sender: it takes the
+   turn when it plays, and gives it up, waking the server, before it builds
+   its filter anew and when it cannot go on. The server takes the turn back
+   only where the lend sends nothing more, as update and state tell it. */
 class Backend
 {
 	public:
@@ -158,10 +171,11 @@ class Backend
 		virtual int ask(const satipmatch::Ask &ask, const Sender &to, Lend &out) = 0;
 		/* The PIDs the lend sends and whether it sends. Once this
 		   returns with play false, the lend sends nothing more. False:
-		   the lend is gone. */
+		   the lend is gone, and its thread has ended. */
 		virtual bool update(const Lend &l, const std::set<uint16_t> &pids, bool play) = 0;
-		/* Gone: the box took the tuner. Failed: its filter could not
-		   be set. Displaced: its demux went to something else. */
+		/* Gone: the box took the tuner, and the lend's thread has
+		   ended. Failed: its filter could not be set. Displaced: its
+		   demux went to something else. */
 		enum State { Runs, Gone, Failed, Displaced };
 		virtual State state(const Lend &l) = 0;
 		virtual void end(const Lend &l) = 0;
@@ -341,7 +355,10 @@ class CSatipServer
 			std::shared_ptr<satip::SenderCount> count;
 			bool     has_lend;
 			satip::Backend::Lend lend;
-			int64_t  rtcp_due_ms;
+			/* While its lend has the turn and the session plays: when
+			   the server looks at the lend's sending next. satip::kNoDue
+			   while the server has the turn. */
+			int64_t  check_ms;
 		};
 		struct Job
 		{
@@ -394,11 +411,15 @@ class CSatipServer
 		void closeConn(int id);
 		void giveBack(const satip::Backend::Lend &l);
 		void release(Media &m);
+		void toServer(Media &m);
+		bool tell(Media &m, const satip::View &v);
 		void watchLends(int64_t now);
 		void takeAnswers(int64_t now);
 		void queueAsks(int64_t now);
 		void settleAsksLocked();
-		void sendNoLock(int64_t now);
+		void sendIdle(int64_t now);
+		int64_t nextDue(int64_t now);
+		static void wakeEntry(void *self);
 		bool makeSockets(const Conn &c, int client_rtp, int client_rtcp, int fds[2], int ports[2]);
 		void post(const Job &j);
 		void change(const Change &c);

@@ -61,6 +61,158 @@ int64_t nowMs()
 	return (int64_t) t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
+/* The transport stream a lend of the fake sends, seven packets: each data
+   packet carries it, and the client tells it by kLendMark behind the first
+   sync byte. */
+const char kLendMark[] = "LEND";
+const size_t kLendData = 7 * satip::kTsPacket;
+
+/* A lend of the fake: what the session's sender sends while the lend has the
+   turn, from the sockets and the count the ask was given. It takes the turn
+   at its first update with play, or a set time later on a thread of its own,
+   and then sends the data packets of the start and its first report, which
+   names tuner 9 with lock 1. The thread sends the reports on the session's
+   beat and empty packets after kRtpEmptyMs, and data packets only where
+   data_every_ms says so. Everything it sends goes out under its lock, which
+   an update with play false takes: once that returns, it sends nothing. */
+struct FakeLend : public satip::Datagrams
+{
+	int rtp_fd;
+	int rtcp_fd;
+	std::shared_ptr<satip::SenderCount> count;
+	int64_t (*clock)();
+	int64_t data_every_ms;
+	unsigned first_packets;
+	std::unique_ptr<satip::RtpOut> out;
+
+	std::mutex m;
+	std::set<uint16_t> pids;
+	bool play;
+	bool updated;           // an update came
+	bool started;           // an update with play came
+	bool took;              // it took the turn once
+	bool held_back;         // gave the turn up and waits until it may take it back
+	bool silent;            // keeps the turn and sends nothing
+	bool dead;              // cannot go on: sends nothing
+	int64_t take_at_ms;     // nowMs() from which the thread may take the turn
+	int64_t data_ms;        // the clock at its last data packet
+	std::atomic<bool> stop;
+	std::thread thread;
+
+	FakeLend(const satip::Backend::Sender &to, const satip::Tuned &tuned, int64_t (*_clock)(), int64_t _data_every_ms,
+		 unsigned _first_packets)
+		: rtp_fd(to.rtp_fd), rtcp_fd(to.rtcp_fd), count(to.count), clock(_clock), data_every_ms(_data_every_ms),
+		  first_packets(_first_packets), play(false), updated(false), started(false), took(false),
+		  held_back(false), silent(false), dead(false), take_at_ms(0), data_ms(0), stop(false)
+	{
+		out.reset(new satip::RtpOut(*this, to.ssrc, tuned, 0, count->reportEveryMs()));
+	}
+
+	~FakeLend()
+	{
+		stop = true;
+		if (thread.joinable())
+			thread.join();
+		close(rtp_fd);
+		close(rtcp_fd);
+	}
+
+	bool rtp(const unsigned char *p, size_t n)
+	{
+		return send(rtp_fd, p, n, MSG_DONTWAIT | MSG_NOSIGNAL) == (ssize_t) n;
+	}
+
+	void rtcp(const unsigned char *p, size_t n)
+	{
+		(void) send(rtcp_fd, p, n, MSG_DONTWAIT | MSG_NOSIGNAL);
+	}
+
+	void data(int64_t now)
+	{
+		unsigned char ts[kLendData];
+		memset(ts, 0xff, sizeof(ts));
+		for (size_t at = 0; at < sizeof(ts); at += satip::kTsPacket)
+			ts[at] = 0x47;
+		memcpy(ts + 1, kLendMark, sizeof(kLendMark) - 1);
+		out->ts(ts, sizeof(ts), now);
+		data_ms = now;
+	}
+
+	/* Under m: the turn, and what is due with it. The time is read once
+	   the turn is taken. */
+	void takeLocked()
+	{
+		bool after_yield = false;
+		const satip::RtpCount from = count->takeForLend(after_yield);
+		out->resume(from, after_yield);
+		const int64_t now = clock();
+		if (!took)
+			for (unsigned i = 0; i < std::max(first_packets, 1u); ++i)
+				data(now);
+		took = true;
+		out->tick(now, true);
+		count->lendSet(out->count());
+	}
+
+	void run()
+	{
+		while (!stop)
+		{
+			{
+				std::lock_guard<std::mutex> g(m);
+				if (play && !dead)
+				{
+					if (!count->lendHasTurn())
+					{
+						if (!held_back && nowMs() >= take_at_ms)
+							takeLocked();
+					}
+					else if (!silent)
+					{
+						const int64_t now = clock();
+						if (data_every_ms > 0 && now - data_ms >= data_every_ms)
+							data(now);
+						out->tick(now, true);
+						count->lendSet(out->count());
+					}
+				}
+			}
+			usleep(1000);
+		}
+	}
+
+	/* What an update tells it, under m. An update with play that comes
+	   first takes the turn at once, or has the thread take it delay_ms
+	   later; one with other pids gives the turn up until let back. */
+	void updateLocked(const std::set<uint16_t> &want, bool _play, int64_t delay_ms)
+	{
+		const bool other = started && want != pids;
+		updated = true;
+		pids = want;
+		out->setPids(pids);
+		play = _play;
+		if (!play || dead)
+			return;
+		if (!started)
+		{
+			started = true;
+			take_at_ms = nowMs() + delay_ms;
+			if (delay_ms == 0)
+				takeLocked();
+			thread = std::thread([this] { run(); });
+		}
+		else if (other && count->lendHasTurn())
+			yieldLocked();
+	}
+
+	void yieldLocked()
+	{
+		out->drop();
+		held_back = true;
+		count->lendYield();
+	}
+};
+
 struct FakeBackend : public satip::Backend
 {
 	std::mutex m;
@@ -72,8 +224,16 @@ struct FakeBackend : public satip::Backend
 	int entered;                    // asks begun
 	uint32_t serials;
 	std::map<uint32_t, State> states;
-	bool probe;                     // a granted ask sends one datagram on each socket
-	satip::RtpCount count_next;     // when set: what the next ask leaves the sender's count at
+	std::map<uint32_t, std::shared_ptr<FakeLend> > lends;
+	/* count_next.packets: the data packets a lend sends when it first takes
+	   the turn, one at least. */
+	satip::RtpCount count_next;
+	int64_t (*clock)();             // what the lends read the time from
+	int64_t data_every_ms;          // the lends send a data packet this often once they have the turn; 0: never
+	int64_t takeover_ms;            // how long after its first update with play a lend takes the turn
+	bool fail_first;                // the first update of the next lend fails, which ends it
+	bool fail_later;                // the next update of a lend that has sent fails, which ends it
+	bool log_states;                // a look at a lend is logged as "state <serial>"
 	int fe;                         // the frontend a granted ask is served by, counted from 1
 	uint32_t shift_khz;             // how far beside the frequency asked for it is tuned
 	bool stall;                     // a look at a lend waits until this is taken away
@@ -84,17 +244,31 @@ struct FakeBackend : public satip::Backend
 	std::string mute_saw;           // the ask that began behind that mute
 
 	FakeBackend()
-		: fallback(satip::AskBusy), hold(false), entered(0), serials(0), probe(false), fe(1), shift_khz(0),
+		: fallback(satip::AskBusy), hold(false), entered(0), serials(0), clock(satip::monoMs), data_every_ms(0),
+		  takeover_ms(0), fail_first(false), fail_later(false), log_states(false), fe(1), shift_khz(0),
 		  stall(false), stalled(0), passing(0), mute_serial(0), mute_done(false)
 	{
+	}
+
+	~FakeBackend()
+	{
+		std::map<uint32_t, std::shared_ptr<FakeLend> > left;
+		{
+			std::lock_guard<std::mutex> g(m);
+			left.swap(lends);
+		}
+	}
+
+	/* Under m: the lend ends with its thread and its sockets. */
+	void dropLend(uint32_t serial)
+	{
+		lends.erase(serial);
 	}
 
 	int ask(const satipmatch::Ask &ask, const Sender &to, Lend &out)
 	{
 		const int rtp_fd = to.rtp_fd, rtcp_fd = to.rtcp_fd;
 		std::unique_lock<std::mutex> l(m);
-		if (count_next.packets)
-			to.count->set(count_next);
 		++entered;
 		std::ostringstream line;
 		line << "ask " << ask.freq_khz;
@@ -119,14 +293,16 @@ struct FakeBackend : public satip::Backend
 			out.tuned.sr_ksym = ask.sr_ksym;
 			out.tuned.pol = ask.pol;
 			states[out.serial] = Runs;
-			if (probe)
-			{
-				(void) send(rtp_fd, "R", 1, MSG_DONTWAIT);
-				(void) send(rtcp_fd, "C", 1, MSG_DONTWAIT);
-			}
+			// What its reports say: tuner 9, which no frontend of a test has.
+			satip::Tuned told = out.tuned;
+			told.fe = 9;
+			lends[out.serial] = std::make_shared<FakeLend>(to, told, clock, data_every_ms, count_next.packets);
 		}
-		close(rtp_fd);
-		close(rtcp_fd);
+		else
+		{
+			close(rtp_fd);
+			close(rtcp_fd);
+		}
 		std::ostringstream done;
 		done << "asked " << verdict;
 		log.push_back(done.str());
@@ -134,6 +310,10 @@ struct FakeBackend : public satip::Backend
 		return verdict;
 	}
 
+	/* Tells the lend before the log hears of it: a line with play=1 of its
+	   first update stands there once the lend has sent and taken the
+	   turn, unless its takeover is delayed. An update set to fail ends the
+	   lend first. */
 	bool update(const Lend &l, const std::set<uint16_t> &pids, bool play)
 	{
 		std::unique_lock<std::mutex> g(m);
@@ -141,6 +321,24 @@ struct FakeBackend : public satip::Backend
 		line << "update " << l.serial << " play=" << play << " pids=";
 		for (std::set<uint16_t>::const_iterator it = pids.begin(); it != pids.end(); ++it)
 			line << (it == pids.begin() ? "" : ",") << *it;
+		bool runs = states.count(l.serial) && states[l.serial] != Gone;
+		std::map<uint32_t, std::shared_ptr<FakeLend> >::iterator f = lends.find(l.serial);
+		if (runs && f != lends.end())
+		{
+			FakeLend &lend = *f->second;
+			std::unique_lock<std::mutex> h(lend.m);
+			const bool first = !lend.updated, sent = lend.took;
+			if ((first && fail_first) || (sent && fail_later))
+			{
+				(first ? fail_first : fail_later) = false;
+				h.unlock();
+				dropLend(l.serial);
+				states[l.serial] = Gone;
+				runs = false;
+			}
+			else
+				lend.updateLocked(pids, play, takeover_ms);
+		}
 		log.push_back(line.str());
 		changed.notify_all();
 		if (mute_serial && l.serial == mute_serial && !play)
@@ -159,7 +357,46 @@ struct FakeBackend : public satip::Backend
 			mute_done = true;
 			changed.notify_all();
 		}
-		return states.count(l.serial) && states[l.serial] != Gone;
+		return runs;
+	}
+
+	/* The lend keeps the turn and sends nothing more, as one that hangs in
+	   its driver: its state stays Runs. */
+	void silence(uint32_t serial)
+	{
+		std::lock_guard<std::mutex> g(m);
+		std::map<uint32_t, std::shared_ptr<FakeLend> >::iterator f = lends.find(serial);
+		REQUIRE(f != lends.end());
+		std::lock_guard<std::mutex> h(f->second->m);
+		f->second->silent = true;
+	}
+
+	/* The lend gives the turn up, as for a new filter, until retake(). */
+	void yieldTurn(uint32_t serial)
+	{
+		std::lock_guard<std::mutex> g(m);
+		std::map<uint32_t, std::shared_ptr<FakeLend> >::iterator f = lends.find(serial);
+		REQUIRE(f != lends.end());
+		std::lock_guard<std::mutex> h(f->second->m);
+		f->second->yieldLocked();
+	}
+
+	/* The lend may take the turn back, which its thread does at once. */
+	void retake(uint32_t serial)
+	{
+		std::lock_guard<std::mutex> g(m);
+		std::map<uint32_t, std::shared_ptr<FakeLend> >::iterator f = lends.find(serial);
+		REQUIRE(f != lends.end());
+		std::lock_guard<std::mutex> h(f->second->m);
+		f->second->held_back = false;
+	}
+
+	/* Whether the lend has the turn of its session. */
+	bool hasTurn(uint32_t serial)
+	{
+		std::lock_guard<std::mutex> g(m);
+		std::map<uint32_t, std::shared_ptr<FakeLend> >::iterator f = lends.find(serial);
+		return f != lends.end() && f->second->count->lendHasTurn();
 	}
 
 	void holdAsks()
@@ -191,6 +428,12 @@ struct FakeBackend : public satip::Backend
 	State state(const Lend &l)
 	{
 		std::unique_lock<std::mutex> g(m);
+		if (log_states)
+		{
+			std::ostringstream line;
+			line << "state " << l.serial;
+			log.push_back(line.str());
+		}
 		if (stall)
 		{
 			++stalled;
@@ -230,12 +473,25 @@ struct FakeBackend : public satip::Backend
 		line << "end " << l.serial;
 		log.push_back(line.str());
 		states.erase(l.serial);
+		dropLend(l.serial);
 		changed.notify_all();
 	}
 
+	/* Gone: the box took the lend, which ends with its thread and its
+	   sockets before the server can see the state. Failed and Displaced:
+	   it cannot go on, gives the turn up and sends nothing more. */
 	void set(uint32_t serial, State s)
 	{
 		std::lock_guard<std::mutex> g(m);
+		std::map<uint32_t, std::shared_ptr<FakeLend> >::iterator f = lends.find(serial);
+		if (s == Gone)
+			dropLend(serial);
+		else if (s != Runs && f != lends.end())
+		{
+			std::lock_guard<std::mutex> h(f->second->m);
+			f->second->dead = true;
+			f->second->yieldLocked();
+		}
 		states[serial] = s;
 	}
 
@@ -562,10 +818,29 @@ struct Client
 			;
 	}
 
+	// What comes on fd within ms.
+	static std::vector<std::string> datagrams(int fd, int ms)
+	{
+		std::vector<std::string> out;
+		const int64_t until = nowMs() + ms;
+		for (int64_t left = ms; left > 0; left = until - nowMs())
+		{
+			const std::string d = datagram(fd, (int) left);
+			if (!d.empty())
+				out.push_back(d);
+		}
+		return out;
+	}
+
 	/* The lock flag of the next RTCP packet, -1 when none came in time. */
 	int lock(int ms = 1000)
 	{
-		const std::string d = datagram(rtcp, ms);
+		return lockOf(datagram(rtcp, ms));
+	}
+
+	/* The lock flag an RTCP packet tells, -1 where it tells none. */
+	static int lockOf(const std::string &d)
+	{
 		const size_t at = d.find("tuner=");
 		if (at == std::string::npos)
 			return -1;
@@ -574,7 +849,81 @@ struct Client
 		comma = comma == std::string::npos ? comma : d.find(',', comma + 1);
 		return comma == std::string::npos ? -1 : atoi(d.c_str() + comma + 1);
 	}
+
+	/* Whether an RTCP packet is a report of a lend of the fake. */
+	static bool lendReport(const std::string &d)
+	{
+		return d.find("tuner=9,") != std::string::npos;
+	}
+
+	/* The next report the server sent itself: those of a lend before it are
+	   passed over. Empty when none came within ms. */
+	std::string serverReport(int ms = 1000)
+	{
+		const int64_t until = nowMs() + ms;
+		for (;;)
+		{
+			const int64_t left = until - nowMs();
+			const std::string d = datagram(rtcp, left > 0 ? (int) left : 0);
+			if (d.empty() || !lendReport(d))
+				return d;
+		}
+	}
+
+	/* The lock flag of the next report the server sent itself, -1 when none
+	   came within ms. */
+	int serverLock(int ms = 1000)
+	{
+		return lockOf(serverReport(ms));
+	}
 };
+
+/* What a client reads of an RTP packet. lend: a data packet of a lend of the
+   fake. */
+struct RtpIn
+{
+	bool     ok;
+	int      type;
+	uint16_t seq;
+	uint32_t ts;
+	size_t   payload;
+	bool     lend;
+};
+
+uint32_t word32(const std::string &d, size_t at)
+{
+	const unsigned char *p = (const unsigned char *) d.data() + at;
+	return ((uint32_t) p[0] << 24) | ((uint32_t) p[1] << 16) | ((uint32_t) p[2] << 8) | p[3];
+}
+
+RtpIn rtpIn(const std::string &d)
+{
+	RtpIn r;
+	r.ok = d.size() >= satip::kRtpHeader && ((unsigned char) d[0] & 0xc0) == 0x80;
+	r.type = r.ok ? (unsigned char) d[1] & 0x7f : -1;
+	r.seq = r.ok ? (uint16_t) (((unsigned char) d[2] << 8) | (unsigned char) d[3]) : 0;
+	r.ts = r.ok ? word32(d, 4) : 0;
+	r.payload = r.ok ? d.size() - satip::kRtpHeader : 0;
+	r.lend = r.payload == kLendData && d.compare(satip::kRtpHeader + 1, sizeof(kLendMark) - 1, kLendMark) == 0;
+	return r;
+}
+
+/* The packets and the bytes a sender report counts. */
+uint32_t reportPackets(const std::string &d)
+{
+	return d.size() >= 28 ? word32(d, 20) : 0;
+}
+
+uint32_t reportOctets(const std::string &d)
+{
+	return d.size() >= 28 ? word32(d, 24) : 0;
+}
+
+/* The RTP time a sender report was sent at. */
+uint32_t reportTime(const std::string &d)
+{
+	return d.size() >= 28 ? word32(d, 16) : 0;
+}
 
 const char kTune[] = "?src=1&freq=11954&pol=h&msys=dvbs&sr=27500&pids=0,17";
 const char kOther[] = "?src=1&freq=12188&pol=h&msys=dvbs&sr=27500&pids=0,18";
@@ -1223,6 +1572,10 @@ struct Stage
 	std::vector<int> hidden;
 	// What a client's connection may still take of what the server sends; none: all of it.
 	std::map<int, long> budget;
+	// The clock as each wait began, and the time the server would wait.
+	std::vector<std::pair<int64_t, int> > waits;
+	// A wait ends only when something is ready, or after two seconds; how long the server would wait is not heeded.
+	bool sleepy;
 
 	Stage()
 	{
@@ -1241,7 +1594,29 @@ struct Stage
 		ready.clear();
 		hidden.clear();
 		budget.clear();
+		waits.clear();
+		sleepy = false;
 		changed.notify_all();
+	}
+
+	/* When the server would wake from its last wait without anything
+	   ready, on the clock: the clock as that wait began plus its time. */
+	int64_t wakeAt()
+	{
+		std::lock_guard<std::mutex> g(m);
+		return waits.empty() ? 0 : waits.back().first + waits.back().second;
+	}
+
+	std::vector<std::pair<int64_t, int> > waited()
+	{
+		std::lock_guard<std::mutex> g(m);
+		return waits;
+	}
+
+	void sleep(bool on)
+	{
+		std::lock_guard<std::mutex> g(m);
+		sleepy = on;
 	}
 
 	/* The server thread goes on as it would without a stage. */
@@ -1284,14 +1659,17 @@ struct Stage
 	}
 
 	/* Lets the held round go on with the clock at t, and with the
-	   connections of the clients at these ports readable in it. */
+	   connections of the clients at these ports readable in it. Returns
+	   once the server thread has left the hold: a holdRound() right after
+	   it holds the next round, not this one again. */
 	void release(int64_t t, const std::vector<int> &ports = std::vector<int>())
 	{
-		std::lock_guard<std::mutex> g(m);
+		std::unique_lock<std::mutex> g(m);
 		now = t;
 		ready = ports;
 		hold = false;
 		changed.notify_all();
+		changed.wait_for(g, std::chrono::milliseconds(2000), [&] { return !parked; });
 	}
 
 	void hide(int port)
@@ -1368,9 +1746,12 @@ int stagedPoll(struct pollfd *fds, nfds_t n, int timeout)
 {
 	std::vector<int> want, hide;
 	std::set<int> full;
+	bool sleepy;
 	{
 		std::unique_lock<std::mutex> g(stage.m);
 		++stage.polls;
+		stage.waits.push_back(std::make_pair(stage.now, timeout));
+		sleepy = stage.sleepy;
 		stage.changed.notify_all();
 		if (stage.hold)
 		{
@@ -1379,6 +1760,7 @@ int stagedPoll(struct pollfd *fds, nfds_t n, int timeout)
 			while (stage.hold)
 				stage.changed.wait(g);
 			stage.parked = false;
+			stage.changed.notify_all();
 		}
 		want.swap(stage.ready);
 		hide.swap(stage.hidden);
@@ -1395,7 +1777,7 @@ int stagedPoll(struct pollfd *fds, nfds_t n, int timeout)
 	}
 	int r = 0;
 	if (want.empty())
-		r = poll(fds, n, timeout);
+		r = poll(fds, n, sleepy ? 2000 : timeout);
 	else
 		for (const int64_t until = nowMs() + 2000;;)
 		{
@@ -1427,6 +1809,8 @@ struct Staged
 	explicit Staged(satip::ServerConfig c = quick())
 	{
 		stage.reset();
+		// One clock for the server and its lends.
+		backend.clock = stagedClock;
 		c.clock = stagedClock;
 		c.send = stagedSend;
 		c.poll = stagedPoll;
@@ -1565,23 +1949,39 @@ TEST_CASE("a granted tuner is told the pids and the play, and the server stops i
 {
 	Running r;
 	r.backend.fallback = satip::AskGranted;
-	r.backend.probe = true;
+	r.backend.data_every_ms = 20;
 	Client c(r.server.Port());
 	REQUIRE(c.setup(kTune) == 200);
 	REQUIRE(c.play() == 200);
 
 	REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
-	// The sockets the ask got reach the client's two ports.
-	REQUIRE(Client::datagram(c.rtp, 1000) == "R");
+	/* The sockets the ask got reach the client's two ports: a data packet of
+	   the lend, behind empty packets of the server, and a report of the
+	   lend with lock 1. */
+	RtpIn first;
+	first.lend = false;
+	for (int i = 0; i < 50 && !first.lend; ++i)
+	{
+		first = rtpIn(Client::datagram(c.rtp, 200));
+		REQUIRE(first.ok);
+		CHECK((first.lend || first.payload == 0));
+	}
+	REQUIRE(first.lend);
 	std::string d;
-	for (int i = 0; i < 50 && d != "C"; ++i)
+	for (int i = 0; i < 50 && !Client::lendReport(d); ++i)
 		d = Client::datagram(c.rtcp, 200);
-	REQUIRE(d == "C");
+	REQUIRE(Client::lendReport(d));
+	CHECK(Client::lockOf(d) == 1);
 
-	// From here the lend reports; the server is silent.
-	usleep(100 * 1000);
-	c.drain(c.rtcp);
-	REQUIRE(c.lock(300) == -1);
+	// From here the lend sends and reports; the server is silent.
+	const std::vector<std::string> rtp = Client::datagrams(c.rtp, 300);
+	REQUIRE_FALSE(rtp.empty());
+	for (size_t i = 0; i < rtp.size(); ++i)
+		CHECK(rtpIn(rtp[i]).lend);
+	const std::vector<std::string> reports = Client::datagrams(c.rtcp, 300);
+	REQUIRE_FALSE(reports.empty());
+	for (size_t i = 0; i < reports.size(); ++i)
+		CHECK(Client::lendReport(reports[i]));
 
 	// A change of the pids reaches the lend.
 	REQUIRE(c.play("?addpids=100&delpids=17") == 200);
@@ -1614,13 +2014,13 @@ TEST_CASE("a tuner the box takes back is asked for again", "[driver][satipserver
 	Client c(r.server.Port());
 	REQUIRE(c.setup(kTune) == 200);
 	REQUIRE(c.play() == 200);
-	REQUIRE(r.backend.waitCount("update 1", 1, 1000));
+	REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
 	c.drain(c.rtcp);
 
 	const int64_t t0 = nowMs();
 	r.backend.set(1, satip::Backend::Gone);
-	// Within a second the client reads that nothing is locked.
-	REQUIRE(c.lock(1000) == 0);
+	// Within a second the client reads from the server that nothing is locked.
+	REQUIRE(c.serverLock(1000) == 0);
 	REQUIRE(nowMs() - t0 < 1000);
 	REQUIRE(r.backend.waitCount("ask ", 2, 2000));
 	REQUIRE(nowMs() - t0 >= 250);
@@ -1635,11 +2035,12 @@ TEST_CASE("a lend whose filter failed is given back and not asked for again", "[
 	Client c(r.server.Port());
 	REQUIRE(c.setup(kTune) == 200);
 	REQUIRE(c.play() == 200);
-	REQUIRE(r.backend.waitCount("update 1", 1, 1000));
+	REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	c.drain(c.rtcp);
 
 	r.backend.set(1, satip::Backend::Failed);
 	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
-	REQUIRE(c.lock(1000) == 0);
+	REQUIRE(c.serverLock(1000) == 0);
 	usleep(700 * 1000);
 	REQUIRE(r.backend.count("end") == 1);
 	REQUIRE(r.backend.count("ask ") == 1);
@@ -1808,14 +2209,18 @@ TEST_CASE("an ask that waits takes the tune data that replaced its own", "[drive
 	REQUIRE(r.backend.count("ask 12188000") == 0);
 }
 
-TEST_CASE("a session without tune data plays nothing and is told nothing", "[driver][satipserver]")
+TEST_CASE("a session without tune data gets empty packets and RTCP without lock, and no tuner is asked for",
+	  "[driver][satipserver]")
 {
 	Running r;
 	r.backend.fallback = satip::AskGranted;
 	Client c(r.server.Port());
 	REQUIRE(c.setup("") == 200);
 	REQUIRE(c.play() == 200);
-	REQUIRE(c.lock(400) == -1);
+	const RtpIn empty = rtpIn(Client::datagram(c.rtp, 1000));
+	REQUIRE(empty.ok);
+	CHECK(empty.payload == 0);
+	REQUIRE(c.lock(1000) == 0);
 	REQUIRE(r.backend.count("ask ") == 0);
 
 	// tune data with a later PLAY bring the tuner
@@ -1828,24 +2233,22 @@ TEST_CASE("the server's own RTCP goes on from what the session's lends have sent
 {
 	Running r;
 	r.backend.verdicts.push_back(satip::AskGranted);
-	r.backend.count_next.seq = 12;
+	// Twelve data packets as the lend takes the turn, and no more.
 	r.backend.count_next.packets = 12;
-	r.backend.count_next.octets = 12 * 7 * 188;
 	Client c(r.server.Port());
 	REQUIRE(c.setup(kTune) == 200);
 	REQUIRE(c.play() == 200);
-	REQUIRE(r.backend.waitCount("update 1", 1, 1000));
+	// They are sent and counted once this stands in the log.
+	REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
 	c.drain(c.rtcp);
 
 	r.backend.set(1, satip::Backend::Gone);
-	std::string report;
-	for (int i = 0; i < 20 && report.size() < 28; ++i)
-		report = Client::datagram(c.rtcp, 200);
+	const std::string report = c.serverReport(1000);
 	REQUIRE(report.size() >= 28);
-	// the sender report: packets at byte 20, bytes at 24
-	const unsigned char *p = (const unsigned char *) report.data();
-	REQUIRE((((uint32_t) p[20] << 24) | ((uint32_t) p[21] << 16) | ((uint32_t) p[22] << 8) | p[23]) == 12);
-	REQUIRE((((uint32_t) p[24] << 24) | ((uint32_t) p[25] << 16) | ((uint32_t) p[26] << 8) | p[27]) == 12 * 7 * 188);
+	CHECK(Client::lockOf(report) == 0);
+	// Empty packets count as packets without bytes.
+	CHECK(reportPackets(report) >= 12);
+	CHECK(reportOctets(report) == 12 * 7 * 188);
 }
 
 TEST_CASE("a client that falls silent loses its session after the timeout", "[driver][satipserver]")
@@ -4969,4 +5372,584 @@ TEST_CASE("a connection switched to the hardware key notes its next DESCRIBE und
 	CHECK(seen[0].agent == "Later/1");
 	// Known by its hardware address from then on, it is not looked up again.
 	CHECK(table.asked().size() == 2);
+}
+
+namespace
+{
+
+/* The line of the application packet of an RTCP packet, empty where it has
+   none. */
+std::string sesOf(const std::string &d)
+{
+	const size_t at = d.find("SES1");
+	if (at == std::string::npos || at + 8 > d.size())
+		return "";
+	const size_t n = ((size_t) (unsigned char) d[at + 6] << 8) | (unsigned char) d[at + 7];
+	return at + 8 + n > d.size() ? "" : d.substr(at + 8, n);
+}
+
+/* What came on the RTP port of c within ms, in order. */
+void takeRtp(Client &c, std::vector<RtpIn> &got, int ms)
+{
+	const std::vector<std::string> d = Client::datagrams(c.rtp, ms);
+	for (size_t i = 0; i < d.size(); ++i)
+		got.push_back(rtpIn(d[i]));
+}
+
+/* Reads the RTP port of c until a data packet of the lend came, for a
+   second at most. */
+void takeUntilLend(Client &c, std::vector<RtpIn> &got)
+{
+	const int64_t until = nowMs() + 1000;
+	while (got.empty() || !got.back().lend)
+	{
+		const int64_t left = until - nowMs();
+		const std::string d = Client::datagram(c.rtp, left > 0 ? (int) left : 0);
+		REQUIRE_FALSE(d.empty());
+		got.push_back(rtpIn(d));
+	}
+}
+
+/* Whether the packets are of one sequence: each the one after the one
+   before. */
+bool oneSequence(const std::vector<RtpIn> &got)
+{
+	for (size_t i = 0; i < got.size(); ++i)
+		if (!got[i].ok || (i > 0 && got[i].seq != (uint16_t) (got[i - 1].seq + 1)))
+			return false;
+	return true;
+}
+
+/* The session of c is set up with kTune and plays before its tuner comes:
+   its ask waits until the server has sent an empty packet for it. Then the
+   tuner is granted, and its lend is told to play. */
+void playBeforeGrant(FakeBackend &backend, Client &c, std::vector<RtpIn> &got)
+{
+	backend.holdAsks();
+	REQUIRE(c.setup(kTune) == 200);
+	REQUIRE(c.play() == 200);
+	const RtpIn first = rtpIn(Client::datagram(c.rtp, 1000));
+	REQUIRE(first.ok);
+	REQUIRE(first.payload == 0);
+	got.push_back(first);
+	backend.letGo();
+	REQUIRE(backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+}
+
+/* The tuning a session without tune data is reported with. */
+satip::Tuned untuned()
+{
+	satip::Tuned t;
+	t.src = 1;
+	t.fe = 1;
+	t.s2 = false;
+	t.freq_khz = 0;
+	t.sr_ksym = 0;
+	t.pol = 0;
+	return t;
+}
+
+} // namespace
+
+TEST_CASE("a playing session without a tuner gets empty RTP packets", "[driver][satipserver]")
+{
+	// Without tune data, and with tune data for which no tuner is free.
+	const std::string query = GENERATE(std::string(""), std::string(kTune));
+	Running r;
+	Client c(r.server.Port());
+	REQUIRE(c.setup(query) == 200);
+	REQUIRE(c.play() == 200);
+
+	std::vector<RtpIn> got;
+	const int64_t until = nowMs() + 5000;
+	while (got.size() < 5 && nowMs() < until)
+	{
+		const std::string d = Client::datagram(c.rtp, (int) std::max<int64_t>(until - nowMs(), 0));
+		if (!d.empty())
+			got.push_back(rtpIn(d));
+	}
+	REQUIRE(got.size() == 5);
+	CHECK(oneSequence(got));
+	for (size_t i = 0; i < got.size(); ++i)
+	{
+		CHECK(got[i].ok);
+		CHECK(got[i].type == 33);
+		CHECK(got[i].payload == 0);
+		if (i > 0)
+			CHECK((int32_t) (got[i].ts - got[i - 1].ts) > 0);
+	}
+	CHECK(r.backend.count("update") == 0);
+}
+
+TEST_CASE("a playing session without tune data gets RTCP without lock", "[driver][satipserver]")
+{
+	Running r;
+	r.backend.fallback = satip::AskGranted;
+	Client c(r.server.Port());
+	REQUIRE(c.setup("") == 200);
+	// Before PLAY nothing is sent.
+	REQUIRE(c.lock(300) == -1);
+	REQUIRE(c.play() == 200);
+
+	// On the first frontend, of no frequency and without lock, and so on the beat.
+	const std::string line = satip::sesLine(untuned(), false, std::set<uint16_t>());
+	for (int i = 0; i < 3; ++i)
+	{
+		const std::string report = Client::datagram(c.rtcp, 1000);
+		REQUIRE(report.size() >= 28);
+		CHECK(sesOf(report) == line);
+		CHECK(Client::lockOf(report) == 0);
+	}
+	CHECK(line == "ver=1.0;src=1;tuner=1,0,0,0,0,h,dvbs,,,,0,;pids=");
+	CHECK(r.backend.count("ask ") == 0);
+}
+
+TEST_CASE("a session that runs out during the requests of a round gets nothing more in that round",
+	  "[driver][satipserver]")
+{
+	Staged s;
+	Client c(s.port());
+	REQUIRE(c.setup("") == 200);
+	REQUIRE(c.play() == 200);
+	REQUIRE_FALSE(Client::datagram(c.rtp, 1000).empty());
+	Client x(s.port());
+	REQUIRE(Client::status(x.ask("OPTIONS", x.base())) == 200);
+	REQUIRE(stage.rounds(3));
+	c.drain(c.rtp);
+	c.drain(c.rtcp);
+	/* The round begins 10 ms before the session's deadline; the answer to
+	   x moves the clock to it. */
+	REQUIRE(stage.holdRound());
+	x.sendText(x.text("OPTIONS", x.base(), ""));
+	stage.jumpAfterSend(x.localPort(), kT0 + 60000);
+	stage.release(kT0 + 59990, { x.localPort() });
+	REQUIRE(Client::status(x.response()) == 200);
+	REQUIRE(stage.holdRound());
+	CHECK(Client::datagram(c.rtp, 0).empty());
+	CHECK(Client::datagram(c.rtcp, 0).empty());
+	stage.letGo();
+}
+
+TEST_CASE("a held session gets RTP and RTCP from the server until its lend takes the turn", "[driver][satipserver]")
+{
+	Running r;
+	r.backend.fallback = satip::AskGranted;
+	r.backend.takeover_ms = 400;
+	r.backend.data_every_ms = 30;
+	Client c(r.server.Port());
+	REQUIRE(c.setup(kTune) == 200);
+	REQUIRE(c.play() == 200);
+	// Granted and told to play; its lend takes the turn a while later.
+	REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+
+	std::vector<RtpIn> got;
+	takeRtp(c, got, 1000);
+	size_t lend = 0;
+	while (lend < got.size() && !got[lend].lend)
+		++lend;
+	REQUIRE(lend > 0);
+	REQUIRE(lend < got.size());
+	for (size_t i = 0; i < got.size(); ++i)
+	{
+		INFO("packet " << i << " of " << got.size() << ", the lend's first at " << lend);
+		if (i < lend)
+			CHECK(got[i].payload == 0);
+		else
+			CHECK(got[i].lend);
+	}
+	CHECK(oneSequence(got));
+
+	const std::vector<std::string> reports = Client::datagrams(c.rtcp, 100);
+	size_t from = 0;
+	while (from < reports.size() && !Client::lendReport(reports[from]))
+		++from;
+	REQUIRE(from > 0);
+	REQUIRE(from < reports.size());
+	for (size_t i = 0; i < reports.size(); ++i)
+	{
+		INFO("report " << i << " of " << reports.size() << ", the lend's first at " << from);
+		if (i < from)
+			CHECK(Client::lockOf(reports[i]) == 0);
+		else
+		{
+			CHECK(Client::lendReport(reports[i]));
+			CHECK(Client::lockOf(reports[i]) == 1);
+		}
+	}
+}
+
+TEST_CASE("empty packets go on across a lend and back with one sequence", "[driver][satipserver]")
+{
+	Running r;
+	// The tuner asked for next is not free: from then on the server sends.
+	r.backend.verdicts.push_back(satip::AskGranted);
+	r.backend.data_every_ms = 30;
+	Client c(r.server.Port());
+	std::vector<RtpIn> got;
+	bool lent = true;
+	SECTION("the box takes the tuner")
+	{
+		playBeforeGrant(r.backend, c, got);
+		takeUntilLend(c, got);
+		r.backend.set(1, satip::Backend::Gone);
+	}
+	SECTION("the client tunes elsewhere")
+	{
+		playBeforeGrant(r.backend, c, got);
+		takeUntilLend(c, got);
+		REQUIRE(c.play(kOther) == 200);
+		REQUIRE(r.backend.waitCount("end 1", 1, 1000));
+	}
+	SECTION("the first update of the lend fails")
+	{
+		r.backend.fail_first = true;
+		playBeforeGrant(r.backend, c, got);
+		lent = false;
+		// What was sent before the failed update, then an empty packet the server sends after it.
+		for (std::string d = Client::datagram(c.rtp, 0); !d.empty(); d = Client::datagram(c.rtp, 0))
+			got.push_back(rtpIn(d));
+		const RtpIn next = rtpIn(Client::datagram(c.rtp, 1000));
+		REQUIRE(next.ok);
+		CHECK(next.payload == 0);
+		CHECK(next.seq == (uint16_t) (got.back().seq + 1));
+		got.push_back(next);
+	}
+	SECTION("an update of the lend fails once it has sent")
+	{
+		playBeforeGrant(r.backend, c, got);
+		takeUntilLend(c, got);
+		r.backend.fail_later = true;
+		REQUIRE(c.play("?addpids=100") == 200);
+		REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0,17,100", 1000) ==
+			"update 1 play=1 pids=0,17,100");
+	}
+	takeRtp(c, got, 400);
+
+	CHECK(oneSequence(got));
+	size_t lend = 0;
+	while (lend < got.size() && !got[lend].lend)
+		++lend;
+	CHECK(lend > 0);
+	CHECK((lend < got.size()) == lent);
+	// The server sends again behind the lend, or goes on where the lend never sent.
+	size_t empty = got.size();
+	for (size_t i = lent ? lend : 0; i < got.size(); ++i)
+		if (got[i].payload == 0)
+		{
+			empty = i;
+			break;
+		}
+	REQUIRE(empty < got.size());
+	for (size_t i = empty; i < got.size(); ++i)
+		CHECK(got[i].payload == 0);
+	// Ended with the lend, or never begun: the server does not give back what it did not get.
+	CHECK(r.backend.count("end") == (r.backend.count("update 1 play=0") > 0 ? 1 : 0));
+}
+
+TEST_CASE("a lend that rebuilds its filter leaves the turn to the server meanwhile", "[driver][satipserver]")
+{
+	Staged s;
+	s.backend.fallback = satip::AskGranted;
+	s.backend.data_every_ms = 30;
+	Client c(s.port());
+	REQUIRE(c.setup(kTune) == 200);
+	REQUIRE(c.play() == 200);
+	REQUIRE(s.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	std::vector<RtpIn> got;
+	takeUntilLend(c, got);
+	takeRtp(c, got, 100);
+	REQUIRE(got.back().lend);
+	c.drain(c.rtcp);
+
+	// New pids: the lend gives the turn up while it builds its filter, and waits to be let back.
+	REQUIRE(c.play("?addpids=100") == 200);
+	REQUIRE(s.backend.waitLast("update 1", "update 1 play=1 pids=0,17,100", 1000) == "update 1 play=1 pids=0,17,100");
+	REQUIRE_FALSE(s.backend.hasTurn(1));
+
+	// The clock passes the time of a report and of an empty packet: the server sends both.
+	REQUIRE(stage.passTo(kT0 + 40));
+	const std::string report = c.serverReport(1000);
+	REQUIRE_FALSE(report.empty());
+	CHECK(Client::lockOf(report) == 0);
+	REQUIRE(stage.passTo(kT0 + 90));
+	takeRtp(c, got, 200);
+	REQUIRE(got.size() >= 2);
+	CHECK(got.back().payload == 0);
+	CHECK(got.back().ts == satip::rtpClock(kT0 + 90));
+
+	// Only now the lend takes the turn back, and goes on with the sequence.
+	s.backend.retake(1);
+	const size_t before = got.size();
+	takeUntilLend(c, got);
+	CHECK(got.size() == before + 1);
+	CHECK(oneSequence(got));
+	CHECK(s.backend.hasTurn(1));
+}
+
+TEST_CASE("a yield right after a check is followed at once", "[driver][satipserver]")
+{
+	Staged s;
+	s.backend.fallback = satip::AskGranted;
+	Client c(s.port());
+	REQUIRE(c.setup(kTune) == 200);
+	REQUIRE(c.play() == 200);
+	REQUIRE(s.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	std::vector<RtpIn> got;
+	takeUntilLend(c, got);
+	// It sent at the start of the clock and sends nothing more for now: it still runs.
+	s.backend.silence(1);
+	const RtpIn last = got.back();
+	CHECK(last.ts == satip::rtpClock(kT0));
+
+	// The check when its next packet is due finds it behind: the next one is 20 ms later.
+	REQUIRE(stage.passTo(kT0 + 90));
+	CHECK(stage.wakeAt() == kT0 + 110);
+	CHECK(Client::datagram(c.rtp, 100).empty());
+
+	// From here the server wakes for what is ready only. The lend gives the turn up.
+	stage.sleep(true);
+	REQUIRE(stage.rounds(1));
+	const int64_t t0 = nowMs();
+	s.backend.yieldTurn(1);
+	const RtpIn next = rtpIn(Client::datagram(c.rtp, 1500));
+	CHECK(nowMs() - t0 < 1000);
+	stage.sleep(false);
+	REQUIRE(next.ok);
+	CHECK(next.payload == 0);
+	CHECK(next.seq == (uint16_t) (last.seq + 1));
+	// At its own time, not at the next check.
+	CHECK(next.ts == satip::rtpClock(kT0 + 90));
+	CHECK(next.ts - last.ts <= satip::rtpClock(100));
+}
+
+TEST_CASE("a session ended by a block gets no packets from anyone", "[driver][satipserver]")
+{
+	const bool by_rules = GENERATE(false, true);
+	const bool open = GENERATE(false, true);
+	INFO((by_rules ? "new rules" : "the hardware address found") << ", " << (open ? "with" : "without")
+	     << " its connection");
+	Neighbours table;
+	satip::ServerConfig config = watched();
+	if (!by_rules)
+		config.access = rulesOf(satip::AccessAll, "", hwKey(7));
+	Staged s(config);
+	s.backend.fallback = satip::AskGranted;
+	s.backend.data_every_ms = 30;
+	Client c(s.port());
+	// Known by its hardware address where new rules block it, else by its address at first.
+	if (by_rules)
+		table.is(c, 1);
+	std::vector<RtpIn> got;
+	playBeforeGrant(s.backend, c, got);
+	takeUntilLend(c, got);
+	REQUIRE(stage.passTo(kT0 + 30));
+	takeRtp(c, got, 100);
+	CHECK(got.back().lend);
+
+	if (!open)
+	{
+		c.hangUp();
+		REQUIRE(stage.rounds(2));
+	}
+	if (by_rules)
+		s.server->SetAccess(rulesOf(satip::AccessAll, "", hwKey(1)));
+	else if (open)
+	{
+		table.is(c, 7);
+		REQUIRE(Client::status(c.ask("OPTIONS", c.base())) == 403);
+	}
+	else
+	{
+		Client e(s.port());
+		table.is(e, 7);
+		REQUIRE(Client::status(e.ask("DESCRIBE", e.base(), "Accept: application/sdp\r\n")) == 403);
+	}
+	REQUIRE(s.backend.waitCount("end 1", 1, 1000));
+	CHECK(s.backend.last("update 1") == "update 1 play=0 pids=");
+	c.drain(c.rtp);
+	c.drain(c.rtcp);
+
+	for (int64_t t = kT0 + 100; t <= kT0 + 500; t += 100)
+		REQUIRE(stage.passTo(t));
+	CHECK(Client::datagram(c.rtp, 100).empty());
+	CHECK(Client::datagram(c.rtcp, 100).empty());
+}
+
+TEST_CASE("a lend that falls silent is followed by the server at the time its next packet was due",
+	  "[driver][satipserver]")
+{
+	Staged s;
+	s.backend.fallback = satip::AskGranted;
+	Client c(s.port());
+	REQUIRE(c.setup(kTune) == 200);
+	REQUIRE(c.play() == 200);
+	REQUIRE(s.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	std::vector<RtpIn> got;
+	takeUntilLend(c, got);
+	const RtpIn last = got.back();
+	REQUIRE(stage.passTo(kT0 + 80));
+	CHECK(Client::datagram(c.rtp, 50).empty());
+
+	// Gone shortly before its next packet was due: the server reports at once and sends when that is due.
+	REQUIRE(stage.passTo(kT0 + 85));
+	s.backend.set(1, satip::Backend::Gone);
+	REQUIRE(c.serverLock(1000) == 0);
+	CHECK(Client::datagram(c.rtp, 200).empty());
+	REQUIRE(stage.holdRound());
+	stage.release(kT0 + 90);
+	// Sent in the round that came at that time: there before the next round waits.
+	REQUIRE(stage.holdRound());
+	const RtpIn next = rtpIn(Client::datagram(c.rtp, 0));
+	stage.letGo();
+	REQUIRE(next.ok);
+	CHECK(next.payload == 0);
+	CHECK(next.seq == (uint16_t) (last.seq + 1));
+	CHECK(next.ts == satip::rtpClock(kT0 + 90));
+}
+
+TEST_CASE("an overdue lend that still runs is checked every 20 ms, not in a busy loop", "[driver][satipserver]")
+{
+	Staged s;
+	s.backend.fallback = satip::AskGranted;
+	s.backend.log_states = true;
+	Client c(s.port());
+	// With nothing to send and no lend to look at, the server waits its longest.
+	REQUIRE(stage.holdRound());
+	CHECK(stage.waited().back().second == 100);
+	stage.release(kT0);
+
+	REQUIRE(c.setup(kTune) == 200);
+	REQUIRE(c.play() == 200);
+	REQUIRE(s.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	// The lend sent at the start of the clock and stays at its turn without sending more.
+	s.backend.silence(1);
+	std::vector<RtpIn> got;
+	takeUntilLend(c, got);
+
+	// Woken when its next packet is due, then every 20 ms while it is behind.
+	REQUIRE(stage.holdRound());
+	CHECK(stage.wakeAt() == kT0 + 90);
+	stage.release(kT0 + 90);
+	REQUIRE(stage.holdRound());
+	CHECK(stage.wakeAt() == kT0 + 110);
+	stage.release(kT0 + 110);
+	REQUIRE(stage.holdRound());
+	CHECK(stage.wakeAt() == kT0 + 130);
+
+	// A request before that wakes a round that looks at the lend, and the time stays.
+	const int looks = s.backend.count("state 1");
+	c.sendText(c.text("OPTIONS", c.base(), ""));
+	stage.release(kT0 + 120, { c.localPort() });
+	REQUIRE(Client::status(c.response()) == 200);
+	REQUIRE(stage.holdRound());
+	CHECK(s.backend.count("state 1") > looks);
+	CHECK(stage.wakeAt() == kT0 + 130);
+
+	// A round 70 ms past it looks at once, and the next look is 20 ms from then.
+	stage.release(kT0 + 200);
+	REQUIRE(stage.holdRound());
+	CHECK(stage.wakeAt() == kT0 + 220);
+	stage.letGo();
+
+	const std::vector<std::pair<int64_t, int> > waits = stage.waited();
+	for (size_t i = 0; i < waits.size(); ++i)
+	{
+		CHECK(waits[i].second >= 0);
+		CHECK(waits[i].second <= 100);
+		if (i > 0)
+			CHECK_FALSE((waits[i - 1].second == 0 && waits[i].second == 0));
+	}
+	// The server sent nothing meanwhile: the turn stayed with the lend.
+	CHECK(Client::datagram(c.rtp, 50).empty());
+}
+
+TEST_CASE("the server goes on after a lend that is gone and after a lend that gave the turn up, each on its own",
+	  "[driver][satipserver]")
+{
+	Staged s;
+	s.backend.fallback = satip::AskGranted;
+	Client c(s.port());
+	REQUIRE(c.setup(kTune) == 200);
+	REQUIRE(c.play() == 200);
+	REQUIRE(s.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	std::vector<RtpIn> got;
+	takeUntilLend(c, got);
+	const RtpIn last = got.back();
+	CHECK(last.ts == satip::rtpClock(kT0));
+
+	SECTION("gone, seen when its next packet is due")
+	{
+		REQUIRE(stage.holdRound());
+		s.backend.set(1, satip::Backend::Gone);
+		stage.release(kT0 + 90);
+		// The server sends in that round, and reports at once.
+		REQUIRE(stage.holdRound());
+		const RtpIn next = rtpIn(Client::datagram(c.rtp, 0));
+		const std::string report = c.serverReport(0);
+		stage.letGo();
+		REQUIRE(next.ok);
+		CHECK(next.payload == 0);
+		CHECK(next.seq == (uint16_t) (last.seq + 1));
+		CHECK(next.ts == satip::rtpClock(kT0 + 90));
+		CHECK(Client::lockOf(report) == 0);
+		CHECK(reportTime(report) == satip::rtpClock(kT0 + 90));
+	}
+	SECTION("the turn given up for a new filter")
+	{
+		c.drain(c.rtcp);
+		REQUIRE(stage.passTo(kT0 + 30));
+		REQUIRE(c.play("?addpids=100") == 200);
+		REQUIRE(s.backend.waitLast("update 1", "update 1 play=1 pids=0,17,100", 1000) ==
+			"update 1 play=1 pids=0,17,100");
+		// The report keeps the beat of the lend's, which reported as it took the turn.
+		REQUIRE(stage.passTo(kT0 + 39));
+		CHECK(Client::datagram(c.rtcp, 100).empty());
+		REQUIRE(stage.passTo(kT0 + 40));
+		const std::string report = Client::datagram(c.rtcp, 1000);
+		CHECK_FALSE(Client::lendReport(report));
+		CHECK(Client::lockOf(report) == 0);
+		CHECK(reportTime(report) == satip::rtpClock(kT0 + 40));
+		// The empty packet comes 90 ms after the lend's last.
+		REQUIRE(stage.passTo(kT0 + 89));
+		CHECK(Client::datagram(c.rtp, 100).empty());
+		REQUIRE(stage.passTo(kT0 + 90));
+		const RtpIn next = rtpIn(Client::datagram(c.rtp, 1000));
+		REQUIRE(next.ok);
+		CHECK(next.payload == 0);
+		CHECK(next.seq == (uint16_t) (last.seq + 1));
+		CHECK(next.ts == satip::rtpClock(kT0 + 90));
+	}
+}
+
+TEST_CASE("the server's first RTCP after a lend counts its packets and the empty ones without octets",
+	  "[driver][satipserver]")
+{
+	Staged s;
+	s.backend.fallback = satip::AskGranted;
+	s.backend.count_next.packets = 3;
+	Client c(s.port());
+	std::vector<RtpIn> got;
+	playBeforeGrant(s.backend, c, got);
+	takeUntilLend(c, got);
+	// The lend sends two empty packets of its own, and reports.
+	REQUIRE(stage.passTo(kT0 + 90));
+	REQUIRE(stage.passTo(kT0 + 180));
+	REQUIRE(stage.passTo(kT0 + 200));
+	// The server's reports from before the grant are not what is looked at.
+	c.drain(c.rtcp);
+
+	s.backend.set(1, satip::Backend::Gone);
+	// Its first report, at once: no empty packet is due with it.
+	const std::string report = c.serverReport(1000);
+	REQUIRE(report.size() >= 28);
+	CHECK(Client::lockOf(report) == 0);
+	takeRtp(c, got, 100);
+	CHECK(oneSequence(got));
+	size_t data = 0, empty = 0;
+	for (size_t i = 0; i < got.size(); ++i)
+		++(got[i].lend ? data : empty);
+	CHECK(data == 3);
+	CHECK(empty >= 3);
+	CHECK(reportPackets(report) == data + empty);
+	CHECK(reportOctets(report) == data * kLendData);
 }

@@ -83,11 +83,44 @@ void roomToSend(int fd)
 	(void) setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &kSendBuffer, sizeof(kSendBuffer));
 }
 
-int64_t clockMs(clockid_t which)
+/* How soon a lend that has the turn and is behind with its next packet is
+   looked at again while it still runs. */
+const int64_t kLendCheckMs = 20;
+
+/* The two sockets of a session as the server thread sends on them: without
+   waiting; a datagram that finds no room is lost. */
+class SessionOut : public satip::Datagrams
 {
-	struct timespec t;
-	clock_gettime(which, &t);
-	return (int64_t) t.tv_sec * 1000 + t.tv_nsec / 1000000;
+	public:
+		SessionOut(int rtp_socket, int rtcp_socket) : rtp_fd(rtp_socket), rtcp_fd(rtcp_socket) {}
+
+		bool rtp(const unsigned char *p, size_t n)
+		{
+			return send(rtp_fd, p, n, MSG_DONTWAIT | MSG_NOSIGNAL) == (ssize_t) n;
+		}
+
+		void rtcp(const unsigned char *p, size_t n)
+		{
+			(void) send(rtcp_fd, p, n, MSG_DONTWAIT | MSG_NOSIGNAL);
+		}
+
+	private:
+		int rtp_fd;
+		int rtcp_fd;
+};
+
+/* What the reports of a session without tune data name: the first source on
+   the first frontend, no transponder. */
+satip::Tuned untuned()
+{
+	satip::Tuned t;
+	t.src = 1;
+	t.fe = 1;
+	t.s2 = false;
+	t.freq_khz = 0;
+	t.sr_ksym = 0;
+	t.pol = 0;
+	return t;
 }
 
 bool randomBytes(void *p, size_t n)
@@ -449,6 +482,7 @@ void CSatipServer::serve()
 	std::vector<int> ids;
 	// The connections stand behind the listen socket, the wake pipe and the SSDP socket, where there is one.
 	const size_t first_conn = ssdp_fd >= 0 ? 3 : 2;
+	int64_t wait = kPollMs;
 
 	for (;;)
 	{
@@ -475,7 +509,7 @@ void CSatipServer::serve()
 			pfd.push_back(p);
 			ids.push_back(it->first);
 		}
-		if (config.poll(&pfd[0], pfd.size(), kPollMs) < 0 && errno != EINTR)
+		if (config.poll(&pfd[0], pfd.size(), (int) wait) < 0 && errno != EINTR)
 			break;
 
 		int64_t now = config.clock();
@@ -524,6 +558,9 @@ void CSatipServer::serve()
 			readFrom(it->first, c);
 		}
 
+		/* What runs out, closes, is taken and is sent, and how long to
+		   wait, go by the time after the RTSP work of the round. */
+		now = config.clock();
 		std::vector<satip::Step> steps;
 		pthread_mutex_lock(&lock);
 		sessions.tick(now, steps);
@@ -539,7 +576,8 @@ void CSatipServer::serve()
 		watchLends(now);
 		takeAnswers(now);
 		queueAsks(now);
-		sendNoLock(now);
+		sendIdle(now);
+		wait = satip::waitMs(now, nextDue(now), 0, kPollMs);
 	}
 
 	/* Every session ends, whether a connection is open for it or not, and
@@ -861,8 +899,9 @@ void CSatipServer::handle(int id, Conn &c, const satip::Request &rq, int64_t now
 		m.rtcp_fd = fds[1];
 		m.ssrc = ssrc;
 		m.count = std::make_shared<satip::SenderCount>((int64_t) config.rtcp_ms);
+		m.count->setWake(wakeEntry, this);
 		m.has_lend = false;
-		m.rtcp_due_ms = now;
+		m.check_ms = satip::kNoDue;
 		media[steps[i].stream] = m;
 		taken = true;
 	}
@@ -1196,8 +1235,30 @@ void CSatipServer::giveBack(const satip::Backend::Lend &l)
 void CSatipServer::release(Media &m)
 {
 	if (m.has_lend)
+	{
 		giveBack(m.lend);
+		toServer(m);
+	}
 	m.has_lend = false;
+}
+
+/* Only where the lend of m sends nothing more: whatever is due for the
+   session from now on, the server sends while it plays. */
+void CSatipServer::toServer(Media &m)
+{
+	m.count->backToServer();
+	m.check_ms = satip::kNoDue;
+}
+
+/* The PIDs and the play of v for the lend of m. False: the lend is gone,
+   its thread has ended. Either way, where it sends nothing more from here
+   on, the turn is the server's. */
+bool CSatipServer::tell(Media &m, const satip::View &v)
+{
+	const bool runs = backend.update(m.lend, v.pids, v.play);
+	if (!runs || !v.play)
+		toServer(m);
+	return runs;
 }
 
 void CSatipServer::carryOut(const std::vector<satip::Step> &steps, int64_t now)
@@ -1226,8 +1287,7 @@ void CSatipServer::carryOut(const std::vector<satip::Step> &steps, int64_t now)
 		case satip::Step::Update:
 		{
 			satip::View v;
-			if (m->second.has_lend && sessions.view(s.stream, v) &&
-			    !backend.update(m->second.lend, v.pids, v.play))
+			if (m->second.has_lend && sessions.view(s.stream, v) && !tell(m->second, v))
 			{
 				// The box took the tuner meanwhile.
 				m->second.has_lend = false;
@@ -1237,7 +1297,6 @@ void CSatipServer::carryOut(const std::vector<satip::Step> &steps, int64_t now)
 		}
 		case satip::Step::Drop:
 			release(m->second);
-			m->second.rtcp_due_ms = now;
 			break;
 		case satip::Step::End:
 			release(m->second);
@@ -1268,12 +1327,15 @@ void CSatipServer::watchLends(int64_t now)
 		       state == satip::Backend::Gone ? "the box took the tuner" :
 		       state == satip::Backend::Failed ? "the filter could not be set" : "the demux went to something else");
 		if (state == satip::Backend::Gone)
+		{
+			// Its thread has ended.
 			m->second.has_lend = false;
+			toServer(m->second);
+		}
 		else
 			release(m->second);
 		// A filter that failed fails again; the rest is asked for anew.
 		sessions.lost(held[i], state != satip::Backend::Failed, now);
-		m->second.rtcp_due_ms = now;
 	}
 }
 
@@ -1303,7 +1365,7 @@ void CSatipServer::takeAnswers(int64_t now)
 		m->second.has_lend = true;
 		m->second.lend = d->lend;
 		satip::View v;
-		if (!sessions.view(d->stream, v) || !backend.update(d->lend, v.pids, v.play))
+		if (!sessions.view(d->stream, v) || !tell(m->second, v))
 		{
 			m->second.has_lend = false;
 			sessions.lost(d->stream, true, now);
@@ -1371,29 +1433,68 @@ void CSatipServer::settleAsksLocked()
 	}
 }
 
-/* RTCP for the sessions that may send and have tune data but no tuner: the
-   client reads from it that nothing is locked. It goes on from the counts
-   of the session's sender. A session without tune data gets none: there is
-   no transponder to tell it about. */
-void CSatipServer::sendNoLock(int64_t now)
+/* What is due for the playing sessions whose turn the server has: an empty
+   RTP packet and a report without lock, which names the transponder the
+   session is tuned or asked to, or none where it has no tune data. A session
+   whose lend has the turn is left to the lend. */
+void CSatipServer::sendIdle(int64_t now)
 {
 	std::vector<int> playing;
-	sessions.playing(playing);
+	sessions.playingAll(playing);
 	for (size_t i = 0; i < playing.size(); ++i)
 	{
 		std::map<int, Media>::iterator m = media.find(playing[i]);
 		satip::View v;
-		if (m == media.end() || now < m->second.rtcp_due_ms || !sessions.view(playing[i], v))
+		if (m == media.end() || !sessions.view(playing[i], v))
 			continue;
-		m->second.rtcp_due_ms = now + config.rtcp_ms;
-		unsigned char packet[satip::kRtcpMax];
-		const satip::RtpCount sent = m->second.count->get();
-		const size_t n = satip::rtcp(packet, sizeof(packet), m->second.ssrc, clockMs(CLOCK_REALTIME),
-					     satip::rtpClock(now), sent.packets, sent.octets,
-					     satip::sesLine(v.tuned, false, v.pids));
-		if (n > 0)
-			(void) send(m->second.rtcp_fd, packet, n, MSG_DONTWAIT | MSG_NOSIGNAL);
+		SessionOut out(m->second.rtp_fd, m->second.rtcp_fd);
+		(void) m->second.count->serverEmpty(out, m->second.ssrc, now);
+		(void) m->second.count->serverReport(out, m->second.ssrc, now,
+						     satip::sesLine(v.tuner == satip::NoTuner ? untuned() : v.tuned,
+								    false, v.pids));
 	}
+}
+
+/* When the server thread has to wake next for the playing sessions: the
+   earliest of what is due for those whose turn it has, and of the checks of
+   those whose lend has the turn. A check is due when the lend's next packet
+   is due; one at or past that time that finds the lend behind comes again
+   kLendCheckMs later. Rounds before a check look at the lends as every round
+   does, but do not move it. kNoDue for nothing. */
+int64_t CSatipServer::nextDue(int64_t now)
+{
+	int64_t due = satip::kNoDue;
+	std::vector<int> playing;
+	sessions.playingAll(playing);
+	for (size_t i = 0; i < playing.size(); ++i)
+	{
+		std::map<int, Media>::iterator it = media.find(playing[i]);
+		if (it == media.end())
+			continue;
+		Media &m = it->second;
+		const int64_t own = m.count->dueOf(now);
+		if (own != satip::kNoDue)
+		{
+			m.check_ms = satip::kNoDue;
+			due = std::min(due, own);
+			continue;
+		}
+		if (m.check_ms == satip::kNoDue || now >= m.check_ms)
+		{
+			const satip::RtpCount c = m.count->get();
+			const int64_t next = c.last_ms + satip::kRtpEmptyMs;
+			m.check_ms = c.any && next > now ? next : now + kLendCheckMs;
+		}
+		due = std::min(due, m.check_ms);
+	}
+	return due;
+}
+
+/* A lend gave the turn up: the server thread sends for its session as soon
+   as something is due, not at its next check. */
+void CSatipServer::wakeEntry(void *self)
+{
+	static_cast<CSatipServer *>(self)->wake();
 }
 
 /* The SSDP socket, shared with the other programs of the box that use the

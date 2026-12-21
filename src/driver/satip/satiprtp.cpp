@@ -275,12 +275,6 @@ RtpCount SenderCount::get() const
 	return count;
 }
 
-void SenderCount::set(const RtpCount &c)
-{
-	std::lock_guard<std::mutex> hold(lock);
-	count = c;
-}
-
 void SenderCount::setWake(void (*fn)(void *), void *ctx)
 {
 	std::lock_guard<std::mutex> hold(lock);
