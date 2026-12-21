@@ -898,10 +898,14 @@ void CInfoViewer::showMovieTitle(const int playState, const t_channel_id &Channe
 	frameBuffer->paintIcon(playicon, icon_x, icon_y);
 	showLcdPercentOver ();
 	showInfoFile();
-	if (!stay_up)
+	/* A bar that stays up goes on showing the file until killTitle():
+	   without the mark handleMsg() would fill in the programme of the
+	   channel behind the playback. */
+	if (!stay_up) {
 		loop(show_dot);
+		fileplay = 0;
+	}
 	aspectRatio = 0;
-	fileplay = 0;
 	current_channel_id = old_channel_id;
 }
 
@@ -2204,6 +2208,7 @@ void CInfoViewer::killTitle()
 	if (is_visible)
 	{
 		is_visible = false;
+		fileplay = 0;
 		infoViewerBB->is_visible = false;
 		if (infoViewerBB->getFooter())
 			infoViewerBB->getFooter()->kill();

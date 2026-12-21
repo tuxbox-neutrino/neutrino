@@ -4166,14 +4166,14 @@ bool CMoviePlayerGui::GetAudioPts(uint64_t &pts)
 void CMoviePlayerGui::keepInfoViewer()
 {
 	if (av_vzap_end) {
-		if (!av_repaint && time_monotonic_ms() < av_vzap_end)
+		if (!av_repaint && g_InfoViewer->showsFile() && time_monotonic_ms() < av_vzap_end)
 			return;
 		av_vzap_end = 0;
 		av_repaint = true;
 	}
 	int minute = position / 60000;
 	time_t clock_minute = time(NULL) / 60;
-	if (!av_repaint && g_InfoViewer->is_visible && av_minute == minute && av_clock == clock_minute && av_playstate == playstate) {
+	if (!av_repaint && g_InfoViewer->showsFile() && av_minute == minute && av_clock == clock_minute && av_playstate == playstate) {
 		// only the progress: the bar alone, a whole repaint flickers
 		if (av_prozent != file_prozent) {
 			av_prozent = file_prozent;

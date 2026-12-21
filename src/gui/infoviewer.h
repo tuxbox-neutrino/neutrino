@@ -160,6 +160,8 @@ class CInfoViewer : public sigc::trackable
 	   paints the bar and returns at once, without fading or sliding it in;
 	   the bar stays up and the player keeps the keys. */
 	bool     stay_up;
+	/* the bar is up and shows a file, not a channel */
+	bool	 showsFile() const { return is_visible && fileplay; }
 
 	char     aspectRatio;
 	uint32_t sec_timer_id;
