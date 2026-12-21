@@ -3314,6 +3314,10 @@ bool CZapit::StartPlayBack(CZapitChannel *thisChannel)
 		return false;
 #if 1
 	if(video_pid && (pcr_pid == 0x1FFF)) { //FIXME
+		/* Readers that copy a channel's pids under the channel lock must
+		   not read the PCR pid while it is written. Taken only around the
+		   write: nothing below needs it. */
+		CServiceManager::ChannelGuard guard;
 		thisChannel->setPcrPid(video_pid);
 		pcr_pid = video_pid;
 	}
