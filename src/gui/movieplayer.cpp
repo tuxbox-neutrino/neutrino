@@ -4150,7 +4150,10 @@ bool CMoviePlayerGui::GetAudioPts(uint64_t &pts)
 {
 	pts = 0;
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
-	mutex.lock();
+	/* Whoever opens or closes a stream holds the mutex as long as that
+	   takes; the caller paints for a box that waits for a key. */
+	if (mutex.trylock() != 0)
+		return false;
 	if (playback)
 		playback->GetPts(pts);
 	mutex.unlock();

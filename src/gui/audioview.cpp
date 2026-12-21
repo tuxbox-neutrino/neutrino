@@ -27,9 +27,11 @@
 #include <global.h>
 #include <driver/audiospectrum.h>
 #include <driver/pictureviewer/pictureviewer.h>
+#include <driver/rcinput.h>
 #include <gui/color.h>
 #include <gui/infoviewer.h>
 #include <gui/movieplayer.h>
+#include <gui/screensaver.h>
 
 #include <cs_api.h>
 
@@ -52,7 +54,7 @@ CAudioView::CAudioView()
 	frameBuffer = CFrameBuffer::getInstance();
 	active = false;
 	osd_picture = false;
-	timer = 0;
+	radio = false;
 	painted = false;
 	x = y = w = h = 0;
 	bars_h = floor_h = 0;
@@ -76,6 +78,9 @@ void CAudioView::cancel()
 void CAudioView::start(bool osd_pic)
 {
 	std::lock_guard<std::mutex> l(m);
+	// what web radio left for a tick that did not come yet
+	if (!active && painted && areaFree())
+		frameBuffer->paintBackgroundBoxRel(x, y, w, h);
 	active = true;
 	osd_picture = osd_pic;
 	painted = false;
@@ -88,11 +93,13 @@ void CAudioView::startRadio()
 	std::lock_guard<std::mutex> l(m);
 	active = true;
 	osd_picture = false;
-	painted = false;
-	w = 0;
-	buf.clear();
-	if (!timer)
-		timer = g_RCInput->addTimer(RADIO_FRAME_US, false);
+	if (!painted) {
+		w = 0;
+		buf.clear();
+	}
+	if (!radio)
+		g_RCInput->setTick(radioTick, RADIO_FRAME_US);
+	radio = true;
 }
 
 void CAudioView::stop()
@@ -101,9 +108,11 @@ void CAudioView::stop()
 	if (!active)
 		return;
 	CAudioSpectrum::getInstance()->detach();
-	if (timer)
-		g_RCInput->killTimer(timer);
 	active = false;
+	if (radio) {
+		radio = false;
+		return;
+	}
 	if (osd_picture) {
 		// the picture and the bars off the OSD; whatever is up on it goes too
 		frameBuffer->paintBackground();
@@ -115,14 +124,36 @@ void CAudioView::stop()
 	painted = false;
 }
 
-bool CAudioView::handleTimer(neutrino_msg_data_t data)
+/* true: the radio is off. Its bars go, and with them the tick; while a
+   window covers part of them, the tick stays and tries again. */
+bool CAudioView::endRadio()
 {
-	if (!timer || data != (neutrino_msg_data_t)timer)
+	std::lock_guard<std::mutex> l(m);
+	if (radio)
 		return false;
-	uint64_t pts = 0;
-	CMoviePlayerGui::getInstance(true).GetAudioPts(pts);
-	paint((int64_t)pts);
+	// the screensaver cleared the OSD when it started
+	if (!active && painted && !CScreenSaver::getInstance()->isActive()) {
+		if (!areaFree())
+			return true;
+		frameBuffer->paintBackgroundBoxRel(x, y, w, h);
+		frameBuffer->blit();
+	}
+	if (!active)
+		painted = false;
+	g_RCInput->setTick(NULL, 0);
 	return true;
+}
+
+void CAudioView::radioTick()
+{
+	if (getInstance()->endRadio())
+		return;
+	// the screensaver has the OSD to itself, transparent or not
+	if (CScreenSaver::getInstance()->isActive())
+		return;
+	uint64_t pts = 0;
+	if (CMoviePlayerGui::GetAudioPts(pts))
+		getInstance()->paint((int64_t)pts);
 }
 
 /* the radio picture, scaled to the OSD and opaque */

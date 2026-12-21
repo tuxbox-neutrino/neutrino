@@ -467,8 +467,10 @@ class CMoviePlayerGui : public CMenuTarget
 	   the user is looking at */
 	bool getLiveUrl(const std::string &url, const std::string &script, std::string &realUrl, std::string &_pretty_name, std::string &info1, std::string &info2, std::string &header, std::string &url2);
 	bool IsAudioPlaying() { return is_audio_playing; };
-	/* the PTS of what is heard now (90 kHz); false: nothing plays */
-	bool GetAudioPts(uint64_t &pts);
+	/* the PTS of what is heard now (90 kHz); false: nothing plays, or the
+	   player is busy just now */
+	/* static: getInstance() would wait for the mutex this does not wait for */
+	static bool GetAudioPts(uint64_t &pts);
 	bool IsLive() { return is_live; };
 	void showMovieInfo();
 };
