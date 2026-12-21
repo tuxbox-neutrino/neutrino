@@ -725,8 +725,8 @@ int CFlashUpdate::exec(CMenuTarget *parent, const std::string &actionKey)
 
 		if (flash_res != 0)
 		{
-			/* Nothing was switched: the box goes on starting the partition
-			   it runs, also after a reboot. */
+			/* The box goes on starting the partition it was set to
+			   before, which may be another one than it runs now. */
 			unlink("/tmp/.flash.start");
 			char errmsg[512];
 			snprintf(errmsg, sizeof(errmsg), g_Locale->getText(LOCALE_FLASHUPDATE_OFGWRITE_FAILED), selected, flash_res);
