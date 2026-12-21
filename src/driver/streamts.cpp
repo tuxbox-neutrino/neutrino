@@ -696,9 +696,10 @@ class CStreamManager::SetupOps : public streamsetup::Ops
 };
 
 /* A lend's setup over this manager and zapit: the steps of a client's, with
-   no client to read from or to answer. Its channel is the first candidate
-   that has neither a recording nor a stream. The picture is not switched for
-   it and the box does not descramble it. */
+   no client to read from or to answer. Its channel is, of the candidates
+   with neither a recording nor a stream, the first that zapit's probe would
+   give a frontend (lendask::pick). The picture is not switched for it and
+   the box does not descramble it. */
 class CStreamManager::LendOps : public streamsetup::Ops
 {
 	public:
@@ -707,8 +708,8 @@ class CStreamManager::LendOps : public streamsetup::Ops
 		LendOps(CStreamManager &m, const std::vector<t_channel_id> &c, const LendAsk &a, int64_t until,
 			int64_t whole, uint32_t number)
 			: chosen(0), verdict(streamholdcmd::Busy), zapit_busy(false), built(false), demux(-1),
-			  fenumber(-1), sm(m), candidates(c), ask(a), until_ms(until), whole_ms(whole),
-			  serial_no(number) {}
+			  fenumber(-1), pick_ms(0), sm(m), candidates(c), ask(a), until_ms(until),
+			  whole_ms(whole), serial_no(number) {}
 
 		t_channel_id chosen;
 		int verdict;
@@ -718,6 +719,8 @@ class CStreamManager::LendOps : public streamsetup::Ops
 		bool built;
 		int demux;
 		int fenumber;
+		// The time the pick of the channel took (lendask::Pick).
+		int64_t pick_ms;
 
 		Read readTarget(int, streamsetup::Target &t)
 		{
@@ -735,16 +738,31 @@ class CStreamManager::LendOps : public streamsetup::Ops
 				if (!recording)
 					unrecorded.push_back(candidates[i]);
 			}
+			std::vector<t_channel_id> free;
 			{
 				OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(sm.mutex);
-				for (size_t i = 0; i < unrecorded.size() && !chosen; ++i)
+				for (size_t i = 0; i < unrecorded.size(); ++i)
 					if (sm.streams.find(unrecorded[i]) == sm.streams.end())
-						chosen = unrecorded[i];
+						free.push_back(unrecorded[i]);
 			}
-			if (!chosen) {
+			if (free.empty()) {
 				printf("CStreamManager::AddLend: none of %d channels is free to stand in\n", (int) candidates.size());
 				return ReadGarbage;
 			}
+			/* The first that zapit would give a frontend; where it would
+			   give none, the first it did not answer as unknown, whose
+			   refusal says whether the channel of the picture is worth a
+			   try. Where it answered all as unknown, the verdict stays
+			   busy. */
+			Probed z(sm);
+			const lendask::Pick p = lendask::pick(z, free, until_ms);
+			if (p.fallback < 0) {
+				printf("CStreamManager::AddLend: zapit knows none of the %d channels free to stand in\n",
+				       (int) free.size());
+				return ReadGarbage;
+			}
+			pick_ms = p.spent_ms;
+			chosen = free[p.index >= 0 ? p.index : p.fallback];
 			t.channel = chosen;
 			t.kind = streamsetup::Broadcast;
 			t.e2 = false;
@@ -768,14 +786,15 @@ class CStreamManager::LendOps : public streamsetup::Ops
 		bool recording(uint64_t) { return false; }
 
 		/* What AddLend answers, zapit's verdict or lendask::kNoAnswer, is
-		   lendask::ask()'s over the time this setup has left. */
+		   lendask::ask()'s over the time this setup has left. The pick's
+		   probes are no wait on the way to zapit. */
 		Hold hold(int, uint64_t channel, uint64_t)
 		{
 			Hold h;
 			h.id = 0;
 			h.fenumber = -1;
 			Asked z(sm, channel);
-			const lendask::Answer a = lendask::ask(z, until_ms, whole_ms);
+			const lendask::Answer a = lendask::ask(z, until_ms, whole_ms - pick_ms);
 			if (a.hold_id) {
 				h.id = a.hold_id;
 				h.fenumber = a.fenumber;
@@ -860,6 +879,26 @@ class CStreamManager::LendOps : public streamsetup::Ops
 		int64_t until_ms;
 		int64_t whole_ms;
 		uint32_t serial_no;
+
+		/* zapit's probe, asked as the lend's hold is: neither descrambled
+		   nor read for the channel's PIDs. */
+		struct Probed : public lendask::Probe
+		{
+			CStreamManager &sm;
+
+			explicit Probed(CStreamManager &m) : sm(m) {}
+
+			int64_t nowMs() { return time_monotonic_ms(); }
+			bool probe(uint64_t channel, unsigned left_ms, int &v)
+			{
+				CBasicClient::Deadline deadline(left_ms);
+				CZapitClient::responseStreamHold reply;
+				if (!sm.zapit.probeStream(channel, reply, false, false, false))
+					return false;
+				v = reply.verdict;
+				return true;
+			}
+		};
 
 		/* zapit for one channel's ask. The probe of a stream is the question
 		   that costs nothing; only that it was answered counts, since it
@@ -1047,7 +1086,8 @@ int CStreamManager::AddLend(const LendAsk &ask, unsigned budget_ms, Lend &out)
 	   cases than another channel of that transponder. That channel is not
 	   tried first: another one can take a second frontend that is free, and
 	   leaves the picture's alone. It is tried with the time the first try
-	   left, and not once the server stops. */
+	   left, and not once the server stops; the first try's pick is no
+	   wait on the way to zapit for it either. */
 	const int64_t left = until - time_monotonic_ms();
 	if (!o.published && first.zapit_busy && running && left >= kLendTryMinMs) {
 		const t_channel_id live = CZapit::getInstance()->GetCurrentChannelID();
@@ -1055,7 +1095,8 @@ int CStreamManager::AddLend(const LendAsk &ask, unsigned budget_ms, Lend &out)
 		for (size_t i = 0; i < ask.candidates.size(); ++i)
 			candidate = candidate || ask.candidates[i] == live;
 		if (live && live != first.chosen && candidate) {
-			LendOps second(*this, std::vector<t_channel_id>(1, live), ask, until, budget_ms, lend_serial);
+			LendOps second(*this, std::vector<t_channel_id>(1, live), ask, until, budget_ms - first.pick_ms,
+				       lend_serial);
 			o = streamsetup::run(-1, gate, second);
 			o.asked_hold = true;
 			channel = second.chosen;

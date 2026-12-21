@@ -259,16 +259,18 @@ class CStreamManager : public OpenThreads::Thread
 			LendFailed,     // its demux could not be set up
 			LendDisplaced   // its demux was given another input
 		};
-		/* Holds a frontend for the first candidate that has no stream and
-		   no recording, and starts the lend muted and without pids. The
-		   whole call takes about budget_ms: zapit gets what is left of it
-		   when it is asked, and a second try, for the channel the box
-		   shows, what the first left. Answers 0 with out set, else zapit's
-		   refusal (streamholdcmd::Verdict), 4 when zapit had come to the
-		   ask, had about the whole time to tune and did not answer
-		   (lendask::ask), 3 when the lend did not start, 1 for anything
-		   else: no candidate free, zapit at another command or silent
-		   after a wait, the setup taken back, the server stopping. */
+		/* Holds a frontend for one of the candidates that have no stream
+		   and no recording, as lendask::pick chooses it, and starts the
+		   lend muted and without pids. The whole call takes about
+		   budget_ms: zapit gets what is left of it when it is asked, and a
+		   second try, for the channel the box shows, what the first left.
+		   Answers 0 with out set; where zapit had come to the ask and had
+		   about the whole time to tune (lendask::ask), 3 when the hold
+		   failed and 4 when no answer came by about the end of that time;
+		   1 for anything else: zapit busy, no candidate free and known to
+		   zapit, zapit at another command or silent after a wait, a
+		   stream that did not start, the setup taken back, the server
+		   stopping. */
 		int AddLend(const LendAsk &ask, unsigned budget_ms, Lend &out);
 		/* The pids the lend sends and whether it sends at all. Once this
 		   returns with play false, the lend sends nothing more. False: no

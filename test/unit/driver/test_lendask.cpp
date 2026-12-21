@@ -108,11 +108,11 @@ TEST_CASE("lendask: zapit's refusal is passed on", "[lendask]")
 		CHECK(a.verdict == streamholdcmd::Busy);
 		CHECK(a.zapit_busy);
 	}
-	SECTION("an unknown channel")
+	SECTION("a channel zapit no longer knows is busy, to be asked again")
 	{
 		m.verdict = streamholdcmd::NotFound;
 		const lendask::Answer a = askAt(m);
-		CHECK(a.verdict == streamholdcmd::NotFound);
+		CHECK(a.verdict == streamholdcmd::Busy);
 		CHECK_FALSE(a.zapit_busy);
 	}
 	SECTION("a frontend that did not tune")
@@ -201,7 +201,7 @@ TEST_CASE("lendask: a frontend that did not tune in the rest of the time ends bu
 	}
 }
 
-TEST_CASE("lendask: the other refusals are zapit's however little time the hold had", "[lendask]")
+TEST_CASE("lendask: the other refusals count the same however little time the hold had", "[lendask]")
 {
 	Model m;
 	m.id = 0;
@@ -213,11 +213,12 @@ TEST_CASE("lendask: the other refusals are zapit's however little time the hold 
 		CHECK(a.verdict == streamholdcmd::Busy);
 		CHECK(a.zapit_busy);
 	}
-	SECTION("an unknown channel")
+	SECTION("a channel zapit no longer knows is busy, to be asked again")
 	{
 		m.verdict = streamholdcmd::NotFound;
 		const lendask::Answer a = askAt(m);
-		CHECK(a.verdict == streamholdcmd::NotFound);
+		CHECK(a.verdict == streamholdcmd::Busy);
+		CHECK_FALSE(a.zapit_busy);
 	}
 }
 
