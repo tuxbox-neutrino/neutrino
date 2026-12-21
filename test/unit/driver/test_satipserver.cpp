@@ -3658,6 +3658,12 @@ TEST_CASE("the limits the box runs the SAT>IP server with let every device borro
 	CHECK(c.hw_of == satip::neighbourHw);
 }
 
+TEST_CASE("the server takes the shared pid limit", "[driver][satipserver]")
+{
+	// The channel list names no more pids than a session takes.
+	CHECK(satip::defaultConfig(2).sessions.max_pids == satip::kMaxPids);
+}
+
 TEST_CASE("a device nobody decided about borrows while every device may, and the server notes it",
 	  "[driver][satipserver]")
 {

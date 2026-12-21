@@ -85,6 +85,10 @@ namespace satip
 
 enum Tuner { NoTuner, Wanted, Held, Waiting, NoSignal };
 
+/* The most PIDs a session may hold; a line of the channel list names no
+   more. */
+const unsigned kMaxPids = 64;
+
 struct Step
 {
 	/* Reply: write the response to conn. Update: PIDs or play of a

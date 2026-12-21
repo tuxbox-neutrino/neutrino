@@ -178,7 +178,7 @@ ServerConfig defaultConfig(unsigned max_sessions)
 	c.sessions.max_sessions = max_sessions;
 	c.sessions.timeout_s = 60;
 	c.sessions.retry_ms = 5000;
-	c.sessions.max_pids = 64;
+	c.sessions.max_pids = kMaxPids;
 	c.idle_conn_s = 10;
 	c.rtcp_ms = (unsigned) kRtcpEveryMs;
 	c.max_conns = 16;

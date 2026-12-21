@@ -26,6 +26,7 @@
 
 #include <stdint.h>
 
+#include <string>
 #include <vector>
 
 namespace satipmatch
@@ -78,6 +79,15 @@ struct Entry
 {
 	Known                known;
 	std::vector<Service> services;
+};
+
+/* A line of the channel list the server offers. name: Latin-1. query: the
+   request that tunes the channel on this server, without the address and
+   without the question mark. */
+struct ListEntry
+{
+	std::string name;
+	std::string query;
 };
 
 struct Catalog
