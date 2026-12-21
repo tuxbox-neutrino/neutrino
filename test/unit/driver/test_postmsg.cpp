@@ -24,12 +24,15 @@
 
 #include <config.h>
 #include <global.h>
+#include <driver/abstime.h>
 #include <driver/shutdown_count.h>
 #include <timerd/timermanager.h>
 
+#include <atomic>
 #include <cstdlib>
 #include <new>
 #include <string>
+#include <thread>
 #include <unistd.h>
 
 /* rcinput.cpp reaches these from paths this test never runs. Linking the
@@ -432,4 +435,134 @@ TEST_CASE("an unread payload handed back is released with the queue", "[rcinput]
 		rc.putMsgBack(NeutrinoMessages::EVT_START_PLUGIN, (neutrino_msg_data_t) payload);
 	}
 	REQUIRE(test_array_deletes - before == 1);
+}
+
+namespace
+{
+
+std::atomic<int> ticks(0);
+CRCInput *tick_input = NULL;
+
+void countTick()
+{
+	ticks++;
+}
+
+void slowTick()
+{
+	ticks++;
+	usleep(30 * 1000);
+}
+
+void lastTick()
+{
+	ticks++;
+	tick_input->setTick(NULL, 0);
+}
+
+/* How long a wait took that no message ended, in ms; -1 for one that a
+ * message did end. */
+long idleWait(CRCInput &rc, int timeout_ms)
+{
+	neutrino_msg_t got = 0;
+	neutrino_msg_data_t gotdata = 0;
+	const int64_t begin = time_monotonic_ms();
+	rc.getMsg_ms(&got, &gotdata, timeout_ms);
+	return got == CRCInput::RC_timeout ? (long)(time_monotonic_ms() - begin) : -1;
+}
+
+} // namespace
+
+TEST_CASE("a tick runs while a reader waits and leaves its timeout alone", "[rcinput][tick]")
+{
+	requireFreeEventSocket();
+
+	CRCInput rc;
+
+	ticks = 0;
+	rc.setTick(countTick, 10 * 1000);
+	const long waited = idleWait(rc, 200);
+	REQUIRE(waited >= 199);
+	REQUIRE(waited < 1000);
+	REQUIRE(ticks >= 2);
+	REQUIRE(ticks <= 20);
+
+	// a reader that does not wait gets no tick
+	usleep(20 * 1000);
+	const int before = ticks;
+	REQUIRE(idleWait(rc, 0) >= 0);
+	REQUIRE(ticks == before);
+
+	rc.setTick(NULL, 0);
+	REQUIRE(idleWait(rc, 50) >= 49);
+	REQUIRE(ticks == before);
+}
+
+TEST_CASE("a tick that takes longer than its interval does not keep the timeout away", "[rcinput][tick]")
+{
+	requireFreeEventSocket();
+
+	CRCInput rc;
+
+	ticks = 0;
+	rc.setTick(slowTick, 1000);
+	const long waited = idleWait(rc, 200);
+	REQUIRE(waited >= 199);
+	REQUIRE(waited < 1000);
+	REQUIRE(ticks >= 1);
+	rc.setTick(NULL, 0);
+}
+
+TEST_CASE("a timer removed meanwhile does not begin the wait anew", "[rcinput]")
+{
+	requireFreeEventSocket();
+
+	CRCInput rc;
+
+	uint32_t timer = rc.addTimer(300 * 1000, true);
+	std::thread remover([&rc, &timer]() {
+		usleep(100 * 1000);
+		rc.killTimer(timer);
+	});
+	const long waited = idleWait(rc, 500);
+	remover.join();
+	REQUIRE(waited >= 499);
+	REQUIRE(waited < 750);
+}
+
+TEST_CASE("a tick may end itself", "[rcinput][tick]")
+{
+	requireFreeEventSocket();
+
+	CRCInput rc;
+
+	ticks = 0;
+	tick_input = &rc;
+	rc.setTick(lastTick, 5 * 1000);
+	REQUIRE(idleWait(rc, 100) >= 99);
+	REQUIRE(ticks == 1);
+	tick_input = NULL;
+}
+
+TEST_CASE("timers and messages come through beside a tick", "[rcinput][tick]")
+{
+	requireFreeEventSocket();
+
+	CRCInput rc;
+
+	ticks = 0;
+	rc.setTick(countTick, 10 * 1000);
+	const int timer = rc.addTimer(100 * 1000, true);
+	neutrino_msg_t got = 0;
+	neutrino_msg_data_t gotdata = 0;
+	rc.getMsg_ms(&got, &gotdata, 5000);
+	REQUIRE(got == NeutrinoMessages::EVT_TIMER);
+	REQUIRE(gotdata == (neutrino_msg_data_t) timer);
+	REQUIRE(ticks >= 1);
+
+	REQUIRE(rc.postMsg(NeutrinoMessages::STANDBY_ON, 7, false));
+	rc.getMsg_ms(&got, &gotdata, 5000);
+	REQUIRE(got == NeutrinoMessages::STANDBY_ON);
+	REQUIRE(gotdata == 7);
+	rc.setTick(NULL, 0);
 }
