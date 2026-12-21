@@ -156,6 +156,10 @@ class CInfoViewer : public sigc::trackable
  public:
 	bool     chanready;
 	bool	 is_visible;
+	/* Set by the movie player while sound alone plays: showMovieTitle()
+	   paints the bar and returns at once, without fading or sliding it in;
+	   the bar stays up and the player keeps the keys. */
+	bool     stay_up;
 
 	char     aspectRatio;
 	uint32_t sec_timer_id;
@@ -180,6 +184,8 @@ class CInfoViewer : public sigc::trackable
 				const int duration, const int curr_pos, const int repeat_mode, const int _zap_mode = IV_MODE_DEFAULT);
 	void lookAheadEPG(const int ChanNum, const std::string & Channel, const t_channel_id new_channel_id = 0, const bool calledFromNumZap = false); //alpha: fix for nvod subchannel update
 	void	killTitle();
+	/* the progress of what showMovieTitle() shows, the bar alone */
+	void	updateMovieProgress(int percent);
 	void	getEPG(const t_channel_id for_channel_id, CSectionsdClient::CurrentNextInfo &info);
 	CSectionsdClient::CurrentNextInfo getCurrentNextInfo() const { return info_CurrentNext; }
 	

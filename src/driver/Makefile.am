@@ -30,6 +30,7 @@ libneutrino_driver_a_SOURCES = \
 	audiofile.cpp \
 	audiometadata.cpp \
 	audioplay.cpp \
+	audiospectrum.cpp \
 	captureguard.cpp \
 	colorgradient.cpp \
 	fade.cpp \

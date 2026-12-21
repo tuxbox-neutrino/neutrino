@@ -261,6 +261,15 @@ class CMoviePlayerGui : public CMenuTarget
 	/* playback from file */
 	bool is_file_player;
 	bool is_audio_playing;
+	/* sound alone plays (an audio file, or a file or stream without
+	   video): the still picture, the spectrum and the infobar up all the
+	   time (CAudioView); what the bar showed last, to repaint it on a
+	   change */
+	bool audio_view;
+	bool av_repaint;
+	int av_prozent, av_minute, av_playstate;
+	void keepInfoViewer();
+	void waitAudioView(neutrino_msg_t *msg, neutrino_msg_data_t *data);
 	/* a live stream from a UPnP server or a script: its length is only
 	   what has been buffered so far, so there is no position or remaining
 	   time to show */

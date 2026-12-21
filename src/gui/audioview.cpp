@@ -1,0 +1,240 @@
+/*
+ * audioview.cpp - what the movie player shows while sound alone plays
+ *
+ * Copyright (C) 2026 NI-Team
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+ */
+
+#ifdef HAVE_CONFIG_H
+#include <config.h>
+#endif
+
+#include <gui/audioview.h>
+
+#include <global.h>
+#include <driver/audiospectrum.h>
+#include <driver/pictureviewer/pictureviewer.h>
+#include <gui/color.h>
+#include <gui/infoviewer.h>
+
+#include <cs_api.h>
+
+#include <algorithm>
+#include <cstring>
+
+extern CPictureViewer *g_PicViewer;
+
+CAudioView *CAudioView::getInstance()
+{
+	static CAudioView *instance = new CAudioView();
+	return instance;
+}
+
+CAudioView::CAudioView()
+{
+	frameBuffer = CFrameBuffer::getInstance();
+	active = false;
+	painted = false;
+	x = y = w = h = 0;
+	bars_h = floor_h = 0;
+	infobar_y = -1;
+	pic_w = pic_h = 0;
+	acc = 0;
+}
+
+void CAudioView::prepare()
+{
+	CAudioSpectrum::getInstance()->attach();
+}
+
+void CAudioView::cancel()
+{
+	if (!active)
+		CAudioSpectrum::getInstance()->detach();
+}
+
+void CAudioView::start()
+{
+	active = true;
+	painted = false;
+	w = 0; // fitted again to the infobar
+	fill();
+}
+
+void CAudioView::stop()
+{
+	if (!active)
+		return;
+	CAudioSpectrum::getInstance()->detach();
+	active = false;
+	painted = false;
+	// the picture and the bars off the OSD; whatever is up on it goes too
+	frameBuffer->paintBackground();
+	frameBuffer->blit();
+}
+
+/* the radio picture, scaled to the OSD and opaque */
+bool CAudioView::loadPicture()
+{
+	int sw = frameBuffer->getScreenWidth(true), sh = frameBuffer->getScreenHeight(true);
+	if (!pic.empty() && pic_w == sw && pic_h == sh)
+		return true;
+	pic.clear();
+	std::string name = frameBuffer->getIconPath("mp3.jpg");
+	fb_pixel_t *img = name.empty() ? NULL : g_PicViewer->getImage(name, sw, sh);
+	if (!img)
+		return false;
+	pic.assign(img, img + (size_t)sw * sh);
+	cs_free_uncached(img);
+	for (size_t i = 0; i < pic.size(); i++)
+		pic[i] |= 0xff000000;
+	pic_w = sw;
+	pic_h = sh;
+	return true;
+}
+
+void CAudioView::fill()
+{
+	if (!active || !frameBuffer->getActive() || !loadPicture())
+		return;
+	fb_pixel_t *fb = frameBuffer->getFrameBufferPointer();
+	int stride = frameBuffer->getStride() / sizeof(fb_pixel_t);
+	bool changed = false;
+	for (int j = 0; j < pic_h; j++) {
+		fb_pixel_t *d = fb + (size_t)j * stride;
+		const fb_pixel_t *s = &pic[(size_t)j * pic_w];
+		for (int i = 0; i < pic_w; i++) {
+			if (d[i] == 0) {
+				d[i] = s[i];
+				changed = true;
+			}
+		}
+	}
+	if (changed)
+		frameBuffer->blit();
+}
+
+/* 60 % of the screen's width, the bars 30 % of its height, the floor a
+   third of that; centred in the room above the infobar */
+void CAudioView::calcArea()
+{
+	int sx = frameBuffer->getScreenX(), sy = frameBuffer->getScreenY();
+	int sw = frameBuffer->getScreenWidth(), sh = frameBuffer->getScreenHeight();
+	int top = g_InfoViewer ? g_InfoViewer->BoxStartY : 0;
+	if (top <= sy)
+		top = sy + sh * 3 / 4;
+	infobar_y = top;
+
+	w = sw * 60 / 100;
+	x = sx + (sw - w) / 2;
+	bars_h = sh * 30 / 100;
+	floor_h = bars_h / 3;
+	int gap = std::max(2, sh / 200);
+	h = bars_h + gap + floor_h;
+	int room = top - sy;
+	if (h > room - 2 * gap) {
+		// a tall infobar: everything a bit smaller
+		h = std::max(30, room - 2 * gap);
+		floor_h = h / 4;
+		bars_h = h - floor_h - gap;
+	}
+	y = sy + (room - h) / 2;
+	buf.assign((size_t)w * h, 0);
+
+	/* the theme's accent, lighter towards the top; the floor the accent
+	   fading out downwards */
+	acc = COL_MENUCONTENTSELECTED_PLUS_0;
+	int ar = (acc >> 16) & 0xff, ag = (acc >> 8) & 0xff, ab = acc & 0xff;
+	grad.resize(bars_h);
+	for (int j = 0; j < bars_h; j++) {
+		float t = bars_h > 1 ? 0.6f * j / (bars_h - 1) : 0;
+		int r = ar + (int)((255 - ar) * t), g = ag + (int)((255 - ag) * t), b = ab + (int)((255 - ab) * t);
+		grad[j] = 0xff000000 | (r << 16) | (g << 8) | b;
+	}
+	falpha.resize(floor_h);
+	for (int j = 0; j < floor_h; j++) {
+		float t = 1.f - (float)j / floor_h;
+		falpha[j] = (int)(0.35f * 256 * t * t);
+	}
+}
+
+/* the picture back where the bars were */
+void CAudioView::restoreArea()
+{
+	if (!painted || w <= 0 || pic.empty())
+		return;
+	fb_pixel_t *fb = frameBuffer->getFrameBufferPointer();
+	int stride = frameBuffer->getStride() / sizeof(fb_pixel_t);
+	for (int j = 0; j < h && y + j < pic_h; j++)
+		memcpy(fb + (size_t)(y + j) * stride + x, &pic[(size_t)(y + j) * pic_w + x], w * sizeof(fb_pixel_t));
+	frameBuffer->blit();
+	painted = false;
+}
+
+static inline fb_pixel_t blend(fb_pixel_t bg, fb_pixel_t fg, int a)
+{
+	int r = (((fg >> 16) & 0xff) * a + ((bg >> 16) & 0xff) * (256 - a)) >> 8;
+	int g = (((fg >> 8) & 0xff) * a + ((bg >> 8) & 0xff) * (256 - a)) >> 8;
+	int b = ((fg & 0xff) * a + (bg & 0xff) * (256 - a)) >> 8;
+	return 0xff000000 | (r << 16) | (g << 8) | b;
+}
+
+void CAudioView::render(const std::vector<int> &b)
+{
+	int n = (int)b.size();
+	int gap = std::max(1, w * 6 / 1000);
+	int bw = (w - (n - 1) * gap) / n;
+	int x0 = (w - (n * bw + (n - 1) * gap)) / 2;
+	int floor_y = h - floor_h;
+	// the picture under it all
+	for (int j = 0; j < h; j++)
+		memcpy(&buf[(size_t)j * w], &pic[(size_t)(y + j) * pic_w + x], w * sizeof(fb_pixel_t));
+	for (int i = 0; i < n; i++) {
+		int v = std::max(2, std::min(100, b[i]));
+		int bh = std::max(1, bars_h * v / 100);
+		int bx = x0 + i * (bw + gap);
+		// the bar, standing on the line between bars and floor
+		for (int j = 0; j < bh; j++) {
+			fb_pixel_t *p = &buf[(size_t)(bars_h - 1 - j) * w + bx];
+			std::fill(p, p + bw, grad[j]);
+		}
+		// its mirror image on the floor
+		int mh = std::min(floor_h, bh);
+		for (int j = 0; j < mh; j++) {
+			fb_pixel_t *p = &buf[(size_t)(floor_y + j) * w + bx];
+			for (int k = 0; k < bw; k++)
+				p[k] = blend(p[k], acc, falpha[j]);
+		}
+	}
+	frameBuffer->blit2FB(buf.data(), w, h, x, y, 0, 0, true);
+	frameBuffer->blit();
+	painted = true;
+}
+
+void CAudioView::paint(int64_t pts)
+{
+	if (!active || !frameBuffer->getActive() || pic.empty())
+		return;
+	int top = g_InfoViewer ? g_InfoViewer->BoxStartY : 0;
+	if (w == 0 || (top > 0 && top != infobar_y)) {
+		restoreArea();
+		calcArea();
+	}
+	std::vector<int> b;
+	if (pts <= 0 || !CAudioSpectrum::getInstance()->bands(pts, b))
+		return;
+	render(b);
+}

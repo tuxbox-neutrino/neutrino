@@ -48,6 +48,7 @@
 #include <gui/eventlist.h>
 #include <gui/movieplayer.h>
 #include <gui/osd_helpers.h>
+#include <gui/audioview.h>
 #include <gui/infoviewer.h>
 #include <gui/timeosd.h>
 #include <gui/widget/helpbox.h>
@@ -945,6 +946,9 @@ void CMoviePlayerGui::Init(void)
 	currentVideoSystem = -1;
 	currentOsdResolution = 0;
 	is_audio_playing = false;
+	audio_view = false;
+	av_repaint = false;
+	av_prozent = av_minute = av_playstate = -1;
 	is_live = false;
 
 	frameBuffer = CFrameBuffer::getInstance();
@@ -3072,6 +3076,13 @@ bool CMoviePlayerGui::PlayFileStart(void)
 	 * releasing the mutex allows ShowStartHint thread to call
 	 * RequestAbort() when the user presses Back/Stop. */
 	bool res = false;
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	/* the spectrum's tap before the start: the player reads far ahead,
+	   a whole MP3 at once; it is fed only while there is no video */
+	bool av_prepared = (this == instance_mp && timeshift == TSHIFT_MODE_OFF);
+	if (av_prepared)
+		CAudioView::getInstance()->prepare();
+#endif
 #if HAVE_ARM_HARDWARE
 	if (playback)
 		 res = playback->Start((char *) file_name.c_str(), vpid, vtype, currentapid, currentac3, duration,"",second_file_name);
@@ -3085,11 +3096,24 @@ bool CMoviePlayerGui::PlayFileStart(void)
 	}
 
 	if (!res) {
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+		if (av_prepared)
+			CAudioView::getInstance()->cancel();
+#endif
 		repeat_mode = REPEAT_OFF;
 		return false;
 	} else {
 		repeat_mode = (repeat_mode_enum) g_settings.movieplayer_repeat_on;
 		playstate = CMoviePlayerGui::PLAY;
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+		/* sound alone: the picture, the bars, the infobar kept up */
+		if (av_prepared && (is_audio_playing || !playback->HasVideo())) {
+			audio_view = true;
+			av_repaint = true;
+			CAudioView::getInstance()->start();
+		} else if (av_prepared)
+			CAudioView::getInstance()->cancel();
+#endif
 		if (this == instance_mp) {
 			coreapi::archive::notePlaying(file_name, timeshift != TSHIFT_MODE_OFF);
 			coreapi::playback::Started started;
@@ -3276,9 +3300,15 @@ void CMoviePlayerGui::PlayFileLoop(void)
 				break;
 		}
 
+		if (audio_view)
+			keepInfoViewer();
+
 		neutrino_msg_t msg = 0;
 		neutrino_msg_data_t data = 0;
-		g_RCInput->getMsg(&msg, &data, 10);	// 1 secs..
+		if (audio_view)
+			waitAudioView(&msg, &data);
+		else
+			g_RCInput->getMsg(&msg, &data, 10);	// 1 secs..
 		/* set when the file ends in this pass: the message read above is
 		   handled only if it is one the bouquet editors hold, and the loop
 		   ends after it */
@@ -3841,6 +3871,11 @@ void CMoviePlayerGui::PlayFileEnd(bool restore)
 	if (filelist_it == filelist.end())
 		FileTimeOSD->kill();
 	clearSubtitle();
+	if (audio_view) {
+		audio_view = false;
+		CAudioView::getInstance()->stop();
+		g_InfoViewer->killTitle();
+	}
 
 	mutex.lock();
 	if (playback) {
@@ -4036,8 +4071,10 @@ void CMoviePlayerGui::callInfoViewer(bool init_vzap_it)
 
 		if (g_settings.movieplayer_display_playtime)
 			updateLcd(false); // force title
+		g_InfoViewer->stay_up = audio_view;
 		g_InfoViewer->showMovieTitle(playstate, mi->epgId >>16, channelName, mi->epgTitle, mi->epgInfo1,
 			duration, position, repeat_mode, init_vzap_it ? 0 /*IV_MODE_DEFAULT*/ : 1 /*IV_MODE_VIRTUAL_ZAP*/);
+		g_InfoViewer->stay_up = false;
 		return;
 	}
 
@@ -4047,7 +4084,64 @@ void CMoviePlayerGui::callInfoViewer(bool init_vzap_it)
 	   schedule shows the programme on air now */
 	std::string i1 = info_1, i2 = info_2;
 	getLiveInfo(i1, i2);
+	g_InfoViewer->stay_up = audio_view;
 	g_InfoViewer->showMovieTitle(playstate, 0, pretty_name, i1, i2, duration, position, repeat_mode);
+	g_InfoViewer->stay_up = false;
+}
+
+/* The infobar while sound alone plays: up all the time, painted again when
+   what it shows changed (the progress, the minute, play or pause) or when
+   something else took it down or painted over it (av_repaint). */
+void CMoviePlayerGui::keepInfoViewer()
+{
+	int minute = position / 60000;
+	if (!av_repaint && g_InfoViewer->is_visible && av_minute == minute && av_playstate == playstate) {
+		// only the progress: the bar alone, a whole repaint flickers
+		if (av_prozent != file_prozent) {
+			av_prozent = file_prozent;
+			g_InfoViewer->updateMovieProgress(file_prozent);
+		}
+		return;
+	}
+	av_repaint = false;
+	av_prozent = file_prozent;
+	av_minute = minute;
+	av_playstate = playstate;
+	callInfoViewer();
+}
+
+/* The second the loop waits for a key, the bars painted every 40 ms
+   meanwhile; a message ends it early, as with getMsg(). */
+void CMoviePlayerGui::waitAudioView(neutrino_msg_t *msg, neutrino_msg_data_t *data)
+{
+	int64_t end = time_monotonic_ms() + 1000;
+	CAudioView *view = CAudioView::getInstance();
+	// the picture back where something left the OSD transparent
+	view->fill();
+	while (true) {
+		int64_t left = end - time_monotonic_ms();
+		if (left <= 0) {
+			*msg = CRCInput::RC_timeout;
+			*data = 0;
+			return;
+		}
+		g_RCInput->getMsg_ms(msg, data, (int)std::min<int64_t>(40, left));
+		if (*msg != CRCInput::RC_timeout) {
+			// a key or an event: whatever it opens may cover the bar
+			if (*msg <= CRCInput::RC_MaxRC)
+				av_repaint = true;
+			return;
+		}
+		uint64_t pts = 0;
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+		mutex.lock();
+		if (playback && playstate == CMoviePlayerGui::PLAY)
+			playback->GetPts(pts);
+		mutex.unlock();
+#endif
+		if (pts)
+			view->paint((int64_t)pts);
+	}
 }
 
 bool CMoviePlayerGui::getAudioName(int apid, std::string &apidtitle)

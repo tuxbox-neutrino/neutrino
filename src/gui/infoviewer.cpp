@@ -134,6 +134,7 @@ CInfoViewer::CInfoViewer ()
 	header = numbox = body = NULL;
 	txt_curr_start = txt_curr_event = txt_curr_rest = txt_next_start = txt_next_event = txt_next_in = NULL;
 	timescale = NULL;
+	stay_up = false;
 	clock = NULL;
 	info_CurrentNext.current_zeit.startzeit = 0;
 	info_CurrentNext.current_zeit.dauer = 0;
@@ -797,7 +798,7 @@ void CInfoViewer::showMovieTitle(const int playState, const t_channel_id &Channe
 	zap_mode = _zap_mode;
 	reset_allScala();
 
-	if(!is_visible)
+	if(!is_visible && !stay_up)
 		fader.StartFadeIn();
 
 	is_visible = true;
@@ -897,7 +898,8 @@ void CInfoViewer::showMovieTitle(const int playState, const t_channel_id &Channe
 	frameBuffer->paintIcon(playicon, icon_x, icon_y);
 	showLcdPercentOver ();
 	showInfoFile();
-	loop(show_dot);
+	if (!stay_up)
+		loop(show_dot);
 	aspectRatio = 0;
 	fileplay = 0;
 	current_channel_id = old_channel_id;
@@ -2435,4 +2437,16 @@ bool CInfoViewer::hasTimeout()
 		((mode == NeutrinoModes::mode_radio || mode == NeutrinoModes::mode_webradio) && g_settings.handling_infobar[SNeutrinoSettings::HANDLING_INFOBAR_RADIO] != 0)
 	);
 	return ret;
+}
+
+void CInfoViewer::updateMovieProgress(int percent)
+{
+	if (!is_visible || !timescale)
+		return;
+	int w = timescale->getWidth();
+	if (w <= 0)
+		return;
+	percent = std::max(0, std::min(100, percent));
+	timescale->setValues(percent * w / 100, w);
+	timescale->paint();
 }
