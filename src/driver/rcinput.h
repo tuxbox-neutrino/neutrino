@@ -156,6 +156,10 @@ class CRCInput
 		__u16 rc_last_key;
 		OpenThreads::Mutex mutex;
 		OpenThreads::Mutex timer_mutex;
+		/* see setTick(); under timer_mutex */
+		void (*tick_fn)(void);
+		uint64_t tick_interval;
+		uint64_t tick_due;
 		/* what postMsgFirst() put ahead; a lock of its own, as getMsg is
 		   called from more than one thread */
 		std::deque<event> first_msgs;
@@ -344,6 +348,18 @@ class CRCInput
 		int addTimer(const time_t *Timeout);
 
 		void killTimer(uint32_t &id);
+
+		/* Calls fn every interval (µs) for as long as getMsg*() waits, in
+		   the thread that waits. No message goes out: a reader gets its
+		   timeout when it is due and nothing it has to pass on, whereas a
+		   timer shorter than a reader's timeout keeps it from ever running
+		   out. fn has to be quick and must not read messages itself: what
+		   falls due while it runs goes out once it has returned, a timer
+		   before the timeout. There is one tick; NULL ends it. A call
+		   from another thread is noticed when the next message or timeout
+		   ends a wait, and a call of fn that has begun may still run on
+		   after it. */
+		void setTick(void (*fn)(void), uint64_t interval);
 
 		static int64_t calcTimeoutEnd_MS(const int timeout_in_milliseconds);
 		static int64_t calcTimeoutEnd(const int timeout_in_seconds);

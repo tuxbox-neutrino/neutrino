@@ -186,6 +186,8 @@ void setEventNodeForTest(const char *path)
 CRCInput::CRCInput()
 {
 	timerid= 1;
+	tick_fn = NULL;
+	tick_interval = tick_due = 0;
 	repeatkeys = NULL;
 	longPressAny = false;
 	release_events = false;
@@ -632,6 +634,14 @@ void CRCInput::killTimer(uint32_t &id)
 	timer_mutex.unlock();
 }
 
+void CRCInput::setTick(void (*fn)(void), uint64_t interval)
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(timer_mutex);
+	tick_fn = fn;
+	tick_interval = interval;
+	tick_due = time_monotonic_us() + interval;
+}
+
 int CRCInput::checkTimers()
 {
 	int _id = 0;
@@ -786,28 +796,62 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 	uint64_t getKeyBegin = time_monotonic_us();
 
 	while(1) {
+		/* what is left, counted from the start each time: a tick, a key
+		   nobody gets or a timer removed meanwhile begins no new wait */
+		const uint64_t passed = time_monotonic_us() - getKeyBegin;
+		Timeout = InitialTimeout > passed ? InitialTimeout - passed : 0;
 		timer_id = 0;
+		/* the first timer to fall due and the tick, read under the lock:
+		   other threads set them, and a timer added or removed moves the
+		   list */
+		uint32_t next_id = 0;
+		uint64_t next_out = 0;
+		timer_mutex.lock();
 		if ( !timers.empty() )
 		{
-			uint64_t t_n = time_monotonic_us();
-			if ( timers[0].times_out< t_n )
+			next_id = timers[0].id;
+			next_out = timers[0].times_out;
+		}
+		void (*tick)(void) = tick_fn;
+		const uint64_t tick_out = tick_due;
+		timer_mutex.unlock();
+		const uint64_t wait_begin = time_monotonic_us();
+
+		if ( next_id != 0 )
+		{
+			uint64_t t_n = wait_begin;
+			if ( next_out< t_n )
 			{
 				timer_id = checkTimers();
+				if ( timer_id == 0 )
+					continue; // removed meanwhile
 				*msg = NeutrinoMessages::EVT_TIMER;
 				*data = timer_id;
 				return;
 			}
 			else
 			{
-				targetTimeout = timers[0].times_out - t_n;
+				targetTimeout = next_out - t_n;
 				if ( (uint64_t) targetTimeout> Timeout)
 					targetTimeout= Timeout;
 				else
-					timer_id = timers[0].id;
+					timer_id = next_id;
 			}
 		}
 		else
 			targetTimeout= Timeout;
+
+		// the tick only shortens the wait: what ends it stays the same
+		bool wait_for_tick = false;
+		if ( tick != NULL )
+		{
+			const uint64_t left = tick_out > wait_begin ? tick_out - wait_begin : 0;
+			if ( left < (uint64_t) targetTimeout )
+			{
+				targetTimeout = left;
+				wait_for_tick = true;
+			}
+		}
 
 		tvselect.tv_sec = targetTimeout/1000000;
 		tvselect.tv_usec = targetTimeout%1000000;
@@ -857,6 +901,14 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 		}
 		else if ( status == 0 ) // Timeout!
 		{
+			if ( wait_for_tick )
+			{
+				tick();
+				timer_mutex.lock();
+				tick_due = time_monotonic_us() + tick_interval;
+				timer_mutex.unlock();
+				continue;
+			}
 			if ( timer_id != 0 )
 			{
 				timer_id = checkTimers();
@@ -1737,17 +1789,13 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 		}
 		else
 		{
-			//timeout neu kalkulieren
-			int64_t getKeyNow = time_monotonic_us();
-			int64_t diff = (getKeyNow - getKeyBegin);
-			if( Timeout <= (uint64_t) diff )
+			const uint64_t spent = time_monotonic_us() - getKeyBegin;
+			if( InitialTimeout <= spent )
 			{
 				*msg = RC_timeout;
 				*data = 0;
 				return;
 			}
-			else
-				Timeout -= diff;
 		}
 	}
 }
