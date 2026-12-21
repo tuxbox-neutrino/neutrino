@@ -52,6 +52,14 @@ class CComponentsFrmClock : public CComponentsForm, public CCTextScreen
 
 		std::mutex cl_mutex;
 
+		/* Guards the segments, the font, the time format and the text color:
+		 * the clock thread paints with them while other threads change the
+		 * clock. The inherited setters for corners and the other colors do not
+		 * take it. Recursive, as painting rebuilds the segments. Never hold it
+		 * while stopping the clock: that waits for the clock thread, which may
+		 * be waiting for this. */
+		std::recursive_mutex cl_items_mutex;
+
 		///refresh interval in seconds
 		int64_t cl_interval;
 
@@ -127,7 +135,7 @@ class CComponentsFrmClock : public CComponentsForm, public CCTextScreen
 		CComponentsTimer* getTimer(){return cl_timer;}
 
 		///set text color
-		void setTextColor(fb_pixel_t color_text){ cl_col_text = color_text;}
+		void setTextColor(fb_pixel_t color_text){std::lock_guard<std::recursive_mutex> g(cl_items_mutex); cl_col_text = color_text;}
 
 		///set height of clock on screen
 		void setHeight(const int& h);
@@ -140,7 +148,7 @@ class CComponentsFrmClock : public CComponentsForm, public CCTextScreen
 		///set current time format string, 1st parameter set the default format, 2nd parameter sets an alternatively format for use as blink effect
 		void setClockFormat(const char* prformat_str, const char* secformat_str = NULL);
 		///get current time format string,
-		std::string getClockFormat(){return cl_format;}
+		std::string getClockFormat(){std::lock_guard<std::recursive_mutex> g(cl_items_mutex); return cl_format;}
 
 		///start and paint ticking clock
 		bool Start();
@@ -165,11 +173,14 @@ class CComponentsFrmClock : public CComponentsForm, public CCTextScreen
 		///does the same like kill() from base class, but stopping clock before kill
 		void kill(const fb_pixel_t& bg_color = COL_BACKGROUND_PLUS_0, bool ignore_parent = false);
 
+		///remove all segments, they are created again with the next paint
+		void clear();
+
 		///reinitialize clock contents
 		void refresh() { initCCLockItems(); }
 
 		///enables force to repaint of all segments on each interval, Note: repaint of all segemts is default enabled.
-		void enableForceSegmentPaint(bool enable = true){cl_force_repaint = enable;}
+		void enableForceSegmentPaint(bool enable = true){std::lock_guard<std::recursive_mutex> g(cl_items_mutex); cl_force_repaint = enable;}
 		///disables repaint of all segments on each interval, repaint happens only on changed segment value
 		void disableForceSegmentPaint(){enableForceSegmentPaint(false);}
 

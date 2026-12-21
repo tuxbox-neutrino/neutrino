@@ -134,8 +134,9 @@ void CComponentsFrmClock::initTimeString()
 //formating time string with possible blink string
 void CComponentsFrmClock::toggleFormat()
 {
+	// not kill() of the clock itself: that stops the thread this may run in
 	if (cl_format_str.length() != cl_blink_str.length())
-		kill();
+		CComponentsForm::kill();
 
 	if (cl_format == cl_blink_str)
 		cl_format = cl_format_str;
@@ -146,6 +147,8 @@ void CComponentsFrmClock::toggleFormat()
 //set current time format string
 void CComponentsFrmClock::setClockFormat(const char* prformat_str, const char* secformat_str)
 {
+	std::lock_guard<std::recursive_mutex> g(cl_items_mutex);
+
 	cl_format_str = prformat_str;
 
 	if (secformat_str == NULL)
@@ -170,6 +173,8 @@ void CComponentsFrmClock::setClockFormat(const char* prformat_str, const char* s
 
 void CComponentsFrmClock::initCCLockItems()
 {
+	std::lock_guard<std::recursive_mutex> items_guard(cl_items_mutex);
+
 	//prepare and set current time string
 	initTimeString();
 	string s_time = cl_timestr;
@@ -374,6 +379,8 @@ bool CComponentsFrmClock::Stop()
 
 void CComponentsFrmClock::paint(const bool &do_save_bg)
 {
+	std::lock_guard<std::recursive_mutex> g(cl_items_mutex);
+
 	//prepare items before paint
 	initCCLockItems();
 
@@ -384,8 +391,16 @@ void CComponentsFrmClock::paint(const bool &do_save_bg)
 	CComponentsForm::paint(do_save_bg);
 }
 
+void CComponentsFrmClock::clear()
+{
+	std::lock_guard<std::recursive_mutex> g(cl_items_mutex);
+	CComponentsForm::clear();
+}
+
 void CComponentsFrmClock::setClockFont(Font *font, const int& style)
 {
+	std::lock_guard<std::recursive_mutex> g(cl_items_mutex);
+
 	if (cl_font != font || cl_font_style != style){
 		if (cl_font != font)
 			cl_font = font;
@@ -408,10 +423,11 @@ void CComponentsFrmClock::kill(const fb_pixel_t& bg_color, bool ignore_parent)
 
 void CComponentsFrmClock::enableTboxSaveScreen(bool mode)
 {
+	std::lock_guard<std::mutex> g(cl_mutex);
+	std::lock_guard<std::recursive_mutex> items_guard(cl_items_mutex);
+
 	if (cc_txt_save_screen == mode || v_cc_items.empty())
 		return;
-
-	std::lock_guard<std::mutex> g(cl_mutex);
 
 	cc_txt_save_screen = mode;
 	for (size_t i = 0; i < v_cc_items.size(); i++){
@@ -423,6 +439,7 @@ void CComponentsFrmClock::enableTboxSaveScreen(bool mode)
 void CComponentsFrmClock::setHeight(const int& h)
 {
 	std::lock_guard<std::mutex> g(cl_mutex);
+	std::lock_guard<std::recursive_mutex> items_guard(cl_items_mutex);
 
 	if (h == height)
 		return;
@@ -439,6 +456,7 @@ void CComponentsFrmClock::setHeight(const int& h)
 void CComponentsFrmClock::setWidth(const int& w)
 {
 	std::lock_guard<std::mutex> g(cl_mutex);
+	std::lock_guard<std::recursive_mutex> items_guard(cl_items_mutex);
 
 	if (w == width)
 		return;
@@ -465,6 +483,8 @@ int CComponentsFrmClock::getWidth() const
 
 bool CComponentsFrmClock::enableColBodyGradient(const int& enable_mode, const fb_pixel_t& sec_color)
 {
+	std::lock_guard<std::recursive_mutex> g(cl_items_mutex);
+
 	if (CCDraw::enableColBodyGradient(enable_mode, sec_color)){
 		for (size_t i = 0; i < v_cc_items.size(); i++)
 			static_cast <CComponentsLabel*>(v_cc_items[i])->getCTextBoxObject()->clearScreenBuffer();
