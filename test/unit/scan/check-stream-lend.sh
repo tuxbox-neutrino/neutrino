@@ -261,6 +261,45 @@ grep -q -F 'sm.zapit.holdForStream(channel, left_ms, reply, false, false, false)
 	echo "src/driver/streamts.cpp: a lend's hold is not asked as one of the transponder, without the channel's PIDs" >&2
 	fail=1
 }
+# The probes of its pick are asked as the hold is and within their time,
+# the channel the pick chose is the one held, and the time of the pick is
+# not taken for a wait of the hold, in either try.
+# The deadline stands in the probe's own block, ahead of the call.
+awk '
+	index($0, "bool probe(uint64_t channel, unsigned left_ms, int &v)") { f = 1 }
+	!f { next }
+	{
+		if (d == 1 && $0 ~ /^[ \t]*CBasicClient::Deadline deadline\(left_ms\);[ \t]*$/)
+			dl = 1
+		if (d == 1 && dl && index($0, "sm.zapit.probeStream(channel, reply, false, false, false)"))
+			ok = 1
+		line = $0
+		o = gsub(/\{/, "", line)
+		c = gsub(/\}/, "", line)
+		d += o - c
+		if (o)
+			opened = 1
+		if (opened && d <= 0)
+			exit
+	}
+	END { exit !ok }' "$tmp/fn" || {
+	echo "src/driver/streamts.cpp: a lend's probes are not asked as its hold is, within their time" >&2
+	fail=1
+}
+grep -q -F 'chosen = free[p.index >= 0 ? p.index : p.fallback];' "$tmp/fn" &&
+grep -q -F 't.channel = chosen;' "$tmp/fn" || {
+	echo "src/driver/streamts.cpp: a lend's setup does not hold the channel its pick chose" >&2
+	fail=1
+}
+grep -q -F 'pick_ms = p.spent_ms;' "$tmp/fn" &&
+grep -q -F 'lendask::ask(z, until_ms, whole_ms - pick_ms)' "$tmp/fn" || {
+	echo "src/driver/streamts.cpp: a lend's hold is not told the time of its pick" >&2
+	fail=1
+}
+body 'int CStreamManager::AddLend(' < "$tmp/streamts" | grep -q -F 'budget_ms - first.pick_ms,' || {
+	echo "src/driver/streamts.cpp: a lend's second try is not told the time of the first try's pick" >&2
+	fail=1
+}
 
 # 2. A start is announced in one place, and nothing outside the four calls
 #    asks for an announcement.
