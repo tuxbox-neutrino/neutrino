@@ -64,6 +64,9 @@ class CAudioView
 		void start(bool osd_pic);
 		/* web radio plays in the background: the bars on a tick */
 		void startRadio();
+		/* the video plane lost its picture (the screensaver takes it
+		   away): on the OSD from now on */
+		void pictureToOsd();
 		/* the playback is over: picture, bars and tap gone; from either
 		   the GUI or the background player's thread. Web radio's bars and
 		   the tick go on a later tick, in the thread that paints. */

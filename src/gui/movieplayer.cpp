@@ -3336,7 +3336,7 @@ void CMoviePlayerGui::PlayFileLoop(void)
 				break;
 		}
 
-		if (audio_view)
+		if (audio_view && !CScreenSaver::getInstance()->isActive())
 			keepInfoViewer();
 
 		neutrino_msg_t msg = 0;
@@ -3502,6 +3502,15 @@ void CMoviePlayerGui::PlayFileLoop(void)
 			if (CScreenSaver::getInstance()->canStart() && !CScreenSaver::getInstance()->isActive())
 			{
 				videoDecoder->setBlank(true);
+				if (audio_view) {
+					/* The bar down, or its timer goes on painting it
+					   over the screensaver. That one also takes the
+					   picture off the video plane, where it cannot
+					   be shown again beside the player. */
+					av_vzap_end = 0;
+					g_InfoViewer->killTitle();
+					CAudioView::getInstance()->pictureToOsd();
+				}
 				CScreenSaver::getInstance()->Start();
 			}
 		}
@@ -4198,8 +4207,11 @@ void CMoviePlayerGui::waitAudioView(neutrino_msg_t *msg, neutrino_msg_data_t *da
 {
 	int64_t end = time_monotonic_ms() + 1000;
 	CAudioView *view = CAudioView::getInstance();
+	// the screensaver has the OSD to itself, transparent or not
+	const bool saver = CScreenSaver::getInstance()->isActive();
 	// the picture back where something left the OSD transparent
-	view->fill();
+	if (!saver)
+		view->fill();
 	while (true) {
 		int64_t left = end - time_monotonic_ms();
 		if (left <= 0) {
@@ -4217,7 +4229,7 @@ void CMoviePlayerGui::waitAudioView(neutrino_msg_t *msg, neutrino_msg_data_t *da
 		uint64_t pts = 0;
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 		mutex.lock();
-		if (playback && playstate == CMoviePlayerGui::PLAY)
+		if (playback && playstate == CMoviePlayerGui::PLAY && !saver)
 			playback->GetPts(pts);
 		mutex.unlock();
 #endif

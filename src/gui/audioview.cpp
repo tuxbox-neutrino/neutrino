@@ -102,6 +102,16 @@ void CAudioView::startRadio()
 	radio = true;
 }
 
+void CAudioView::pictureToOsd()
+{
+	std::lock_guard<std::mutex> l(m);
+	if (!active || radio)
+		return;
+	osd_picture = true;
+	painted = false;
+	buf.clear();
+}
+
 void CAudioView::stop()
 {
 	std::lock_guard<std::mutex> l(m);
