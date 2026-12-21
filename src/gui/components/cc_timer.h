@@ -31,6 +31,7 @@
 
 #include <sigc++/signal.h>
 #include <sigc++/adaptors/retype_return.h>
+#include <atomic>
 #include <thread>
 #include <mutex>
 #include <string>
@@ -46,8 +47,8 @@ class CComponentsTimer : public sigc::trackable
 		///thread
 		std::thread  *tm_thread;
 		std::mutex tm_mutex;
-		///flag to control thread state
-		bool tm_enable;
+		///flag to control thread state, set by the owner and read by the timer thread
+		std::atomic<bool> tm_enable;
 
 		///refresh interval in seconds
 		int64_t tm_interval;
