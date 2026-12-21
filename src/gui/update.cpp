@@ -684,22 +684,9 @@ int CFlashUpdate::exec(CMenuTarget *parent, const std::string &actionKey)
 			dprintf(DEBUG_NORMAL, "[update] ofgwrite_options: %s\n", ofgwrite_options.c_str());
 
 			// start selected partition?
+			/* The answer is only kept here: the partition becomes the one
+			   the box starts once ofgwrite has written it, not before. */
 			restart = ShowMsg(LOCALE_MESSAGEBOX_INFO, LOCALE_FLASHUPDATE_START_SELECTED_PARTITION, CMsgBox::mbrYes, CMsgBox::mbYes | CMsgBox::mbNo, NEUTRINO_ICON_UPDATE);
-			if (restart == CMsgBox::mbrYes)
-			{
-				if (g_settings.hdmi_cec_standby)
-				{
-					videoDecoder->SetCECMode((VIDEO_HDMI_CEC_MODE)0);
-				}
-				std::string startup_new("/boot/");
-				startup_new += g_info.hw_caps->startup_file;
-				startup_new += "_" + to_string(selected);
-				dprintf(DEBUG_NORMAL, "[update] Start selected partition %d (%s)\n", selected, startup_new.c_str());
-#ifndef DRYRUN
-				CFileHelpers fh;
-				fh.copyFile(startup_new.c_str(), "/boot/STARTUP");
-#endif
-			}
 		}
 		else if (selected > 0 && strcmp(c, to_string(selected).c_str()) == 0)
 		{
@@ -719,6 +706,7 @@ int CFlashUpdate::exec(CMenuTarget *parent, const std::string &actionKey)
 		std::string ofgwrite_caller = find_executable("ofgwrite_caller");
 		dprintf(DEBUG_NORMAL, "[update] calling %s %s %s %s\n", ofgwrite_caller.c_str(), g_settings.update_dir.c_str(), filename.c_str(), ofgwrite_options.c_str());
 #ifndef DRYRUN
+		int flash_res = 0;
 		if (flashing)
 		{
 			if (FILE *f = fopen("/tmp/.flash.start", "w"))
@@ -726,7 +714,7 @@ int CFlashUpdate::exec(CMenuTarget *parent, const std::string &actionKey)
 
 			CVFD::getInstance()->setMode(CVFD::MODE_MENU_UTF8);
 			CVFD::getInstance()->showMenuText(0, "ofgwrite Flashing Tool", -1, true);
-			my_system(4, ofgwrite_caller.c_str(), g_settings.update_dir.c_str(), filename.c_str(), ofgwrite_options.c_str());
+			flash_res = my_system(4, ofgwrite_caller.c_str(), g_settings.update_dir.c_str(), filename.c_str(), ofgwrite_options.c_str());
 		}
 
 		/*
@@ -734,10 +722,36 @@ int CFlashUpdate::exec(CMenuTarget *parent, const std::string &actionKey)
 		   Neutrino is clearing framebuffer, so ofgwrite's gui is cleared too.
 		*/
 
-		dprintf(DEBUG_NORMAL, "[update] %s done\n", ofgwrite_caller.c_str());
+		dprintf(DEBUG_NORMAL, "[update] %s done, result %d\n", ofgwrite_caller.c_str(), flash_res);
+
+		if (flash_res != 0)
+		{
+			/* Nothing was switched: the box goes on starting the partition
+			   it runs, also after a reboot. */
+			unlink("/tmp/.flash.start");
+			char errmsg[512];
+			snprintf(errmsg, sizeof(errmsg), g_Locale->getText(LOCALE_FLASHUPDATE_OFGWRITE_FAILED), selected, flash_res);
+			DisplayErrorMessage(errmsg);
+			return menu_return::RETURN_REPAINT;
+		}
 
 		if (restart == CMsgBox::mbrYes)
+		{
+			if (g_settings.hdmi_cec_standby)
+			{
+				videoDecoder->SetCECMode((VIDEO_HDMI_CEC_MODE)0);
+			}
+			std::string startup_new("/boot/");
+			startup_new += g_info.hw_caps->startup_file;
+			startup_new += "_" + to_string(selected);
+			dprintf(DEBUG_NORMAL, "[update] Start selected partition %d (%s)\n", selected, startup_new.c_str());
+			CFileHelpers fh;
+			fh.copyFile(startup_new.c_str(), "/boot/STARTUP");
 			CNeutrinoApp::getInstance()->exec(NULL, "reboot");
+		}
+#else
+		if (restart == CMsgBox::mbrYes)
+			dprintf(DEBUG_NORMAL, "[update] Start selected partition %d\n", selected);
 #endif
 		return menu_return::RETURN_EXIT_ALL;
 	}

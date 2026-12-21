@@ -833,6 +833,7 @@ const char * locale_real_names[] =
 	"flashupdate.new_found",
 	"flashupdate.new_notfound",
 	"flashupdate.noversion",
+	"flashupdate.ofgwrite_failed",
 	"flashupdate.programmingflash",
 	"flashupdate.proxypassword",
 	"flashupdate.proxypassword_hint1",

@@ -806,6 +806,7 @@ flashupdate.namemode2_hostname_time <partition>+<time>+<hostname>.img
 flashupdate.new_found New image found !
 flashupdate.new_notfound No new images found
 flashupdate.noversion Version check is only supported via online updates.\nAre you sure that you want to continue?
+flashupdate.ofgwrite_failed ofgwrite could not write partition %d (error %d).\nThe box keeps starting the partition it runs now.
 flashupdate.programmingflash programming flash
 flashupdate.proxypassword Password
 flashupdate.proxypassword_hint1 enter the proxyserver password
