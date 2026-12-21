@@ -495,9 +495,8 @@ static bool yRunNoShell(const std::string &file, const std::string &dir,
 			// behind that happened to land on fd 2
 			close(fd[1]);
 		}
-		// Do not leak the listening socket, open client connections or
-		// driver handles into the script; ysocket.cpp creates them without
-		// SOCK_CLOEXEC, so O_CLOEXEC on our own pipe does not cover them.
+		// Do not leak descriptors into the script that some other part of
+		// the process opened without the close-on-exec flag.
 		// close_range() does this in one call - the fallback loop costs a
 		// syscall per possible descriptor, which is tens of milliseconds
 		// per script once RLIMIT_NOFILE is large (524288 on a PC build).

@@ -58,7 +58,10 @@ CySocket::CySocket() :
 	tv_start_waiting.tv_sec = 0;
 	tv_start_waiting.tv_usec = 0;
 	BytesSend = 0;
-	sock = socket(AF_INET, SOCK_STREAM, 0);
+	// Close-on-exec: a program another thread starts would keep the listening
+	// port open past the end of the server. The port is shared (SO_REUSEPORT),
+	// so the kernel would go on handing it connections that nobody accepts.
+	sock = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
 	init();
 }
 //-----------------------------------------------------------------------------
@@ -211,7 +214,15 @@ bool CySocket::listen(int port, int max_connections, const std::string &bindAddr
 //-----------------------------------------------------------------------------
 CySocket* CySocket::accept() {
 	init();
-	SOCKET newSock = ::accept(sock, (sockaddr *) &addr, &addr_len);
+	// Close-on-exec: a copy in a started program would keep the connection
+	// open for the peer after the server closed it.
+	SOCKET newSock = ::accept4(sock, (sockaddr *) &addr, &addr_len, SOCK_CLOEXEC);
+	if (newSock == INVALID_SOCKET && errno == ENOSYS) {
+		// Older 2.6 kernels do not have the call on ARM and MIPS.
+		newSock = ::accept(sock, (sockaddr *) &addr, &addr_len);
+		if (newSock != INVALID_SOCKET)
+			fcntl(newSock, F_SETFD, FD_CLOEXEC);
+	}
 	if (newSock == INVALID_SOCKET) {
 		yperror("accept: invalid socket\n");
 		return NULL;
