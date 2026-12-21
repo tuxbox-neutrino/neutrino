@@ -216,8 +216,8 @@ int CMovieBrowser::exec(CMenuTarget* parent, const std::string & actionKey)
 	}
 	else if (actionKey == "reload_movie_info")
 	{
+		// the menu still covers the browser: showMenu() refreshes it on leaving
 		loadMovies(false);
-		updateMovieSelection();
 	}
 	else if (actionKey == "run")
 	{
