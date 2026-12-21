@@ -21,6 +21,7 @@
  */
 
 #include "debug.h"
+#include "getservices.h"
 #include "pat.h"
 #include <dmx_hal.h>
 
@@ -110,6 +111,11 @@ bool CPat::Parse(CZapitChannel * const channel)
 {
 	unsigned short pid = GetPmtPid(channel->getServiceId());
 	if(pid > 0) {
+		/* Readers that copy a channel's pids under the channel lock must not
+		   see the PMT pid change in the middle of such a copy. Taken only
+		   around the write: reading the table off the demux waits on the
+		   transponder and would hold the lock for as long as that takes. */
+		CServiceManager::ChannelGuard guard;
 		channel->setPmtPid(pid);
 		return true;
 	}
