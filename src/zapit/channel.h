@@ -184,7 +184,7 @@ class CZapitChannel : public CZapitChannelProvider
 		unsigned short			audioPid;
 		/*unsigned short			privatePid;*/
 
-		/* set true when pids are set up */
+		/* set true when pids are set up, for the PMT pid the channel has */
 		bool				pidsFlag;
 
 		/* last selected audio channel */
@@ -306,7 +306,9 @@ class CZapitChannel : public CZapitChannelProvider
 		inline void setUserName(const std::string &pName)            { uname = pName; }
 		void setAudioChannel(unsigned char pAudioChannel)	{ if (pAudioChannel < owned.audioChannels.size()) currentAudioChannel = pAudioChannel; }
 		void setPcrPid(unsigned short pPcrPid)			{ pcrPid = pPcrPid; }
-		void setPmtPid(unsigned short pPmtPid)			{ pmtPid = pPmtPid; }
+		/* The other pids came from the PMT the old pid named: until a PMT
+		   is read again, or the caller sets the flag, they are not vouched for. */
+		void setPmtPid(unsigned short pPmtPid)			{ if (pPmtPid != pmtPid) pidsFlag = false; pmtPid = pPmtPid; }
 #if ENABLE_AITSCAN
 		void setAitPid(unsigned short pAitPid)			{ aitPid = pAitPid; }
 #endif

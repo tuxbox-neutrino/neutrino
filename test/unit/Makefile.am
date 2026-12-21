@@ -141,6 +141,7 @@ coreapi_tests_SOURCES = \
 	lib/sectionsdclient/test_channelevent.cpp \
 	coreapi/test_channelsource.cpp \
 	zapit/test_zapitchannel_copy.cpp \
+	zapit/test_zapitchannel_pmt.cpp \
 	coreapi/test_channelstreams.cpp \
 	zapit/test_bouquetname.cpp \
 	zapit/test_zapitclient_getpids.cpp \
