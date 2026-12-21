@@ -491,8 +491,18 @@ int my_system(int argc, const char *arg, ...)
 			ret = 0;
 			/* for a detached command the shell that started it, which ends
 			   at once */
-			waitpid(pid, &childExit, 0);
-			if (WEXITSTATUS(childExit) != 0)
+			pid_t waited;
+			while ((waited = waitpid(pid, &childExit, 0)) == -1 && errno == EINTR)
+				;
+			/* Without a status nobody knows how the command ended, so it
+			   does not count as done. A command ended by a signal has no
+			   exit code: report the one a shell gives it, 128 plus the
+			   number of the signal. */
+			if (waited == -1)
+				ret = -errno;
+			else if (WIFSIGNALED(childExit))
+				ret = (signed char)(128 + WTERMSIG(childExit));
+			else if (WEXITSTATUS(childExit) != 0)
 				ret = (signed char)WEXITSTATUS(childExit);
 			break;
 	}
