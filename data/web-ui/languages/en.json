@@ -858,8 +858,6 @@
 	"reg.bq_up": "Bouquet up",
 	"reg.bqlist_mode": "Bouquet list mode",
 	"reg.brightness": "Brightness",
-	"reg.cec_mode": "CEC mode",
-	"reg.cec_recorder": "Recorder",
 	"reg.cec_audio": "Audio system",
 	"reg.tv_standby": "TV standby",
 	"reg.channel_search": "Channel search",

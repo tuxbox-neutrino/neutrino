@@ -226,9 +226,10 @@ var SETTINGS_REGISTRY = [
 		sections: [
 			{
 				title: 'HDMI-CEC',
+				// hdmi_cec_mode has no field here: the numbers of its modes
+				// differ between the hardware platforms, and only the
+				// settings interface of the box states the right ones
 				fields: [
-					{ key: 'hdmi_cec_mode', label: webuiL('reg.cec_mode', 'CEC mode'), type: 'select',
-					  options: [{v:'0',l: webuiL('reg.off', 'Off')},{v:'1',l:'Tuner'},{v:'2',l: webuiL('reg.cec_recorder', 'Recorder')}] },
 					{ key: 'hdmi_cec_view_on', label: webuiL('reg.tv_on', 'Turn TV on'), type: 'bool01' },
 					{ key: 'hdmi_cec_standby', label: webuiL('reg.tv_standby', 'TV standby'), type: 'bool01' },
 					{ key: 'hdmi_cec_volume', label: webuiL('reg.volume', 'Volume'), type: 'select',

@@ -858,8 +858,6 @@
 	"reg.bq_up": "Bouquet hoch",
 	"reg.bqlist_mode": "Bouquetlisten-Modus",
 	"reg.brightness": "Helligkeit",
-	"reg.cec_mode": "CEC-Modus",
-	"reg.cec_recorder": "Rekorder",
 	"reg.cec_audio": "Audiosystem",
 	"reg.tv_standby": "TV-Standby",
 	"reg.channel_search": "Sendersuche",
