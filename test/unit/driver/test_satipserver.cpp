@@ -15,6 +15,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/sockios.h>
 #include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -24,12 +25,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -37,6 +40,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -323,13 +327,20 @@ struct Client
 	int stream;
 
 	/* rcvbuf: the receive buffer of the connection in bytes, set before it
-	   is made; 0: as the system sets it. */
-	explicit Client(int server_port, int rcvbuf = 0)
+	   is made; 0: as the system sets it. from: the loopback address the
+	   connection comes from, 127.0.0.1 where NULL. */
+	explicit Client(int server_port, int rcvbuf = 0, const char *from = NULL)
 		: tcp(-1), rtp(-1), rtcp(-1), rtp_port(0), port(server_port), cseq(0), stream(-1)
 	{
 		tcp = socket(AF_INET, SOCK_STREAM, 0);
 		if (rcvbuf > 0)
 			REQUIRE(setsockopt(tcp, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf)) == 0);
+		if (from)
+		{
+			struct sockaddr_in me = loopback(0);
+			me.sin_addr.s_addr = inet_addr(from);
+			REQUIRE(bind(tcp, (struct sockaddr *) &me, sizeof(me)) == 0);
+		}
 		struct sockaddr_in a = loopback(server_port);
 		REQUIRE(connect(tcp, (struct sockaddr *) &a, sizeof(a)) == 0);
 		// Two ports in a row, as a client names them.
@@ -473,9 +484,10 @@ struct Client
 		return t.str();
 	}
 
-	int setup(const std::string &query)
+	/* more: headers beside the transport. */
+	int setup(const std::string &query, const std::string &more = "")
 	{
-		const std::string r = ask("SETUP", base() + query, transport());
+		const std::string r = ask("SETUP", base() + query, transport() + more);
 		if (status(r) == 200)
 		{
 			session = header(r, "Session");
@@ -500,6 +512,35 @@ struct Client
 	int teardown()
 	{
 		return status(ask("TEARDOWN", streamUri(""), "Session: " + session + "\r\n"));
+	}
+
+	/* Names the session of o from here on. */
+	void adopt(const Client &o)
+	{
+		session = o.session;
+		stream = o.stream;
+	}
+
+	/* The header that names the session of this client. */
+	std::string named() const
+	{
+		return "Session: " + session + "\r\n";
+	}
+
+	/* What waits to be read on the connection, in bytes. */
+	int waiting() const
+	{
+		int n = 0;
+		return ioctl(tcp, FIONREAD, &n) == 0 ? n : -1;
+	}
+
+	/* True while the connection neither ended nor brought anything within ms. */
+	bool open(int ms = 100)
+	{
+		struct pollfd p;
+		p.fd = tcp;
+		p.events = POLLIN;
+		return poll(&p, 1, ms) == 0;
 	}
 
 	// One datagram, empty when none came in time.
@@ -1148,6 +1189,301 @@ std::string tune(int mhz)
 	return q.str();
 }
 
+/* The port of the peer of a connected socket, 0 for any other. */
+int peerPort(int fd)
+{
+	struct sockaddr_in a;
+	socklen_t len = sizeof(a);
+	if (getpeername(fd, (struct sockaddr *) &a, &len) != 0 || a.sin_family != AF_INET)
+		return 0;
+	return ntohs(a.sin_port);
+}
+
+/* Where the clock of a staged server starts. */
+const int64_t kT0 = 1000000;
+
+/* What a case sets about the thread of a staged server through the hooks of
+   satip::ServerConfig: its clock, a round it holds before it waits, and how
+   much of what it sends to a client's connection goes out. Clients are told
+   by the port they come from. One staged server at a time. */
+struct Stage
+{
+	std::mutex m;
+	std::condition_variable changed;
+	int64_t now;
+	// The clock becomes jump_to once a send to the client at jump_port took bytes; 0: none.
+	int jump_port;
+	int64_t jump_to;
+	bool hold;
+	bool parked;
+	unsigned long polls;
+	// The connections of these clients are readable in the round that is let go.
+	std::vector<int> ready;
+	// The next round does not see what these clients sent.
+	std::vector<int> hidden;
+	// What a client's connection may still take of what the server sends; none: all of it.
+	std::map<int, long> budget;
+
+	Stage()
+	{
+		reset();
+	}
+
+	void reset()
+	{
+		std::lock_guard<std::mutex> g(m);
+		now = kT0;
+		jump_port = 0;
+		jump_to = 0;
+		hold = false;
+		parked = false;
+		polls = 0;
+		ready.clear();
+		hidden.clear();
+		budget.clear();
+		changed.notify_all();
+	}
+
+	/* The server thread goes on as it would without a stage. */
+	void letGo()
+	{
+		std::lock_guard<std::mutex> g(m);
+		hold = false;
+		budget.clear();
+		changed.notify_all();
+	}
+
+	void set(int64_t t)
+	{
+		std::lock_guard<std::mutex> g(m);
+		now = t;
+	}
+
+	/* Waits until the server thread has begun n more rounds. */
+	bool rounds(int n, int ms = 2000)
+	{
+		std::unique_lock<std::mutex> g(m);
+		const unsigned long until = polls + (unsigned long) n;
+		return changed.wait_for(g, std::chrono::milliseconds(ms), [&] { return polls >= until; });
+	}
+
+	/* The clock at t, and a whole round of the server thread run with it. */
+	bool passTo(int64_t t)
+	{
+		set(t);
+		return rounds(2);
+	}
+
+	/* Holds the server thread before it waits next. False when it does not
+	   come there within ms. */
+	bool holdRound(int ms = 2000)
+	{
+		std::unique_lock<std::mutex> g(m);
+		hold = true;
+		return changed.wait_for(g, std::chrono::milliseconds(ms), [&] { return parked; });
+	}
+
+	/* Lets the held round go on with the clock at t, and with the
+	   connections of the clients at these ports readable in it. */
+	void release(int64_t t, const std::vector<int> &ports = std::vector<int>())
+	{
+		std::lock_guard<std::mutex> g(m);
+		now = t;
+		ready = ports;
+		hold = false;
+		changed.notify_all();
+	}
+
+	void hide(int port)
+	{
+		std::lock_guard<std::mutex> g(m);
+		hidden.push_back(port);
+	}
+
+	/* What the server may still send to the client at port, in bytes. */
+	void limit(int port, long bytes)
+	{
+		std::lock_guard<std::mutex> g(m);
+		budget[port] = bytes;
+	}
+
+	void unlimit(int port)
+	{
+		std::lock_guard<std::mutex> g(m);
+		budget.erase(port);
+	}
+
+	void jumpAfterSend(int port, int64_t t)
+	{
+		std::lock_guard<std::mutex> g(m);
+		jump_port = port;
+		jump_to = t;
+	}
+};
+
+Stage stage;
+
+int64_t stagedClock()
+{
+	std::lock_guard<std::mutex> g(stage.m);
+	return stage.now;
+}
+
+ssize_t stagedSend(int fd, const void *buf, size_t len, int flags)
+{
+	const int port = peerPort(fd);
+	{
+		std::lock_guard<std::mutex> g(stage.m);
+		const std::map<int, long>::const_iterator b = stage.budget.find(port);
+		if (b != stage.budget.end())
+		{
+			if (b->second <= 0)
+			{
+				errno = EAGAIN;
+				return -1;
+			}
+			if ((long) len > b->second)
+				len = (size_t) b->second;
+		}
+	}
+	const ssize_t r = send(fd, buf, len, flags);
+	if (r > 0)
+	{
+		std::lock_guard<std::mutex> g(stage.m);
+		const std::map<int, long>::iterator b = stage.budget.find(port);
+		if (b != stage.budget.end())
+			b->second -= (long) r;
+		if (stage.jump_port != 0 && stage.jump_port == port)
+		{
+			stage.now = stage.jump_to;
+			stage.jump_port = 0;
+		}
+	}
+	return r;
+}
+
+/* A connection the server may send nothing to is not waited for to take
+   something: the server would not wait at all then. */
+int stagedPoll(struct pollfd *fds, nfds_t n, int timeout)
+{
+	std::vector<int> want, hide;
+	std::set<int> full;
+	{
+		std::unique_lock<std::mutex> g(stage.m);
+		++stage.polls;
+		stage.changed.notify_all();
+		if (stage.hold)
+		{
+			stage.parked = true;
+			stage.changed.notify_all();
+			while (stage.hold)
+				stage.changed.wait(g);
+			stage.parked = false;
+		}
+		want.swap(stage.ready);
+		hide.swap(stage.hidden);
+		for (std::map<int, long>::const_iterator b = stage.budget.begin(); b != stage.budget.end(); ++b)
+			if (b->second <= 0)
+				full.insert(b->first);
+	}
+	std::vector<int> ports(n);
+	for (nfds_t i = 0; i < n; ++i)
+	{
+		ports[i] = peerPort(fds[i].fd);
+		if (full.count(ports[i]))
+			fds[i].events &= ~POLLOUT;
+	}
+	int r = 0;
+	if (want.empty())
+		r = poll(fds, n, timeout);
+	else
+		for (const int64_t until = nowMs() + 2000;;)
+		{
+			r = poll(fds, n, 0);
+			size_t seen = 0;
+			for (size_t w = 0; w < want.size(); ++w)
+				for (nfds_t i = 0; i < n; ++i)
+					if (ports[i] == want[w] && (fds[i].revents & POLLIN))
+					{
+						++seen;
+						break;
+					}
+			if (r < 0 || seen == want.size() || nowMs() >= until)
+				break;
+			usleep(1000);
+		}
+	for (nfds_t i = 0; i < n; ++i)
+		if (std::find(hide.begin(), hide.end(), ports[i]) != hide.end())
+			fds[i].revents &= ~POLLIN;
+	return r;
+}
+
+/* A server on the stage, started. */
+struct Staged
+{
+	FakeBackend backend;
+	std::unique_ptr<CSatipServer> server;
+
+	explicit Staged(satip::ServerConfig c = quick())
+	{
+		stage.reset();
+		c.clock = stagedClock;
+		c.send = stagedSend;
+		c.poll = stagedPoll;
+		server.reset(new CSatipServer(backend, c));
+		REQUIRE(server->Start(0));
+	}
+
+	~Staged()
+	{
+		stage.letGo();
+		backend.letGo();
+		server->Stop();
+		stage.reset();
+	}
+
+	int port() const
+	{
+		return server->Port();
+	}
+};
+
+/* The lowest descriptor this process has free: while it is lowered, the
+   limit of open files leaves the process that one number alone. */
+struct OneFreeFile
+{
+	struct rlimit was;
+	bool lowered;
+
+	OneFreeFile() : lowered(false)
+	{
+		REQUIRE(getrlimit(RLIMIT_NOFILE, &was) == 0);
+	}
+
+	~OneFreeFile()
+	{
+		restore();
+	}
+
+	void lower()
+	{
+		const int fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
+		REQUIRE(fd >= 0);
+		close(fd);
+		struct rlimit low = was;
+		low.rlim_cur = (rlim_t) fd + 1;
+		REQUIRE(setrlimit(RLIMIT_NOFILE, &low) == 0);
+		lowered = true;
+	}
+
+	void restore()
+	{
+		if (lowered)
+			setrlimit(RLIMIT_NOFILE, &was);
+		lowered = false;
+	}
+};
+
 } // namespace
 
 TEST_CASE("the SAT>IP server answers OPTIONS and refuses what it does not serve", "[driver][satipserver]")
@@ -1384,33 +1720,66 @@ TEST_CASE("an answer the client has overtaken gives its tuner back", "[driver][s
 	REQUIRE(r.backend.count("update 1 play=1") == 0);
 }
 
-TEST_CASE("a client that hangs up gives its tuner back at once", "[driver][satipserver]")
+TEST_CASE("a client that hangs up gives its tuner back at its timeout", "[driver][satipserver]")
 {
-	Running r;
-	r.backend.fallback = satip::AskGranted;
-	Client c(r.server.Port());
+	Staged s;
+	s.backend.fallback = satip::AskGranted;
+	Client c(s.port());
 	REQUIRE(c.setup(kTune) == 200);
 	REQUIRE(c.play() == 200);
-	REQUIRE(r.backend.waitCount("update 1", 1, 1000));
+	REQUIRE(s.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
 
 	c.hangUp();
-	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
+	REQUIRE(stage.passTo(kT0 + 59999));
+	CHECK(s.backend.last("update 1") == "update 1 play=1 pids=0,17");
+	REQUIRE(stage.passTo(kT0 + 60000));
+	REQUIRE(s.backend.waitCount("end 1", 1, 1000));
 	usleep(300 * 1000);
-	REQUIRE(r.backend.count("end") == 1);
-	REQUIRE(r.backend.count("ask ") == 1);
+	REQUIRE(s.backend.count("end") == 1);
+	REQUIRE(s.backend.count("ask ") == 1);
 }
 
 TEST_CASE("a session that ends before its turn is not asked for", "[driver][satipserver]")
 {
-	Running r;
+	Neighbours table;
+	Running r(watched());
 	r.backend.hold = true;
 	Client a(r.server.Port()), b(r.server.Port());
+	table.is(a, 1);
+	table.is(b, 2);
 	REQUIRE(a.setup(kTune) == 200);
 	REQUIRE(r.backend.waitCount("ask ", 1, 1000));
 	// b's ask waits behind a's, which the backend holds
 	REQUIRE(b.setup(kOther) == 200);
 	usleep(150 * 1000);
-	REQUIRE(b.teardown() == 200);
+	SECTION("it ends with a TEARDOWN")
+	{
+		REQUIRE(b.teardown() == 200);
+	}
+	SECTION("its device is blocked while it has no connection")
+	{
+		b.hangUp();
+		usleep(150 * 1000);
+		const std::string before = Client::body(a.ask("DESCRIBE", a.base(), "Accept: application/sdp\r\n"));
+		REQUIRE(before.find("a=control:stream=2\r\n") != std::string::npos);
+		r.server.SetAccess(rulesOf(satip::AccessAll, "", hwKey(2)));
+		const std::string after = Client::body(a.ask("DESCRIBE", a.base(), "Accept: application/sdp\r\n"));
+		CHECK(after.find("a=control:stream=1\r\n") != std::string::npos);
+		CHECK(after.find("a=control:stream=2\r\n") == std::string::npos);
+	}
+	SECTION("the server stops while it has no connection")
+	{
+		b.hangUp();
+		usleep(150 * 1000);
+		std::thread release([&r]() {
+			usleep(200 * 1000);
+			r.backend.letGo();
+		});
+		r.server.Stop();
+		release.join();
+		CHECK(r.backend.count("ask 12188000") == 0);
+		return;
+	}
 	usleep(150 * 1000);
 
 	r.backend.letGo();
@@ -1494,7 +1863,11 @@ TEST_CASE("a client that falls silent loses its session after the timeout", "[dr
 	REQUIRE(r.backend.waitCount("end 1", 1, 3000));
 	REQUIRE(nowMs() - t0 >= 800);
 	REQUIRE(r.backend.count("end") == 1);
-	REQUIRE(Client::status(c.ask("PLAY", c.streamUri(""), "Session: " + c.session + "\r\n")) == 454);
+	// The connection the session was managed through ends with it.
+	REQUIRE(c.closed());
+	Client again(r.server.Port());
+	again.adopt(c);
+	REQUIRE(again.play() == 454);
 }
 
 TEST_CASE("a keep-alive keeps the session", "[driver][satipserver]")
@@ -1588,26 +1961,27 @@ TEST_CASE("the requests behind an answer the client takes slowly wait until it r
 	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
 }
 
-TEST_CASE("a client with a session that takes no answer loses its connection and its tuner",
+TEST_CASE("a client with a session that takes no answer loses its connection at once and its tuner at the timeout",
 	  "[driver][satipserver]")
 {
 	satip::ServerConfig config = quick();
 	config.sndbuf = 1;
 	config.idle_conn_s = 1;
-	Running r(config);
-	r.backend.fallback = satip::AskGranted;
-	Client slow(r.server.Port(), 1);
+	Staged s(config);
+	s.backend.fallback = satip::AskGranted;
+	Client slow(s.port(), 1);
 	REQUIRE(slow.setup(kTune) == 200);
-	REQUIRE(r.backend.waitCount("asked ", 1, 1000));
+	REQUIRE(s.backend.waitCount("asked ", 1, 1000));
 	int sent = 0;
 	slow.sendText(optionsBatch(sent));
 
 	// The others are served meanwhile.
-	Client other(r.server.Port());
+	Client other(s.port());
 	REQUIRE(Client::status(other.ask("OPTIONS", other.base())) == 200);
+	usleep(300 * 1000);
 
-	// Past the time a connection may take nothing: its session ends with it.
-	REQUIRE(r.backend.waitCount("end 1", 1, 2500));
+	// Past the time a connection may take nothing: it ends, its session does not.
+	REQUIRE(stage.passTo(kT0 + 1000));
 	int answers = 0;
 	while (Client::status(slow.response(500)) == 200)
 		++answers;
@@ -1615,25 +1989,31 @@ TEST_CASE("a client with a session that takes no answer loses its connection and
 	REQUIRE(answers < sent);
 	char byte;
 	REQUIRE(recv(slow.tcp, &byte, 1, MSG_DONTWAIT) == 0);
+	CHECK(s.backend.count("end") == 0);
+	REQUIRE(stage.passTo(kT0 + 60000));
+	REQUIRE(s.backend.waitCount("end 1", 1, 1000));
 }
 
-TEST_CASE("a client that hangs up while answers wait for it gives its tuner back at once",
+TEST_CASE("a client that hangs up while answers wait for it gives its tuner back at its timeout",
 	  "[driver][satipserver]")
 {
 	satip::ServerConfig config = quick();
 	config.sndbuf = 1;
-	Running r(config);
-	r.backend.fallback = satip::AskGranted;
-	Client c(r.server.Port(), 1);
+	Staged s(config);
+	s.backend.fallback = satip::AskGranted;
+	Client c(s.port(), 1);
 	REQUIRE(c.setup(kTune) == 200);
-	REQUIRE(r.backend.waitCount("asked ", 1, 1000));
+	REQUIRE(s.backend.waitCount("asked ", 1, 1000));
 	int sent = 0;
 	c.sendText(optionsBatch(sent));
 	usleep(300 * 1000);
-	REQUIRE(r.backend.count("end") == 0);
+	REQUIRE(s.backend.count("end") == 0);
 
 	c.hangUp();
-	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
+	REQUIRE(stage.passTo(kT0 + 59999));
+	CHECK(s.backend.count("end") == 0);
+	REQUIRE(stage.passTo(kT0 + 60000));
+	REQUIRE(s.backend.waitCount("end 1", 1, 1000));
 }
 
 TEST_CASE("DESCRIBE over a connection tells what each session is tuned to", "[driver][satipserver]")
@@ -1750,12 +2130,15 @@ TEST_CASE("the SAT>IP server answers an HTTP request for what it does not have w
 	const std::string a = c.response();
 	REQUIRE(a.compare(0, 24, "HTTP/1.1 404 Not Found\r\n") == 0);
 	REQUIRE(Client::header(a, "Connection") == "close");
-	// Nothing behind it is answered, and the session of the connection is over.
+	// Nothing behind it is answered; the session of the connection lives on.
 	REQUIRE(c.closed());
-	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
+	usleep(200 * 1000);
+	CHECK(r.backend.count("end") == 0);
 
 	Client d(r.server.Port());
-	REQUIRE(Client::status(d.ask("OPTIONS", d.base())) == 200);
+	d.adopt(c);
+	REQUIRE(Client::status(d.ask("OPTIONS", d.base(), d.named())) == 200);
+	CHECK(r.backend.last("update 1") == "update 1 play=1 pids=0,17");
 }
 
 TEST_CASE("the SAT>IP server refuses an HTTP request it does not take in the words of HTTP", "[driver][satipserver]")
@@ -1823,6 +2206,47 @@ TEST_CASE("stopping the SAT>IP server ends its sessions and waits for the ask un
 		REQUIRE_FALSE(server.Running());
 		// The connection is closed.
 		REQUIRE(c.response(1000).empty());
+	}
+	SECTION("a session whose connection ended gives its tuner back once")
+	{
+		FakeBackend backend;
+		backend.fallback = satip::AskGranted;
+		CSatipServer server(backend, quick());
+		REQUIRE(server.Start(0));
+		{
+			Client c(server.Port());
+			REQUIRE(c.setup(kTune) == 200);
+			REQUIRE(backend.waitCount("update 1", 1, 1000));
+		}
+		usleep(200 * 1000);
+		REQUIRE(backend.count("end") == 0);
+		server.Stop();
+		REQUIRE(backend.count("end 1") == 1);
+		REQUIRE(backend.count("end") == 1);
+	}
+	SECTION("a session without a connection whose ask waits in the queue is not asked for")
+	{
+		FakeBackend backend;
+		backend.hold = true;
+		CSatipServer server(backend, quick());
+		REQUIRE(server.Start(0));
+		Client a(server.Port());
+		REQUIRE(a.setup(kTune) == 200);
+		REQUIRE(backend.waitCount("ask ", 1, 1000));
+		{
+			Client b(server.Port());
+			REQUIRE(b.setup(kOther) == 200);
+		}
+		usleep(150 * 1000);
+
+		std::thread release([&backend]() {
+			usleep(200 * 1000);
+			backend.letGo();
+		});
+		server.Stop();
+		release.join();
+		REQUIRE(backend.count("ask ") == 1);
+		REQUIRE(backend.count("ask 12188000") == 0);
 	}
 	SECTION("the stop returns when the ask does, and its tuner goes back")
 	{
@@ -3127,16 +3551,20 @@ TEST_CASE("a device that is blocked loses the sessions of all its connections in
 	REQUIRE(r.backend.waitCount("ask 11200000", 1, 1000));
 	REQUIRE(a2.setup(tune(11400)) == 200);
 	REQUIRE(c.setup(tune(11600)) == 200);
+	// The second connection of device 1 ends; its session and its ask stay.
+	a2.hangUp();
+	usleep(150 * 1000);
+	REQUIRE(Client::body(c.ask("DESCRIBE", c.base(), "Accept: application/sdp\r\n")).find("a=control:stream=3\r\n") !=
+		std::string::npos);
 
 	/* When the lend of device 1 is muted, the held ask goes on and the
 	   backend waits for the ask the lend thread takes next. A server that
-	   ended the connections one after the other had the second ask of
-	   device 1 still in its queue then. */
+	   ended the sessions one after the other had the second ask of device 1
+	   still in its queue then. */
 	r.backend.onMute(1);
 	r.server.SetAccess(rulesOf(satip::AccessAll, "", hwKey(1)));
 	REQUIRE(r.backend.afterMute(3000) == "ask 11600000");
 	REQUIRE(a1.closed());
-	REQUIRE(a2.closed());
 	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
 	REQUIRE(r.backend.waitCount("asked ", 3, 1000));
 	usleep(100 * 1000);
@@ -3419,7 +3847,12 @@ TEST_CASE("a blocked device gets 403 for every request that names a session and 
 	REQUIRE(ended);
 	// The answer does not tell that it is gone.
 	CHECK(Client::status(blocked.ask("PLAY", owner.streamUri(""), owned)) == 403);
-	CHECK(Client::status(owner.ask("PLAY", owner.streamUri(""), owned)) == 454);
+	// The owner's connection ended with the session; over a new one it is gone.
+	CHECK(owner.closed());
+	Client again(r.server.Port());
+	table.is(again, 8);
+	again.adopt(owner);
+	CHECK(again.play() == 454);
 }
 
 TEST_CASE("a blocked device at the address of an allowed one cannot steer its session", "[driver][satipserver]")
@@ -3429,8 +3862,9 @@ TEST_CASE("a blocked device at the address of an allowed one cannot steer its se
 	config.access = rulesOf(satip::AccessAll, "", hwKey(7));
 	Running r(config);
 	r.backend.fallback = satip::AskGranted;
-	// Two keys on one address: the table knows the blocked device and not the allowed one.
+	// Two keys on one address: two devices behind it, one of them blocked.
 	Client allowed(r.server.Port()), blocked(r.server.Port());
+	table.is(allowed, 8);
 	table.is(blocked, 7);
 	REQUIRE(allowed.setup(kTune) == 200);
 	REQUIRE(allowed.play() == 200);
@@ -3569,4 +4003,970 @@ TEST_CASE("OPTIONS without a session on a connection without one stays unchecked
 	CHECK(table.asked().size() == 2);
 	CHECK(taken(r.server).empty());
 	CHECK(r.backend.count("ask ") == 0);
+}
+
+TEST_CASE("a session set up over one connection plays, keeps alive and ends over others", "[driver][satipserver]")
+{
+	Staged s;
+	s.backend.fallback = satip::AskGranted;
+	const std::string bye = "Connection: close\r\n";
+	Client first(s.port());
+	REQUIRE(first.setup(kTune, bye) == 200);
+	REQUIRE(first.closed());
+	{
+		Client c(s.port());
+		c.adopt(first);
+		REQUIRE(Client::status(c.ask("PLAY", c.streamUri(""), c.named() + bye)) == 200);
+		REQUIRE(c.closed());
+	}
+	REQUIRE(s.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+
+	// Renewed over a third connection, ten seconds before its time runs out.
+	stage.set(kT0 + 50000);
+	{
+		Client c(s.port());
+		c.adopt(first);
+		const std::string a = c.ask("OPTIONS", c.base(), c.named() + bye);
+		REQUIRE(Client::status(a) == 200);
+		CHECK(Client::header(a, "Session") == first.session + ";timeout=60");
+		REQUIRE(c.closed());
+	}
+	REQUIRE(stage.passTo(kT0 + 109999));
+	CHECK(s.backend.count("end") == 0);
+	CHECK(s.backend.last("update 1") == "update 1 play=1 pids=0,17");
+	{
+		Client c(s.port());
+		c.adopt(first);
+		REQUIRE(Client::status(c.ask("TEARDOWN", c.streamUri(""), c.named() + bye)) == 200);
+		REQUIRE(c.closed());
+	}
+	REQUIRE(s.backend.waitCount("end 1", 1, 1000));
+	CHECK(s.backend.last("update 1") == "update 1 play=0 pids=");
+}
+
+TEST_CASE("Connection: close ends the connection after its answer, also after a 403, and leaves what came behind it "
+	  "unread",
+	  "[driver][satipserver]")
+{
+	Neighbours table;
+	satip::ServerConfig config = watched();
+	config.access = rulesOf(satip::AccessAll, "", hwKey(7));
+	Staged s(config);
+	Client c(s.port());
+	const std::string closing = c.text("OPTIONS", c.base(), "Connection: close\r\n");
+	c.sendText(closing + c.text("OPTIONS", c.base(), ""));
+	const std::string a = c.response();
+	REQUIRE(Client::status(a) == 200);
+	CHECK(Client::header(a, "CSeq") == "1");
+	REQUIRE(c.closed());
+
+	Client d(s.port());
+	table.is(d, 7);
+	const std::string describe =
+		d.text("DESCRIBE", d.base(), "Accept: application/sdp\r\nConnection: Keep-Alive,close\r\n");
+	d.sendText(describe + d.text("OPTIONS", d.base(), ""));
+	const std::string refused = d.response();
+	REQUIRE(Client::status(refused) == 403);
+	CHECK(Client::header(refused, "CSeq") == "1");
+	REQUIRE(d.closed());
+}
+
+TEST_CASE("a request read after the deadline finds its session expired, though an earlier one of the same round found "
+	  "it",
+	  "[driver][satipserver]")
+{
+	Staged s;
+	Client a(s.port());
+	REQUIRE(a.setup(kTune) == 200);
+	Client c(s.port()), b(s.port());
+	b.adopt(a);
+	// Another connection of its address finds the session.
+	REQUIRE(Client::status(b.ask("OPTIONS", b.base(), b.named())) == 200);
+
+	/* In one round: c is read before b, and the clock reaches the deadline
+	   once the answer to c is out. */
+	REQUIRE(stage.holdRound());
+	c.sendText(c.text("DESCRIBE", c.base(), "Accept: application/sdp\r\n"));
+	b.sendText(b.text("OPTIONS", b.base(), b.named()));
+	stage.jumpAfterSend(c.localPort(), kT0 + 60000);
+	stage.release(kT0 + 59999, { c.localPort(), b.localPort() });
+	const std::string described = c.response();
+	REQUIRE(Client::status(described) == 200);
+	CHECK(Client::body(described).find("a=control:stream=1\r\n") != std::string::npos);
+	CHECK(Client::status(b.response()) == 454);
+	CHECK(Client::status(c.ask("DESCRIBE", c.base(), "Accept: application/sdp\r\n")) == 404);
+}
+
+TEST_CASE("a session named from another address is not found", "[driver][satipserver]")
+{
+	Staged s;
+	s.backend.fallback = satip::AskGranted;
+	Client owner(s.port());
+	REQUIRE(owner.setup(kTune) == 200);
+	REQUIRE(owner.play() == 200);
+	REQUIRE(s.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+
+	Client away(s.port(), 0, "127.0.0.2");
+	away.adopt(owner);
+	CHECK(Client::status(away.ask("PLAY", away.streamUri(""), away.named())) == 454);
+	CHECK(Client::status(away.ask("OPTIONS", away.base(), away.named())) == 454);
+	CHECK(Client::status(away.ask("DESCRIBE", away.streamUri(""), away.named() + "Accept: application/sdp\r\n")) ==
+	      454);
+	CHECK(Client::status(away.ask("TEARDOWN", away.streamUri(""), away.named())) == 454);
+	// Without an id it is described like every session.
+	const std::string all = away.ask("DESCRIBE", away.base(), "Accept: application/sdp\r\n");
+	REQUIRE(Client::status(all) == 200);
+	CHECK(Client::header(all, "Session").empty());
+	CHECK(Client::body(all).find("a=control:stream=1\r\na=fmtp:33 ") != std::string::npos);
+
+	// It plays on, and its own address finds it over any connection.
+	CHECK(s.backend.count("end") == 0);
+	CHECK(s.backend.last("update 1") == "update 1 play=1 pids=0,17");
+	Client home(s.port());
+	home.adopt(owner);
+	CHECK(Client::status(home.ask("OPTIONS", home.base(), home.named())) == 200);
+}
+
+TEST_CASE("a session whose connections ended keeps its tuner until its timeout", "[driver][satipserver]")
+{
+	Staged s;
+	s.backend.fallback = satip::AskGranted;
+	{
+		Client a(s.port()), b(s.port());
+		REQUIRE(a.setup(kTune) == 200);
+		b.adopt(a);
+		REQUIRE(b.play() == 200);
+		REQUIRE(s.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	}
+	REQUIRE(stage.passTo(kT0 + 59999));
+	CHECK(s.backend.last("update 1") == "update 1 play=1 pids=0,17");
+	REQUIRE(stage.passTo(kT0 + 60000));
+	REQUIRE(s.backend.waitCount("end 1", 1, 1000));
+	CHECK(s.backend.last("update 1") == "update 1 play=0 pids=");
+}
+
+TEST_CASE("a connection closes when the last session managed through it times out, after the answer it owes, and "
+	  "reads nothing behind it",
+	  "[driver][satipserver]")
+{
+	satip::ServerConfig config = quick();
+	config.idle_conn_s = 100;
+	Staged s(config);
+	Client a(s.port()), b(s.port());
+	REQUIRE(a.setup(kTune) == 200);
+	REQUIRE(b.setup(kOther) == 200);
+	// b owes an answer its client does not take, and a request waits behind it.
+	stage.limit(b.localPort(), 0);
+	const std::string owing = b.text("OPTIONS", b.base(), "");
+	b.sendText(owing + b.text("OPTIONS", b.base(), ""));
+	REQUIRE(stage.rounds(3));
+
+	REQUIRE(stage.passTo(kT0 + 60000));
+	REQUIRE(a.closed());
+	CHECK(b.open());
+	stage.unlimit(b.localPort());
+	const std::string owed = b.response();
+	REQUIRE(Client::status(owed) == 200);
+	CHECK(Client::header(owed, "CSeq") == "2");
+	REQUIRE(b.closed());
+}
+
+TEST_CASE("a connection stays ten seconds after the whole answer to the TEARDOWN of its last session; OPTIONS does not "
+	  "extend it, a new session on it keeps it",
+	  "[driver][satipserver]")
+{
+	satip::ServerConfig config = quick();
+	config.idle_conn_s = 1;
+	Staged s(config);
+	Client a(s.port()), b(s.port());
+	REQUIRE(a.setup(kTune) == 200);
+	REQUIRE(b.setup(kOther) == 200);
+	REQUIRE(a.teardown() == 200);
+	REQUIRE(b.teardown() == 200);
+
+	stage.set(kT0 + 5000);
+	REQUIRE(Client::status(a.ask("OPTIONS", a.base())) == 200);
+	REQUIRE(b.setup(kOther) == 200);
+	REQUIRE(stage.passTo(kT0 + 9999));
+	CHECK(a.open());
+	REQUIRE(stage.passTo(kT0 + 10000));
+	CHECK(a.closed());
+	CHECK(b.open());
+	CHECK(b.play() == 200);
+}
+
+TEST_CASE("a new connection of a peer at its limit takes the place of its longest silent one, whose session plays on",
+	  "[driver][satipserver]")
+{
+	SECTION("the longest silent one goes; without one that is silent long enough the new one is refused")
+	{
+		satip::ServerConfig config = quick();
+		config.max_conns_per_peer = 2;
+		Staged s(config);
+		s.backend.fallback = satip::AskGranted;
+		Client b(s.port());
+		REQUIRE(b.setup(kTune) == 200);
+		REQUIRE(b.play() == 200);
+		REQUIRE(s.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+		Client a(s.port());
+		a.adopt(b);
+		REQUIRE(Client::status(a.ask("OPTIONS", a.base(), a.named())) == 200);
+
+		stage.set(kT0 + 12000);
+		REQUIRE(Client::status(a.ask("OPTIONS", a.base())) == 200);
+		Client c(s.port());
+		REQUIRE(Client::status(c.ask("OPTIONS", c.base())) == 200);
+		REQUIRE(b.closed());
+		CHECK(s.backend.count("end") == 0);
+		CHECK(s.backend.last("update 1") == "update 1 play=1 pids=0,17");
+
+		Client d(s.port());
+		d.sendText(d.text("OPTIONS", d.base(), ""));
+		CHECK(d.response(1000).empty());
+		CHECK(Client::status(a.ask("OPTIONS", a.base(), a.named())) == 200);
+		REQUIRE(stage.passTo(kT0 + 71999));
+		CHECK(s.backend.count("end") == 0);
+		CHECK(s.backend.last("update 1") == "update 1 play=1 pids=0,17");
+	}
+	SECTION("one that is closing counts and is not taken")
+	{
+		satip::ServerConfig config = quick();
+		config.max_conns_per_peer = 2;
+		config.idle_conn_s = 1;
+		Staged s(config);
+		Client a(s.port());
+		REQUIRE(a.setup(kTune) == 200);
+		Client d(s.port());
+		REQUIRE(Client::status(d.ask("OPTIONS", d.base(), "Connection: close\r\n")) == 200);
+		REQUIRE(d.closed());
+
+		stage.set(kT0 + 1500);
+		REQUIRE(Client::status(a.ask("OPTIONS", a.base())) == 200);
+		Client c(s.port());
+		c.sendText(c.text("OPTIONS", c.base(), ""));
+		CHECK(c.response(1000).empty());
+		// Its close makes room.
+		REQUIRE(stage.passTo(kT0 + satip::kDrainMs));
+		Client e(s.port());
+		CHECK(Client::status(e.ask("OPTIONS", e.base())) == 200);
+	}
+}
+
+TEST_CASE("switching to only allowed devices ends the sessions of several devices without open connections in one go, "
+	  "and a late grant goes back",
+	  "[driver][satipserver]")
+{
+	Neighbours table;
+	Running r(watched(4));
+	r.backend.fallback = satip::AskGranted;
+	Client a(r.server.Port()), b(r.server.Port()), d(r.server.Port()), c(r.server.Port());
+	table.is(a, 1);
+	table.is(b, 2);
+	table.is(d, 4);
+	table.is(c, 3);
+	REQUIRE(a.setup(tune(11000)) == 200);
+	REQUIRE(a.play() == 200);
+	REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0", 1000) == "update 1 play=1 pids=0");
+
+	/* The ask of device 2 is under way and held; behind it wait the ask of
+	   device 4 and then the one of device 3, which may borrow on. */
+	r.backend.holdAsks();
+	REQUIRE(b.setup(tune(11200)) == 200);
+	REQUIRE(r.backend.waitCount("ask 11200000", 1, 1000));
+	REQUIRE(d.setup(tune(11400)) == 200);
+	REQUIRE(c.setup(tune(11600)) == 200);
+	a.hangUp();
+	b.hangUp();
+	d.hangUp();
+	usleep(150 * 1000);
+	CHECK(r.backend.count("end") == 0);
+
+	// Muting the lend of device 1 lets the held ask go; the next one is that of device 3.
+	r.backend.onMute(1);
+	r.server.SetAccess(rulesOf(satip::AccessListed, hwKey(3)));
+	REQUIRE(r.backend.afterMute(3000) == "ask 11600000");
+	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
+	// The grant for device 2 came after its session had ended: it goes back unused.
+	REQUIRE(r.backend.waitCount("end 2", 1, 1000));
+	CHECK(r.backend.count("update 2 play=1") == 0);
+	REQUIRE(r.backend.waitCount("update 3", 1, 1000));
+	usleep(100 * 1000);
+	CHECK(r.backend.count("ask 11400000") == 0);
+	CHECK(r.backend.count("end 3") == 0);
+}
+
+TEST_CASE("a control connection keeps renewing with OPTIONS while another connection describes the session",
+	  "[driver][satipserver]")
+{
+	Staged s;
+	s.backend.fallback = satip::AskGranted;
+	Client control(s.port());
+	REQUIRE(control.setup(kTune) == 200);
+	REQUIRE(control.play() == 200);
+	REQUIRE(s.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	Client other(s.port());
+	other.adopt(control);
+	const std::string sdp = other.named() + "Accept: application/sdp\r\n";
+
+	stage.set(kT0 + 30000);
+	const std::string d = other.ask("DESCRIBE", other.streamUri(""), sdp);
+	REQUIRE(Client::status(d) == 200);
+	CHECK(Client::header(d, "Session") == control.session + ";timeout=60");
+	stage.set(kT0 + 80000);
+	REQUIRE(Client::status(control.ask("OPTIONS", control.base())) == 200);
+	stage.set(kT0 + 100000);
+	REQUIRE(Client::status(other.ask("DESCRIBE", other.streamUri(""), sdp)) == 200);
+	stage.set(kT0 + 150000);
+	REQUIRE(Client::status(control.ask("OPTIONS", control.base())) == 200);
+
+	REQUIRE(stage.passTo(kT0 + 209999));
+	CHECK(s.backend.count("end") == 0);
+	CHECK(s.backend.last("update 1") == "update 1 play=1 pids=0,17");
+	REQUIRE(stage.passTo(kT0 + 210000));
+	REQUIRE(s.backend.waitCount("end 1", 1, 1000));
+}
+
+TEST_CASE("headless OPTIONS alone keep a session past its timeout", "[driver][satipserver]")
+{
+	satip::ServerConfig config = quick();
+	config.idle_conn_s = 100;
+	Staged s(config);
+	s.backend.fallback = satip::AskGranted;
+	Client c(s.port());
+	REQUIRE(c.setup(kTune) == 200);
+	REQUIRE(c.play() == 200);
+	REQUIRE(s.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	for (int i = 1; i <= 3; ++i)
+	{
+		stage.set(kT0 + i * 50000);
+		REQUIRE(Client::status(c.ask("OPTIONS", c.base())) == 200);
+	}
+	REQUIRE(stage.passTo(kT0 + 209999));
+	CHECK(s.backend.count("end") == 0);
+	CHECK(s.backend.last("update 1") == "update 1 play=1 pids=0,17");
+	CHECK(c.open());
+	// Its time runs out after the last of them, and its connection ends with it.
+	REQUIRE(stage.passTo(kT0 + 210000));
+	REQUIRE(s.backend.waitCount("end 1", 1, 1000));
+	REQUIRE(c.closed());
+}
+
+TEST_CASE("a request behind the one that let the last session expire is not handled", "[driver][satipserver]")
+{
+	Staged s;
+	Client a(s.port());
+	REQUIRE(a.setup(kTune) == 200);
+	Client b(s.port());
+	b.adopt(a);
+	REQUIRE(Client::status(b.ask("OPTIONS", b.base(), b.named())) == 200);
+
+	REQUIRE(stage.holdRound());
+	const std::string expiring = a.text("OPTIONS", a.base(), "");
+	a.sendText(expiring + a.text("SETUP", a.base() + kOther, a.transport()));
+	b.sendText(b.text("OPTIONS", b.base(), ""));
+	stage.release(kT0 + 60000, { a.localPort(), b.localPort() });
+	const std::string first = a.response();
+	REQUIRE(Client::status(first) == 200);
+	CHECK(Client::header(first, "CSeq") == "2");
+	REQUIRE(a.closed());
+	REQUIRE(b.closed());
+	Client c(s.port());
+	CHECK(Client::status(c.ask("DESCRIBE", c.base(), "Accept: application/sdp\r\n")) == 404);
+}
+
+TEST_CASE("a SETUP that itself lets the last session of its connection expire is answered and makes its session, and "
+	  "the connection closes",
+	  "[driver][satipserver]")
+{
+	Staged s;
+	s.backend.fallback = satip::AskGranted;
+	Client a(s.port());
+	REQUIRE(a.setup(kTune) == 200);
+	const std::string first = a.session;
+	REQUIRE(stage.holdRound());
+	a.sendText(a.text("SETUP", a.base() + kOther, a.transport()));
+	stage.release(kT0 + 60000, { a.localPort() });
+	const std::string made = a.response();
+	REQUIRE(Client::status(made) == 200);
+	REQUIRE(a.closed());
+	REQUIRE(s.backend.waitCount("end 1", 1, 1000));
+
+	// The new session plays on over a new connection.
+	Client b(s.port());
+	b.session = Client::header(made, "Session");
+	b.session = b.session.substr(0, b.session.find(';'));
+	b.stream = atoi(Client::header(made, "com.ses.streamID").c_str());
+	CHECK(b.session != first);
+	REQUIRE(b.play() == 200);
+	REQUIRE(s.backend.waitLast("update 2", "update 2 play=1 pids=0,18", 1000) == "update 2 play=1 pids=0,18");
+}
+
+TEST_CASE("the ten seconds after a TEARDOWN start when its answer is out, on every connection of the session",
+	  "[driver][satipserver]")
+{
+	Staged s;
+	Client r(s.port());
+	REQUIRE(r.setup(kTune) == 200);
+	Client a(s.port());
+	a.adopt(r);
+	REQUIRE(Client::status(a.ask("OPTIONS", a.base(), a.named())) == 200);
+	stage.set(kT0 + 1000);
+	int64_t out = kT0 + 1000;
+	SECTION("the answer goes out whole")
+	{
+		REQUIRE(r.teardown() == 200);
+	}
+	SECTION("the answer goes out in parts")
+	{
+		stage.limit(r.localPort(), 10);
+		r.sendText(r.text("TEARDOWN", r.streamUri(""), r.named()));
+		for (const int64_t until = nowMs() + 1000; r.waiting() < 10 && nowMs() < until;)
+			usleep(1000);
+		REQUIRE(r.waiting() == 10);
+		out = kT0 + 3000;
+		stage.set(out);
+		stage.unlimit(r.localPort());
+		REQUIRE(Client::status(r.response()) == 200);
+	}
+	SECTION("the clock moves on while the answer goes out")
+	{
+		out = kT0 + 4000;
+		stage.jumpAfterSend(r.localPort(), out);
+		REQUIRE(r.teardown() == 200);
+	}
+	REQUIRE(stage.passTo(out + 9999));
+	CHECK(r.open());
+	CHECK(a.open());
+	REQUIRE(stage.passTo(out + 10000));
+	CHECK(r.closed());
+	CHECK(a.closed());
+}
+
+TEST_CASE("a TEARDOWN answer that never goes out starts the ten seconds when its connection closes",
+	  "[driver][satipserver]")
+{
+	Staged s;
+	Client r(s.port());
+	REQUIRE(r.setup(kTune) == 200);
+	Client a(s.port());
+	a.adopt(r);
+	REQUIRE(Client::status(a.ask("OPTIONS", a.base(), a.named())) == 200);
+	stage.limit(r.localPort(), 0);
+	stage.set(kT0 + 1000);
+	r.sendText(r.text("TEARDOWN", r.streamUri(""), r.named()));
+	REQUIRE(stage.rounds(3));
+	// The answer hangs for as long as a connection may take nothing.
+	REQUIRE(stage.passTo(kT0 + 11000));
+	REQUIRE(r.closed());
+	REQUIRE(stage.passTo(kT0 + 20999));
+	CHECK(a.open());
+	REQUIRE(stage.passTo(kT0 + 21000));
+	CHECK(a.closed());
+}
+
+TEST_CASE("the ten seconds of an answer that never goes out start by the clock as its connection closes",
+	  "[driver][satipserver]")
+{
+	Staged s;
+	Client r(s.port());
+	REQUIRE(r.setup(kTune) == 200);
+	Client a(s.port());
+	a.adopt(r);
+	REQUIRE(Client::status(a.ask("OPTIONS", a.base(), a.named())) == 200);
+	Client x(s.port());
+	REQUIRE(Client::status(x.ask("OPTIONS", x.base())) == 200);
+	stage.limit(r.localPort(), 0);
+	stage.set(kT0 + 1000);
+	r.sendText(r.text("TEARDOWN", r.streamUri(""), r.named()));
+	REQUIRE(stage.rounds(3));
+	/* r closes in the round that begins at kT0 + 11000; the answer to x,
+	   earlier in that round, moves the clock on. */
+	REQUIRE(stage.holdRound());
+	x.sendText(x.text("OPTIONS", x.base(), ""));
+	stage.jumpAfterSend(x.localPort(), kT0 + 12000);
+	stage.release(kT0 + 11000, { x.localPort() });
+	REQUIRE(Client::status(x.response()) == 200);
+	REQUIRE(r.closed());
+	REQUIRE(stage.passTo(kT0 + 21999));
+	CHECK(a.open());
+	REQUIRE(stage.passTo(kT0 + 22000));
+	CHECK(a.closed());
+}
+
+TEST_CASE("an older TEARDOWN answer does not set the time of a connection that waits for a younger one",
+	  "[driver][satipserver]")
+{
+	Staged s;
+	Client r(s.port());
+	REQUIRE(r.setup(kTune) == 200);
+	Client a(s.port());
+	a.adopt(r);
+	REQUIRE(Client::status(a.ask("OPTIONS", a.base(), a.named())) == 200);
+	// The answer to the TEARDOWN on r is held.
+	stage.limit(r.localPort(), 0);
+	stage.set(kT0 + 1000);
+	r.sendText(r.text("TEARDOWN", r.streamUri(""), r.named()));
+	REQUIRE(stage.rounds(3));
+	// a manages a new session, which ends over r2 with an answer that is held as well.
+	stage.set(kT0 + 2000);
+	REQUIRE(a.setup(kOther) == 200);
+	Client r2(s.port());
+	r2.adopt(a);
+	stage.limit(r2.localPort(), 0);
+	stage.set(kT0 + 3000);
+	r2.sendText(r2.text("TEARDOWN", r2.streamUri(""), r2.named()));
+	REQUIRE(stage.rounds(3));
+	// The older answer goes out while a and r2 wait for the younger one, which goes out after it.
+	stage.set(kT0 + 5000);
+	stage.unlimit(r.localPort());
+	REQUIRE(Client::status(r.response()) == 200);
+	stage.set(kT0 + 7000);
+	stage.unlimit(r2.localPort());
+	REQUIRE(Client::status(r2.response()) == 200);
+
+	REQUIRE(stage.passTo(kT0 + 14999));
+	CHECK(r.open());
+	REQUIRE(stage.passTo(kT0 + 15000));
+	CHECK(r.closed());
+	CHECK(a.open());
+	CHECK(r2.open());
+	REQUIRE(stage.passTo(kT0 + 16999));
+	CHECK(a.open());
+	CHECK(r2.open());
+	REQUIRE(stage.passTo(kT0 + 17000));
+	CHECK(a.closed());
+	CHECK(r2.closed());
+}
+
+TEST_CASE("a SETUP just before the end of the ten seconds keeps the connection, one at the end does not",
+	  "[driver][satipserver]")
+{
+	Staged s;
+	Client a(s.port());
+	REQUIRE(a.setup(kTune) == 200);
+	REQUIRE(a.teardown() == 200);
+	REQUIRE(stage.holdRound());
+	a.sendText(a.text("SETUP", a.base() + kOther, a.transport()));
+	SECTION("just before")
+	{
+		stage.release(kT0 + 9999, { a.localPort() });
+		REQUIRE(Client::status(a.response()) == 200);
+		REQUIRE(stage.passTo(kT0 + 10000));
+		CHECK(a.open());
+		CHECK(Client::status(a.ask("OPTIONS", a.base())) == 200);
+	}
+	SECTION("at the end")
+	{
+		stage.release(kT0 + 10000, { a.localPort() });
+		REQUIRE(a.closed());
+		Client b(s.port());
+		CHECK(Client::status(b.ask("DESCRIBE", b.base(), "Accept: application/sdp\r\n")) == 404);
+	}
+}
+
+TEST_CASE("what is no request at the end of the ten seconds gets no answer", "[driver][satipserver]")
+{
+	const std::string what = GENERATE(std::string("\x01\x02\x03 nonsense\r\n\r\n", 16),
+					  std::string(satip::kMaxRequest, 'x'));
+	Staged s;
+	Client a(s.port());
+	REQUIRE(a.setup(kTune) == 200);
+	REQUIRE(a.teardown() == 200);
+	REQUIRE(stage.holdRound());
+	a.sendText(what);
+	stage.release(kT0 + 10000, { a.localPort() });
+	CHECK(a.response(1000).empty());
+	CHECK(a.closed());
+}
+
+TEST_CASE("a connection in its ten seconds that takes up another session of its address stays", "[driver][satipserver]")
+{
+	Staged s;
+	Client b(s.port());
+	REQUIRE(b.setup(kOther) == 200);
+	Client a(s.port());
+	REQUIRE(a.setup(kTune) == 200);
+	SECTION("it names that session within the ten seconds")
+	{
+		REQUIRE(a.teardown() == 200);
+		stage.set(kT0 + 5000);
+		a.adopt(b);
+		REQUIRE(a.play() == 200);
+		REQUIRE(stage.passTo(kT0 + 10000));
+		CHECK(a.open());
+		// It renewed that session.
+		REQUIRE(stage.passTo(kT0 + 64999));
+		CHECK(a.open());
+		CHECK(b.open());
+		REQUIRE(stage.passTo(kT0 + 65000));
+		CHECK(a.closed());
+		CHECK(b.closed());
+	}
+	SECTION("a headless OPTIONS in its place lifts nothing")
+	{
+		REQUIRE(a.teardown() == 200);
+		stage.set(kT0 + 5000);
+		REQUIRE(Client::status(a.ask("OPTIONS", a.base())) == 200);
+		REQUIRE(stage.passTo(kT0 + 10000));
+		CHECK(a.closed());
+	}
+	SECTION("it names that session while it waits for the answer that starts them")
+	{
+		Client r(s.port());
+		r.adopt(a);
+		stage.limit(r.localPort(), 0);
+		stage.set(kT0 + 1000);
+		r.sendText(r.text("TEARDOWN", r.streamUri(""), r.named()));
+		REQUIRE(stage.rounds(3));
+		stage.set(kT0 + 2000);
+		a.adopt(b);
+		REQUIRE(a.play() == 200);
+		stage.set(kT0 + 3000);
+		stage.unlimit(r.localPort());
+		REQUIRE(Client::status(r.response()) == 200);
+		REQUIRE(stage.passTo(kT0 + 13000));
+		CHECK(r.closed());
+		CHECK(a.open());
+	}
+	SECTION("a headless OPTIONS while it waits lifts nothing")
+	{
+		Client r(s.port());
+		r.adopt(a);
+		stage.limit(r.localPort(), 0);
+		stage.set(kT0 + 1000);
+		r.sendText(r.text("TEARDOWN", r.streamUri(""), r.named()));
+		REQUIRE(stage.rounds(3));
+		stage.set(kT0 + 2000);
+		REQUIRE(Client::status(a.ask("OPTIONS", a.base())) == 200);
+		stage.set(kT0 + 3000);
+		stage.unlimit(r.localPort());
+		REQUIRE(Client::status(r.response()) == 200);
+		REQUIRE(stage.passTo(kT0 + 12999));
+		CHECK(a.open());
+		REQUIRE(stage.passTo(kT0 + 13000));
+		CHECK(r.closed());
+		CHECK(a.closed());
+	}
+}
+
+TEST_CASE("a new TEARDOWN answer on a connection in its ten seconds starts them anew", "[driver][satipserver]")
+{
+	Staged s;
+	Client b(s.port());
+	REQUIRE(b.setup(kOther) == 200);
+	Client a(s.port());
+	REQUIRE(a.setup(kTune) == 200);
+	REQUIRE(a.teardown() == 200);
+	// Within its ten seconds a ends the session of b; the answer is held past their end.
+	stage.set(kT0 + 5000);
+	stage.limit(a.localPort(), 0);
+	a.adopt(b);
+	a.sendText(a.text("TEARDOWN", a.streamUri(""), a.named()));
+	REQUIRE(stage.rounds(3));
+	REQUIRE(stage.passTo(kT0 + 10000));
+	CHECK(a.open());
+	stage.set(kT0 + 12000);
+	stage.unlimit(a.localPort());
+	REQUIRE(Client::status(a.response()) == 200);
+	REQUIRE(stage.passTo(kT0 + 21999));
+	CHECK(a.open());
+	CHECK(b.open());
+	REQUIRE(stage.passTo(kT0 + 22000));
+	CHECK(a.closed());
+	CHECK(b.closed());
+}
+
+TEST_CASE("a connection in its ten seconds is not evicted", "[driver][satipserver]")
+{
+	satip::ServerConfig config = quick();
+	config.max_conns_per_peer = 2;
+	config.idle_conn_s = 1;
+	Staged s(config);
+	Client a(s.port());
+	REQUIRE(a.setup(kTune) == 200);
+	REQUIRE(a.teardown() == 200);
+	stage.set(kT0 + 5000);
+	Client b(s.port());
+	REQUIRE(Client::status(b.ask("OPTIONS", b.base())) == 200);
+	Client c(s.port());
+	c.sendText(c.text("OPTIONS", c.base(), ""));
+	CHECK(c.response(1000).empty());
+	CHECK(a.open());
+	REQUIRE(stage.passTo(kT0 + 10000));
+	CHECK(a.closed());
+}
+
+TEST_CASE("a connection with part of a request or bytes to read is not evicted", "[driver][satipserver]")
+{
+	satip::ServerConfig config = quick();
+	config.max_conns_per_peer = 2;
+	config.idle_conn_s = 1;
+	Staged s(config);
+	Client a(s.port()), b(s.port());
+	REQUIRE(a.setup(kTune) == 200);
+	REQUIRE(b.setup(kOther) == 200);
+	// a has begun a request; b's waits unread when the new connection comes.
+	const std::string half = a.text("OPTIONS", a.base(), "");
+	a.sendText(half.substr(0, 10));
+	REQUIRE(stage.rounds(3));
+	REQUIRE(stage.holdRound());
+	b.sendText(b.text("OPTIONS", b.base(), ""));
+	Client c(s.port());
+	stage.hide(b.localPort());
+	stage.release(kT0 + 5000);
+	c.sendText(c.text("OPTIONS", c.base(), ""));
+	CHECK(c.response(1000).empty());
+
+	// Both are served; silent again, one of them makes room.
+	CHECK(Client::status(b.response()) == 200);
+	a.sendText(half.substr(10));
+	CHECK(Client::status(a.response()) == 200);
+	REQUIRE(stage.passTo(kT0 + 7000));
+	Client d(s.port());
+	CHECK(Client::status(d.ask("OPTIONS", d.base())) == 200);
+}
+
+TEST_CASE("a closing connection sends its whole answer and an EOF though more data waits behind the request",
+	  "[driver][satipserver]")
+{
+	Staged s;
+	Client a(s.port());
+	REQUIRE(a.setup(kTune) == 200);
+	REQUIRE(stage.holdRound());
+	// More than a round reads, in the buffer before the request is looked at.
+	a.sendText(a.text("TEARDOWN", a.streamUri(""), a.named() + "Connection: close\r\n") + std::string(32 * 1024, 'x'));
+	stage.release(kT0, { a.localPort() });
+	REQUIRE(Client::status(a.response()) == 200);
+	// The end, and no reset.
+	REQUIRE(a.closed());
+	a.hangUp();
+}
+
+namespace
+{
+
+/* The server's end of the connection from the client at port, as a
+   descriptor of its own: what the server left unread stays countable
+   through it after the server closed its descriptor. */
+struct ServerEnd
+{
+	int fd;
+
+	explicit ServerEnd(int client_port) : fd(-1)
+	{
+		for (int i = 0; i < 1024 && fd < 0; ++i)
+		{
+			int type = 0;
+			socklen_t len = sizeof(type);
+			if (getsockopt(i, SOL_SOCKET, SO_TYPE, &type, &len) == 0 && type == SOCK_STREAM &&
+			    peerPort(i) == client_port)
+				fd = fcntl(i, F_DUPFD_CLOEXEC, 0);
+		}
+	}
+
+	~ServerEnd()
+	{
+		if (fd >= 0)
+			close(fd);
+	}
+
+	// What the server has not read, in bytes.
+	int unread() const
+	{
+		int n = 0;
+		return ioctl(fd, FIONREAD, &n) == 0 ? n : -1;
+	}
+
+	/* Sends n bytes from the client's descriptor tcp and waits until they
+	   have arrived and the server has read all there was, for two seconds
+	   at most. */
+	bool sendRead(int tcp, size_t n) const
+	{
+		const std::string bytes(n, 'x');
+		if (send(tcp, bytes.data(), n, MSG_NOSIGNAL) != (ssize_t) n)
+			return false;
+		for (const int64_t until = nowMs() + 2000; nowMs() < until; usleep(1000))
+		{
+			int in_flight = 0;
+			if (ioctl(tcp, SIOCOUTQ, &in_flight) == 0 && in_flight == 0 && unread() == 0)
+				return true;
+		}
+		return false;
+	}
+};
+
+/* Whether a new connection to port is taken within three seconds. */
+bool newConnTaken(int port)
+{
+	bool taken = false;
+	for (const int64_t until = nowMs() + 3000; !taken && nowMs() < until;)
+	{
+		Client c(port);
+		taken = Client::status(c.ask("OPTIONS", c.base())) == 200;
+		if (!taken)
+			usleep(50 * 1000);
+	}
+	return taken;
+}
+
+} // namespace
+
+TEST_CASE("a client that keeps writing to a closing connection is cut off at the bound", "[driver][satipserver]")
+{
+	satip::ServerConfig config = quick();
+	config.max_conns_per_peer = 1;
+	Staged s(config);
+	Client a(s.port());
+	REQUIRE(Client::status(a.ask("OPTIONS", a.base(), "Connection: close\r\n")) == 200);
+	REQUIRE(a.closed());
+	{
+		// While it closes it holds the place of its peer.
+		Client b(s.port());
+		b.sendText(b.text("OPTIONS", b.base(), ""));
+		CHECK(b.response(500).empty());
+	}
+	SECTION("by the bytes it drops")
+	{
+		// The clock stands still: only the bytes can close it.
+		const ServerEnd end(a.localPort());
+		REQUIRE(end.fd >= 0);
+		REQUIRE(end.sendRead(a.tcp, 1000));
+		REQUIRE(end.sendRead(a.tcp, satip::kDrainBytes - 1001));
+		{
+			// One byte short of the bound it still holds the place.
+			Client b(s.port());
+			b.sendText(b.text("OPTIONS", b.base(), ""));
+			CHECK(b.response(500).empty());
+		}
+		// The byte that reaches the bound, with more behind it in one write.
+		const std::string last(1001, 'x');
+		REQUIRE(send(a.tcp, last.data(), last.size(), MSG_NOSIGNAL) == (ssize_t) last.size());
+		CHECK(newConnTaken(s.port()));
+		// It read up to the bound and not past it.
+		CHECK(end.unread() == 1000);
+	}
+	SECTION("by the time it drops for")
+	{
+		for (int i = 0; i < 4; ++i)
+			(void) send(a.tcp, "xxxx", 4, MSG_NOSIGNAL);
+		REQUIRE(stage.rounds(3));
+		REQUIRE(stage.passTo(kT0 + satip::kDrainMs));
+		CHECK(newConnTaken(s.port()));
+	}
+}
+
+TEST_CASE("a server set to report every 0 ms reports on the default beat", "[driver][satipserver]")
+{
+	satip::ServerConfig config = quick();
+	config.rtcp_ms = 0;
+	Staged s(config);
+	// No tuner is free: the server reports for the session, without lock.
+	Client c(s.port());
+	REQUIRE(c.setup(kTune) == 200);
+	REQUIRE(c.play() == 200);
+	REQUIRE(c.lock(1000) == 0);
+	REQUIRE(stage.rounds(3));
+	CHECK(Client::datagram(c.rtcp, 0).empty());
+	REQUIRE(stage.passTo(kT0 + satip::kRtcpEveryMs - 1));
+	CHECK(Client::datagram(c.rtcp, 0).empty());
+	REQUIRE(stage.passTo(kT0 + satip::kRtcpEveryMs));
+	CHECK(c.lock(1000) == 0);
+}
+
+TEST_CASE("a SETUP whose preparation fails is answered 503 after expiry and renewal", "[driver][satipserver]")
+{
+	Staged s;
+	s.backend.fallback = satip::AskGranted;
+	Client c(s.port()), b(s.port());
+	REQUIRE(c.setup(kTune) == 200);
+	REQUIRE(c.play() == 200);
+	REQUIRE(s.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	stage.set(kT0 + 30000);
+	REQUIRE(b.setup(kOther) == 200);
+	REQUIRE(b.play() == 200);
+	REQUIRE(s.backend.waitLast("update 2", "update 2 play=1 pids=0,18", 1000) == "update 2 play=1 pids=0,18");
+	// c manages both from here on; b renews its own alone.
+	REQUIRE(Client::status(c.ask("OPTIONS", c.base(), b.named())) == 200);
+	stage.set(kT0 + 40000);
+	REQUIRE(Client::status(b.ask("OPTIONS", b.base())) == 200);
+
+	// At the deadline of the first, a SETUP on c finds no descriptor for its sockets.
+	OneFreeFile files;
+	REQUIRE(stage.holdRound());
+	const std::string request = c.text("SETUP", c.base() + tune(12000), c.transport());
+	files.lower();
+	c.sendText(request);
+	stage.release(kT0 + 90000, { c.localPort() });
+	const std::string refused = c.response();
+	files.restore();
+	REQUIRE(Client::status(refused) == 503);
+	CHECK(Client::header(refused, "Session").empty());
+	REQUIRE(s.backend.waitCount("end 1", 1, 1000));
+
+	// The second was renewed by it and lives past its old deadline, without another request.
+	REQUIRE(stage.passTo(kT0 + 149999));
+	CHECK(s.backend.count("end 2") == 0);
+	CHECK(s.backend.last("update 2") == "update 2 play=1 pids=0,18");
+	REQUIRE(stage.passTo(kT0 + 150000));
+	REQUIRE(s.backend.waitCount("end 2", 1, 1000));
+}
+
+TEST_CASE("a device first known by its hardware address on a new connection ends its provisional sessions when that "
+	  "address is blocked",
+	  "[driver][satipserver]")
+{
+	Neighbours table;
+	satip::ServerConfig config = watched();
+	config.access = rulesOf(satip::AccessAll, "", hwKey(7));
+	Running r(config);
+	r.backend.fallback = satip::AskGranted;
+	{
+		Client a(r.server.Port());
+		REQUIRE(a.setup(kTune) == 200);
+		REQUIRE(Client::status(a.ask("PLAY", a.streamUri(""), a.named() + "Connection: close\r\n")) == 200);
+		REQUIRE(a.closed());
+	}
+	REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	// Another connection of the address, known by it as well.
+	Client d(r.server.Port());
+	REQUIRE(Client::status(d.ask("DESCRIBE", d.base(), "Accept: application/sdp\r\n")) == 200);
+
+	// The table learns the device at that address, which is blocked; a new connection meets it first.
+	Client e(r.server.Port());
+	table.is(e, 7);
+	REQUIRE(Client::status(e.ask("DESCRIBE", e.base(), "Accept: application/sdp\r\n")) == 403);
+	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
+	CHECK(r.backend.last("update 1") == "update 1 play=0 pids=");
+	CHECK(r.backend.at("update 1 play=0 pids=") < r.backend.at("end 1"));
+	REQUIRE(d.closed());
+	REQUIRE(e.closed());
+}
+
+TEST_CASE("a connection switched to the hardware key notes its next DESCRIBE under that key", "[driver][satipserver]")
+{
+	Neighbours table;
+	Running r(watched());
+	Client d(r.server.Port());
+	REQUIRE(Client::status(d.ask("DESCRIBE", d.base(), "Accept: application/sdp\r\n")) == 404);
+	{
+		const std::vector<satip::SeenEvent> seen = taken(r.server);
+		REQUIRE(seen.size() == 1);
+		CHECK(satip::peerKey(seen[0].peer) == "ip:127.0.0.1");
+	}
+	// Another connection of the address is known by its hardware address.
+	Client e(r.server.Port());
+	table.is(e, 6);
+	REQUIRE(Client::status(e.ask("DESCRIBE", e.base(), "Accept: application/sdp\r\n")) == 404);
+	{
+		const std::vector<satip::SeenEvent> seen = taken(r.server);
+		REQUIRE(seen.size() == 1);
+		CHECK(satip::peerKey(seen[0].peer) == hwKey(6));
+	}
+	REQUIRE(Client::status(d.ask("DESCRIBE", d.base(), "Accept: application/sdp\r\nUser-Agent: Later/1\r\n")) == 404);
+	const std::vector<satip::SeenEvent> seen = taken(r.server);
+	REQUIRE(seen.size() == 1);
+	CHECK(satip::peerKey(seen[0].peer) == hwKey(6));
+	CHECK(seen[0].agent == "Later/1");
+	// Known by its hardware address from then on, it is not looked up again.
+	CHECK(table.asked().size() == 2);
 }

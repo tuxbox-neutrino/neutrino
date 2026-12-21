@@ -323,12 +323,30 @@ fi
 #    made under the lock of the queue, and the queue is settled right after
 #    it, before the lock is given back. The call is a statement on a line
 #    of its own, however its blanks are set; one that runs over a line end
-#    is counted and does not pass. Where several sessions end in one hold,
-#    it is the whole body of a loop between the two. The lock is taken by
-#    a statement of its own behind the end of a statement or of a block,
-#    not as what a condition or a loop before it runs.
+#    is counted and does not pass. Sessions that end in one hold end in
+#    one call, the only statement between the two. The lock is taken by a
+#    statement of its own behind the end of a statement or of a block, not
+#    as what a condition or a loop before it runs. The calls are counted on
+#    the table's own name, so the file holds no reference or pointer to the
+#    table, by its type or by what it is bound to, through which a call
+#    would go uncounted.
 strip "$SRC/src/driver/satip/satipserver.cpp" > "$tmp/server"
-for name in request closed tick; do
+if awk '
+	{ text = text " " $0 }
+	END {
+		bad = text ~ /(^|[^[:alnum:]_])(satip[ \t]*::[ \t]*)?Sessions[ \t]*(const[ \t]*)?[&*]/
+		while (match(text, /(^|[^[:alnum:]_.])sessions[ \t]*/)) {
+			after = substr(text, RSTART + RLENGTH, 1)
+			if (after != "." && after != "(")
+				bad = 1
+			text = substr(text, RSTART + RLENGTH)
+		}
+		exit !bad
+	}' "$tmp/server"; then
+	echo "src/driver/satip/satipserver.cpp: the table of sessions is reached through a reference or a pointer, which the count of its calls does not see" >&2
+	fail=1
+fi
+for name in request tick endKeys endAll rekey; do
 	call="sessions[ \t]*[.][ \t]*$name[ \t]*[(]"
 	set -- `awk -v call="$call" '
 		{ text = text " " $0 }
@@ -343,8 +361,6 @@ for name in request closed tick; do
 				if (l[i] !~ alone)
 					continue
 				j = i - 1
-				if (j > 1 && l[j] ~ /^[ \t]*for \(.*\)[ \t]*$/)
-					j--
 				if (j > 1 && l[j - 1] ~ /[;{}][ \t]*$/ &&
 				    l[j] ~ /^[ \t]*pthread_mutex_lock\(&lock\);[ \t]*$/ &&
 				    l[i + 1] ~ /^[ \t]*settleAsksLocked\(\);[ \t]*$/ &&

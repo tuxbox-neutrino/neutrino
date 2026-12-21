@@ -20,8 +20,25 @@
  * ports come from the caller. One thread uses a table.
  *
  * A session keeps three things apart: its transport (from SETUP), its
- * tuner, and whether it may send (PLAY). It belongs to the connection it
- * was set up on and ends with it.
+ * tuner, and whether it may send (PLAY). It belongs to the address that set
+ * it up, not to a connection: a request from that address finds it by its
+ * id over any connection, and from another address the id is as unknown as
+ * one never handed out. The connections a session is managed through are
+ * the one of its SETUP and every one a request named it on; the set grows
+ * and does not move. A connection that closes leaves it, and nothing ends
+ * with a connection. A session ends with TEARDOWN, when its time runs out,
+ * when the device that set it up may not borrow any more, and with the
+ * server.
+ *
+ * Its time runs out timeout_s after the last request that renewed it: any
+ * request that names it, except one of a method the server does not know,
+ * and any request on a connection it is managed through. A request that
+ * names its session renews it before anything else of the request is
+ * looked at. A session whose time has run out (now at or past its
+ * deadline) ends at the next tick() or request(), the latter before it
+ * looks at the request; it is never found or renewed again. The steps a
+ * request asks for come in this order: the ends of the sessions that ran
+ * out, the reply, the rest.
  *
  * The tuner of a session:
  *  - NoTuner: no tune data yet.
@@ -41,11 +58,11 @@
  * none; keeping them serves both, as a client drops what it did not ask
  * for.
  *
- * DESCRIBE lists the sessions of every connection, or the one its address
- * names, as SDP: any device that reaches the server reads what the others
- * receive. A session is described as its RTCP describes it: with a tuner as
- * that tuner is tuned, else as it was asked for, on the first frontend and
- * without lock. One without tune data has no such line.
+ * DESCRIBE lists every session, or the one its address names, as SDP: any
+ * device that reaches the server reads what the others receive. A session
+ * is described as its RTCP describes it: with a tuner as that tuner is
+ * tuned, else as it was asked for, on the first frontend and without lock.
+ * One without tune data has no such line.
  */
 
 #ifndef __SATIPSESSION_H__
@@ -74,6 +91,7 @@ struct Step
 	   session with a tuner changed. Drop: the session's tuner is given
 	   back, the session goes on. End: the session is over. */
 	enum Kind { Reply, Update, Drop, End } kind;
+	/* Reply: the connection of the request. -1 for the others. */
 	int     conn;
 	int     cseq;
 	int     status;
@@ -84,6 +102,19 @@ struct Step
 	bool    created;
 	/* Reply: what follows the head of the response. */
 	std::string body;
+	/* Reply to a TEARDOWN that ended its session: the connections the
+	   session was managed through that manage no session after it, the
+	   one of the request among them where that is so. Their last ten
+	   seconds begin once this reply is out. */
+	std::vector<int> keep;
+	/* End: whether the session's time ran out, and the connections it
+	   was managed through. last_of: where its time ran out, those of
+	   them that manage no session once every session that ran out with
+	   it has ended, taken before the request that found it run out does
+	   anything else. */
+	bool             timed_out;
+	std::vector<int> conns;
+	std::vector<int> last_of;
 };
 
 struct Config
@@ -94,12 +125,24 @@ struct Config
 	unsigned max_pids;
 };
 
-/* What the caller holds ready for a SETUP. */
+/* What the caller holds ready for a SETUP without a Session header.
+   ready: false where it could not be had; such a SETUP is answered 503
+   where it would make its session. */
 struct Fresh
 {
 	std::string session;
 	int         server_rtp;
 	int         server_rtcp;
+	bool        ready;
+};
+
+/* Where a request comes from: its connection, the IPv4 address of the
+   peer in network order, and the key the device is known by there. */
+struct Origin
+{
+	int         conn;
+	uint32_t    addr;
+	std::string key;
 };
 
 struct View
@@ -109,7 +152,6 @@ struct View
 	bool               play;
 	std::set<uint16_t> pids;
 	Tuner              tuner;
-	int                conn;
 	/* Held: as the tuner is tuned. Else as asked for, on frontend 1. */
 	Tuned              tuned;
 };
@@ -133,8 +175,10 @@ class Sessions
 	public:
 		explicit Sessions(const Config &c);
 
-		void request(const Request &rq, const Query &q, QueryResult qr, int conn, const Fresh &fresh,
+		void request(const Request &rq, const Query &q, QueryResult qr, const Origin &from, const Fresh &fresh,
 			     const DescribeContext &d, int64_t now_ms, std::vector<Step> &out);
+		/* Whether a session has this id. */
+		bool inUse(const std::string &id) const;
 
 		/* The next session to ask a tuner for, by turns: -1 for none. It
 		   is not named again until asked() tells the answer. */
@@ -148,11 +192,22 @@ class Sessions
 		   it; else its filter failed. */
 		void lost(int stream, bool retry, int64_t now_ms);
 
-		void closed(int conn, std::vector<Step> &out);
+		/* Ends the sessions whose time has run out. */
 		void tick(int64_t now_ms, std::vector<Step> &out);
+		/* conn is closed: it leaves the connections of every session,
+		   and nothing ends. */
+		void forget(int conn);
+		/* The keys of the devices that set up the sessions there are. */
+		void ownerKeys(std::set<std::string> &out) const;
+		/* Ends the sessions set up by a device with one of these keys. */
+		void endKeys(const std::set<std::string> &keys, std::vector<Step> &out);
+		void endAll(std::vector<Step> &out);
+		/* The sessions of a provisional key take the key found for
+		   their address; with end, they end at once. */
+		void rekey(const std::string &from, const std::string &to, bool end, std::vector<Step> &out);
 
 		bool view(int stream, View &out) const;
-		/* Whether a session of the table belongs to conn. */
+		/* Whether a live session is managed through conn. */
 		bool holds(int conn) const;
 		/* Sessions that may send and have tune data but no tuner. */
 		void playing(std::vector<int> &out) const;
@@ -164,7 +219,11 @@ class Sessions
 		struct Session
 		{
 			std::string        id;
-			int                conn;
+			/* The address and the key of the device that set it
+			   up, and the connections it is managed through. */
+			uint32_t           addr;
+			std::string        key;
+			std::set<int>      conns;
 			int                client_rtp;
 			int                client_rtcp;
 			int64_t            deadline_ms;
@@ -180,7 +239,13 @@ class Sessions
 		};
 		typedef std::map<int, Session> Table;
 
-		Table::iterator find(const std::string &id, int conn);
+		/* The session with this id that the address set up. */
+		Table::iterator find(const std::string &id, uint32_t addr);
+		/* Ends the sessions whose time has run out, each with the
+		   connections that manage none after them. */
+		void expire(int64_t now_ms, std::vector<Step> &out);
+		/* The end of a session that leaves the table. */
+		static Step ended(int stream, const Session &s, bool timed_out);
 		/* False: more PIDs than allowed, nothing changed. */
 		bool apply(int stream, Session &s, const Query &q, bool play, std::vector<Step> &after);
 		Step describe(const Request &rq, const Query &q, int conn, Table::const_iterator own,

@@ -37,6 +37,7 @@ Step reply(int conn, int cseq, int status)
 	s.status = status;
 	s.stream = -1;
 	s.created = false;
+	s.timed_out = false;
 	return s;
 }
 
@@ -49,6 +50,7 @@ Step about(Step::Kind kind, int stream, int conn)
 	s.status = 0;
 	s.stream = stream;
 	s.created = false;
+	s.timed_out = false;
 	return s;
 }
 
@@ -146,14 +148,103 @@ Sessions::Sessions(const Config &c)
 {
 }
 
-Sessions::Table::iterator Sessions::find(const std::string &id, int conn)
+Sessions::Table::iterator Sessions::find(const std::string &id, uint32_t addr)
 {
 	if (id.empty())
 		return sessions.end();
 	for (Table::iterator it = sessions.begin(); it != sessions.end(); ++it)
-		if (it->second.id == id)
-			return it->second.conn == conn ? it : sessions.end();
+		if (it->second.id == id && it->second.addr == addr)
+			return it;
 	return sessions.end();
+}
+
+bool Sessions::inUse(const std::string &id) const
+{
+	for (Table::const_iterator it = sessions.begin(); it != sessions.end(); ++it)
+		if (it->second.id == id)
+			return true;
+	return false;
+}
+
+Step Sessions::ended(int stream, const Session &s, bool timed_out)
+{
+	Step e = about(Step::End, stream, -1);
+	e.timed_out = timed_out;
+	e.conns.assign(s.conns.begin(), s.conns.end());
+	return e;
+}
+
+void Sessions::expire(int64_t now_ms, std::vector<Step> &out)
+{
+	const size_t first = out.size();
+	for (Table::iterator it = sessions.begin(); it != sessions.end();)
+	{
+		if (now_ms < it->second.deadline_ms)
+		{
+			++it;
+			continue;
+		}
+		out.push_back(ended(it->first, it->second, true));
+		sessions.erase(it++);
+	}
+	// Once all of them have ended: a connection that manages one of the rest is not left.
+	for (size_t i = first; i < out.size(); ++i)
+		for (size_t c = 0; c < out[i].conns.size(); ++c)
+			if (!holds(out[i].conns[c]))
+				out[i].last_of.push_back(out[i].conns[c]);
+}
+
+void Sessions::forget(int conn)
+{
+	for (Table::iterator it = sessions.begin(); it != sessions.end(); ++it)
+		it->second.conns.erase(conn);
+}
+
+void Sessions::ownerKeys(std::set<std::string> &out) const
+{
+	for (Table::const_iterator it = sessions.begin(); it != sessions.end(); ++it)
+		out.insert(it->second.key);
+}
+
+void Sessions::endKeys(const std::set<std::string> &keys, std::vector<Step> &out)
+{
+	for (Table::iterator it = sessions.begin(); it != sessions.end();)
+	{
+		if (!keys.count(it->second.key))
+		{
+			++it;
+			continue;
+		}
+		out.push_back(ended(it->first, it->second, false));
+		sessions.erase(it++);
+	}
+}
+
+void Sessions::endAll(std::vector<Step> &out)
+{
+	for (Table::iterator it = sessions.begin(); it != sessions.end(); ++it)
+		out.push_back(ended(it->first, it->second, false));
+	sessions.clear();
+}
+
+void Sessions::rekey(const std::string &from, const std::string &to, bool end, std::vector<Step> &out)
+{
+	for (Table::iterator it = sessions.begin(); it != sessions.end();)
+	{
+		if (it->second.key != from)
+		{
+			++it;
+			continue;
+		}
+		if (!end)
+		{
+			it->second.key = to;
+			++it;
+			continue;
+		}
+		out.push_back(ended(it->first, it->second, false));
+		sessions.erase(it++);
+	}
 }
 
 bool Sessions::apply(int stream, Session &s, const Query &q, bool play, std::vector<Step> &after)
@@ -179,7 +270,7 @@ bool Sessions::apply(int stream, Session &s, const Query &q, bool play, std::vec
 		{
 			if (s.tuner == Held)
 			{
-				after.push_back(about(Step::Drop, stream, s.conn));
+				after.push_back(about(Step::Drop, stream, -1));
 				dropped = true;
 			}
 			s.ask = q.ask;
@@ -196,7 +287,7 @@ bool Sessions::apply(int stream, Session &s, const Query &q, bool play, std::vec
 		changed = true;
 	}
 	if (changed && s.tuner == Held && !dropped)
-		after.push_back(about(Step::Update, stream, s.conn));
+		after.push_back(about(Step::Update, stream, -1));
 	return true;
 }
 
@@ -248,27 +339,43 @@ Step Sessions::describe(const Request &rq, const Query &q, int conn, Table::cons
 	return r;
 }
 
-void Sessions::request(const Request &rq, const Query &q, QueryResult qr, int conn, const Fresh &fresh,
+void Sessions::request(const Request &rq, const Query &q, QueryResult qr, const Origin &from, const Fresh &fresh,
 		       const DescribeContext &d, int64_t now_ms, std::vector<Step> &out)
 {
-	/* Any request keeps the sessions of its connection alive. */
-	for (Table::iterator it = sessions.begin(); it != sessions.end(); ++it)
-		if (it->second.conn == conn)
-			it->second.deadline_ms = now_ms + (int64_t) config.timeout_s * 1000;
-
+	const int conn = from.conn;
 	const std::string timeout = ";timeout=" + decimal(config.timeout_s);
+	const int64_t deadline = now_ms + (int64_t) config.timeout_s * 1000;
 
+	// What ran out is over before anything is looked up.
+	expire(now_ms, out);
+
+	// Any request keeps the sessions managed through its connection alive.
+	for (Table::iterator it = sessions.begin(); it != sessions.end(); ++it)
+		if (it->second.conns.count(conn))
+			it->second.deadline_ms = deadline;
+
+	// A method the server does not know names nothing, whatever its header says.
 	if (rq.method == Other || rq.method == HttpGet)
 	{
 		out.push_back(reply(conn, rq.cseq, 501));
 		return;
 	}
 
-	Table::iterator it = find(rq.session, conn);
-	if (!rq.session.empty() && it == sessions.end())
+	/* The session a request names is found by its id and the address that
+	   set it up; from another address the id is unknown. A header that is
+	   there but empty names none. Found, the session is renewed and is
+	   managed through the connection from then on. */
+	Table::iterator it = sessions.end();
+	if (rq.has_session)
 	{
-		out.push_back(reply(conn, rq.cseq, 454));
-		return;
+		it = find(rq.session, from.addr);
+		if (it == sessions.end())
+		{
+			out.push_back(reply(conn, rq.cseq, 454));
+			return;
+		}
+		it->second.deadline_ms = deadline;
+		it->second.conns.insert(conn);
 	}
 
 	if (rq.method == Options)
@@ -319,7 +426,8 @@ void Sessions::request(const Request &rq, const Query &q, QueryResult qr, int co
 			out.push_back(reply(conn, rq.cseq, 461));
 			return;
 		}
-		if (sessions.size() >= config.max_sessions)
+		// Also where what the caller had to hold ready for it is missing, or its id is taken.
+		if (sessions.size() >= config.max_sessions || !fresh.ready || inUse(fresh.session))
 		{
 			out.push_back(reply(conn, rq.cseq, 503));
 			return;
@@ -327,10 +435,12 @@ void Sessions::request(const Request &rq, const Query &q, QueryResult qr, int co
 
 		Session s;
 		s.id = fresh.session;
-		s.conn = conn;
+		s.addr = from.addr;
+		s.key = from.key;
+		s.conns.insert(conn);
 		s.client_rtp = rq.port_rtp;
 		s.client_rtcp = rq.port_rtcp;
-		s.deadline_ms = now_ms + (int64_t) config.timeout_s * 1000;
+		s.deadline_ms = deadline;
 		s.ask = q.ask;
 		s.gen = 0;
 		s.play = false;
@@ -379,9 +489,13 @@ void Sessions::request(const Request &rq, const Query &q, QueryResult qr, int co
 	{
 		Step r = reply(conn, rq.cseq, 200);
 		r.headers.push_back(std::make_pair("Session", it->second.id));
-		out.push_back(r);
-		out.push_back(about(Step::End, stream, conn));
+		const Step e = ended(stream, it->second, false);
 		sessions.erase(it);
+		for (size_t c = 0; c < e.conns.size(); ++c)
+			if (!holds(e.conns[c]))
+				r.keep.push_back(e.conns[c]);
+		out.push_back(r);
+		out.push_back(e);
 		return;
 	}
 
@@ -464,32 +578,9 @@ void Sessions::lost(int stream, bool retry, int64_t now_ms)
 		it->second.tuner = NoSignal;
 }
 
-void Sessions::closed(int conn, std::vector<Step> &out)
-{
-	for (Table::iterator it = sessions.begin(); it != sessions.end();)
-	{
-		if (it->second.conn != conn)
-		{
-			++it;
-			continue;
-		}
-		out.push_back(about(Step::End, it->first, conn));
-		sessions.erase(it++);
-	}
-}
-
 void Sessions::tick(int64_t now_ms, std::vector<Step> &out)
 {
-	for (Table::iterator it = sessions.begin(); it != sessions.end();)
-	{
-		if (now_ms < it->second.deadline_ms)
-		{
-			++it;
-			continue;
-		}
-		out.push_back(about(Step::End, it->first, it->second.conn));
-		sessions.erase(it++);
-	}
+	expire(now_ms, out);
 }
 
 bool Sessions::view(int stream, View &out) const
@@ -502,7 +593,6 @@ bool Sessions::view(int stream, View &out) const
 	out.play = it->second.play;
 	out.pids = it->second.pids;
 	out.tuner = it->second.tuner;
-	out.conn = it->second.conn;
 	out.tuned = tunedOf(it->second);
 	return true;
 }
@@ -510,7 +600,7 @@ bool Sessions::view(int stream, View &out) const
 bool Sessions::holds(int conn) const
 {
 	for (Table::const_iterator it = sessions.begin(); it != sessions.end(); ++it)
-		if (it->second.conn == conn)
+		if (it->second.conns.count(conn))
 			return true;
 	return false;
 }

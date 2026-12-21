@@ -31,6 +31,7 @@
 
 #include <arpa/inet.h>
 #include <netinet/tcp.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/uio.h>
@@ -161,6 +162,9 @@ ServerConfig defaultConfig(unsigned max_sessions)
 	c.access.mode = AccessAll;
 	c.watcher = NULL;
 	c.hw_of = neighbourHw;
+	c.clock = NULL;
+	c.send = NULL;
+	c.poll = NULL;
 	return c;
 }
 
@@ -169,9 +173,15 @@ ServerConfig defaultConfig(unsigned max_sessions)
 CSatipServer::CSatipServer(satip::Backend &b, const satip::ServerConfig &c)
 	: backend(b), config(c), port(0), started_s(0), started(false), listen_fd(-1), stopping(false),
 	  sessions(c.sessions),
-	  next_conn(1), ssdp_fd(-1), ifaces_due_ms(0), announcing(false), pause_seed(0),
+	  next_conn(1), last_mark(0), ssdp_fd(-1), ifaces_due_ms(0), announcing(false), pause_seed(0),
 	  lend_stop(false)
 {
+	if (!config.clock)
+		config.clock = satip::monoMs;
+	if (!config.send)
+		config.send = ::send;
+	if (!config.poll)
+		config.poll = ::poll;
 	wake_fd[0] = wake_fd[1] = -1;
 	pthread_mutex_init(&lock, NULL);
 	pthread_cond_init(&work, NULL);
@@ -241,7 +251,7 @@ bool CSatipServer::Start(int want_port)
 	openSsdp();
 	if (ssdp_fd >= 0)
 	{
-		const int64_t now = satip::monoMs();
+		const int64_t now = config.clock();
 		readIfaces(now);
 		announcing = config.announce;
 		announcer.set(announcing, now);
@@ -458,16 +468,17 @@ void CSatipServer::serve()
 		}
 		for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
 		{
-			p.fd = it->second.fd;
+			const Conn &c = it->second;
+			p.fd = c.fd;
 			// A client that has not taken its answer yet is not read from.
-			p.events = it->second.out.empty() ? POLLIN : POLLOUT;
+			p.events = c.shut || c.out.empty() ? POLLIN : POLLOUT;
 			pfd.push_back(p);
 			ids.push_back(it->first);
 		}
-		if (poll(&pfd[0], pfd.size(), kPollMs) < 0 && errno != EINTR)
+		if (config.poll(&pfd[0], pfd.size(), kPollMs) < 0 && errno != EINTR)
 			break;
 
-		int64_t now = satip::monoMs();
+		int64_t now = config.clock();
 		if (pfd[1].revents)
 		{
 			char drain[64];
@@ -489,8 +500,6 @@ void CSatipServer::serve()
 			if (pfd[2].revents)
 				ssdpIn(now);
 		}
-		if (pfd[0].revents)
-			acceptSome(now);
 		for (size_t i = 0; i < ids.size(); ++i)
 		{
 			if (!pfd[i + first_conn].revents)
@@ -499,33 +508,21 @@ void CSatipServer::serve()
 			if (it == conns.end())
 				continue;
 			Conn &c = it->second;
+			if (c.shut)
+			{
+				drain(c);
+				continue;
+			}
+			if (c.broken)
+				continue;
 			if (!c.out.empty())
 			{
 				flush(c, now);
 				if (!c.out.empty())
 					continue;
 			}
-			readFrom(it->first, c, now);
+			readFrom(it->first, c);
 		}
-
-		/* A connection that ended, that took nothing of an answer for too
-		   long, or that said nothing for too long while it has no session,
-		   takes its sessions with it. One that is to end has its answer
-		   first. */
-		const int64_t idle_ms = (int64_t) config.idle_conn_s * 1000;
-		std::vector<int> gone;
-		for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
-		{
-			const Conn &c = it->second;
-			bool has_session = false;
-			for (std::map<int, Media>::iterator m = media.begin(); m != media.end() && !has_session; ++m)
-				has_session = m->second.conn == it->first;
-			if (c.out.empty() ? c.close || (!has_session && now - std::max(c.last_request_ms, c.out_ms) >= idle_ms)
-					  : now - c.out_ms >= idle_ms)
-				gone.push_back(it->first);
-		}
-		for (size_t i = 0; i < gone.size(); ++i)
-			dropConn(gone[i], now);
 
 		std::vector<satip::Step> steps;
 		pthread_mutex_lock(&lock);
@@ -534,19 +531,33 @@ void CSatipServer::serve()
 		pthread_mutex_unlock(&lock);
 		carryOut(steps, now);
 
+		// A connection that is to go makes its room before new ones are taken.
+		closeSome(now);
+		if (pfd[0].revents)
+			acceptSome(now);
+
 		watchLends(now);
 		takeAnswers(now);
 		queueAsks(now);
 		sendNoLock(now);
 	}
 
-	// Every session ends; the lend thread gives the tuners back.
+	/* Every session ends, whether a connection is open for it or not, and
+	   the lend thread gives the tuners back; then the connections close. */
+	const int64_t now = config.clock();
+	{
+		std::vector<satip::Step> steps;
+		pthread_mutex_lock(&lock);
+		sessions.endAll(steps);
+		settleAsksLocked();
+		pthread_mutex_unlock(&lock);
+		carryOut(steps, now);
+	}
 	std::vector<int> all;
 	for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
 		all.push_back(it->first);
-	const int64_t now = satip::monoMs();
 	for (size_t i = 0; i < all.size(); ++i)
-		dropConn(all[i], now);
+		closeConn(all[i]);
 	for (std::map<int, Media>::iterator m = media.begin(); m != media.end(); ++m)
 		release(m->second);
 	media.clear();
@@ -572,15 +583,26 @@ void CSatipServer::acceptSome(int64_t now)
 		if (c.fd < 0)
 			return;
 
-		unsigned same = 0;
-		for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
-			if (it->second.peer.sin_addr.s_addr == c.peer.sin_addr.s_addr)
-				++same;
 		struct sockaddr_in local;
 		len = sizeof(local);
-		if (c.peer.sin_family != AF_INET || !satip::lanPeer(c.peer.sin_addr) ||
-		    conns.size() >= config.max_conns || same >= config.max_conns_per_peer ||
-		    getsockname(c.fd, (struct sockaddr *) &local, &len) < 0)
+		bool take = c.peer.sin_family == AF_INET && satip::lanPeer(c.peer.sin_addr) &&
+			    conns.size() < config.max_conns && getsockname(c.fd, (struct sockaddr *) &local, &len) == 0;
+		if (take)
+		{
+			unsigned same = 0;
+			for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
+				if (it->second.peer.sin_addr.s_addr == c.peer.sin_addr.s_addr)
+					++same;
+			// A peer at its limit gives up its connection that has been silent longest.
+			if (same >= config.max_conns_per_peer)
+			{
+				const int quiet = evictable(c.peer.sin_addr, now);
+				take = quiet >= 0;
+				if (take)
+					closeConn(quiet);
+			}
+		}
+		if (!take)
 		{
 			char text[INET_ADDRSTRLEN] = "";
 			inet_ntop(AF_INET, &c.peer.sin_addr, text, sizeof(text));
@@ -595,7 +617,15 @@ void CSatipServer::acceptSome(int64_t now)
 		c.local = local.sin_addr;
 		c.last_request_ms = now;
 		c.out_ms = now;
-		c.close = false;
+		c.broken = false;
+		c.ending = false;
+		c.shut = false;
+		c.shut_ms = 0;
+		c.dropped = 0;
+		c.drained = false;
+		c.wait_mark = 0;
+		c.out_mark = 0;
+		c.keep_until = satip::kNoDue;
 		c.who_set = false;
 		c.refused = false;
 		conns[next_conn++] = c;
@@ -603,40 +633,59 @@ void CSatipServer::acceptSome(int64_t now)
 }
 
 /* The requests that are whole, one after the other, as long as the client
-   has taken the answers before them. */
-void CSatipServer::parseIn(int id, Conn &c, int64_t now)
+   has taken the answers before them and the connection is not to close.
+   Each is handled with the clock as it is when its turn comes; once the
+   connection's ten seconds are over, nothing of what came is handled,
+   what is no request included. */
+void CSatipServer::parseIn(int id, Conn &c)
 {
-	while (!c.close && c.out.empty() && !c.in.empty())
+	while (!c.broken && !c.ending && c.out.empty() && !c.in.empty())
 	{
 		satip::Request rq;
 		size_t used = 0;
 		const satip::Read got = satip::readRequest(c.in.data(), c.in.size(), rq, used);
 		if (got == satip::NeedMore)
 			break;
+		const int64_t at = config.clock();
+		// Its ten seconds are over: the connection closes, what came is not handled.
+		if (c.keep_until != satip::kNoDue && at >= c.keep_until)
+		{
+			c.ending = true;
+			break;
+		}
 		if (got == satip::Bad || got == satip::TooLong)
 		{
 			/* Where the next request begins cannot be told any more.
 			   The answer is in the words of the protocol the first
 			   line is in. */
 			reply(id, satip::httpRequestLine(c.in.data(), c.in.size()) ? satip::httpAnswer(400, "", "", 0) :
-			      satip::response(400, 0, satip::Headers()), now);
-			c.close = true;
+			      satip::response(400, 0, satip::Headers()), at);
+			c.ending = true;
 			break;
 		}
 		c.in.erase(0, used);
-		if (got == satip::Got)
-			handle(id, c, rq, now);
+		if (got != satip::Got)
+			continue;
+		handle(id, c, rq, at);
+		if (rq.close)
+			c.ending = true;
+		// It manages a session again: nothing runs out for it.
+		if (sessions.holds(id))
+		{
+			c.keep_until = satip::kNoDue;
+			c.wait_mark = 0;
+		}
 	}
 }
 
-void CSatipServer::readFrom(int id, Conn &c, int64_t now)
+void CSatipServer::readFrom(int id, Conn &c)
 {
 	// What waited behind an answer comes before what is read now.
-	parseIn(id, c, now);
+	parseIn(id, c);
 
 	char buf[satip::kMaxRequest];
 	// A few reads a round: one client that never stops asking does not keep the others waiting.
-	for (int reads = 0; reads < 4 && !c.close && c.out.empty(); ++reads)
+	for (int reads = 0; reads < 4 && !c.broken && !c.ending && c.out.empty(); ++reads)
 	{
 		const ssize_t r = recv(c.fd, buf, sizeof(buf), MSG_DONTWAIT);
 		if (r < 0 && errno == EINTR)
@@ -645,11 +694,11 @@ void CSatipServer::readFrom(int id, Conn &c, int64_t now)
 			break;
 		if (r <= 0)
 		{
-			c.close = true;
+			c.broken = true;
 			break;
 		}
 		c.in.append(buf, (size_t) r);
-		parseIn(id, c, now);
+		parseIn(id, c);
 	}
 }
 
@@ -671,28 +720,59 @@ void CSatipServer::handle(int id, Conn &c, const satip::Request &rq, int64_t now
 					break;
 				}
 		reply(id, answer, now);
-		c.close = true;
+		c.ending = true;
 		return;
 	}
 
 	/* Who may borrow is settled before anything else of the request is
 	   looked at, for every request that can reach a session: SETUP,
 	   DESCRIBE, one with a Session header, also an empty one, and any
-	   request of a connection that holds a session. A device that may not
-	   borrow gets the same answer whatever it asks for and whichever
-	   session it names, and nothing is made, found or kept alive for it.
-	   The rest reaches no session and is answered for every device
-	   without a look-up: a client that sends OPTIONS before its SETUP
-	   gets as far as the SETUP. */
+	   request of a connection a session is managed through, which renews
+	   it. A device that may not borrow gets the same answer whatever it
+	   asks for and whichever session it names, and nothing is made, found
+	   or kept alive for it. The rest reaches no session and is answered
+	   for every device without a look-up: a client that sends OPTIONS
+	   before its SETUP gets as far as the SETUP. */
 	const bool asks = rq.method == satip::Setup || rq.method == satip::Describe;
 	if (asks || rq.has_session || sessions.holds(id))
 	{
 		const bool by_address = c.who_set && !c.who.has_hw;
-		if (!c.who_set || by_address)
+		const bool settles = !c.who_set || by_address;
+		if (settles)
 			identify(c);
-		// The device turned out to be one the connection was not taken for.
-		const bool rekeyed = by_address && c.who.has_hw;
 		const bool may = satip::mayLend(access, c.key);
+		/* The hardware address behind an address is known now: what is
+		   still known by the address was set up by that device and takes
+		   its key. Where the device may not borrow, those sessions end at
+		   once, whether a client takes an answer or not. */
+		bool rekeyed = false;
+		if (settles && c.who.has_hw)
+		{
+			satip::Peer by;
+			by.addr = c.peer.sin_addr;
+			const std::string from = satip::peerKey(by);
+			std::set<std::string> owners;
+			sessions.ownerKeys(owners);
+			bool carried = by_address || owners.count(from);
+			for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end() && !carried; ++it)
+				carried = it->second.who_set && it->second.key == from;
+			if (carried)
+			{
+				std::vector<satip::Step> steps;
+				pthread_mutex_lock(&lock);
+				sessions.rekey(from, c.key, !may, steps);
+				settleAsksLocked();
+				pthread_mutex_unlock(&lock);
+				carryOut(steps, now);
+				for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
+					if (it->second.who_set && it->second.key == from)
+					{
+						it->second.key = c.key;
+						it->second.who = c.who;
+					}
+				rekeyed = true;
+			}
+		}
 		// What asks for a tuner or a description is what a device is noted for.
 		if (asks)
 			note(c, rq.agent, may ? -1 : now);
@@ -708,18 +788,11 @@ void CSatipServer::handle(int id, Conn &c, const satip::Request &rq, int64_t now
 			reply(id, satip::response(403, rq.cseq, satip::Headers()), now);
 			if (!rekeyed)
 				return;
-			/* What the connection holds was set up for the device it was
-			   known as: its sessions end at once, whether the client
-			   takes the answer or not, and the connection ends behind
-			   the answer. */
-			printf("[satip] connection from %s ended: not allowed\n", text);
-			std::vector<satip::Step> steps;
-			pthread_mutex_lock(&lock);
-			sessions.closed(id, steps);
-			settleAsksLocked();
-			pthread_mutex_unlock(&lock);
-			carryOut(steps, now);
-			c.close = true;
+			// Its connections end behind what they owe: none steers a session any more.
+			printf("[satip] connections from %s ended: not allowed\n", text);
+			for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
+				if (it->second.who_set && it->second.key == c.key)
+					it->second.ending = true;
 			return;
 		}
 	}
@@ -738,33 +811,43 @@ void CSatipServer::handle(int id, Conn &c, const satip::Request &rq, int64_t now
 		about.base = satip::rtspBase(about.address, port);
 	}
 
-	/* A SETUP that may make a session finds its sockets ready; where it
-	   makes none, they are closed again. */
+	/* A SETUP that may make a session finds its id, its SSRC and its
+	   sockets ready; where it makes none, the sockets are closed again.
+	   What cannot be had is answered by the table, where it would make the
+	   session: what ran out ends and what the connection manages is renewed
+	   all the same. */
 	satip::Fresh fresh;
 	fresh.server_rtp = 0;
 	fresh.server_rtcp = 0;
+	fresh.ready = false;
 	int fds[2] = { -1, -1 };
 	uint32_t ssrc = 0;
-	if (rq.method == satip::Setup && rq.transport == satip::Udp && rq.session.empty() && qr == satip::QueryOk)
+	if (rq.method == satip::Setup && !rq.has_session && rq.transport == satip::Udp && qr == satip::QueryOk)
 	{
-		uint64_t number = 0;
-		int ports[2] = { 0, 0 };
-		if (!randomBytes(&number, sizeof(number)) || !randomBytes(&ssrc, sizeof(ssrc)) ||
-		    !makeSockets(c, rq.port_rtp, rq.port_rtcp, fds, ports))
+		bool ok = true;
+		for (int draw = 0; draw < 4 && ok; ++draw)
 		{
-			reply(id, satip::response(503, rq.cseq, satip::Headers()), now);
-			return;
+			uint64_t number = 0;
+			ok = randomBytes(&number, sizeof(number));
+			char text[16];
+			snprintf(text, sizeof(text), "%010llu", (unsigned long long) (number % 10000000000ULL));
+			fresh.session = text;
+			if (ok && !sessions.inUse(fresh.session))
+				break;
 		}
-		char text[16];
-		snprintf(text, sizeof(text), "%010llu", (unsigned long long) (number % 10000000000ULL));
-		fresh.session = text;
+		int ports[2] = { 0, 0 };
+		fresh.ready = ok && randomBytes(&ssrc, sizeof(ssrc)) && makeSockets(c, rq.port_rtp, rq.port_rtcp, fds, ports);
 		fresh.server_rtp = ports[0];
 		fresh.server_rtcp = ports[1];
 	}
 
+	satip::Origin from;
+	from.conn = id;
+	from.addr = c.peer.sin_addr.s_addr;
+	from.key = c.key;
 	std::vector<satip::Step> steps;
 	pthread_mutex_lock(&lock);
-	sessions.request(rq, q, qr, id, fresh, about, now, steps);
+	sessions.request(rq, q, qr, from, fresh, about, now, steps);
 	settleAsksLocked();
 	pthread_mutex_unlock(&lock);
 
@@ -774,7 +857,6 @@ void CSatipServer::handle(int id, Conn &c, const satip::Request &rq, int64_t now
 		if (steps[i].kind != satip::Step::Reply || !steps[i].created || fds[0] < 0)
 			continue;
 		Media m;
-		m.conn = id;
 		m.rtp_fd = fds[0];
 		m.rtcp_fd = fds[1];
 		m.ssrc = ssrc;
@@ -897,26 +979,52 @@ bool CSatipServer::makeSockets(const Conn &c, int client_rtp, int client_rtcp, i
 
 /* A response goes out at once as far as the socket takes it. The rest
    waits for the client, and until it is taken the connection's next
-   requests wait as well: no more than one answer waits. */
-void CSatipServer::reply(int id, const std::string &text, int64_t now)
+   requests wait as well: no more than one answer waits. A connection that
+   is to close takes what it owes still; only a broken one takes nothing.
+
+   keep: the answer to a TEARDOWN, and the connections whose ten seconds
+   begin once it is out. Each of them waits for this answer from now on,
+   instead of an earlier one, and ten seconds that run for it already are
+   lifted until then. */
+void CSatipServer::reply(int id, const std::string &text, int64_t now, const std::vector<int> &keep)
 {
+	uint64_t mark = 0;
+	if (!keep.empty())
+	{
+		mark = ++last_mark;
+		for (size_t i = 0; i < keep.size(); ++i)
+		{
+			std::map<int, Conn>::iterator k = conns.find(keep[i]);
+			if (k == conns.end())
+				continue;
+			k->second.wait_mark = mark;
+			k->second.keep_until = satip::kNoDue;
+		}
+	}
 	std::map<int, Conn>::iterator it = conns.find(id);
-	if (it == conns.end() || it->second.close)
+	if (it == conns.end() || it->second.broken)
+	{
+		// It never goes out: the connection is closed, or closes in this round.
+		if (mark)
+			keepFrom(mark);
 		return;
+	}
 	Conn &c = it->second;
 	if (c.out.empty())
 		c.out_ms = now;
 	c.out += text;
+	if (mark)
+		c.out_mark = mark;
 	flush(c, now);
 }
 
-/* What the socket takes of the rest. A socket that takes no more ends the
-   connection, and the rest with it. */
+/* What the socket takes of the rest. A socket that takes no more breaks the
+   connection, and the rest goes with it. */
 void CSatipServer::flush(Conn &c, int64_t now)
 {
 	while (!c.out.empty())
 	{
-		const ssize_t r = send(c.fd, c.out.data(), c.out.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+		const ssize_t r = config.send(c.fd, c.out.data(), c.out.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
 		if (r < 0 && errno == EINTR)
 			continue;
 		if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
@@ -924,12 +1032,151 @@ void CSatipServer::flush(Conn &c, int64_t now)
 		if (r <= 0)
 		{
 			c.out.clear();
-			c.close = true;
+			c.broken = true;
 			return;
 		}
 		c.out.erase(0, (size_t) r);
 		c.out_ms = now;
 	}
+	if (c.out_mark)
+	{
+		const uint64_t mark = c.out_mark;
+		c.out_mark = 0;
+		keepFrom(mark);
+	}
+}
+
+/* The answer with this mark is out, or its connection closed before: the
+   ten seconds of the connections that wait for it begin now, by the clock
+   as it is when that is found. One that manages a session again has
+   stopped waiting already. */
+void CSatipServer::keepFrom(uint64_t mark)
+{
+	const int64_t t = config.clock();
+	for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
+	{
+		Conn &c = it->second;
+		if (c.wait_mark != mark)
+			continue;
+		c.wait_mark = 0;
+		if (!c.broken && !sessions.holds(it->first))
+			c.keep_until = t + satip::kTeardownKeepMs;
+	}
+}
+
+/* What a closing connection still gets is read and dropped, until the
+   client's end or the bound. */
+void CSatipServer::drain(Conn &c)
+{
+	char buf[satip::kMaxRequest];
+	while (!c.drained)
+	{
+		// Not past the bound.
+		const ssize_t r = recv(c.fd, buf, std::min(sizeof(buf), satip::kDrainBytes - c.dropped), MSG_DONTWAIT);
+		if (r < 0 && errno == EINTR)
+			continue;
+		if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+			return;
+		if (r <= 0)
+		{
+			c.drained = true;
+			return;
+		}
+		c.dropped += (size_t) r;
+		c.drained = c.dropped >= satip::kDrainBytes;
+	}
+}
+
+/* The connections that close in this round, and the ones whose end goes
+   out:
+    - a broken one at once;
+    - one that sends its end once what it owes is out: after "Connection:
+      close", where the last session managed through it ran out, and at the
+      end of its ten seconds; it closes once the client's end came, the
+      bound of what it drops is reached or kDrainMs have passed;
+    - one whose answer the client has taken nothing of for idle_conn_s, at
+      once;
+    - one that has said nothing and been sent nothing for idle_conn_s, at
+      once, while it manages no session and does not wait for its ten
+      seconds or run them. */
+void CSatipServer::closeSome(int64_t now)
+{
+	const int64_t idle_ms = (int64_t) config.idle_conn_s * 1000;
+	std::vector<int> gone;
+	for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
+	{
+		Conn &c = it->second;
+		if (c.broken)
+			gone.push_back(it->first);
+		else if (c.shut)
+		{
+			if (c.drained || now - c.shut_ms >= satip::kDrainMs)
+				gone.push_back(it->first);
+		}
+		else if (!c.out.empty())
+		{
+			if (now - c.out_ms >= idle_ms)
+				gone.push_back(it->first);
+		}
+		else
+		{
+			if (c.keep_until != satip::kNoDue && now >= c.keep_until)
+				c.ending = true;
+			if (c.ending)
+			{
+				shutdown(c.fd, SHUT_WR);
+				c.shut = true;
+				c.shut_ms = now;
+			}
+			else if (!sessions.holds(it->first) && c.wait_mark == 0 && c.keep_until == satip::kNoDue &&
+				 now - std::max(c.last_request_ms, c.out_ms) >= idle_ms)
+				gone.push_back(it->first);
+		}
+	}
+	for (size_t i = 0; i < gone.size(); ++i)
+		closeConn(gone[i]);
+}
+
+/* The connection of peer a new one may take the place of: the one silent
+   longest, for idle_conn_s at least, that owes no answer, has no request
+   begun or waiting to be read, is not closing and neither waits for its
+   ten seconds nor runs them. -1 for none. */
+int CSatipServer::evictable(const struct in_addr &peer, int64_t now)
+{
+	const int64_t idle_ms = (int64_t) config.idle_conn_s * 1000;
+	int pick = -1;
+	int64_t quiet = 0;
+	for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
+	{
+		const Conn &c = it->second;
+		if (c.peer.sin_addr.s_addr != peer.s_addr || c.broken || c.ending || !c.out.empty() || !c.in.empty() ||
+		    c.wait_mark != 0 || c.keep_until != satip::kNoDue)
+			continue;
+		const int64_t since = std::max(c.last_request_ms, c.out_ms);
+		if (now - since < idle_ms || (pick >= 0 && since >= quiet))
+			continue;
+		int waiting = 0;
+		if (ioctl(c.fd, FIONREAD, &waiting) != 0 || waiting > 0)
+			continue;
+		pick = it->first;
+		quiet = since;
+	}
+	return pick;
+}
+
+/* The connection leaves the sessions it managed, which go on. An answer to
+   a TEARDOWN it had not sent yet starts the ten seconds of the others now. */
+void CSatipServer::closeConn(int id)
+{
+	std::map<int, Conn>::iterator it = conns.find(id);
+	if (it == conns.end())
+		return;
+	const uint64_t mark = it->second.out_mark;
+	sessions.forget(id);
+	close(it->second.fd);
+	conns.erase(it);
+	if (mark)
+		keepFrom(mark);
 }
 
 /* A lend is muted before anything else is done about it, on this thread:
@@ -960,9 +1207,17 @@ void CSatipServer::carryOut(const std::vector<satip::Step> &steps, int64_t now)
 		const satip::Step &s = steps[i];
 		if (s.kind == satip::Step::Reply)
 		{
-			reply(s.conn, satip::response(s.status, s.cseq, s.headers, s.body), now);
+			reply(s.conn, satip::response(s.status, s.cseq, s.headers, s.body), now, s.keep);
 			continue;
 		}
+		// Where the last session managed through a connection ran out, nothing more is read from it.
+		if (s.kind == satip::Step::End)
+			for (size_t c = 0; c < s.last_of.size(); ++c)
+			{
+				std::map<int, Conn>::iterator it = conns.find(s.last_of[c]);
+				if (it != conns.end())
+					it->second.ending = true;
+			}
 		std::map<int, Media>::iterator m = media.find(s.stream);
 		if (m == media.end())
 			continue;
@@ -994,21 +1249,6 @@ void CSatipServer::carryOut(const std::vector<satip::Step> &steps, int64_t now)
 			break;
 		}
 	}
-}
-
-void CSatipServer::dropConn(int id, int64_t now)
-{
-	std::map<int, Conn>::iterator it = conns.find(id);
-	if (it == conns.end())
-		return;
-	std::vector<satip::Step> steps;
-	pthread_mutex_lock(&lock);
-	sessions.closed(id, steps);
-	settleAsksLocked();
-	pthread_mutex_unlock(&lock);
-	carryOut(steps, now);
-	close(it->second.fd);
-	conns.erase(it);
 }
 
 /* What became of the tuners the sessions hold. */
@@ -1103,12 +1343,13 @@ void CSatipServer::queueAsks(int64_t now)
 }
 
 /* Under the lock the lend thread takes its jobs under, in the same hold of
-   it as the change of the sessions: a request, an ended connection or a
-   session that ran out. An ask that still waits takes the tune data its
-   session has now, and the ask of a session that is over leaves the queue.
-   So the lend thread tunes for no tune data a client has replaced and for
-   no session that is gone, and the queue holds one ask a session at most.
-   The ask under way is not reached; its answer is told by its count. */
+   it as the change of the sessions: a request, a session that ran out, a
+   device that may not borrow, or the stop. An ask that still waits takes
+   the tune data its session has now, and the ask of a session that is over
+   leaves the queue. So the lend thread tunes for no tune data a client has
+   replaced and for no session that is gone, and the queue holds one ask a
+   session at most. The ask under way is not reached; its answer is told by
+   its count. */
 void CSatipServer::settleAsksLocked()
 {
 	for (std::list<Job>::iterator j = jobs.begin(); j != jobs.end(); )
@@ -1221,44 +1462,47 @@ void CSatipServer::readIfaces(int64_t now)
 	ifaces_due_ms = now + kIfacesEveryMs;
 }
 
-/* The rules from now on. The sessions of every connection whose device
-   loses its right to borrow with them end in one hold of the lock the lend
-   thread takes its jobs under: when the lock is free again, the queue holds
-   no ask of such a device, whichever of its connections the session
-   belonged to. An ask the lend thread has taken already runs to its end,
-   and its tuner goes back when the answer finds no session. A connection
-   whose device was never settled has no session and stays, and so does
-   one whose device might not borrow before either: rules that change
-   nothing for a device end nothing of it. */
+/* The rules from now on. The sessions of every device that loses its right
+   to borrow with them end in one hold of the lock the lend thread takes its
+   jobs under, whether a connection of the device is open or not: when the
+   lock is free again, the queue holds no ask of such a device. An ask the
+   lend thread has taken already runs to its end, and its tuner goes back
+   when the answer finds no session. Then the connections of those devices
+   close. A connection whose device was never settled has no session and
+   stays, and so does one whose device might not borrow before either:
+   rules that change nothing for a device end nothing of it. */
 void CSatipServer::applyAccess(const satip::AccessRules &rules, int64_t now)
 {
-	std::vector<int> out;
+	std::set<std::string> keys, out;
+	sessions.ownerKeys(keys);
 	for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
-		if (it->second.who_set && satip::mayLend(access, it->second.key) &&
-		    !satip::mayLend(rules, it->second.key))
-			out.push_back(it->first);
+		if (it->second.who_set)
+			keys.insert(it->second.key);
+	for (std::set<std::string>::const_iterator k = keys.begin(); k != keys.end(); ++k)
+		if (satip::mayLend(access, *k) && !satip::mayLend(rules, *k))
+			out.insert(*k);
 	access = rules;
 	if (out.empty())
 		return;
 
 	std::vector<satip::Step> steps;
 	pthread_mutex_lock(&lock);
-	for (size_t i = 0; i < out.size(); ++i)
-		sessions.closed(out[i], steps);
+	sessions.endKeys(out, steps);
 	settleAsksLocked();
 	pthread_mutex_unlock(&lock);
 	carryOut(steps, now);
-	for (size_t i = 0; i < out.size(); ++i)
+	std::vector<int> gone;
+	for (std::map<int, Conn>::iterator it = conns.begin(); it != conns.end(); ++it)
 	{
-		std::map<int, Conn>::iterator it = conns.find(out[i]);
-		if (it == conns.end())
+		if (!it->second.who_set || !out.count(it->second.key))
 			continue;
 		char text[INET_ADDRSTRLEN] = "";
 		inet_ntop(AF_INET, &it->second.peer.sin_addr, text, sizeof(text));
 		printf("[satip] connection from %s ended: not allowed\n", text);
-		close(it->second.fd);
-		conns.erase(it);
+		gone.push_back(it->first);
 	}
+	for (size_t i = 0; i < gone.size(); ++i)
+		closeConn(gone[i]);
 }
 
 /* What the caller changed since the last pass, as one change: nobody has
@@ -1434,7 +1678,7 @@ void CSatipServer::ssdpIn(int64_t now)
 		   do not all fit. They are counted at the time they go out,
 		   which the rounds and the searches before this one may have
 		   moved away from the time of the pass. */
-		if (!announcer.mayAnswer(satip::monoMs(), (unsigned) which.size()))
+		if (!announcer.mayAnswer(config.clock(), (unsigned) which.size()))
 			continue;
 		const std::string where = location(addr);
 		const std::string date = satip::httpDate(time(NULL));

@@ -24,6 +24,34 @@
  * flag in RTCP. While a session may send and has no tuner, this thread
  * sends its RTCP, with lock 0. What a client's socket does not take of an
  * answer waits with the connection, which is not read from until it is out.
+ * It reads its clock anew for each request it hands to the table.
+ *
+ * A session belongs to the address that set it up and outlives the
+ * connections it is managed through (SAT>IP 3.5.1). A connection closes
+ *  - at once when the client ended it or a send failed, and when an answer
+ *    has waited idle_conn_s for the client to take any of it;
+ *  - behind its answer after a request with "Connection: close", whatever
+ *    the answer; what came behind that request is not read;
+ *  - when the last session managed through it times out: what it owes goes
+ *    out, a request behind the one that found the session run out is not
+ *    handled, also where it would make a session;
+ *  - ten seconds (kTeardownKeepMs) after the answer to the TEARDOWN of the
+ *    last session managed through it is out, on each connection the session
+ *    was managed through and that manages none after it; or after its own
+ *    connection closed, where the answer never went out, by the clock as
+ *    that is found. A request on it that leaves it managing a session
+ *    again keeps it; nothing that comes at or past the end of the ten
+ *    seconds is handled or answered, what is no request included;
+ *  - after idle_conn_s without a request and without a byte sent, while it
+ *    manages no session and none of the above runs for it.
+ * A new connection of a peer at max_conns_per_peer takes the place of the
+ * peer's connection that has been silent longest, for idle_conn_s at least,
+ * that owes no answer, has nothing begun or waiting to be read, is not
+ * closing and runs none of the ten seconds; the sessions managed through it
+ * go on. Without such a connection the new one is refused. One that closes
+ * other than at once sends what it owes and then its end, and reads and
+ * drops what still comes until the client's end, kDrainBytes or kDrainMs;
+ * until then it counts to the limits.
  *
  * The server thread also makes the server known in the home network. It
  * sends the rounds of an announcement from every address of the box there,
@@ -38,7 +66,7 @@
  * the server thread with the count of the tune data it was asked for
  * (View::gen), so an answer the client has overtaken is told apart and its
  * tuner given back. An ask that still waits in the queue follows its
- * session: what a request, an ended connection or a timeout changes in the
+ * session: what a request, a timeout, new rules or the stop changes in the
  * table is changed under the queue's lock, and in the same hold of it the
  * waiting ask takes the new tune data or leaves with its session.
  *
@@ -49,19 +77,21 @@
  * Which devices may borrow, the caller says with rules (satip::AccessRules).
  * The server thread checks every request that can reach a session: SETUP,
  * DESCRIBE, every request with a Session header, also an empty one, and
- * every request of a connection that holds a session. The rest, OPTIONS
- * before a SETUP for one, is answered for every device and looks nobody
- * up. It knows the device of a connection by a key it settles at the first
- * request it checks there: the hardware address where the neighbour table
- * knows one, else the address. A key of the address is provisional: each
- * checked request of the connection asks the table again, until it knows
- * the hardware address, which then stays with the connection. A device
- * that may not borrow is turned away with 403, and nothing else comes of
- * the request. One that turns out to be such a device on a connection it
- * was known on by its address loses that connection and its sessions with
- * it, and the sessions of one that may no longer borrow by new rules end.
- * It leaves a note about every SETUP and DESCRIBE it checked, for the
- * caller to take.
+ * every request of a connection a session is managed through. The rest,
+ * OPTIONS before a SETUP for one, is answered for every device and looks
+ * nobody up. It knows the device of a connection by a key it settles at the
+ * first request it checks there: the hardware address where the neighbour
+ * table knows one, else the address. A key of the address is provisional:
+ * each checked request of the connection asks the table again, until it
+ * knows the hardware address, which then stays with the connection. Once a
+ * hardware address is found for an address, the sessions and connections
+ * still known by that address are known by it as well. A device that may
+ * not borrow is turned away with 403, and nothing else comes of the
+ * request; where it turns out to be the device behind such sessions, they
+ * end and its connections close behind their answers. The sessions of a
+ * device that may no longer borrow by new rules end, whether a connection of
+ * it is open or not, and its connections close. It leaves a note about
+ * every SETUP and DESCRIBE it checked, for the caller to take.
  */
 
 #ifndef __satipserver_h__
@@ -79,6 +109,8 @@
 #include <vector>
 
 #include <netinet/in.h>
+#include <poll.h>
+#include <sys/types.h>
 
 #include <driver/satip/satipaccess.h>
 #include <driver/satip/satipdesc.h>
@@ -156,11 +188,22 @@ class Watcher
 /* The devices the server keeps notes about until they are taken. */
 const size_t kMaxSeen = 32;
 
+/* How long a connection stays open after the reply to the TEARDOWN of the
+   last session managed through it is out (SAT>IP 3.5.1). */
+const int64_t kTeardownKeepMs = 10000;
+/* A connection that is to close sends what it owes, then its end, and then
+   reads and drops what still comes until the client's end, until this much
+   is dropped or until this long has passed, before it is closed. */
+const size_t kDrainBytes = 64 * 1024;
+const int64_t kDrainMs = 2000;
+
 struct ServerConfig
 {
 	Config   sessions;
-	/* A connection without a session ends after this long without a
-	   request. */
+	/* A connection that manages no session ends after this long without a
+	   request and without a byte sent; one whose answer the client takes
+	   nothing of for this long ends as well. A peer at max_conns_per_peer
+	   loses one silent this long to a new connection. */
 	unsigned idle_conn_s;
 	/* The beat of the reports of a playing session in milliseconds,
 	   whoever sends them; 0 takes kRtcpEveryMs. */
@@ -192,6 +235,13 @@ struct ServerConfig
 	   satip::neighbourHw() tells it. NULL: every device is known by its
 	   address. */
 	bool (*hw_of)(const struct sockaddr_in &peer, const std::string &ifname, unsigned char mac[6]);
+	/* The clock of the server thread, in milliseconds. NULL:
+	   satip::monoMs. */
+	int64_t (*clock)();
+	/* What sends to the RTSP connections and what waits for them. NULL:
+	   ::send and ::poll. */
+	ssize_t (*send)(int fd, const void *buf, size_t len, int flags);
+	int (*poll)(struct pollfd *fds, nfds_t nfds, int timeout);
 };
 
 /* The limits the box runs the server with, for max_sessions sessions. */
@@ -255,7 +305,23 @@ class CSatipServer
 			std::string out;
 			int64_t     out_ms;
 			int64_t     last_request_ms;
-			bool        close;
+			/* broken: the client ended it or a send failed; nothing more
+			   goes out, and it closes in this round. ending: no request
+			   is read any more; what it owes goes out, then it closes. */
+			bool        broken;
+			bool        ending;
+			/* Its end went out at shut_ms; what comes after it is
+			   dropped, until done. */
+			bool        shut;
+			int64_t     shut_ms;
+			size_t      dropped;
+			bool        drained;
+			/* The answer to a TEARDOWN whose being out starts its ten
+			   seconds, 0 for none; the one out holds, 0 for none; and
+			   when the ten seconds end, satip::kNoDue while none run. */
+			uint64_t    wait_mark;
+			uint64_t    out_mark;
+			int64_t     keep_until;
 			/* The device, once the first request checked on the
 			   connection has settled it, and its key. One known by its
 			   address is settled anew at each request checked. */
@@ -268,7 +334,6 @@ class CSatipServer
 		/* What a session has beside its entry in the table. */
 		struct Media
 		{
-			int      conn;
 			int      rtp_fd;
 			int      rtcp_fd;
 			uint32_t ssrc;
@@ -315,13 +380,18 @@ class CSatipServer
 		void lendLoop();
 
 		void acceptSome(int64_t now);
-		void readFrom(int id, Conn &c, int64_t now);
-		void parseIn(int id, Conn &c, int64_t now);
+		void readFrom(int id, Conn &c);
+		void parseIn(int id, Conn &c);
 		void handle(int id, Conn &c, const satip::Request &rq, int64_t now);
 		void carryOut(const std::vector<satip::Step> &steps, int64_t now);
-		void reply(int id, const std::string &text, int64_t now);
+		void reply(int id, const std::string &text, int64_t now,
+			   const std::vector<int> &keep = std::vector<int>());
 		void flush(Conn &c, int64_t now);
-		void dropConn(int id, int64_t now);
+		void keepFrom(uint64_t mark);
+		void drain(Conn &c);
+		void closeSome(int64_t now);
+		int evictable(const struct in_addr &peer, int64_t now);
+		void closeConn(int id);
 		void giveBack(const satip::Backend::Lend &l);
 		void release(Media &m);
 		void watchLends(int64_t now);
@@ -366,6 +436,8 @@ class CSatipServer
 		std::map<int, Conn> conns;
 		std::map<int, Media> media;
 		int next_conn;
+		/* The last mark an answer to a TEARDOWN got. */
+		uint64_t last_mark;
 
 		/* The announcement. Set before the threads start, the server
 		   thread's own while they run. */
