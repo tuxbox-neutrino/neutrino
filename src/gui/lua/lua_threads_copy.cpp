@@ -73,6 +73,13 @@ int CLLThread::llthread_copy_value(llthread_copy_state *state, int depth, int id
 		lua_pushnil(state->to_L);
 		break;
 	case LUA_TNUMBER:
+#if LUA_VERSION_NUM >= 503 /* Lua 5.3 */
+		/* an integer stays one: as a float, 5 would read "5.0" in the other state */
+		if (lua_isinteger(state->from_L, idx)) {
+			lua_pushinteger(state->to_L, lua_tointeger(state->from_L, idx));
+			break;
+		}
+#endif
 		lua_pushnumber(state->to_L, lua_tonumber(state->from_L, idx));
 		break;
 	case LUA_TBOOLEAN:

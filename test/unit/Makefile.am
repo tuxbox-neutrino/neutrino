@@ -479,6 +479,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-hal-numbering.sh \
 	scan/check-sections.sh \
 	scan/check-channellist-invalidation.sh \
+	scan/check-lua-thread-integers.sh \
 	scan/check-web-channel-lists.sh \
 	scan/check-reload-forgets-first.sh \
 	scan/check-lock-counts-rebuilt.sh \
@@ -712,6 +713,7 @@ check-local: check-TESTS
 	[ $$rc = 1 ] && [ "$$got" = "$$want" ] && [ "$$other" = 0 ] || { \
 		echo "check-locale-hint-breaks.sh names $$got of the $$want menu.hint_bad_ lines and $$other others in locale-hint-breaks.locale and ends with $$rc; all of them, no other and 1 are due" >&2; exit 1; }
 	@$(SHELL) $(srcdir)/scan/check-channellist-invalidation.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-lua-thread-integers.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-web-channel-lists.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-reload-forgets-first.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-lock-counts-rebuilt.sh $(top_srcdir)

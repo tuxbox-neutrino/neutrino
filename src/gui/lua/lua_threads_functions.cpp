@@ -160,7 +160,7 @@ int CLLThread::l_llthread_join(lua_State *L)
 			/*child lua state has been destroyed by child thread*/
 			/*@todo return thread exit code*/
 			lua_pushboolean(L, 1);
-			lua_pushnumber(L, 0);
+			lua_pushinteger(L, 0);
 			return 2;
 		}
 
