@@ -3386,6 +3386,40 @@ TEST_CASE("a SAT>IP server lends tuners where it cannot announce itself", "[driv
 	}
 }
 
+namespace
+{
+
+/* What binding port on 127.0.0.2, not the address the searches go to,
+   brings another socket, one that shares the port or one that does not: 0,
+   or the error. */
+int bindError(int port, bool shares)
+{
+	Datagrams d;
+	d.fd = socket(AF_INET, SOCK_DGRAM, 0);
+	const int on = shares ? 1 : 0;
+	REQUIRE(setsockopt(d.fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on)) == 0);
+	struct sockaddr_in a = Client::loopback(port);
+	a.sin_addr.s_addr = inet_addr("127.0.0.2");
+	return bind(d.fd, (const struct sockaddr *) &a, sizeof(a)) == 0 ? 0 : errno;
+}
+
+} // namespace
+
+TEST_CASE("the port of the searches is taken before and after a SAT>IP server starts", "[driver][satipserver]")
+{
+	Announced a;
+	REQUIRE(bindError(a.ssdp_port, false) == EADDRINUSE);
+	REQUIRE(bindError(a.ssdp_port, true) == EADDRINUSE);
+	a.start();
+	REQUIRE(bindError(a.ssdp_port, false) == EADDRINUSE);
+	// The server's socket is the only one left there, and it is the one asked.
+	REQUIRE(udpSockets(a.ssdp_port).size() == 1);
+	REQUIRE(a.searchBytes() == 0);
+	Udp me;
+	me.to(a.ssdp_port, searchFor(kDeviceType));
+	requireAnswer(me.get(1000), a.identity(), satip::SsdpType, a.location());
+}
+
 TEST_CASE("a SAT>IP server shares the port of the searches with a program that shares it", "[driver][satipserver]")
 {
 	Announced a;
