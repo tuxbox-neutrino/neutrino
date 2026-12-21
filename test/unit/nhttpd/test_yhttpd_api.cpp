@@ -1171,6 +1171,38 @@ TEST_CASE("a lingering close gives up at its deadline", "[nhttpd]")
 	CHECK(took < 2000);
 }
 
+TEST_CASE("a started program gets neither the listening socket nor a connection", "[nhttpd]")
+{
+	/* exec() closes what carries the flag, so the flag on both descriptors
+	   is what keeps them out of a program any thread starts. */
+	const int port = freeLoopbackPort();
+	REQUIRE(port > 0);
+
+	CySocket listener;
+	REQUIRE(listener.get_socket() >= 0);
+	CHECK(fcntl(listener.get_socket(), F_GETFD) == FD_CLOEXEC);
+	REQUIRE(listener.listen(port, 5, "127.0.0.1"));
+
+	const int client = socket(AF_INET, SOCK_STREAM, 0);
+	REQUIRE(client >= 0);
+	struct sockaddr_in to;
+	std::memset(&to, 0, sizeof(to));
+	to.sin_family = AF_INET;
+	to.sin_port = htons((unsigned short) port);
+	to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	REQUIRE(connect(client, (struct sockaddr *) &to, sizeof(to)) == 0);
+
+	CySocket *taken = listener.accept();
+	REQUIRE(taken != NULL);
+	CHECK(fcntl(taken->get_socket(), F_GETFD) == FD_CLOEXEC);
+	CHECK(taken->get_client_ip() == "127.0.0.1");
+
+	taken->close();
+	delete taken;
+	close(client);
+	listener.close();
+}
+
 TEST_CASE("a stop wakes the connection threads and waits for every one of them", "[nhttpd]")
 {
 	/* The restart seam deletes the hooks and the server after the stop, so
