@@ -348,6 +348,9 @@ class CSatipServer
 			std::string key;
 			/* A request of it was turned away, and the log says so. */
 			bool        refused;
+			/* Answers handed to the socket in full, counted so that a
+			   round reads no request sent after one of them. */
+			unsigned    answers;
 		};
 		/* What a session has beside its entry in the table. */
 		struct Media
@@ -401,7 +404,7 @@ class CSatipServer
 		void lendLoop();
 
 		void acceptSome(int64_t now);
-		void readFrom(int id, Conn &c);
+		void readFrom(int id, Conn &c, unsigned answered);
 		void parseIn(int id, Conn &c);
 		void handle(int id, Conn &c, const satip::Request &rq, int64_t now);
 		void carryOut(const std::vector<satip::Step> &steps, int64_t now);

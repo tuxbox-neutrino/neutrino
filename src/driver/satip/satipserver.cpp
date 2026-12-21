@@ -550,13 +550,14 @@ void CSatipServer::serve()
 			}
 			if (c.broken)
 				continue;
+			const unsigned answered = c.answers;
 			if (!c.out.empty())
 			{
 				flush(c, now);
 				if (!c.out.empty())
 					continue;
 			}
-			readFrom(it->first, c);
+			readFrom(it->first, c, answered);
 		}
 
 		/* What runs out, closes, is taken and is sent, and how long to
@@ -667,6 +668,7 @@ void CSatipServer::acceptSome(int64_t now)
 		c.keep_until = satip::kNoDue;
 		c.who_set = false;
 		c.refused = false;
+		c.answers = 0;
 		conns[next_conn++] = c;
 	}
 }
@@ -717,14 +719,20 @@ void CSatipServer::parseIn(int id, Conn &c)
 	}
 }
 
-void CSatipServer::readFrom(int id, Conn &c)
+/* answered: Conn::answers as the round came to the connection. */
+void CSatipServer::readFrom(int id, Conn &c, unsigned answered)
 {
 	// What waited behind an answer comes before what is read now.
 	parseIn(id, c);
 
 	char buf[satip::kMaxRequest];
-	// A few reads a round: one client that never stops asking does not keep the others waiting.
-	for (int reads = 0; reads < 4 && !c.broken && !c.ending && c.out.empty(); ++reads)
+	/* A few reads a round: one client that never stops asking does not
+	   keep the others waiting. None once an answer went out in full in
+	   this round, the rest of a queued one included: what the client
+	   sends after it may follow a change the caller made meanwhile, which
+	   takeChanges() takes over at the start of a later round. What is
+	   in Conn::in already came before that answer and is handled. */
+	for (int reads = 0; reads < 4 && !c.broken && !c.ending && c.out.empty() && c.answers == answered; ++reads)
 	{
 		const ssize_t r = recv(c.fd, buf, sizeof(buf), MSG_DONTWAIT);
 		if (r < 0 && errno == EINTR)
@@ -1099,6 +1107,7 @@ void CSatipServer::reply(int id, const std::string &text, int64_t now, const std
    connection, and the rest goes with it. */
 void CSatipServer::flush(Conn &c, int64_t now)
 {
+	const bool pending = !c.out.empty();
 	while (!c.out.empty())
 	{
 		const ssize_t r = config.send(c.fd, c.out.data(), c.out.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
@@ -1115,6 +1124,8 @@ void CSatipServer::flush(Conn &c, int64_t now)
 		c.out.erase(0, (size_t) r);
 		c.out_ms = now;
 	}
+	if (pending)
+		++c.answers;
 	if (c.out_mark)
 	{
 		const uint64_t mark = c.out_mark;
