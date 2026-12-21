@@ -3059,8 +3059,12 @@ bool CMoviePlayerGui::PlayFileStart(void)
 	   after a few seconds. Sound alone found only after the start gets
 	   the picture on the OSD (CAudioView). */
 	bool av_still = false;
-	if (this == instance_mp && timeshift == TSHIFT_MODE_OFF && (is_audio_playing || filefilter_audio.matchFilter(file_name)))
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	/* what may bring video after all - a playlist, a container the video
+	   browser lists too - starts without it */
+	if (this == instance_mp && timeshift == TSHIFT_MODE_OFF && filefilter_audio.matchFilter(file_name) && !filefilter_video.matchFilter(file_name))
 		av_still = frameBuffer->showFrame("mp3.jpg");
+#endif
 	mutex.lock();
 	if (playback) {
 		playback->Open(is_file_player ? PLAYMODE_FILE : PLAYMODE_TS);
@@ -3136,7 +3140,7 @@ bool CMoviePlayerGui::PlayFileStart(void)
 		playstate = CMoviePlayerGui::PLAY;
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 		/* sound alone: the picture, the bars, the infobar kept up */
-		if (av_prepared && (is_audio_playing || !playback->HasVideo())) {
+		if (av_prepared && !playback->HasVideo()) {
 			audio_view = true;
 			av_repaint = true;
 			CAudioView::getInstance()->start(!av_still);
