@@ -8100,6 +8100,9 @@ int main(int argc, char **argv)
 	signal(SIGHUP, SIG_IGN);	//        process are unspecified (signal(2))
 	/* don't die in streamts.cpp from a SIGPIPE if client disconnects */
 	signal(SIGPIPE, SIG_IGN);
+	/* An ignored SIGCHLD passes from the starting process to this one, and
+	   then the exit code of every command it runs is lost. */
+	signal(SIGCHLD, SIG_DFL);
 
 	tzset();
 
