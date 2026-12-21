@@ -110,6 +110,17 @@ static bool startInterpreter(void)
 	return true;
 }
 
+/* Py_GetVersion() may be asked before the interpreter is up, and answers
+ * for the library that is loaded: "3.13.1 (main, ...) [GCC ...]". */
+std::string PythonInterpreterVersion(void)
+{
+	std::string version = Py_GetVersion();
+	std::string::size_type end = version.find(' ');
+	if (end != std::string::npos)
+		version.erase(end);
+	return version.empty() ? "n/a" : "Python " + version;
+}
+
 bool PythonInstReady(void)
 {
 	return interpreter_started;

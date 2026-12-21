@@ -483,6 +483,20 @@ void CImageInfo::initAPIVersions()
 	s_api	+= + " ";
 	s_api	+= HTTPD_VERSION;
 	v_info.push_back({g_Locale->getText(LOCALE_IMAGEINFO_API),	s_api});
+
+#if defined(ENABLE_LUA) || defined(ENABLE_PYTHON)
+	// the interpreters that run the scripts, by the names they give themselves
+	string s_interpreter;
+	#ifdef ENABLE_LUA
+	s_interpreter	+= LuaInterpreterVersion();
+	#endif
+	#ifdef ENABLE_PYTHON
+	if (!s_interpreter.empty())
+		s_interpreter	+= ", ";
+	s_interpreter	+= PythonInterpreterVersion();
+	#endif
+	v_info.push_back({"Interpreter:", s_interpreter});
+#endif
 }
 
 

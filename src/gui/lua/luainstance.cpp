@@ -327,6 +327,46 @@ void CLuaInstance::abortScript()
 
 }
 
+/* A state of its own, asked once: what a script reads in _VERSION, or in
+ * jit.version under LuaJIT. _VERSION names no release, "Lua 5.5"; the
+ * release comes from the headers when they name the same version, and the
+ * library is the release they name, as its soname carries all three
+ * digits. */
+static std::string probeLuaVersion(void)
+{
+	lua_State *L = luaL_newstate();
+	if (L == NULL)
+		return "n/a";
+	luaL_openlibs(L);
+	std::string version;
+	lua_getglobal(L, "jit");
+	if (lua_istable(L, -1)) {
+		lua_getfield(L, -1, "version");
+		if (lua_isstring(L, -1))
+			version = lua_tostring(L, -1);
+		lua_pop(L, 1);
+	}
+	lua_pop(L, 1);
+	if (version.empty()) {
+		lua_getglobal(L, "_VERSION");
+		if (lua_isstring(L, -1))
+			version = lua_tostring(L, -1);
+		lua_pop(L, 1);
+#ifdef LUA_RELEASE
+		if (version == LUA_VERSION)
+			version = LUA_RELEASE;
+#endif
+	}
+	lua_close(L);
+	return version.empty() ? "n/a" : version;
+}
+
+std::string LuaInterpreterVersion(void)
+{
+	static const std::string version = probeLuaVersion();
+	return version;
+}
+
 #ifdef STATIC_LUAPOSIX
 /* hack: we link against luaposix, which is included in our
  * custom built lualib */
