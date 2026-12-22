@@ -43,9 +43,11 @@
 #include "debug.h"
 #include "timermanager.h"
 #include "timerwake.h"
+#include "timerclock.h"
 #include "timerepg.h"
 #include <system/set_threadname.h>
 
+#include <driver/abstime.h>
 #include <driver/display.h>
 #include <coreapi/base/settingswrites.h>
 
@@ -124,22 +126,24 @@ void* CTimerManager::timerThread(void *arg)
 #endif
 
 	int sleeptime=(timerd_debug)?10:20;
+	const time_t began = time_monotonic();
 	while(1)
 	{
 		if(!timerManager->m_isTimeSet)
 		{ // time not set yet
-			if (timeset)
+			if (timerclock::known(timeset, time_monotonic() - began, timerclock::kernelState()))
 			{
-				dprintf("sectionsd says \"time ok\"\n");
+				if (!timeset)
+					printf("[timerd] no time received, going by the clock a time service keeps\n");
+				dprintf("time ok\n");
 				timerManager->m_isTimeSet=true;
 				timerManager->loadEventsFromConfig();
 			}
 			else
 			{
 				dprintf("waiting for time to be set\n");
-				wait.tv_sec = time(NULL) + 5 ;
-				wait.tv_nsec = 0;
-				pthread_cond_timedwait(&dummy_cond, &dummy_mutex, &wait);
+				// Not until a time of day: that is what may still be set back.
+				sleep(5);
 			}
 		}
 		else
