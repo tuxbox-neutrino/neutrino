@@ -602,7 +602,11 @@ void CMovieBrowser::refreshFilterList(void)
 	m_FilterLines.lineHeader[0] = "";
 
 	if (m_vMovieInfo.empty())
+	{
+		if (m_pcFilter != NULL)
+			m_pcFilter->setLines(&m_FilterLines);
 		return; // exit here if nothing else is to do
+	}
 
 	if (m_settings.filter.item == MB_INFO_MAX_NUMBER)
 	{
