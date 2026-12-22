@@ -29,6 +29,7 @@
 #include <pthread.h>
 #include <sched.h>
 #include <string>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -154,6 +155,7 @@ bool abortsInChild(void (*body)())
 		return false;
 	if (pid == 0)
 	{
+		prctl(PR_SET_DUMPABLE, 0);	/* the abort is wanted, a core dump of it is not */
 		signal(SIGABRT, SIG_DFL);
 		freopen("/dev/null", "w", stdout);
 		freopen("/dev/null", "w", stderr);

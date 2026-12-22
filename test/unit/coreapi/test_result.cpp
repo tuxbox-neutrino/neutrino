@@ -35,6 +35,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -688,6 +689,7 @@ static bool abortsInChild(void (*body)())
 	if (pid < 0)
 		return false;
 	if (pid == 0) {
+		prctl(PR_SET_DUMPABLE, 0);	// the abort is wanted, a core dump of it is not
 		signal(SIGABRT, SIG_DFL);
 		freopen("/dev/null", "w", stdout);
 		freopen("/dev/null", "w", stderr);
