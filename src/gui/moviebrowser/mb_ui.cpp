@@ -453,6 +453,8 @@ void CMovieBrowser::refreshMovieInfo(void)
 	if (m_vMovieInfo.empty() || m_movieSelectionHandler == NULL)
 	{
 		m_pcInfo1->clear();
+		// the frame does not belong to the text box
+		updateInfoSelection();
 		return;
 	}
 
