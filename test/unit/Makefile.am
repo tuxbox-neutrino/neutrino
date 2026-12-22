@@ -198,6 +198,7 @@ coreapi_tests_SOURCES = \
 	driver/test_satipaccess.cpp \
 	driver/test_satiplist.cpp \
 	driver/test_satipconf.cpp \
+	driver/test_satipwatch.cpp \
 	coreapi/test_eventbus.cpp \
 	coreapi/test_messagebridge.cpp \
 	coreapi/test_channels.cpp \
@@ -307,7 +308,9 @@ coreapi_tests_SOURCES = \
 # values like the first group, and so is satiplist.o, the channel list the
 # server offers, and satipconf.o, the tuners the box borrows itself as the
 # file of its client names them. satipserver.o is the server with its sockets
-# and threads over a seam for the tuner, which the cases fill in.
+# and threads over a seam for the tuner, which the cases fill in. satipwatch.o
+# asks the servers the box borrows from whether they are there; the cases
+# answer on the loopback interface.
 # rcinput.o carries the message queue under test; abstime.o is the only object it
 # needs besides the stubs in test_postmsg.cpp. commandsink_real.o comes out of the
 # archive with it, which is why that adapter lives in a file of its own.
@@ -414,6 +417,7 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/driver/satip/satipaccess.o \
 	$(top_builddir)/src/driver/satip/satiplist.o \
 	$(top_builddir)/src/driver/satip/satipconf.o \
+	$(top_builddir)/src/driver/satip/satipwatch.o \
 	$(top_builddir)/lib/libmd5sum/libmd5sum.a \
 	$(top_builddir)/lib/libconfigfile/libconfigfile.a \
 	$(top_builddir)/lib/timerdclient/libtimerdclient.a \
@@ -548,6 +552,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-network-setup.sh \
 	scan/check-stream-lend.sh \
 	scan/check-network-release.sh \
+	scan/check-network-tune.sh \
 	scan/check-satip-access.sh \
 	scan/check-live-displaced.sh \
 	scan/check-timer-epgid.sh \
@@ -781,6 +786,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-network-setup.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-stream-lend.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-network-release.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-network-tune.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-satip-access.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-live-displaced.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-timer-epgid.sh $(top_srcdir)

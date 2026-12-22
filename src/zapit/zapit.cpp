@@ -681,6 +681,10 @@ bool CZapit::TuneChannel(CFrontend * frontend, CZapitChannel * channel, bool &tr
 	if(channel == NULL || frontend == NULL)
 		return false;
 
+	/* Whether the box behind a network tuner is there is asked now: the
+	   answer is in before the wait for a lock, or for the tables where
+	   nothing has to be tuned, ends in vain. */
+	frontend->askReachable();
 	transponder_change = frontend->setInput(channel, current_is_nvod);
 	if(transponder_change && !current_is_nvod) {
 		int waitForMotor = frontend->driveToSatellitePosition(channel->getSatellitePosition());
@@ -833,7 +837,7 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
 	int retry = std::max(config.feRetries, (live_fe->getDiseqcType() == DISEQC_UNICABLE) * 2);
  again:
 	if(!TuneChannel(live_fe, newchannel, transponder_change)) {
-		if (retry < 1) {
+		if (!fenetwork::retryTune(live_fe->isNetwork(), live_fe->tuned, retry)) {
 			picture_fe = NULL;
 			t_channel_id chid = 0;
 			SendEvent(CZapitClient::EVT_TUNE_COMPLETE, &chid, sizeof(t_channel_id));
@@ -867,7 +871,7 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
 
 	failed = !ParsePatPmt(current_channel);
 
-	if (failed && retry > 0) {
+	if (failed && fenetwork::retryTune(live_fe->isNetwork(), live_fe->tuned, retry)) {
 		int rand_us = (rand() * 1000000LL / RAND_MAX);
 		printf("[zapit] %s:2 SCR retry tuning %d after %dms\n", __func__, retry, rand_us / 1000);
 		usleep(rand_us);
@@ -1177,7 +1181,7 @@ bool CZapit::ZapForRecord(const t_channel_id channel_id, fenetwork::Among among)
  again:
 	if(!TuneChannel(frontend, newchannel, transponder_change))
 	{
-		if (retry < 1)
+		if (!fenetwork::retryTune(frontend->isNetwork(), frontend->tuned, retry))
 			return false;
 		printf("[zapit] %s:1 unicable retry tuning %d\n", __func__, retry);
 		retuneForRecord(frontend);
@@ -1191,7 +1195,7 @@ bool CZapit::ZapForRecord(const t_channel_id channel_id, fenetwork::Among among)
 #endif
 	if(!ParsePatPmt(newchannel))
 	{
-		if (retry < 1)
+		if (!fenetwork::retryTune(frontend->isNetwork(), frontend->tuned, retry))
 			return false;
 		printf("[zapit] %s:2 unicable retry tuning %d\n", __func__, retry);
 		retuneForRecord(frontend);
@@ -1446,7 +1450,7 @@ class CZapit::StreamHoldOps : public streamholdcmd::Ops
 				if (zapit.TuneChannel(fe, channel_obj, transponder_change, false) &&
 				    (pids ? zapit.ParsePatPmt(channel_obj, &zapit.stopping) : onTransponder(fe)))
 					return true;
-				if (retry < 1)
+				if (!fenetwork::retryTune(fe->isNetwork(), fe->tuned, retry))
 					return false;
 				printf("[zapit] %s: unicable retry tuning %d\n", __func__, retry);
 				fe->tuned = false;

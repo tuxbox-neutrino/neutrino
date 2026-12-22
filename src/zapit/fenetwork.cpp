@@ -99,6 +99,11 @@ int epgScanShown(int stored, int modes, int standby_mode)
 	return modes > 1 ? stored & standby_mode : 0;
 }
 
+bool retryTune(bool network, bool has_lock, int retries_left)
+{
+	return retries_left > 0 && (!network || has_lock);
+}
+
 bool NetIdle::due(const NetUse &u, int64_t now_ms)
 {
 	const bool tuned = u.tunes != tunes;

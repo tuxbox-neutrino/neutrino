@@ -81,8 +81,10 @@ Assigned assign(const std::vector<Entry> &entries, size_t network_frontends);
 struct NetState
 {
 	std::atomic<bool> reachable;
+	// a tune begins: ask the box soon, not only when it is due
+	std::atomic<bool> probe_wanted;
 
-	NetState() : reachable(true) {}
+	NetState() : reachable(true), probe_wanted(false) {}
 };
 
 // One frontend as a search for a channel's tuner sees it.
@@ -129,6 +131,13 @@ int epgScanModes(int own_enabled, bool network_enabled);
 /* The mode the menu shows of these: the stored one, or what is left of it
    where the menu offers less. standby_mode is the mode's bit for standby. */
 int epgScanShown(int stored, int modes, int standby_mode);
+
+/* Whether a zap that failed is tried again on the same frontend, with
+   retries_left tries to go. has_lock: the frontend is tuned, and what failed
+   came after that. A network tuner without a lock is not tried again: the
+   box that lends it has no tuner free or does not receive the satellite, and
+   one more try would only wait for that answer a second time. */
+bool retryTune(bool network, bool has_lock, int retries_left);
 
 // What uses a network tuner at the moment.
 struct NetUse

@@ -325,3 +325,15 @@ TEST_CASE("fenetwork: a tune alone counts as a use", "[zapit][fenetwork][release
 	CHECK_FALSE(idle.due(use, 50000 + kReleaseMs + 5));
 	CHECK(idle.due(use, 50000 + 2 * kReleaseMs - 1));
 }
+
+TEST_CASE("fenetwork: a tune over the network that gets no lock is not tried again", "[zapit][fenetwork][retry]")
+{
+	for (int left = -1; left < 4; ++left) {
+		INFO("left " << left);
+		CHECK(retryTune(false, false, left) == (left > 0));
+		CHECK(retryTune(false, true, left) == (left > 0));
+		CHECK_FALSE(retryTune(true, false, left));
+		// With a lock the tables are missing, and they may come.
+		CHECK(retryTune(true, true, left) == (left > 0));
+	}
+}

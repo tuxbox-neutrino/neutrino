@@ -302,6 +302,8 @@ class CFrontend
 		bool				isNetwork() const { return network; }
 		// false for a network tuner whose box does not answer
 		bool				reachable() const { return !net || net->reachable.load(); }
+		// Has the box of a network tuner asked soon whether it is there.
+		void				askReachable() { if (net) net->probe_wanted = true; }
 		static void			getDelSys(delivery_system_t delsys, int f, int m, const char * &fec, const char * &sys, const char * &mod);
 		fe_work_mode_t			getMode() { return femode; }
 		void				setMode(int mode) {femode = (fe_work_mode_t) mode; }
