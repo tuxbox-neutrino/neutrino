@@ -1109,12 +1109,16 @@ int CMenuWidget::exec(CMenuTarget* parent, const std::string &)
 					no_action = false;
 					int rv = item->exec( this );
 
+#if defined(ENABLE_GRAPHLCD) || defined(ENABLE_LCD4LINUX)
+					// the action may have built the list anew, without the item
+					item = (selected >= 0 && selected < (int)items.size()) ? items[selected] : NULL;
+#endif
 #ifdef ENABLE_GRAPHLCD
-					if (g_settings.glcd_enable && !cGLCD::getInstance()->GetCfgMode())
+					if (item && g_settings.glcd_enable && !cGLCD::getInstance()->GetCfgMode())
 						cGLCD::lockChannel(g_Locale->getText(LOCALE_MAINMENU_HEAD), item->lcd_text, 0);
 #endif
 #ifdef ENABLE_LCD4LINUX
-					if (g_settings.lcd4l_support)
+					if (item && g_settings.lcd4l_support)
 						CLCD4l::getInstance()->CreateMenuFile(item->lcd_text, g_settings.lcd4l_convert);
 #endif
 
