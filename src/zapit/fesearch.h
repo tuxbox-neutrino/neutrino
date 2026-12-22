@@ -65,6 +65,10 @@ struct FeView
 	   such a link would take that root's input from what it is tuned to.
 	   True for every other frontend, and on a box without FBC tuners. */
 	bool root_carries;
+	/* For an independent frontend: false where a tune would come to nothing,
+	   as at a network tuner whose server does not answer. It is not to be
+	   had then, neither free nor by ending the streams on it. */
+	bool tunable;
 	/* In use (a use count above zero), or held for something that must not
 	   lose it: the picture, a PiP slot, a running stream. */
 	bool locked;
@@ -87,7 +91,7 @@ struct FeView
 	bool have_rotor;
 
 	FeView()
-		: number(-1), mode(Other), usable(false), root_carries(true), locked(false), same_pos(false),
+		: number(-1), mode(Other), usable(false), root_carries(true), tunable(true), locked(false), same_pos(false),
 		  loop_can_tune(true), is_twin(false), have_loop(false), have_rotor(false)
 	{
 	}
@@ -101,7 +105,7 @@ struct FeView
    as twins. A locked FBC link of the same kind keeps its root from being
    taken: an independent root is passed over, and a master that would be its
    own first free member leaves only its twins. An independent frontend
-   without root_carries is never chosen. A free frontend comes before a free
+   without root_carries or tunable is never chosen. A free frontend comes before a free
    twin, and the first master or independent frontend in the order given that
    offers one wins. */
 int pickIdle(const std::vector<FeView> &fes);
@@ -171,8 +175,8 @@ struct StreamsToEnd
    weighs them: for an independent candidate, which is its own root, and for
    a candidate on a master that is free once the streams end, no twin; a
    member of a master that stays held is taken without them. An independent
-   candidate without root_carries is out; a busy frontend on the channel's
-   transponder is still shared as it is.
+   candidate without root_carries or tunable is out; a busy frontend on the
+   channel's transponder is still shared as it is.
    A candidate that such a member blocks and whose streams may not end is
    out. Of the candidates, the one that ends streams on the fewest
    frontends wins, each frontend counted once, and of those the first the

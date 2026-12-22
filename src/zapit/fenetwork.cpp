@@ -63,4 +63,33 @@ Assigned assign(const std::vector<Entry> &entries, size_t network_frontends)
 	return out;
 }
 
+std::vector<int> order(const std::vector<Tuner> &by_number, Among among)
+{
+	std::vector<int> own, network;
+	for (size_t i = 0; i < by_number.size(); ++i) {
+		const Tuner &t = by_number[i];
+		if (!t.network)
+			own.push_back((int) i);
+		else if (among == OwnUnlessReceived && t.on_tp)
+			return std::vector<int>();
+		else if (among == AllTuners && (t.reachable || t.locked))
+			network.push_back((int) i);
+	}
+	own.insert(own.end(), network.begin(), network.end());
+	return own;
+}
+
+bool epgScanFits(int own_enabled, bool standby, bool web, bool live_on_network)
+{
+	const bool picture_has_one = !standby && !web && !live_on_network;
+	return own_enabled > (picture_has_one ? 1 : 0);
+}
+
+int epgScanModes(int own_enabled, bool network_enabled)
+{
+	if (own_enabled < 1)
+		return 1;
+	return own_enabled + (network_enabled ? 1 : 0) > 1 ? 4 : 2;
+}
+
 } // namespace fenetwork

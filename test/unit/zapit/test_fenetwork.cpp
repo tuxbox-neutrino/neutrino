@@ -107,3 +107,117 @@ TEST_CASE("fenetwork: entries with the same satellites serve any tuner", "[zapit
 	v.push_back(entry(false, kNoSat));
 	CHECK(assign(v, 2).entry == Ints({ -1, -1 }));
 }
+
+namespace
+{
+
+Tuner own(bool locked = false, bool on_tp = false)
+{
+	Tuner t;
+	t.locked = locked;
+	t.on_tp = on_tp;
+	return t;
+}
+
+Tuner lent(bool reachable, bool locked = false, bool on_tp = false)
+{
+	Tuner t = own(locked, on_tp);
+	t.network = true;
+	t.reachable = reachable;
+	return t;
+}
+
+} // namespace
+
+TEST_CASE("fenetwork: the tuners of the box come first", "[zapit][fenetwork][order]")
+{
+	std::vector<Tuner> v;
+	v.push_back(lent(true));
+	v.push_back(own());
+	v.push_back(lent(true));
+	v.push_back(own(true));
+	CHECK(order(v, AllTuners) == Ints({ 1, 3, 0, 2 }));
+	CHECK(order(v, OwnTuners) == Ints({ 1, 3 }));
+	CHECK(order(v, OwnUnlessReceived) == Ints({ 1, 3 }));
+	CHECK(order(std::vector<Tuner>(), AllTuners).empty());
+}
+
+TEST_CASE("fenetwork: a network tuner nobody answers for is taken by no new user", "[zapit][fenetwork][order]")
+{
+	std::vector<Tuner> v;
+	v.push_back(own(true));
+	v.push_back(lent(false));
+	CHECK(order(v, AllTuners) == Ints({ 0 }));
+
+	// In use it stays, for what shares its transponder.
+	v[1].locked = true;
+	CHECK(order(v, AllTuners) == Ints({ 0, 1 }));
+
+	// Free it is out also when it was tuned to the transponder.
+	v[1].locked = false;
+	v[1].on_tp = true;
+	CHECK(order(v, AllTuners) == Ints({ 0 }));
+}
+
+TEST_CASE("fenetwork: no tuner of the box is tied to a transponder a network tuner receives", "[zapit][fenetwork][order]")
+{
+	std::vector<Tuner> v;
+	v.push_back(own());
+	v.push_back(own());
+	v.push_back(lent(true, false, true));
+	CHECK(order(v, OwnUnlessReceived).empty());
+	CHECK(order(v, AllTuners) == Ints({ 0, 1, 2 }));
+
+	// In use, or out of reach by now: the transponder comes from it still.
+	v[2] = lent(false, true, true);
+	CHECK(order(v, OwnUnlessReceived).empty());
+
+	// An own tuner on the transponder as well does not change that.
+	v[0] = own(true, true);
+	CHECK(order(v, OwnUnlessReceived).empty());
+
+	// On another transponder the network tuner is no matter.
+	v[2] = lent(true, true, false);
+	CHECK(order(v, OwnUnlessReceived) == Ints({ 0, 1 }));
+}
+
+TEST_CASE("fenetwork: a recording the network tuner failed gets one of the box all the same", "[zapit][fenetwork][order]")
+{
+	// It locked and gave no channel, so it receives the transponder.
+	std::vector<Tuner> v;
+	v.push_back(own());
+	v.push_back(lent(true, false, true));
+	v.push_back(own(true));
+	CHECK(order(v, OwnTuners) == Ints({ 0, 2 }));
+
+	// The same while something else uses the network tuner.
+	v[1] = lent(true, true, true);
+	CHECK(order(v, OwnTuners) == Ints({ 0, 2 }));
+}
+
+TEST_CASE("fenetwork: the guide is scanned on tuners of the box only", "[zapit][fenetwork][epgscan]")
+{
+	const bool kStandby = true, kWeb = true, kLiveLent = true;
+	for (int standby = 0; standby < 2; ++standby)
+		for (int web = 0; web < 2; ++web)
+			for (int lent = 0; lent < 2; ++lent)
+				CHECK_FALSE(epgScanFits(0, standby, web, lent));
+
+	CHECK(epgScanFits(1, kStandby, !kWeb, !kLiveLent));
+	CHECK(epgScanFits(1, !kStandby, kWeb, !kLiveLent));
+	// The picture has the only one.
+	CHECK_FALSE(epgScanFits(1, !kStandby, !kWeb, !kLiveLent));
+	CHECK(epgScanFits(2, !kStandby, !kWeb, !kLiveLent));
+	// The picture comes over the network, so the only one is left for the scan.
+	CHECK(epgScanFits(1, !kStandby, !kWeb, kLiveLent));
+}
+
+TEST_CASE("fenetwork: the menu offers the scans the tuners allow", "[zapit][fenetwork][epgscan]")
+{
+	CHECK(epgScanModes(0, false) == 1);
+	CHECK(epgScanModes(0, true) == 1);
+	CHECK(epgScanModes(1, false) == 2);
+	CHECK(epgScanModes(1, true) == 4);
+	CHECK(epgScanModes(2, false) == 4);
+	CHECK(epgScanModes(2, true) == 4);
+}

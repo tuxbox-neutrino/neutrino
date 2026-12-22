@@ -1235,3 +1235,79 @@ TEST_CASE("a tune turns the dish where its frontend or the channel's satellite s
 	REQUIRE(fesearch::dishOf(&link, fes, false) == &link);
 	REQUIRE(fesearch::dishOf(&other, fes, false) == &other);
 }
+
+namespace
+{
+
+// Views and uses the way the adapter orders them: own tuners first, then those over the network.
+struct Box
+{
+	std::vector<FeView> fes;
+	std::vector<Use> use;
+
+	int add(int streams, bool kept, bool on_tp, bool tunable = true)
+	{
+		FeView v = independent((int) fes.size());
+		v.locked = streams > 0 || kept;
+		v.tunable = tunable;
+		Use u;
+		u.streams = streams;
+		u.kept = kept;
+		u.on_tp = on_tp;
+		fes.push_back(v);
+		use.push_back(u);
+		return v.number;
+	}
+};
+
+} // namespace
+
+TEST_CASE("N1: a stream takes a frontend that is out of reach neither free nor busy", "[zapit][fesearch][network]")
+{
+	Box b;
+	b.add(0, false, false);
+	b.add(0, false, false);
+	CHECK(fesearch::pickIdle(b.fes) == 0);
+	b.fes[0].locked = true;
+	CHECK(fesearch::pickIdle(b.fes) == 1);
+	b.fes[1].tunable = false;
+	CHECK(fesearch::pickIdle(b.fes) == -1);
+}
+
+TEST_CASE("N2: a recording ends no stream while a network tuner is free", "[zapit][fesearch][streamstoend][network]")
+{
+	Box b;
+	b.add(1, false, false);
+	b.add(0, false, false);
+	const StreamsToEnd r = fesearch::streamsToEnd(b.fes, b.use, false, false);
+	CHECK(r.stage == 1);
+	CHECK(r.end.empty());
+}
+
+TEST_CASE("N3: the streams on a frontend out of reach are not ended for a recording", "[zapit][fesearch][streamstoend][network]")
+{
+	Box b;
+	b.add(0, true, false);
+	b.add(1, false, false, false);
+	CHECK(fesearch::streamsToEnd(b.fes, b.use, false, false).stage == 0);
+
+	b.add(1, false, false);
+	const StreamsToEnd r = fesearch::streamsToEnd(b.fes, b.use, false, false);
+	CHECK(r.stage == 2);
+	CHECK(r.end == std::vector<int>(1, 2));
+}
+
+TEST_CASE("N4: a frontend out of reach is shared while it is in use, and not once it is free", "[zapit][fesearch][streamstoend][network]")
+{
+	Box b;
+	b.add(0, true, false);
+	b.add(1, false, true, false);
+	const StreamsToEnd busy = fesearch::streamsToEnd(b.fes, b.use, false, false);
+	CHECK(busy.stage == 1);
+	CHECK(busy.end.empty());
+
+	Box c;
+	c.add(0, true, false);
+	c.add(0, false, true, false);
+	CHECK(fesearch::streamsToEnd(c.fes, c.use, false, false).stage == 0);
+}

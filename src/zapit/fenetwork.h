@@ -75,6 +75,47 @@ struct Assigned
 };
 Assigned assign(const std::vector<Entry> &entries, size_t network_frontends);
 
+// One frontend as a search for a channel's tuner sees it.
+struct Tuner
+{
+	bool network;
+	bool reachable;  // the server of a network tuner answers
+	bool locked;     // in use
+	bool on_tp;      // receives the channel's transponder at the moment
+
+	Tuner() : network(false), reachable(true), locked(false), on_tp(false) {}
+};
+
+// The tuners a search goes through.
+enum Among
+{
+	AllTuners = 0,      // those of the box, then those over the network
+	OwnTuners,          // those of the box
+	OwnUnlessReceived   // these too, but none while a network tuner receives the transponder
+};
+
+/* The places in by_number in the order a search takes them: the tuners of
+   the box, then those over the network, so that a free one of the box always
+   comes first. A network tuner nobody answers for is left out while it is
+   free: a tune would only wait for its timeout. In use it stays, as sharing
+   its transponder tunes nothing.
+
+   OwnUnlessReceived is for what needs no tuner of its own, as the scan of
+   the guide: a transponder that comes over the network is not tied to a
+   second tuner then. OwnTuners is for a recording that got no channel from a
+   network tuner. That one may receive the transponder all the same. */
+std::vector<int> order(const std::vector<Tuner> &by_number, Among among);
+
+/* Whether the guide can be scanned now. It takes a tuner of the box, and
+   beside a picture that has one of them a second. web: the picture is a
+   stream from the internet; live_on_network: it comes from a network tuner. */
+bool epgScanFits(int own_enabled, bool standby, bool web, bool live_on_network);
+
+/* How many of the modes off, standby, live and always the menu offers, in
+   that order: without a tuner of the box only the first, with a single
+   tuner the first two. */
+int epgScanModes(int own_enabled, bool network_enabled);
+
 } // namespace fenetwork
 
 #endif

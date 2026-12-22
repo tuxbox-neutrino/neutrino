@@ -116,7 +116,7 @@ int pickIdle(const std::vector<FeView> &fes)
 		}
 		else if (m.mode == FeView::Independent)
 		{
-			if (!m.locked && m.root_carries && !linksBlock(fes, m))
+			if (!m.locked && m.root_carries && m.tunable && !linksBlock(fes, m))
 				return (int) i;
 		}
 	}
@@ -247,9 +247,10 @@ bool foundAsItIs(const std::vector<FeView> &fes, const std::vector<Use> &use, bo
 		}
 		else if (m.mode == FeView::Independent)
 		{
-			if ((holdOf(fes, use, (int) i, live_kept) == Free && m.root_carries &&
-			     !linksBlockFor(fes, use, m, live_kept)) ||
-			    shared(useOf(use, (int) i), no_same_fe))
+			// a free one is tuned anew, whatever it is on; only a busy one is shared
+			if (holdOf(fes, use, (int) i, live_kept) == Free ?
+				    m.root_carries && m.tunable && !linksBlockFor(fes, use, m, live_kept) :
+				    shared(useOf(use, (int) i), no_same_fe))
 				return true;
 		}
 	}
@@ -298,7 +299,8 @@ bool fbcLinksEnd(const std::vector<FeView> &fes, const std::vector<Use> &use, co
    own root, and for a target on a master that is free once the streams end,
    as the walk then takes the master first; a member of a master that stays
    held is taken without them, and a twin keeps its own control. An
-   independent target no root carries the channel's input for is out. */
+   independent target no root carries the channel's input for is out, and so
+   is one that is not tunable. */
 bool endFor(const std::vector<FeView> &fes, const std::vector<Use> &use, int m, int target,
 	    bool live_locked, std::vector<int> &end)
 {
@@ -313,7 +315,8 @@ bool endFor(const std::vector<FeView> &fes, const std::vector<Use> &use, int m, 
 
 	if (master.mode != FeView::Master)
 	{
-		if (!fes[target].root_carries || !fbcLinksEnd(fes, use, master, target, live_locked, ends))
+		if (!fes[target].root_carries || !fes[target].tunable ||
+		    !fbcLinksEnd(fes, use, master, target, live_locked, ends))
 			return false;
 	}
 	else
