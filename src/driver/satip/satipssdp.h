@@ -71,6 +71,10 @@ const size_t kMaxSsdp = 1500;
    like the rest and not read as headers. */
 bool readSsdp(const char *buf, size_t len, SsdpIn &out);
 
+/* The value of a header line when its name is name, in any case, without
+   the white space around it. */
+bool headerValue(const std::string &line, const char *name, std::string &value);
+
 /* The three names a device is announced and found under. */
 enum { SsdpRoot = 0, SsdpUuid = 1, SsdpType = 2, kSsdpNames = 3 };
 
@@ -82,6 +86,21 @@ std::string searchAnswer(const Identity &id, int which, const std::string &locat
 
 /* The answers a search for st gets: none, one or all three. */
 void answersFor(const Identity &id, const std::string &st, std::vector<int> &which);
+
+/* A search for SAT>IP servers, which spread their answers over mx seconds. */
+std::string searchRequest(int mx);
+
+// What the answer of a server to such a search says.
+struct SsdpAnswer
+{
+	std::string location;   // where its description is
+	std::string usn;        // the name that is unique to it, "" for none
+};
+
+/* False: not the answer of a SAT>IP server. The rules of readSsdp() hold for
+   it as they do for a search, with ST and LOCATION in the place of MAN and
+   ST: it has both, and each once. */
+bool readAnswer(const char *buf, size_t len, SsdpAnswer &out);
 
 /* The time as the DATE of an answer names it. */
 std::string httpDate(time_t t);

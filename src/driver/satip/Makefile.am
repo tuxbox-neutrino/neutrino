@@ -21,10 +21,12 @@ noinst_LIBRARIES = libneutrino_driver_satip.a
 
 libneutrino_driver_satip_a_SOURCES = \
 	satipaccess.cpp \
+	satipask.cpp \
 	satipbackend.cpp \
 	satipconf.cpp \
 	satipdesc.cpp \
 	satipfiles.cpp \
+	satipfind.cpp \
 	satiplist.cpp \
 	satipmatch.cpp \
 	satipnet.cpp \

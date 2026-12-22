@@ -20,21 +20,18 @@
 #include <config.h>
 #endif
 
-#include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
-#include <string.h>
 #include <unistd.h>
 
-#include <arpa/inet.h>
 #include <netinet/in.h>
-#include <sys/socket.h>
 
 #include <algorithm>
 #include <atomic>
 
+#include <driver/satip/satipask.h>
 #include <driver/satip/satiprtp.h>
 #include <driver/satip/satipwatch.h>
 #include <driver/signalhold.h>
@@ -59,77 +56,24 @@ const int64_t kLookMs = 500;
 // What is read of an answer at most.
 const size_t kMaxAnswer = 4096;
 
-bool ipv4(const std::string &address, int port, struct sockaddr_in &out)
+/* The answer is read to its end, so that the server does not find the
+   connection cut off while it still sends. */
+bool wholeAnswer(const std::string &answer)
 {
-	memset(&out, 0, sizeof(out));
-	out.sin_family = AF_INET;
-	out.sin_port = htons((uint16_t) port);
-	return port > 0 && port < 65536 && inet_pton(AF_INET, address.c_str(), &out.sin_addr) == 1;
-}
-
-/* Waits for events on fd until end_ms. False when the time is up or
-   something came in on wake. */
-bool ready(int fd, short events, int wake, int64_t end_ms)
-{
-	for (;;)
-	{
-		const int64_t left = end_ms - monoMs();
-		if (left <= 0)
-			return false;
-		// poll() passes over a wake of -1
-		struct pollfd p[2] = { { fd, events, 0 }, { wake, POLLIN, 0 } };
-		const int n = poll(p, 2, (int) left);
-		if (n < 0 && errno != EINTR)
-			return false;
-		if (n > 0)
-			return p[1].revents == 0;
-	}
-}
-
-bool converse(int fd, const struct sockaddr_in &addr, const std::string &request, int wake, int64_t end_ms)
-{
-	if (connect(fd, (const struct sockaddr *) &addr, sizeof(addr)) < 0)
-	{
-		int error = 0;
-		socklen_t len = sizeof(error);
-		if (errno != EINPROGRESS || !ready(fd, POLLOUT, wake, end_ms) ||
-		    getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len) < 0 || error != 0)
-			return false;
-	}
-	// a new connection has room for a request this short
-	if (send(fd, request.data(), request.size(), MSG_NOSIGNAL) != (ssize_t) request.size())
-		return false;
-
-	/* The answer is read to its end, so that the server does not find the
-	   connection cut off while it still sends. The first line decides. */
-	std::string answer;
-	char buf[512];
-	while (answer.size() < kMaxAnswer && answer.find("\r\n\r\n") == std::string::npos && ready(fd, POLLIN, wake, end_ms))
-	{
-		const ssize_t n = recv(fd, buf, sizeof(buf), 0);
-		if (n < 0 && (errno == EINTR || errno == EAGAIN))
-			continue;
-		if (n <= 0)
-			break;
-		answer.append(buf, n);
-	}
-	return answer.compare(0, 13, "RTSP/1.0 200 ") == 0 || answer.compare(0, 13, "RTSP/1.0 200\r") == 0;
+	return answer.find("\r\n\r\n") != std::string::npos;
 }
 
 bool ask(const std::string &address, int port, int whole_ms, int wake)
 {
 	const int64_t end_ms = monoMs() + whole_ms;
 	struct sockaddr_in addr;
-	if (!ipv4(address, port, addr))
-		return false;
-	const int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
-	if (fd < 0)
+	if (!addressOf(address, port, addr))
 		return false;
 	char request[128];
 	snprintf(request, sizeof(request), "OPTIONS rtsp://%s:%d/ RTSP/1.0\r\nCSeq: 1\r\n\r\n", address.c_str(), port);
-	const bool there = converse(fd, addr, request, wake, end_ms);
-	close(fd);
-	return there;
+	std::string answer;
+	return converse(addr, request, wholeAnswer, kMaxAnswer, wake, end_ms, answer) &&
+	       (answer.compare(0, 13, "RTSP/1.0 200 ") == 0 || answer.compare(0, 13, "RTSP/1.0 200\r") == 0);
 }
 
 class Watch
@@ -256,7 +200,7 @@ bool startWatch(const std::vector<Watched> &servers)
 	for (size_t i = 0; i < servers.size(); ++i)
 	{
 		struct sockaddr_in addr;
-		if (servers[i].state && ipv4(servers[i].address, servers[i].port, addr))
+		if (servers[i].state && addressOf(servers[i].address, servers[i].port, addr))
 			asked.push_back(servers[i]);
 	}
 	if (asked.empty())

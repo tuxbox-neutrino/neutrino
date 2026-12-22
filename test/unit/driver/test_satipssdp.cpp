@@ -599,3 +599,61 @@ TEST_CASE("the date of an answer is written the same in every locale", "[driver]
 	REQUIRE(httpDate(951782399) == "Mon, 28 Feb 2000 23:59:59 GMT");
 	REQUIRE(httpDate(951782400) == "Tue, 29 Feb 2000 00:00:00 GMT");
 }
+
+TEST_CASE("a search for SAT>IP servers is one the server of a box answers", "[driver][satipssdp][satipfind]")
+{
+	const std::string search = searchRequest(2);
+	CHECK(search == "M-SEARCH * HTTP/1.1\r\n"
+			"HOST: 239.255.255.250:1900\r\n"
+			"MAN: \"ssdp:discover\"\r\n"
+			"MX: 2\r\n"
+			"ST: urn:ses-com:device:SatIPServer:1\r\n"
+			"\r\n");
+	SsdpIn in;
+	REQUIRE(read(search, in));
+	CHECK(in.kind == SsdpSearch);
+	CHECK(in.discover);
+	CHECK(answers(in.st) == list(SsdpType));
+}
+
+TEST_CASE("the answer of a SAT>IP server says where its description is", "[driver][satipssdp][satipfind]")
+{
+	const std::string own = searchAnswer(identity(), SsdpType, kLocation, httpDate(0));
+	SsdpAnswer a;
+	REQUIRE(readAnswer(own.data(), own.size(), a));
+	CHECK(a.location == kLocation);
+	CHECK(a.usn == std::string("uuid:") + kUuid + "::urn:ses-com:device:SatIPServer:1");
+
+	const std::string other = "HTTP/1.1 200 OK\r\nst:urn:ses-com:device:SatIPServer:1\r\nLocation:  http://10.0.0.9/d \r\n\r\n";
+	REQUIRE(readAnswer(other.data(), other.size(), a));
+	CHECK(a.location == "http://10.0.0.9/d");
+	CHECK(a.usn == "");
+}
+
+TEST_CASE("any other datagram is no answer of a SAT>IP server", "[driver][satipssdp][satipfind]")
+{
+	const std::string st = "ST: urn:ses-com:device:SatIPServer:1\r\n";
+	const std::string at = "LOCATION: http://10.0.0.9/d\r\n";
+	std::vector<std::string> bad;
+	bad.push_back("");
+	bad.push_back("HTTP/1.1 200 OK\r\n" + st + "\r\n");
+	bad.push_back("HTTP/1.1 200 OK\r\n" + at + "\r\n");
+	bad.push_back("HTTP/1.1 200 OK\r\nLOCATION:\r\n" + st + "\r\n");
+	bad.push_back("HTTP/1.1 200 OK\r\n" + st + at);
+	bad.push_back("HTTP/1.1 404 Not Found\r\n" + st + at + "\r\n");
+	bad.push_back("HTTP/1.1 2000 OK\r\n" + st + at + "\r\n");
+	bad.push_back("HTTP/1.1 200 OK\r\n" + st + at + at + "\r\n");
+	bad.push_back("HTTP/1.1 200 OK\r\n" + st + st + at + "\r\n");
+	bad.push_back("HTTP/1.1 200 OK\r\nST: upnp:rootdevice\r\n" + at + "\r\n");
+	bad.push_back("HTTP/1.1 200 OK\r\n" + st + "LOCATION: http://10.0.0.9/\x01\r\n\r\n");
+	bad.push_back("HTTP/1.1 200 OK\r\n" + st + at + "no header\r\n\r\n");
+	bad.push_back("NOTIFY * HTTP/1.1\r\n" + st + at + "\r\n");
+	bad.push_back("HTTP/1.1 200 OK\r\n" + st + at + "X: " + std::string(kMaxSsdp, 'x') + "\r\n\r\n");
+	for (size_t i = 0; i < bad.size(); ++i) {
+		INFO("datagram " << i);
+		SsdpAnswer a;
+		CHECK_FALSE(readAnswer(bad[i].data(), bad[i].size(), a));
+	}
+	SsdpAnswer a;
+	CHECK_FALSE(readAnswer(NULL, 10, a));
+}

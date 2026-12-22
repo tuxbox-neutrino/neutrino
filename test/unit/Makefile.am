@@ -199,6 +199,7 @@ coreapi_tests_SOURCES = \
 	driver/test_satiplist.cpp \
 	driver/test_satipconf.cpp \
 	driver/test_satipwatch.cpp \
+	driver/test_satipfind.cpp \
 	coreapi/test_eventbus.cpp \
 	coreapi/test_messagebridge.cpp \
 	coreapi/test_channels.cpp \
@@ -309,8 +310,9 @@ coreapi_tests_SOURCES = \
 # server offers, and satipconf.o, the tuners the box borrows itself as the
 # file of its client names them. satipserver.o is the server with its sockets
 # and threads over a seam for the tuner, which the cases fill in. satipwatch.o
-# asks the servers the box borrows from whether they are there; the cases
-# answer on the loopback interface.
+# asks the servers the box borrows from whether they are there, and
+# satipfind.o searches the home network for them, both by satipask.o; the
+# cases answer on the loopback interface.
 # rcinput.o carries the message queue under test; abstime.o is the only object it
 # needs besides the stubs in test_postmsg.cpp. commandsink_real.o comes out of the
 # archive with it, which is why that adapter lives in a file of its own.
@@ -418,6 +420,8 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/driver/satip/satiplist.o \
 	$(top_builddir)/src/driver/satip/satipconf.o \
 	$(top_builddir)/src/driver/satip/satipwatch.o \
+	$(top_builddir)/src/driver/satip/satipfind.o \
+	$(top_builddir)/src/driver/satip/satipask.o \
 	$(top_builddir)/lib/libmd5sum/libmd5sum.a \
 	$(top_builddir)/lib/libconfigfile/libconfigfile.a \
 	$(top_builddir)/lib/timerdclient/libtimerdclient.a \

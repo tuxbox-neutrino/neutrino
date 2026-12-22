@@ -87,32 +87,10 @@ bool nameChar(char c)
 	       (c != '\0' && strchr("!#$%&'*+-.^_`|~", c) != NULL);
 }
 
-/* The value of a header line when its name is name, in any case, without
-   the white space around it. */
-bool valueOf(const std::string &line, const char *name, std::string &value)
+/* The start line of a datagram, and those from there to the empty one that
+   ends the headers. */
+bool linesOf(const char *buf, size_t len, std::string &start, std::vector<std::string> &lines)
 {
-	const size_t n = strlen(name);
-	if (line.size() <= n || line[n] != ':')
-		return false;
-	for (size_t i = 0; i < n; ++i)
-		if (lower(line[i]) != lower(name[i]))
-			return false;
-	size_t from = n + 1, to = line.size();
-	while (from < to && blank(line[from]))
-		++from;
-	while (to > from && blank(line[to - 1]))
-		--to;
-	value = line.substr(from, to - from);
-	return true;
-}
-
-}
-
-bool readSsdp(const char *buf, size_t len, SsdpIn &out)
-{
-	out.kind = SsdpOther;
-	out.discover = false;
-	out.st.clear();
 	if (!buf || len == 0 || len > kMaxSsdp)
 		return false;
 	// To its last byte: no control character but the tab, and CR and LF only as a pair.
@@ -138,7 +116,65 @@ bool readSsdp(const char *buf, size_t len, SsdpIn &out)
 	if (end == std::string::npos)
 		return false;
 	const size_t first = text.find("\r\n");
-	const std::string start = text.substr(0, first);
+	start = text.substr(0, first);
+	for (size_t at = first + 2; at < end + 2;)
+	{
+		const size_t stop = text.find("\r\n", at);
+		lines.push_back(text.substr(at, stop - at));
+		at = stop + 2;
+	}
+	return true;
+}
+
+bool isHeader(const std::string &line)
+{
+	const size_t colon = line.find(':');
+	if (colon == std::string::npos || colon == 0)
+		return false;
+	for (size_t i = 0; i < colon; ++i)
+		if (!nameChar(line[i]))
+			return false;
+	return true;
+}
+
+/* The value of the one line that has the header name. False: there is none,
+   or more than one. */
+bool onlyValue(const std::vector<std::string> &lines, const char *name, std::string &value)
+{
+	int had = 0;
+	for (size_t i = 0; i < lines.size(); ++i)
+		had += headerValue(lines[i], name, value);
+	return had == 1;
+}
+
+}
+
+bool headerValue(const std::string &line, const char *name, std::string &value)
+{
+	const size_t n = strlen(name);
+	if (line.size() <= n || line[n] != ':')
+		return false;
+	for (size_t i = 0; i < n; ++i)
+		if (lower(line[i]) != lower(name[i]))
+			return false;
+	size_t from = n + 1, to = line.size();
+	while (from < to && blank(line[from]))
+		++from;
+	while (to > from && blank(line[to - 1]))
+		--to;
+	value = line.substr(from, to - from);
+	return true;
+}
+
+bool readSsdp(const char *buf, size_t len, SsdpIn &out)
+{
+	out.kind = SsdpOther;
+	out.discover = false;
+	out.st.clear();
+	std::string start;
+	std::vector<std::string> lines;
+	if (!linesOf(buf, len, start, lines))
+		return false;
 	if (start == "M-SEARCH * HTTP/1.1")
 		out.kind = SsdpSearch;
 	else if (start == "NOTIFY * HTTP/1.1")
@@ -154,33 +190,25 @@ bool readSsdp(const char *buf, size_t len, SsdpIn &out)
 	   the answer at most once: with two of one, which of them counts is
 	   not for this side to pick. */
 	bool had_man = false, had_st = false;
-	size_t at = first + 2;
-	while (at < end + 2)
+	for (size_t i = 0; i < lines.size(); ++i)
 	{
-		const size_t stop = text.find("\r\n", at);
-		const std::string line = text.substr(at, stop - at);
-		const size_t colon = line.find(':');
-		if (colon == std::string::npos || colon == 0)
+		if (!isHeader(lines[i]))
 			return false;
-		for (size_t i = 0; i < colon; ++i)
-			if (!nameChar(line[i]))
-				return false;
 		std::string value;
-		if (valueOf(line, "MAN", value))
+		if (headerValue(lines[i], "MAN", value))
 		{
 			if (had_man)
 				return false;
 			had_man = true;
 			out.discover = value == "\"ssdp:discover\"";
 		}
-		else if (valueOf(line, "ST", value))
+		else if (headerValue(lines[i], "ST", value))
 		{
 			if (had_st)
 				return false;
 			had_st = true;
 			out.st = value;
 		}
-		at = stop + 2;
 	}
 	return true;
 }
@@ -208,6 +236,30 @@ std::string searchAnswer(const Identity &id, int which, const std::string &locat
 	return "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=" + number(kMaxAge) + "\r\nDATE: " + date +
 	       "\r\nEXT:\r\nLOCATION: " + location + "\r\nSERVER: " + id.server + "\r\nST: " + target +
 	       "\r\nUSN: " + usn + "\r\n" + ids(id) + "\r\n";
+}
+
+std::string searchRequest(int mx)
+{
+	return std::string("M-SEARCH * HTTP/1.1\r\nHOST: ") + kGroup + "\r\nMAN: \"ssdp:discover\"\r\nMX: " +
+	       number((unsigned) mx) + "\r\nST: " + kDeviceType + "\r\n\r\n";
+}
+
+bool readAnswer(const char *buf, size_t len, SsdpAnswer &out)
+{
+	out.location.clear();
+	out.usn.clear();
+	std::string start, st;
+	std::vector<std::string> lines;
+	if (!linesOf(buf, len, start, lines) || (start != "HTTP/1.1 200" && start.compare(0, 13, "HTTP/1.1 200 ") != 0))
+		return false;
+	for (size_t i = 0; i < lines.size(); ++i)
+		if (!isHeader(lines[i]))
+			return false;
+	if (!onlyValue(lines, "ST", st) || st != kDeviceType)
+		return false;
+	if (!onlyValue(lines, "USN", out.usn))
+		out.usn.clear();
+	return onlyValue(lines, "LOCATION", out.location) && !out.location.empty();
 }
 
 void answersFor(const Identity &id, const std::string &st, std::vector<int> &which)
