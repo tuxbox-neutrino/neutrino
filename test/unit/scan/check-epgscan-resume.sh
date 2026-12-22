@@ -364,4 +364,22 @@ for f in 'void CEpgScan::Clear(' 'void CEpgScan::Stop('; do
 	body "$f" < "$tmp/scanepg" | grep -q -E 'reading_fe[[:space:]]*=[[:space:]]*NULL' || { echo "src/driver/scanepg.cpp: $f...) does not forget the frontend read" >&2; fail=1; }
 done
 
+# 9. A scan in standby that can tune none of what is left is over. A list
+#    with something in it counts as a scan that runs, which keeps zapit
+#    awake and a deferred deep standby waiting, and in standby nothing but
+#    the rescan makes more of it tunable. Live, what is left stays: the next
+#    zap can free a tuner for it.
+body 'void CEpgScan::Next(' < "$tmp/scanepg" | awk '/zapTo_epg\(/ { f = 1 } f { print }' > "$tmp/nextend"
+[ -s "$tmp/nextend" ] || { echo "check-epgscan-resume.sh: no zapTo_epg in CEpgScan::Next" >&2; exit 1; }
+awk '
+	/if[ \t]*\([ \t]*standby[ \t]*\)/ { s = NR }
+	/scanmap\.clear\(\)/ { if (s && NR <= s + 1) c = 1; else bad = 1 }
+	/EnterStandby\(\)/ { e = 1; if (!c) bad = 1 }
+	END { exit !(e && !bad) }
+' "$tmp/nextend" || {
+	echo "src/driver/scanepg.cpp: CEpgScan::Next does not empty the list of a standby scan that can tune none of it, before it enters standby, or empties a live one:" >&2
+	sed 's/^/  /' "$tmp/nextend" >&2
+	fail=1
+}
+
 exit $fail
