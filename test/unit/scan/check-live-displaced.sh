@@ -6,7 +6,9 @@
 # then that zap is the way back to a picture, and each of the three lets it
 # through. zapit says whether the live channel is displaced in this way
 # through livetp, from the live frontend it zapped and the live channel's
-# transponder. The end of the streams brings the picture back by itself:
+# transponder. A zap that failed over the network leaves its channel as the
+# one shown as well: each of the three asks zapit for both at once. The end of
+# the streams brings the picture back by itself:
 # when the box is awake in TV or radio mode and the live channel is
 # displaced, zapit gives the ended streams' holds back within a deadline
 # that ends before anything else is asked, and the box zaps the way a wake
@@ -70,19 +72,28 @@ if [ "$guarded" != "in/in" ]; then
 	fail=1
 fi
 
-# 2. The channel list zaps to the channel it shows when the live channel is
-#    displaced. It asks last, in the condition itself: LiveDisplaced takes
+#    A zap to the channel shown is one that changes something where the last
+#    one to it failed over the network, or where the live channel is
+#    displaced, which is asked last: it takes the channel lock.
+strip "$SRC/src/zapit/zapit.cpp" | body 'bool CZapit::ZapAnew(' > "$tmp/anew"
+grep -q -E '^[[:space:]]*return GetNetworkFailure\(channel_id\)\.why != NetworkFailure::None \|\| LiveDisplaced\(\);' "$tmp/anew" || {
+	echo "src/zapit/zapit.cpp: CZapit::ZapAnew does not ask for a zap that failed over the network and then for a displaced live channel" >&2
+	fail=1
+}
+
+# 2. The channel list zaps to the channel it shows when zapit says that this
+#    changes something. It asks last, in the condition itself: ZapAnew takes
 #    the channel lock, and a forced zap can come under a recording's lock,
 #    which a web thread takes inside the channel lock.
 strip "$SRC/src/gui/channellist.cpp" | body 'void CChannelList::zapToChannel(' > "$tmp/list"
 [ -s "$tmp/list" ] || { echo "check-live-displaced.sh: no CChannelList::zapToChannel in src/gui/channellist.cpp" >&2; exit 1; }
-grep -q -E '^[[:space:]]*if[[:space:]]*\([[:space:]]*force[[:space:]]*\|\|[[:space:]]*\([[:space:]]*selected_chid[[:space:]]*!=[[:space:]]*channel->getChannelID\(\)[[:space:]]*\)[[:space:]]*\|\|[[:space:]]*CZapit::getInstance\(\)->LiveDisplaced\(\)[[:space:]]*\)' "$tmp/list" || {
-	echo "src/gui/channellist.cpp: CChannelList::zapToChannel does not let a zap to the channel it shows through when the live channel is displaced, asked last (force || selected_chid != id || LiveDisplaced())" >&2
+grep -q -E '^[[:space:]]*if[[:space:]]*\([[:space:]]*force[[:space:]]*\|\|[[:space:]]*\([[:space:]]*selected_chid[[:space:]]*!=[[:space:]]*channel->getChannelID\(\)[[:space:]]*\)[[:space:]]*\|\|[[:space:]]*CZapit::getInstance\(\)->ZapAnew\(channel->getChannelID\(\)\)[[:space:]]*\)' "$tmp/list" || {
+	echo "src/gui/channellist.cpp: CChannelList::zapToChannel does not let a zap to the channel it shows through when that changes something, asked last (force || selected_chid != id || ZapAnew(id))" >&2
 	fail=1
 }
-n=`grep -c -F 'LiveDisplaced()' "$tmp/list" || true`
+n=`grep -c -E 'ZapAnew\(|LiveDisplaced\(' "$tmp/list" || true`
 if [ "$n" != 1 ]; then
-	echo "src/gui/channellist.cpp: CChannelList::zapToChannel asks LiveDisplaced() $n times; once, last in the condition, so a forced zap does not take the channel lock" >&2
+	echo "src/gui/channellist.cpp: CChannelList::zapToChannel asks for it $n times; once, last in the condition, so a forced zap does not take the channel lock" >&2
 	fail=1
 fi
 
@@ -90,16 +101,16 @@ fi
 #    interface's API, likewise.
 strip "$SRC/src/neutrino.cpp" | awk '/msg == NeutrinoMessages::ZAPTO\)/ { f = 1 } f { print } f && /return messages_return::handled;/ { exit }' > "$tmp/zapto"
 [ -s "$tmp/zapto" ] || { echo "check-live-displaced.sh: no ZAPTO handler in src/neutrino.cpp" >&2; exit 1; }
-tr '\n' ' ' < "$tmp/zapto" | grep -q -E 'if[[:space:]]*\([[:space:]]*!woken[[:space:]]*&&[[:space:]]*\([[:space:]]*channel_id[[:space:]]*!=[[:space:]]*CZapit::getInstance\(\)->GetCurrentChannelID\(\)[[:space:]]*\|\|[[:space:]]*CZapit::getInstance\(\)->LiveDisplaced\(\)[[:space:]]*\)[[:space:]]*\)' || {
-	echo "src/neutrino.cpp: the ZAPTO handler does not let a zap to the live channel through when it is displaced, asked in the condition after the channel test" >&2
+tr '\n' ' ' < "$tmp/zapto" | grep -q -E 'if[[:space:]]*\([[:space:]]*!woken[[:space:]]*&&[[:space:]]*\([[:space:]]*channel_id[[:space:]]*!=[[:space:]]*CZapit::getInstance\(\)->GetCurrentChannelID\(\)[[:space:]]*\|\|[[:space:]]*CZapit::getInstance\(\)->ZapAnew\(channel_id\)[[:space:]]*\)[[:space:]]*\)' || {
+	echo "src/neutrino.cpp: the ZAPTO handler does not let a zap to the live channel through when that changes something, asked in the condition after the channel test" >&2
 	fail=1
 }
 
 # 4. The old web interface's zap likewise.
 strip "$SRC/src/nhttpd/tuxboxapi/neutrinoapi.cpp" | body 'void CNeutrinoAPI::ZapToChannelId(' > "$tmp/api"
 [ -s "$tmp/api" ] || { echo "check-live-displaced.sh: no CNeutrinoAPI::ZapToChannelId in src/nhttpd/tuxboxapi/neutrinoapi.cpp" >&2; exit 1; }
-tr '\n' ' ' < "$tmp/api" | grep -q -E 'if[[:space:]]*\([[:space:]]*channel_id[[:space:]]*==[[:space:]]*Zapit->getCurrentServiceID\(\)[[:space:]]*&&[[:space:]]*!CZapit::getInstance\(\)->LiveDisplaced\(\)[[:space:]]*\)' || {
-	echo "src/nhttpd/tuxboxapi/neutrinoapi.cpp: CNeutrinoAPI::ZapToChannelId does not let a zap to the live channel through when it is displaced, asked in the condition after the channel test" >&2
+tr '\n' ' ' < "$tmp/api" | grep -q -E 'if[[:space:]]*\([[:space:]]*channel_id[[:space:]]*==[[:space:]]*Zapit->getCurrentServiceID\(\)[[:space:]]*&&[[:space:]]*!CZapit::getInstance\(\)->ZapAnew\(channel_id\)[[:space:]]*\)' || {
+	echo "src/nhttpd/tuxboxapi/neutrinoapi.cpp: CNeutrinoAPI::ZapToChannelId does not let a zap to the live channel through when that changes something, asked in the condition after the channel test" >&2
 	fail=1
 }
 

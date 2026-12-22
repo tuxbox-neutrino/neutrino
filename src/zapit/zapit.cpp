@@ -1808,6 +1808,11 @@ void CZapit::tellTunerBack()
 	SendEvent(CZapitClient::EVT_TUNER_BACK);
 }
 
+bool CZapit::ZapAnew(t_channel_id channel_id)
+{
+	return GetNetworkFailure(channel_id).why != NetworkFailure::None || LiveDisplaced();
+}
+
 bool CZapit::ZapForEpg(const t_channel_id channel_id, bool instandby)
 {
 	CZapitChannel* newchannel;

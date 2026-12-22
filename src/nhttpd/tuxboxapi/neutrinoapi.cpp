@@ -198,9 +198,9 @@ void CNeutrinoAPI::ZapTo(const char * const target)
 void CNeutrinoAPI::ZapToChannelId(t_channel_id channel_id)
 {
 	OpenThreads::ScopedPointerLock<OpenThreads::Mutex> lock(pmutex);
-	// the live channel is zapped to again while a stream holds its frontend
-	// on another transponder
-	if (channel_id == Zapit->getCurrentServiceID() && !CZapit::getInstance()->LiveDisplaced())
+	// the live channel is zapped to again after a zap that failed over the
+	// network, and while a stream holds its frontend on another transponder
+	if (channel_id == Zapit->getCurrentServiceID() && !CZapit::getInstance()->ZapAnew(channel_id))
 	{
 		//printf("Kanal ist aktuell\n");
 		return;

@@ -405,6 +405,10 @@ class CZapit : public OpenThreads::Thread
 		   lock, as a hint; the channel is read under the channel lock,
 		   which is not recursive: a caller must not hold it. */
 		bool LiveDisplaced();
+		/* Whether a zap to the channel shown already changes something: the
+		   last one to it failed over the network, or the live channel is
+		   displaced. For the caller the same holds as for LiveDisplaced(). */
+		bool ZapAnew(t_channel_id channel_id);
 		/* The frontend the EPG scan's last zap of channel_id tuned and its
 		   tune count right after that tune. False when the last zap was of
 		   another channel or failed. */
