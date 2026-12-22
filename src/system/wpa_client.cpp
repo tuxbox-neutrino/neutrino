@@ -488,7 +488,7 @@ bool CWpaClient::waitConnected(int fd, const std::string &id)
 }
 
 /* connects to a network over an attached socket and keeps it when it works */
-int CWpaClient::select(int fd, const std::string &id, bool added)
+int CWpaClient::select(int fd, const std::string &id, const std::string &name, bool added)
 {
 	std::string reply;
 	if (!request(fd, "SELECT_NETWORK " + id, reply) || reply.compare(0, 2, "OK") != 0)
@@ -499,7 +499,8 @@ int CWpaClient::select(int fd, const std::string &id, bool added)
 	/* SELECT_NETWORK disables every other network, they are to stay usable */
 	if (!connected && added)
 		request(fd, "REMOVE_NETWORK " + id, reply);
-	removeNameless();
+	/* what was entered anew replaces what was stored under that name */
+	removeNetworks(connected && added ? name : "", id);
 	request(fd, "ENABLE_NETWORK all", reply);
 	if (!connected)
 		return CONNECT_FAILED;
@@ -509,9 +510,10 @@ int CWpaClient::select(int fd, const std::string &id, bool added)
 	return saved ? CONNECT_OK : CONNECT_NOT_SAVED;
 }
 
-/* a network that names neither an SSID nor a BSSID stands for any open network
- * in reach. The config that comes with wpa_supplicant has one */
-void CWpaClient::removeNameless()
+/* takes every stored network of this name out of the list but the one to keep,
+ * and always those that name neither an SSID nor a BSSID: they stand for any
+ * open network in reach. The config that comes with wpa_supplicant has one */
+void CWpaClient::removeNetworks(const std::string &name, const std::string &keep)
 {
 	std::string list;
 	if (!request("LIST_NETWORKS", list))
@@ -522,7 +524,9 @@ void CWpaClient::removeNameless()
 	for (size_t i = 1; i < lines.size(); i++)
 	{
 		std::vector<std::string> f = split_fields(lines[i], '\t');
-		if (f.size() >= 3 && f[1].empty() && f[2] == "any")
+		if (f.size() < 3 || f[0] == keep)
+			continue;
+		if (f[1].empty() ? f[2] == "any" : decode_ssid(f[1]) == name)
 			requestOk("REMOVE_NETWORK " + f[0]);
 	}
 }
@@ -603,14 +607,14 @@ int CWpaClient::connect(const wireless_network &network, std::string &passphrase
 	if (!network.known_id.empty())
 	{
 		wipe(passphrase);
-		result = select(fd, network.known_id, false);
+		result = select(fd, network.known_id, network.name, false);
 	}
 	else
 	{
 		int id = addNetwork(network.name, passphrase, network.type, false);
 		char n[16];
 		snprintf(n, sizeof(n), "%d", id);
-		result = id < 0 ? CONNECT_FAILED : select(fd, n, true);
+		result = id < 0 ? CONNECT_FAILED : select(fd, n, network.name, true);
 	}
 
 	std::string reply;
@@ -637,7 +641,7 @@ int CWpaClient::connectHidden(const std::string &ssid, std::string &passphrase)
 	int id = addNetwork(ssid, passphrase, passphrase.empty() ? "open" : "psk", true);
 	char n[16];
 	snprintf(n, sizeof(n), "%d", id);
-	int result = id < 0 ? CONNECT_FAILED : select(fd, n, true);
+	int result = id < 0 ? CONNECT_FAILED : select(fd, n, ssid, true);
 
 	std::string reply;
 	request(fd, "DETACH", reply);
@@ -656,6 +660,6 @@ bool CWpaClient::forget(const wireless_network &network)
 		return false;
 	if (!requestOk("REMOVE_NETWORK " + network.known_id))
 		return false;
-	removeNameless();
+	removeNetworks(network.name, "");
 	return saveConfig();
 }
