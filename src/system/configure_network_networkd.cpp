@@ -456,6 +456,12 @@ bool CNetworkConfig::backendCommit(bool modified, bool nameserver_changed, bool 
 	if (!modified && !nameserver_changed)
 		return true;
 
+	/* the host name is no part of these files: as long as nothing changes
+	 * that is, one that was written by hand stays in use */
+	if (backendHasSetup() && inet_static == orig_inet_static &&
+	    (!inet_static || (address == orig_address && netmask == orig_netmask && gateway == orig_gateway && !nameserver_changed)))
+		return true;
+
 	if (!validInterface(ifname))
 		return false;
 
