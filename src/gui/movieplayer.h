@@ -274,6 +274,7 @@ class CMoviePlayerGui : public CMenuTarget
 	   play list waits for OK; 0: none does */
 	int64_t av_vzap_end;
 	void keepInfoViewer();
+	void dropInfoViewer();
 	void waitAudioView(neutrino_msg_t *msg, neutrino_msg_data_t *data);
 	/* a live stream from a UPnP server or a script: its length is only
 	   what has been buffered so far, so there is no position or remaining

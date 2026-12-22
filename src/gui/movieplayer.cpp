@@ -3303,6 +3303,44 @@ void CMoviePlayerGui::quickZap(neutrino_msg_t msg)
 	}
 }
 
+/* whether CNeutrinoApp::handleMsg() opens a window for it during playback:
+   the channel list, the sleep timer or the video mode on a key, a menu, a
+   dialog or a message on an event */
+static bool opensWindow(neutrino_msg_t msg)
+{
+	switch (msg) {
+		case NeutrinoMessages::SHOW_MAINMENU:
+		case NeutrinoMessages::POWER_MENU:
+		case NeutrinoMessages::RESTART:
+		case NeutrinoMessages::REBOOT:
+		case NeutrinoMessages::ANNOUNCE_ZAPTO:
+		case NeutrinoMessages::ANNOUNCE_SLEEPTIMER:
+		case NeutrinoMessages::ANNOUNCE_SHUTDOWN:
+		case NeutrinoMessages::SLEEPTIMER:
+		case NeutrinoMessages::REMIND:
+		case NeutrinoMessages::LOCK_RC:
+		case NeutrinoMessages::EVT_POPUP:
+		case NeutrinoMessages::EVT_EXTMSG:
+		case NeutrinoMessages::EVT_API_MESSAGE:
+		case NeutrinoMessages::EVT_START_PLUGIN:
+		case NeutrinoMessages::EVT_ADZAP:
+		case NeutrinoMessages::EVT_CA_MESSAGE:
+		case NeutrinoMessages::EVT_HOTPLUG:
+		case NeutrinoMessages::EVT_FORMAT_DRIVE:
+			return true;
+		case NeutrinoMessages::ANNOUNCE_RECORD:
+			return g_settings.recording_startstop_msg;
+		default:
+			break;
+	}
+	return msg <= CRCInput::RC_MaxRC &&
+		(msg == CRCInput::RC_ok ||
+		 (msg == CRCInput::RC_mode && g_settings.key_format_mode_active) ||
+		 msg == (neutrino_msg_t) g_settings.key_zaphistory ||
+		 msg == (neutrino_msg_t) g_settings.key_current_transponder ||
+		 msg == (neutrino_msg_t) g_settings.key_sleep);
+}
+
 void CMoviePlayerGui::PlayFileLoop(void)
 {
 	bool first_start = true;
@@ -3507,8 +3545,7 @@ void CMoviePlayerGui::PlayFileLoop(void)
 					   over the screensaver. That one also takes the
 					   picture off the video plane, where it cannot
 					   be shown again beside the player. */
-					av_vzap_end = 0;
-					g_InfoViewer->killTitle();
+					dropInfoViewer();
 					CAudioView::getInstance()->pictureToOsd();
 				}
 				CScreenSaver::getInstance()->Start();
@@ -3544,7 +3581,11 @@ void CMoviePlayerGui::PlayFileLoop(void)
 		// not immediately terminate playback. While sound alone plays the infobar
 		// is no overlay: it stands all the time.
 		const bool back_key_stop = back_key && (audio_view || !g_InfoViewer || !g_InfoViewer->is_visible);
+		// OK that starts the title picked by left/right opens nothing
+		if (opensWindow(msg) && !(msg == CRCInput::RC_ok && av_vzap_end))
+			dropInfoViewer();
 		if (msg == (neutrino_msg_t) g_settings.mpkey_plugin) {
+			dropInfoViewer();
 			g_Plugins->startPlugin_by_name(g_settings.movieplayer_plugin.c_str ());
 		} else if ((msg == (neutrino_msg_t) g_settings.mpkey_stop) || back_key_stop) {
 			if (back_key_stop) {
@@ -3617,8 +3658,10 @@ void CMoviePlayerGui::PlayFileLoop(void)
 			g_settings.movieplayer_repeat_on = repeat_mode;
 			callInfoViewer();
 		} else if (msg == (neutrino_msg_t) g_settings.key_next43mode) {
+			dropInfoViewer();
 			g_videoSettings->next43Mode();
 		} else if (msg == (neutrino_msg_t) g_settings.key_switchformat) {
+			dropInfoViewer();
 			g_videoSettings->SwitchFormat();
 		} else if (msg == (neutrino_msg_t) g_settings.mpkey_play && handle_key_play) {
 			if (time_forced) {
@@ -3634,6 +3677,7 @@ void CMoviePlayerGui::PlayFileLoop(void)
 				if (timeshift == TSHIFT_MODE_OFF)
 					callInfoViewer();
 			} else if (!filelist.empty()) {
+				dropInfoViewer();
 				disableOsdElements(MUTE);
 				CFileBrowser *playlist = new CFileBrowser();
 				CFile *pfile = NULL;
@@ -3680,6 +3724,7 @@ void CMoviePlayerGui::PlayFileLoop(void)
 			if (timeshift == TSHIFT_MODE_OFF)
 				callInfoViewer();
 		} else if (msg == (neutrino_msg_t) g_settings.mpkey_bookmark) {
+			dropInfoViewer();
 #if HAVE_CST_HARDWARE || HAVE_ARM_HARDWARE
                         if (selectChapter() != 0)
 #endif
@@ -3687,10 +3732,12 @@ void CMoviePlayerGui::PlayFileLoop(void)
                         update_lcd = true;
                         clearSubtitle();
 		} else if (msg == (neutrino_msg_t) g_settings.mpkey_audio) {
+			dropInfoViewer();
 			selectAudioPid();
 			update_lcd = true;
 			clearSubtitle();
 		} else if (msg == (neutrino_msg_t) g_settings.mpkey_subtitle) {
+			dropInfoViewer();
 			selectSubtitle();
 			update_lcd = true;
 			clearSubtitle();
@@ -3780,6 +3827,7 @@ void CMoviePlayerGui::PlayFileLoop(void)
 			int mm = ss/60;
 			ss -= mm * 60;
 			std::string Value = to_string(hh/10) + to_string(hh%10) + ":" + to_string(mm/10) + to_string(mm%10) + ":" + to_string(ss/10) + to_string(ss%10);
+			dropInfoViewer();
 			CTimeInput jumpTime (LOCALE_MPKEY_GOTO, &Value, NONEXISTANT_LOCALE, NONEXISTANT_LOCALE, NULL, &cancel);
 			jumpTime.exec(NULL, "");
 			jumpTime.hide();
@@ -3787,11 +3835,13 @@ void CMoviePlayerGui::PlayFileLoop(void)
 				SetPosition(1000 * (hh * 3600 + mm * 60 + ss), true);
 
 		} else if (msg == CRCInput::RC_help) {
+			dropInfoViewer();
 			disableOsdElements(NO_MUTE);
 			showHelp();
 			enableOsdElements(NO_MUTE);
 		} else if (audio_view && (msg == CRCInput::RC_info || msg == CRCInput::RC_tv || msg == CRCInput::RC_radio)) {
 			// the infobar stands already: what the keys do while it is up
+			dropInfoViewer();
 			showMovieInfo();
 			update_lcd = true;
 			clearSubtitle();
@@ -3834,6 +3884,7 @@ void CMoviePlayerGui::PlayFileLoop(void)
 			update_lcd = true;
 #endif
 		} else if (msg == NeutrinoMessages::SHOW_EPG) {
+			dropInfoViewer();
 			showMovieInfo();
 		} else if (msg == NeutrinoMessages::EVT_SUBT_MESSAGE) {
 			showSubtitle(data);
@@ -3862,12 +3913,14 @@ void CMoviePlayerGui::PlayFileLoop(void)
 		} else if (CNeutrinoApp::getInstance()->listModeKey(msg)) {
 			// do nothing
 		} else if (msg == (neutrino_msg_t) CRCInput::RC_setup) {
+			dropInfoViewer();
 			CNeutrinoApp::getInstance()->handleMsg(NeutrinoMessages::SHOW_MAINMENU, 0);
 			update_lcd = true;
 		} else if (msg == CRCInput::RC_red || msg == CRCInput::RC_green || msg == CRCInput::RC_yellow || msg == CRCInput::RC_blue ) {
 			//maybe move FileTimeOSD->kill to Usermenu to simplify this call
 			bool restore = FileTimeOSD->IsVisible();
 			FileTimeOSD->kill();
+			dropInfoViewer();
 			CNeutrinoApp::getInstance()->usermenu.showUserMenu(msg);
 			if (restore)
 				FileTimeOSD->show(position);
@@ -4138,8 +4191,11 @@ void CMoviePlayerGui::callInfoViewer(bool init_vzap_it)
 		if (g_settings.movieplayer_display_playtime)
 			updateLcd(false); // force title
 		g_InfoViewer->stay_up = audio_view;
+		/* Virtual zap is for the loop of an infobar that goes again. On one
+		   that stands it would only keep the button bar from being painted
+		   and the box with the play icon from being taken down. */
 		g_InfoViewer->showMovieTitle(playstate, mi->epgId >>16, channelName, mi->epgTitle, mi->epgInfo1,
-			duration, position, repeat_mode, init_vzap_it ? 0 /*IV_MODE_DEFAULT*/ : 1 /*IV_MODE_VIRTUAL_ZAP*/);
+			duration, position, repeat_mode, init_vzap_it || audio_view ? 0 /*IV_MODE_DEFAULT*/ : 1 /*IV_MODE_VIRTUAL_ZAP*/);
 		g_InfoViewer->stay_up = false;
 		return;
 	}
@@ -4199,6 +4255,19 @@ void CMoviePlayerGui::keepInfoViewer()
 	av_clock = clock_minute;
 	av_playstate = playstate;
 	callInfoViewer();
+}
+
+/* Takes the standing infobar down before a window opens or the screensaver
+   starts: its timers run on in their loops too and would paint the bar over
+   them. The play loop puts it up again. killTitle() brings back the clock and
+   the playing time, which the bar hides; they stay away as well. */
+void CMoviePlayerGui::dropInfoViewer()
+{
+	if (!audio_view)
+		return;
+	av_vzap_end = 0;
+	g_InfoViewer->killTitle();
+	CInfoClock::getInstance()->disableInfoClock();
 }
 
 /* The second the loop waits for a key, the bars painted every 40 ms
