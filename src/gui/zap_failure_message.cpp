@@ -135,6 +135,23 @@ std::string CZapFailureMessageBuilder::buildTunerSetupAdvice(const CZapFailureIn
 	return advice;
 }
 
+std::string CZapFailureMessageBuilder::buildSourceText(const CZapFailureInfo &failure_info) const
+{
+	if (!failure_info.has_satellite_position)
+		return "";
+
+	return "\n" + formatLocaleText(LOCALE_INFOVIEWER_NOTAVAILABLE_SOURCE, getSatProviderName(failure_info.satellite_position));
+}
+
+/* Which box to look at, where several lend their tuners. */
+std::string CZapFailureMessageBuilder::buildNetworkBoxText(const CZapFailureInfo &failure_info) const
+{
+	if (failure_info.network_box.empty())
+		return "";
+
+	return "\n" + formatLocaleText(LOCALE_INFOVIEWER_NOTAVAILABLE_NETWORK_BOX, failure_info.network_box);
+}
+
 std::string CZapFailureMessageBuilder::buildReasonText(const CZapFailureInfo &failure_info) const
 {
 	switch (failure_info.reason)
@@ -165,11 +182,7 @@ std::string CZapFailureMessageBuilder::buildReasonText(const CZapFailureInfo &fa
 		case CZapFailureInfo::REASON_NO_SOURCE_CONFIG:
 		{
 			std::string reason = g_Locale->getText(LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_NO_SOURCE_CONFIG);
-			if (failure_info.has_satellite_position)
-			{
-				reason += "\n";
-				reason += formatLocaleText(LOCALE_INFOVIEWER_NOTAVAILABLE_SOURCE, getSatProviderName(failure_info.satellite_position));
-			}
+			reason += buildSourceText(failure_info);
 			reason += "\n";
 			reason += g_Locale->getText(LOCALE_INFOVIEWER_NOTAVAILABLE_HINT_CHECK_TUNER_SETUP);
 			return reason;
@@ -179,13 +192,18 @@ std::string CZapFailureMessageBuilder::buildReasonText(const CZapFailureInfo &fa
 		case CZapFailureInfo::REASON_TUNE_FAILED:
 		{
 			std::string reason = g_Locale->getText(LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_TUNE_FAILED);
-			if (failure_info.has_satellite_position)
-			{
-				reason += "\n";
-				reason += formatLocaleText(LOCALE_INFOVIEWER_NOTAVAILABLE_SOURCE, getSatProviderName(failure_info.satellite_position));
-			}
+			reason += buildSourceText(failure_info);
 			return reason;
 		}
+		case CZapFailureInfo::REASON_NETWORK_UNREACHABLE:
+			return g_Locale->getText(LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_NETWORK_UNREACHABLE)
+				+ buildNetworkBoxText(failure_info);
+		case CZapFailureInfo::REASON_NETWORK_NO_SIGNAL:
+			return g_Locale->getText(LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_NETWORK_NO_SIGNAL)
+				+ buildNetworkBoxText(failure_info) + buildSourceText(failure_info);
+		case CZapFailureInfo::REASON_NETWORK_NO_CHANNEL:
+			return g_Locale->getText(LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_NETWORK_NO_CHANNEL)
+				+ buildNetworkBoxText(failure_info);
 		case CZapFailureInfo::REASON_NONE:
 		default:
 			return "";

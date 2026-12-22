@@ -195,9 +195,12 @@ int CScanTs::exec(CMenuTarget* /*parent*/, const std::string & actionKey)
 
 	/* Before the picture is stopped: a test without a tuner for the satellite
 	   would show the values of whatever tuner zapit used last. */
+	CFrontend *left_out = NULL;
 	if (test && CFEManager::getInstance()->getScanFrontend(
-			CServiceManager::getInstance()->GetSatellitePosition(pname)) == NULL) {
-		ShowMsg(LOCALE_MESSAGEBOX_ERROR, LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_NO_SOURCE_CONFIG,
+			CServiceManager::getInstance()->GetSatellitePosition(pname), &left_out) == NULL) {
+		ShowMsg(LOCALE_MESSAGEBOX_ERROR,
+			left_out ? LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_NETWORK_UNREACHABLE
+				 : LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_NO_SOURCE_CONFIG,
 			CMsgBox::mbrBack, CMsgBox::mbBack, NEUTRINO_ICON_ERROR);
 		return menu_return::RETURN_REPAINT;
 	}

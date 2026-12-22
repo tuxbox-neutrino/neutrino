@@ -23,6 +23,8 @@ class CZapFailureMessageBuilder
 		std::string getReceptionName(delivery_system_t delsys) const;
 		std::string buildReceptionText(const CZapFailureInfo &failure_info) const;
 		std::string buildDisabledTunerText(const CZapFailureInfo &failure_info) const;
+		std::string buildSourceText(const CZapFailureInfo &failure_info) const;
+		std::string buildNetworkBoxText(const CZapFailureInfo &failure_info) const;
 		std::string buildTunerSetupAdvice(const CZapFailureInfo &failure_info) const;
 
 	public:

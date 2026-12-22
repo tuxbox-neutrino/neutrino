@@ -14,8 +14,10 @@
 # The unit cases drive fesearch on such views; this holds the frontend
 # manager to filling them and to tying the link. The frontend manager cannot
 # be linked into the test binary, so it is checked as text. A fingerprint of
-# getFrontend and fbcLinksCanTune fails this on any change to either, until
-# fesearch has been checked against the change and the new value recorded.
+# getFrontend, of setUpFor, which says for it whether a frontend may carry the
+# channel at all, and of fbcLinksCanTune fails this on any change to one of
+# them, until fesearch has been checked against the change and the new value
+# recorded.
 set -e
 LC_ALL=C
 export LC_ALL
@@ -31,9 +33,9 @@ f=src/zapit/femanager.cpp
 [ -r "$HERE/strip-comments.awk" ] || { echo "check-fesearch-fbc.sh: cannot read $HERE/strip-comments.awk" >&2; exit 1; }
 command -v md5sum > /dev/null 2>&1 || { echo "check-fesearch-fbc.sh: needs md5sum" >&2; exit 1; }
 
-# getFrontend and fbcLinksCanTune as recorded: md5 of both bodies, comments
-# and literals left out, each run of blanks one space, blank lines dropped.
-FINGERPRINT=89150dde3e9912f7f7cdab8e3c425330
+# The three as recorded: md5 of their bodies, comments and literals left out,
+# each run of blanks one space, blank lines dropped.
+FINGERPRINT=ef07e927298035bad76b983e700a2f1a
 
 tmp=`mktemp -d`
 trap 'rm -rf "$tmp"' EXIT
@@ -53,8 +55,9 @@ body() {
 		fail=1
 	fi
 }
-body 'CFrontend * CFEManager::getFrontend(CZapitChannel * channel, fenetwork::Among among)' getfrontend
+body 'CFrontend * CFEManager::getFrontend(CZapitChannel * channel, fenetwork::Among among, CFrontend ** left_out)' getfrontend
 body 'bool CFEManager::fbcLinksCanTune(CFrontend * root, CZapitChannel * channel)' linkscantune
+body 'bool CFEManager::setUpFor(CFrontend * fe, CZapitChannel * channel)' setupfor
 body 'std::vector<CFrontend *> CFEManager::searchOrder(' searchorder
 body 'void CFEManager::streamViews(' streamviews
 body 'std::vector<CFrontend *> CFEManager::frontends()' frontends
@@ -132,7 +135,7 @@ done
 #    the network ones: getFrontend through searchOrder, which fenetwork::order
 #    sorts, the views through frontends(). Which free network tuner cannot be
 #    tuned both learn from reachable().
-grep -q -F 'searchOrder(channel, among)' "$tmp/getfrontend" && ! grep -q -F 'femap' "$tmp/getfrontend" || {
+grep -q -F 'searchOrder(channel, among, silent)' "$tmp/getfrontend" && ! grep -q -F 'femap' "$tmp/getfrontend" || {
 	echo "$f: getFrontend does not walk the frontends searchOrder gives it, and those alone" >&2
 	fail=1
 }
@@ -167,10 +170,10 @@ if [ "$4" -ne 1 ] || [ "$1" -eq 0 ] || [ "$1" -ge "$2" ] || [ "$2" -ge "$3" ] ||
 fi
 
 # 7. The fingerprint.
-fp=`cat "$tmp/getfrontend" "$tmp/linkscantune" | tr '\t' ' ' | tr -s ' ' |
+fp=`cat "$tmp/getfrontend" "$tmp/setupfor" "$tmp/linkscantune" | tr '\t' ' ' | tr -s ' ' |
 	sed -e 's/^ //' -e 's/ $//' -e '/^$/d' | md5sum | cut -d' ' -f1`
 if [ "$fp" != "$FINGERPRINT" ]; then
-	echo "$f: getFrontend or fbcLinksCanTune changed (fingerprint $fp, recorded $FINGERPRINT)." >&2
+	echo "$f: getFrontend, setUpFor or fbcLinksCanTune changed (fingerprint $fp, recorded $FINGERPRINT)." >&2
 	echo "  fesearch (src/zapit/fesearch.cpp) walks the frontends as getFrontend does, and streamViews" >&2
 	echo "  feeds it; check both against the change, as the comment above getFrontend and the head" >&2
 	echo "  of src/zapit/fesearch.h ask, then record the new value as FINGERPRINT in $0." >&2

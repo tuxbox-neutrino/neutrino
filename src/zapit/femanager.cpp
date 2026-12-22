@@ -534,6 +534,13 @@ int CFEManager::networkEntry(CFrontend * fe)
 	return it == network_entry.end() ? -1 : it->second;
 }
 
+std::string CFEManager::networkLabel(CFrontend * fe)
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
+	const int e = networkEntry(fe);
+	return e < 0 ? "" : network_entries[e].label;
+}
+
 /* A network tuner is set up by its entry and by nothing in frontend.conf: the
  * dish is at the other end, the client sends the DiSEqC input as the source of
  * its request, and it takes the frequency for that of a universal LNB. Without
@@ -1232,13 +1239,52 @@ bool CFEManager::loopCanTune(CFrontend * fe, CZapitChannel * channel)
 	return false;
 }
 
+// Whether fe is in use by its setup and receives what the channel is sent by.
+bool CFEManager::setUpFor(CFrontend * fe, CZapitChannel * channel)
+{
+	// frontend activ
+	if (fe->getMode() == CFrontend::FE_MODE_UNUSED || CFrontend::linked(fe->getMode()))
+	{
+		FEDEBUG("frontend %d not activ, skipping...", fe->fenumber);
+		return false;
+	}
+
+	// frontend can requested delivery system
+	if (!fe->supportsDelivery(channel->delsys))
+	{
+		FEDEBUG("frontend %d not support delsys, skipping...", fe->fenumber);
+		return false;
+	}
+
+	// frontend is hybrid, check if delivery system is forced by user
+	if (fe->isHybrid() && fe->forcedDelivery(channel->delsys))
+	{
+		FEDEBUG("frontend %d not support delsys by user, skipping...", fe->fenumber);
+		return false;
+	}
+
+	// frontend is sat, and requested position can be serviced
+	const t_satellite_position satellitePosition = channel->getSatellitePosition();
+	if (fe->hasSat() && !SAT_POSITION_CABLE(satellitePosition) && !SAT_POSITION_TERR(satellitePosition)) {
+		satellite_map_t & satmap = fe->getSatellites();
+		sat_iterator_t sit = satmap.find(satellitePosition);
+		if ((sit == satmap.end()) || !sit->second.configured)
+		{
+			FEDEBUG("frontend %d not support requested satpos, skipping...", fe->fenumber);
+			return false;
+		}
+	}
+	return true;
+}
+
 /* pickIdleForStream and streamsToEndFor walk the frontends the same way,
    through fesearch::pickIdle and fesearch::streamsToEnd; a change to this
    walk has to be made in both too. */
-CFrontend * CFEManager::getFrontend(CZapitChannel * channel, fenetwork::Among among)
+CFrontend * CFEManager::getFrontend(CZapitChannel * channel, fenetwork::Among among, CFrontend ** left_out)
 {
 	CFrontend * retfe = NULL;
-	const std::vector<CFrontend *> fes = searchOrder(channel, among);
+	std::vector<CFrontend *> silent;
+	const std::vector<CFrontend *> fes = searchOrder(channel, among, silent);
 
 	if (livefe && std::find(fes.begin(), fes.end(), livefe) != fes.end() && onTransponder(livefe, channel)) {
 		if (!noSameFE) {
@@ -1254,37 +1300,8 @@ CFrontend * CFEManager::getFrontend(CZapitChannel * channel, fenetwork::Among am
 	for (size_t n = 0; n < fes.size(); n++) {
 		CFrontend * mfe = fes[n];
 
-		// frontend activ
-		if (mfe->getMode() == CFrontend::FE_MODE_UNUSED || CFrontend::linked(mfe->getMode()))
-		{
-			FEDEBUG("frontend %d not activ, skipping...", mfe->fenumber);
+		if (!setUpFor(mfe, channel))
 			continue;
-		}
-
-		// frontend can requested delivery system
-		if (!mfe->supportsDelivery(channel->delsys))
-		{
-			FEDEBUG("frontend %d not support delsys, skipping...", mfe->fenumber);
-			continue;
-		}
-
-		// frontend is hybrid, check if delivery system is forced by user
-		if (mfe->isHybrid() && mfe->forcedDelivery(channel->delsys))
-		{
-			FEDEBUG("frontend %d not support delsys by user, skipping...", mfe->fenumber);
-			continue;
-		}
-
-		// frontend is sat, and requested position can be serviced
-		if (mfe->hasSat() && !SAT_POSITION_CABLE(satellitePosition) && !SAT_POSITION_TERR(satellitePosition)) {
-			satellite_map_t & satmap = mfe->getSatellites();
-			sat_iterator_t sit = satmap.find(satellitePosition);
-			if ((sit == satmap.end()) || !sit->second.configured)
-			{
-				FEDEBUG("frontend %d not support requested satpos, skipping...", mfe->fenumber);
-				continue;
-			}
-		}
 
 		if (mfe->getMode() == CFrontend::FE_MODE_MASTER) {
 			bool have_loop = mfe->have_loop;
@@ -1366,6 +1383,12 @@ CFrontend * CFEManager::getFrontend(CZapitChannel * channel, fenetwork::Among am
 		}
 	}
 	FEDEBUG("Selected fe: %d", retfe ? retfe->fenumber : -1);
+	for (size_t n = 0; n < silent.size() && !retfe && left_out; n++) {
+		if (setUpFor(silent[n], channel)) {
+			*left_out = silent[n];
+			break;
+		}
+	}
 	if (noSameFE && retfe)
 		retfe->setChannelID(channel->getChannelID());
 	return retfe;
@@ -1412,7 +1435,7 @@ bool CFEManager::haveFreeDemux()
 }
 #endif // DYNAMIC_DEMUX
 
-CFrontend * CFEManager::allocateFE(CZapitChannel * channel, bool forrecord, fenetwork::Among among)
+CFrontend * CFEManager::allocateFE(CZapitChannel * channel, bool forrecord, fenetwork::Among among, CFrontend ** left_out)
 {
 	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
 
@@ -1421,7 +1444,7 @@ CFrontend * CFEManager::allocateFE(CZapitChannel * channel, bool forrecord, fene
 
 	if (forrecord)
 		fedebug = 1;
-	CFrontend * frontend = getFrontend(channel, among);
+	CFrontend * frontend = getFrontend(channel, among, left_out);
 	if (frontend) {
 		fbcTie(frontend, channel);
 #ifdef DYNAMIC_DEMUX
@@ -1649,7 +1672,7 @@ std::vector<CFrontend *> CFEManager::frontends()
 	return fes;
 }
 
-std::vector<CFrontend *> CFEManager::searchOrder(CZapitChannel * channel, fenetwork::Among among)
+std::vector<CFrontend *> CFEManager::searchOrder(CZapitChannel * channel, fenetwork::Among among, std::vector<CFrontend *> &silent)
 {
 	std::vector<CFrontend *> by_number, fes;
 	std::vector<fenetwork::Tuner> tuners;
@@ -1660,6 +1683,8 @@ std::vector<CFrontend *> CFEManager::searchOrder(CZapitChannel * channel, fenetw
 		t.reachable = fe->reachable();
 		t.locked = fe->Locked();
 		t.on_tp = fe->receives(channel->getTransponderId());
+		if (t.network && among == fenetwork::AllTuners && !t.reachable && !t.locked)
+			silent.push_back(fe);
 		tuners.push_back(t);
 		by_number.push_back(fe);
 	}
@@ -1772,7 +1797,7 @@ bool CFEManager::canTune(CZapitChannel * channel, fenetwork::Among among)
 	return (fe != NULL);
 }
 
-CFrontend * CFEManager::getScanFrontend(t_satellite_position satellitePosition)
+CFrontend * CFEManager::getScanFrontend(t_satellite_position satellitePosition, CFrontend ** left_out)
 {
 	delivery_system_t delsys = UNKNOWN_DS;
 	if (SAT_POSITION_CABLE(satellitePosition))
@@ -1780,6 +1805,7 @@ CFrontend * CFEManager::getScanFrontend(t_satellite_position satellitePosition)
 	if (SAT_POSITION_TERR(satellitePosition))
 		delsys = ALL_TERR;
 	CFrontend * frontend = NULL;
+	CFrontend * silent = NULL;
 	CFBCTunerManager *fbc = CFBCTunerManager::getInstance();
 	// a network tuner only where no tuner of the box has the satellite
 	const std::vector<CFrontend *> fes = frontends();
@@ -1806,14 +1832,21 @@ CFrontend * CFEManager::getScanFrontend(t_satellite_position satellitePosition)
 			}
 			satellite_map_t & satmap = mfe->getSatellites();
 			sat_iterator_t sit = satmap.find(satellitePosition);
-			// where nobody answers for a network tuner, every tune would run into its timeout
-			if ((sit != satmap.end()) && sit->second.configured && mfe->reachable()) {
+			if ((sit != satmap.end()) && sit->second.configured) {
+				// where nobody answers for a network tuner, every tune would run into its timeout
+				if (!mfe->reachable()) {
+					if (!silent)
+						silent = mfe;
+					continue;
+				}
 				frontend = mfe;
 				break;
 			}
 		}
 	}
 	INFO("Selected fe: %d", frontend ? frontend->fenumber : -1);
+	if (!frontend && silent && left_out)
+		*left_out = silent;
 	return frontend;
 }
 

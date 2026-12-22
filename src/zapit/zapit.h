@@ -105,6 +105,17 @@ class CZapitSdtMonitor : public OpenThreads::Thread
 		void Wakeup();
 };
 
+/* Why a zap failed, where a tuner of another box is the reason: that box does
+   not answer, the tune got no signal, or it did and the channel did not come
+   in. */
+struct NetworkFailure
+{
+	enum Why { None, Unreachable, NoSignal, NoChannel } why;
+	std::string box; // the name of that box, "" where it is not known
+
+	NetworkFailure() : why(None) {}
+};
+
 class CZapit : public OpenThreads::Thread
 {
 	private:
@@ -187,6 +198,11 @@ class CZapit : public OpenThreads::Thread
 		unsigned epg_tune_count;
 		OpenThreads::Mutex epg_tune_mutex;
 
+		// Of the last zap: its channel and what GetNetworkFailure() tells of it.
+		t_channel_id net_failure_channel;
+		NetworkFailure net_failure;
+		OpenThreads::Mutex net_failure_mutex;
+
 		audio_map_t audio_map;
 		volume_map_t vol_map;
 		OpenThreads::Mutex vol_map_mutex;
@@ -220,6 +236,8 @@ class CZapit : public OpenThreads::Thread
 		   scan and a PiP of the quad PiP setup, counts as a use of them all
 		   from its start. */
 		void giveNetworkBack();
+		// Nothing is noted for a tuner of the box itself.
+		void noteNetworkFailure(t_channel_id channel_id, NetworkFailure::Why why, CFrontend * fe);
 
 		bool TuneChannel(CFrontend *frontend, CZapitChannel * channel, bool &transponder_change, bool send_event = true);
 		/* With stop, reading the PMT is not begun once it is set. */
@@ -379,6 +397,9 @@ class CZapit : public OpenThreads::Thread
 		   tune count right after that tune. False when the last zap was of
 		   another channel or failed. */
 		bool GetEpgScanTune(t_channel_id channel_id, CFrontend * &fe, unsigned &count);
+		/* Why the last zap failed, as far as a network tuner is the reason;
+		   none when that zap was to another channel. */
+		NetworkFailure GetNetworkFailure(t_channel_id channel_id);
 #ifdef ENABLE_PIP
 		CFrontend * GetPipFrontend(int pip = 0) { return pip_fe[pip]; };
 #endif

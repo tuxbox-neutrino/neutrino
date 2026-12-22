@@ -523,9 +523,14 @@ void CServiceScan::Cleanup(const bool success)
 	abort_scan = false;
 }
 
-bool CServiceScan::SetFrontend(t_satellite_position satellitePosition)
+bool CServiceScan::SetFrontend(t_satellite_position satellitePosition, bool for_test)
 {
-	CFrontend * fe = CFEManager::getInstance()->getScanFrontend(satellitePosition);
+	CFrontend * left_out = NULL;
+	CFrontend * fe = CFEManager::getInstance()->getScanFrontend(satellitePosition, &left_out);
+	/* The test was offered it while its box answered, and shows no signal
+	   on it now, instead of the values of another tuner. */
+	if (fe == NULL && for_test)
+		fe = left_out;
 	if(fe == NULL) {
 		INFO("No frontend found for satellite  %d\n", satellitePosition);
 		return false;
@@ -590,7 +595,7 @@ bool CServiceScan::ScanProviders()
 	for (scan_list_iterator_t spI = scanProviders.begin(); spI != scanProviders.end(); ++spI) {
 		t_satellite_position position = spI->first;
 		if(!SetFrontend(position))
-			break;
+			continue;
 
 		CleanAllMaps();
 

@@ -150,7 +150,8 @@ class CServiceScan : public OpenThreads::Thread
 		void Abort() { abort_scan = true; };
 		bool Aborted() { return abort_scan; };
 
-		bool SetFrontend(t_satellite_position satellitePosition);
+		// for_test: a network tuner as well whose box does not answer.
+		bool SetFrontend(t_satellite_position satellitePosition, bool for_test = false);
 		CFrontend * GetFrontend() { return frontend; };
 
 		uint32_t & FoundTransponders() { return found_transponders; };

@@ -100,6 +100,29 @@ CZapFailureInfo CZapFailureAnalyzer::analyze(t_channel_id failed_channel_id, t_c
 	info.has_delsys = true;
 	info.delsys = channel->delsys;
 
+	/* What a zap over the network failed for is only known from the zap
+	   itself: the other box may answer again by now. */
+	const NetworkFailure network = CZapit::getInstance()->GetNetworkFailure(channel->getChannelID());
+	switch (network.why)
+	{
+		case NetworkFailure::Unreachable:
+			info.reason = CZapFailureInfo::REASON_NETWORK_UNREACHABLE;
+			break;
+		case NetworkFailure::NoSignal:
+			info.reason = CZapFailureInfo::REASON_NETWORK_NO_SIGNAL;
+			break;
+		case NetworkFailure::NoChannel:
+			info.reason = CZapFailureInfo::REASON_NETWORK_NO_CHANNEL;
+			break;
+		case NetworkFailure::None:
+			break;
+	}
+	if (network.why != NetworkFailure::None)
+	{
+		info.network_box = network.box;
+		return info;
+	}
+
 	bool have_active_fe = false;
 	bool have_matching_delivery = false;
 	bool have_configured_source = false;
@@ -117,8 +140,9 @@ CZapFailureInfo CZapFailureAnalyzer::analyze(t_channel_id failed_channel_id, t_c
 			/* Remember the first one that would do, so the message can name
 			   it. deliverySystemMask survives the Close() that linkFrontends()
 			   does to unused frontends -- it is filled in CFEManager::Init(),
-			   before any mode is known, and nothing clears it. */
-			if (frontendServesDelivery(fe, channel->delsys))
+			   before any mode is known, and nothing clears it. A network
+			   tuner is not in the list the tuner setup shows. */
+			if (!fe->isNetwork() && frontendServesDelivery(fe, channel->delsys))
 			{
 				const bool needs_source = !frontendHasSource(fe, position);
 				/* Prefer one that only has to be switched on. Naming a

@@ -77,6 +77,7 @@
 #include <video_hal.h>
 
 #include <driver/abstime.h>
+#include <driver/signalhold.h>
 #include <system/set_threadname.h>
 #include <libdvbsub/dvbsub.h>
 #include <OpenThreads/ScopedLock>
@@ -140,6 +141,7 @@ CZapit::CZapit()
 	epg_tune_channel = 0;
 	epg_tune_fe = NULL;
 	epg_tune_count = 0;
+	net_failure_channel = 0;
 	box_standby = false;
 	stopping = false;
 	pmt_update_fd = -1;
@@ -741,6 +743,7 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
 
 	abort_zapit = 0;
 	test_fe = NULL;
+	noteNetworkFailure(channel_id, NetworkFailure::None, NULL);
 	if((newchannel = CServiceManager::getInstance()->FindChannel(channel_id, &current_is_nvod)) == NULL) {
 		INFO("channel_id " PRINTF_CHANNEL_ID_TYPE " not found", channel_id);
 		return false;
@@ -779,23 +782,25 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
 		return true;
 	}
 
+	CFrontend * left_out = NULL;
 #if ENABLE_PIP
 	/* executed async if zap NOWAIT, race possible with record lock/allocate */
 	CFEManager::getInstance()->Lock();
 	if (pip_fe[0])
 		CFEManager::getInstance()->lockFrontend(pip_fe[0]);
-	CFrontend * fe = CFEManager::getInstance()->allocateFE(newchannel, false, among);
+	CFrontend * fe = CFEManager::getInstance()->allocateFE(newchannel, false, among, &left_out);
 	if (pip_fe[0])
 		CFEManager::getInstance()->unlockFrontend(pip_fe[0]);
 	if (fe == NULL && !zap_keeps_pip) {
 		StopPip();
-		fe = CFEManager::getInstance()->allocateFE(newchannel, false, among);
+		fe = CFEManager::getInstance()->allocateFE(newchannel, false, among, &left_out);
 	}
 	CFEManager::getInstance()->Unlock();
 #else
-	CFrontend * fe = CFEManager::getInstance()->allocateFE(newchannel, false, among);
+	CFrontend * fe = CFEManager::getInstance()->allocateFE(newchannel, false, among, &left_out);
 #endif
 	if(fe == NULL) {
+		noteNetworkFailure(channel_id, NetworkFailure::Unreachable, left_out);
 		ERROR("Cannot get frontend\n");
 		return false;
 	}
@@ -839,6 +844,7 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
 	if(!TuneChannel(live_fe, newchannel, transponder_change)) {
 		if (!fenetwork::retryTune(live_fe->isNetwork(), live_fe->tuned, retry)) {
 			picture_fe = NULL;
+			noteNetworkFailure(channel_id, NetworkFailure::NoSignal, live_fe);
 			t_channel_id chid = 0;
 			SendEvent(CZapitClient::EVT_TUNE_COMPLETE, &chid, sizeof(t_channel_id));
 			return false;
@@ -892,6 +898,9 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
 
 	if (failed) {
 		picture_fe = NULL;
+		/* On the transponder of the zap before it was not tuned again, and
+		   the signal may be gone since. */
+		noteNetworkFailure(channel_id, live_fe->getStatus() ? NetworkFailure::NoChannel : NetworkFailure::NoSignal, live_fe);
 		return false;
 	}
 	picture_in = true;
@@ -1727,6 +1736,29 @@ bool CZapit::GetEpgScanTune(t_channel_id channel_id, CFrontend * &fe, unsigned &
 	fe = epg_tune_fe;
 	count = epg_tune_count;
 	return true;
+}
+
+void CZapit::noteNetworkFailure(t_channel_id channel_id, NetworkFailure::Why why, CFrontend * fe)
+{
+	NetworkFailure failure;
+	if (fe && fe->isNetwork()) {
+		/* From a box that is gone, a tune gets no signal and a channel no
+		   tables; that it does not answer is what is worth telling. */
+		failure.why = fe->reachable() ? why : NetworkFailure::Unreachable;
+		failure.box = CFEManager::getInstance()->networkLabel(fe);
+	}
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(net_failure_mutex);
+	net_failure_channel = channel_id;
+	net_failure = failure;
+}
+
+NetworkFailure CZapit::GetNetworkFailure(t_channel_id channel_id)
+{
+	/* The handler of the shutdown signals waits for zapit's thread, which may
+	   wait for this lock. */
+	SignalHold hold;
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(net_failure_mutex);
+	return channel_id == net_failure_channel ? net_failure : NetworkFailure();
 }
 
 bool CZapit::ZapForEpg(const t_channel_id channel_id, bool instandby)
@@ -2583,7 +2615,7 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
 			if(setfe) {
 				/* for test signal; without a tuner for the satellite the
 				   scan still holds the one of the scan before */
-				if (CServiceScan::getInstance()->SetFrontend(sat.position)) {
+				if (CServiceScan::getInstance()->SetFrontend(sat.position, true)) {
 					live_fe = CServiceScan::getInstance()->GetFrontend();
 					picture_fe = NULL;
 				}

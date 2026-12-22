@@ -149,8 +149,12 @@ class CFEManager
 		/* Every frontend, in the order a search takes them: the tuners of the
 		   box as the map has them, then those over the network. */
 		std::vector<CFrontend *> frontends();
-		// Those of them a search for channel's tuner may use (fenetwork::order).
-		std::vector<CFrontend *> searchOrder(CZapitChannel * channel, fenetwork::Among among);
+		/* Those of them a search for channel's tuner may use
+		   (fenetwork::order). silent: the free network tuners left out only
+		   because their box does not answer. */
+		std::vector<CFrontend *> searchOrder(CZapitChannel * channel, fenetwork::Among among,
+						     std::vector<CFrontend *> &silent);
+		bool		setUpFor(CFrontend * fe, CZapitChannel * channel);
 		/* Whether a tuner is tuned to channel's transponder, so that sharing it
 		   takes no tune. One of the box says so too while its transponder is
 		   not known (sameTsidOnid), a network tuner does not. */
@@ -188,9 +192,9 @@ class CFEManager
 		CFrontend *	getLiveFE() { return livefe; };
 		void		setLiveFE(CFrontend * fe);
 
-		// among: as getFrontend takes it
+		// among, left_out: as getFrontend takes them
 		CFrontend *	allocateFE(CZapitChannel * channel, bool forrecord = false,
-					   fenetwork::Among among = fenetwork::AllTuners);
+					   fenetwork::Among among = fenetwork::AllTuners, CFrontend ** left_out = NULL);
 
 		/* The frontend a stream of channel may take: one nobody uses and
 		   whose number is not in held, found the way getFrontend walks the
@@ -247,8 +251,12 @@ class CFEManager
 		fe_mode_t	getMode() { return mode; };
 
 		/* The tuner for channel, one of those among names (fenetwork::order),
-		   a free one of the box before a free one over the network. */
-		CFrontend *	getFrontend(CZapitChannel * channel, fenetwork::Among among = fenetwork::AllTuners);
+		   a free one of the box before a free one over the network.
+		   Where there is none, left_out becomes a network tuner for the
+		   channel whose box does not answer, and stays as it was if none
+		   was left out for that. */
+		CFrontend *	getFrontend(CZapitChannel * channel, fenetwork::Among among = fenetwork::AllTuners,
+					    CFrontend ** left_out = NULL);
 		int		getFrontendCount() { return femap.size(); };
 		int		getEnabledCount();
 		// The tuners in the box itself, without those other boxes lend it.
@@ -264,6 +272,8 @@ class CFEManager
 		void		setNetworkEntries(const std::vector<fenetwork::Entry> &entries);
 		// The place in those entries a network tuner belongs to, -1 where that is not known.
 		int		networkEntry(CFrontend * fe);
+		// The name of the box that lends a network tuner, "" where that is not known.
+		std::string	networkLabel(CFrontend * fe);
 		/* Gives every network tuner back that nothing has used for a while
 		   (fenetwork::NetIdle). To be called again and again by the thread
 		   that tunes, between two tunes: under the lock a recording takes
@@ -278,7 +288,10 @@ class CFEManager
 		 * set then, which tunes for the link itself. */
 		CFrontend *	findFBCRoot(CFrontend * link, CZapitChannel * channel);
 
-		CFrontend *	getScanFrontend(t_satellite_position satellitePosition);
+		/* The tuner a scan of the satellite or its signal test takes, of
+		   the box before one over the network; left_out: as getFrontend
+		   takes it. */
+		CFrontend *	getScanFrontend(t_satellite_position satellitePosition, CFrontend ** left_out = NULL);
 		bool		canTune(CZapitChannel * channel, fenetwork::Among among = fenetwork::AllTuners);
 
 		bool		configExist() { return config_exist; };

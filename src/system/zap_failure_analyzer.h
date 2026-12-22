@@ -9,6 +9,8 @@
 #ifndef __zap_failure_analyzer__
 #define __zap_failure_analyzer__
 
+#include <string>
+
 #include <zapit/types.h>
 #include <zapit/frontend_types.h>
 
@@ -22,7 +24,10 @@ struct CZapFailureInfo
 		REASON_NO_DELIVERY,
 		REASON_NO_SOURCE_CONFIG,
 		REASON_NO_FREE_TUNER,
-		REASON_TUNE_FAILED
+		REASON_TUNE_FAILED,
+		REASON_NETWORK_UNREACHABLE,
+		REASON_NETWORK_NO_SIGNAL,
+		REASON_NETWORK_NO_CHANNEL
 	};
 
 	reason_t reason;
@@ -52,6 +57,10 @@ struct CZapFailureInfo
 	   "No satellite tuner" would be a lie there; the tuner is a satellite
 	   tuner. */
 	bool active_kind_without_delivery;
+
+	/* With the network reasons: the name of the box that lends the tuner,
+	   empty where it is not known. */
+	std::string network_box;
 
 	CZapFailureInfo();
 };

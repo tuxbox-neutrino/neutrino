@@ -1135,6 +1135,10 @@ infoviewer.noepg Keine EPG-Information verfügbar
 infoviewer.notavailable Kanal (zurzeit) nicht verfügbar
 infoviewer.notavailable.hint_check_tuner_setup Bitte prüfen Sie die Tuner-Konfiguration.
 infoviewer.notavailable.needs_reception Dieser Sender braucht: %s
+infoviewer.notavailable.network_box Netz-Tuner von: %s
+infoviewer.notavailable.reason_network_no_channel Die Box, die den Tuner verleiht, hat ein Signal, aber der Sender kommt nicht an.
+infoviewer.notavailable.reason_network_no_signal Die Box, die den Tuner verleiht, liefert kein Signal. Ihr Tuner ist belegt oder empfängt den Satelliten nicht.
+infoviewer.notavailable.reason_network_unreachable Die Box, die den Tuner verleiht, antwortet nicht.
 infoviewer.notavailable.reason_no_active_tuner Kein aktiver Tuner verfügbar.
 infoviewer.notavailable.reason_no_delivery Kein aktiver Tuner unterstützt den Empfangsweg dieses Senders.
 infoviewer.notavailable.reason_no_free_tuner Zurzeit ist kein freier Tuner verfügbar.
