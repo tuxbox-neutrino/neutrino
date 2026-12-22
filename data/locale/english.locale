@@ -2456,10 +2456,11 @@ networkmenu.state_no_cable no cable
 networkmenu.state_not_connected not connected
 networkmenu.test Test network now
 networkmenu.wlan Wireless network (WLAN)
+networkmenu.wlan_check_passphrase Please check the passphrase.
 networkmenu.wlan_connected connected
 networkmenu.wlan_connecting Connecting ...
 networkmenu.wlan_disconnect Disconnect
-networkmenu.wlan_failed Connection failed.\nPlease check the passphrase.
+networkmenu.wlan_failed Connection failed.
 networkmenu.wlan_forget Forget network
 networkmenu.wlan_forget_ask Forget this network and its passphrase?
 networkmenu.wlan_hidden Hidden network

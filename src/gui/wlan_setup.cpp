@@ -108,7 +108,11 @@ int CWlanSetup::exec(CMenuTarget *parent, const std::string &actionKey)
 	{
 		size_t n = (size_t)atoi(actionKey.c_str());
 		if (n < networks.size())
+		{
+			/* the menu comes back with the same network selected */
+			select_id = networks[n].id;
 			connectTo(networks[n]);
+		}
 		reload = true;
 		return menu_return::RETURN_EXIT;
 	}
@@ -178,7 +182,7 @@ int CWlanSetup::show()
 			mf = new CMenuForwarder(display_name(networks[i].name), true, options[i], this, tmp,
 						CRCInput::RC_nokey, NULL, networks[i].type == "open" ? NULL : NEUTRINO_ICON_MARKER_LOCK);
 			mf->setItemButton(NEUTRINO_ICON_BUTTON_OKAY, true);
-			menu->addItem(mf, networks[i].connected);
+			menu->addItem(mf, select_id.empty() ? networks[i].connected : networks[i].id == select_id);
 		}
 
 		menu->setFooter(CWlanSetupFooterButtons, CWlanSetupFooterButtonCount);
@@ -214,8 +218,10 @@ bool CWlanSetup::askPassphrase(std::string &passphrase)
 	return true;
 }
 
-void CWlanSetup::showResult(int result)
+void CWlanSetup::showResult(int result, bool with_passphrase)
 {
+	std::string text;
+
 	switch (result)
 	{
 		case CWlanClient::CONNECT_OK:
@@ -227,7 +233,10 @@ void CWlanSetup::showResult(int result)
 			ShowMsg(LOCALE_MESSAGEBOX_ERROR, g_Locale->getText(LOCALE_NETWORKMENU_WLAN_UNSUPPORTED), CMsgBox::mbrBack, CMsgBox::mbBack);
 			break;
 		default:
-			ShowMsg(LOCALE_MESSAGEBOX_ERROR, g_Locale->getText(LOCALE_NETWORKMENU_WLAN_FAILED), CMsgBox::mbrBack, CMsgBox::mbBack);
+			text = g_Locale->getText(LOCALE_NETWORKMENU_WLAN_FAILED);
+			if (with_passphrase)
+				text += std::string("\n") + g_Locale->getText(LOCALE_NETWORKMENU_WLAN_CHECK_PASSPHRASE);
+			ShowMsg(LOCALE_MESSAGEBOX_ERROR, text, CMsgBox::mbrBack, CMsgBox::mbBack);
 			break;
 	}
 }
@@ -254,7 +263,7 @@ void CWlanSetup::connectTo(const wireless_network &network)
 	hint.hide();
 	g_RCInput->clearRCMsg();
 
-	showResult(result);
+	showResult(result, network.type == "psk");
 }
 
 void CWlanSetup::connectHidden()
@@ -270,6 +279,8 @@ void CWlanSetup::connectHidden()
 	CKeyboardInput key_input(LOCALE_NETWORKMENU_PASSWORD, &passphrase, 63);
 	key_input.setMasked(true);
 	key_input.exec(this, "");
+	if (!key_input.wasSaved())
+		return;
 	if (!passphrase.empty() && (passphrase.length() < 8 || passphrase.length() > 63))
 	{
 		CWlanClient::wipe(passphrase);
@@ -279,11 +290,14 @@ void CWlanSetup::connectHidden()
 
 	CHintBox hint(LOCALE_MESSAGEBOX_INFO, g_Locale->getText(LOCALE_NETWORKMENU_WLAN_CONNECTING));
 	hint.paint();
+	const bool with_passphrase = !passphrase.empty();
 	int result = wlan->connectHidden(ssid, passphrase);
 	hint.hide();
 	g_RCInput->clearRCMsg();
 
-	showResult(result);
+	/* the connected network is the one to select then */
+	select_id.clear();
+	showResult(result, with_passphrase);
 }
 
 void CWlanSetup::forgetSelected()
@@ -295,6 +309,7 @@ void CWlanSetup::forgetSelected()
 	if (n < 0 || n >= (int)networks.size() || networks[n].known_id.empty())
 		return;
 
+	select_id = networks[n].id;
 	std::string question = display_name(networks[n].name) + "\n" + g_Locale->getText(LOCALE_NETWORKMENU_WLAN_FORGET_ASK);
 	if (ShowMsg(LOCALE_NETWORKMENU_WLAN_FORGET, question, CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo, NEUTRINO_ICON_QUESTION) != CMsgBox::mbrYes)
 		return;

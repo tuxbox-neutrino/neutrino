@@ -33,6 +33,7 @@ class CWlanSetup : public CMenuTarget
 		CMenuWidget *menu;
 		std::vector<wireless_network> networks;
 		std::vector<std::string> options;
+		std::string select_id;
 		int width;
 		int first_network;
 		bool reload;
@@ -44,7 +45,7 @@ class CWlanSetup : public CMenuTarget
 		void forgetSelected();
 		void disconnect();
 		bool askPassphrase(std::string &passphrase);
-		void showResult(int result);
+		void showResult(int result, bool with_passphrase = false);
 
 	public:
 		CWlanSetup();

@@ -2456,10 +2456,11 @@ networkmenu.state_no_cable kein Kabel
 networkmenu.state_not_connected nicht verbunden
 networkmenu.test Netzwerk testen
 networkmenu.wlan Drahtlosnetzwerk (WLAN)
+networkmenu.wlan_check_passphrase Bitte das Passwort prüfen.
 networkmenu.wlan_connected verbunden
 networkmenu.wlan_connecting Verbindung wird hergestellt ...
 networkmenu.wlan_disconnect Trennen
-networkmenu.wlan_failed Verbindung fehlgeschlagen.\nBitte das Passwort prüfen.
+networkmenu.wlan_failed Verbindung fehlgeschlagen.
 networkmenu.wlan_forget Netzwerk vergessen
 networkmenu.wlan_forget_ask Dieses Netzwerk und sein Passwort vergessen?
 networkmenu.wlan_hidden Verstecktes Netzwerk
