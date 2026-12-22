@@ -99,6 +99,8 @@ void CComponentsTimer::threadCallback(CComponentsTimer *tm)
 					i++;
 				}
 			}
+			else
+				this_thread::sleep_for(std::chrono::milliseconds(1)); // short, unblock() has to take effect at once
 			tm->tm_ticks ++;
 		}
 	}
