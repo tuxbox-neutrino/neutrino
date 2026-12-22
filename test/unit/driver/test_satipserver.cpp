@@ -10,6 +10,7 @@
  */
 
 #include "support/catch.hpp"
+#include "support/accept4.h"
 
 #include <arpa/inet.h>
 #include <dirent.h>
@@ -1978,6 +1979,37 @@ TEST_CASE("the SAT>IP server answers OPTIONS and refuses what it does not serve"
 	REQUIRE(Client::status(c.ask("SETUP", c.base() + kTune, "Transport: RTP/AVP/TCP;interleaved=0-1\r\n")) == 461);
 	REQUIRE(Client::status(c.ask("PLAY", c.base() + "stream=1", "Session: 0000000001\r\n")) == 454);
 	REQUIRE(r.backend.count("ask") == 0);
+}
+
+TEST_CASE("the SAT>IP server takes connections where the kernel has no accept4()", "[driver][satipserver]")
+{
+	Accept4Fails missing(ENOSYS);
+	Running r;
+	Client c(r.server.Port());
+
+	REQUIRE(Client::status(c.ask("OPTIONS", c.base())) == 200);
+	REQUIRE(missing.calls() > 0);
+}
+
+/* The server's wait is at most 100 ms, and every second round leaves the
+   listen socket out: some twenty rounds a second, and without the pause
+   many thousands. */
+TEST_CASE("a connection the SAT>IP server cannot take does not keep its thread busy", "[driver][satipserver]")
+{
+	Staged s;
+	Client first(s.port());
+	REQUIRE(Client::status(first.ask("OPTIONS", first.base())) == 200);
+
+	std::unique_ptr<Client> waiting;
+	{
+		Accept4Fails full(EMFILE);
+		waiting.reset(new Client(s.port()));
+		CHECK_FALSE(stage.rounds(200, 1000));
+		CHECK(full.calls() > 0);
+		CHECK(full.calls() < 100);
+		CHECK(Client::status(first.ask("OPTIONS", first.base())) == 200);
+	}
+	CHECK(Client::status(waiting->ask("OPTIONS", waiting->base())) == 200);
 }
 
 TEST_CASE("the SAT>IP server answers SETUP and PLAY before a tuner is there", "[driver][satipserver]")

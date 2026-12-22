@@ -183,6 +183,7 @@ coreapi_tests_SOURCES = \
 	driver/test_streamformat.cpp \
 	driver/test_lendask.cpp \
 	driver/test_lockwait.cpp \
+	driver/test_acceptcloexec.cpp \
 	driver/test_satipmatch.cpp \
 	driver/test_satiprtsp.cpp \
 	driver/test_satipquery.cpp \
@@ -356,8 +357,8 @@ coreapi_tests_SOURCES = \
 # The UPnP client parses its answers with the XML tree library, so it comes
 # before that.
 # libutil answers the pseudo terminal helpers.o opens, and libdl answers
-# dlsym(), by which cases reach the real fork(), open() and fchmod() behind
-# their stand-ins; glibc before 2.34 keeps both outside libc.
+# dlsym(), by which cases reach the real fork(), open(), fchmod() and
+# accept4() behind their stand-ins; glibc before 2.34 keeps both outside libc.
 coreapi_tests_LDADD = \
 	$(top_builddir)/src/httpd/libhttpd.a \
 	$(top_builddir)/src/coreapi/libcoreapi.a \
@@ -470,7 +471,7 @@ TESTS = coreapi_tests
 # needs, one line each with what brings the case back.
 LOG_COMPILER = $(SHELL) $(srcdir)/support/run-tests.sh
 
-EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/fakes.h support/rcfixture.h support/conditions.h support/boundedrows.h support/settle.h support/counts.h support/answers.h support/wireserver.h support/fetchserver.h support/headerlines.h support/counts.txt support/counts-mcp.txt \
+EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/fakes.h support/rcfixture.h support/conditions.h support/boundedrows.h support/settle.h support/counts.h support/answers.h support/wireserver.h support/fetchserver.h support/accept4.h support/headerlines.h support/counts.txt support/counts-mcp.txt \
 	scan/extract-enum.sh support/merge-counts.sh \
 	scan/check-hook.sh scan/check-fieldtypes.sh \
 	scan/check-hardware.sh scan/check-appliers.sh scan/check-denominator.sh \
