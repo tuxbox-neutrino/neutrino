@@ -181,8 +181,8 @@ class CZapit : public OpenThreads::Thread
 		CFrontend * live_fe;
 		/* The frontend the picture runs from, NULL while there is none:
 		   live_fe stays what it was when the picture ends. Only for whether
-		   a network tuner is used, see giveNetworkBack(). The program's
-		   thread clears it as well. */
+		   a network tuner is used, see giveNetworkBack(), and whose it is.
+		   The program's thread clears it as well. */
 		std::atomic<CFrontend *> picture_fe;
 		// The zap that set picture_fe has come through, see PictureOver().
 		std::atomic<bool> picture_in;
@@ -406,6 +406,8 @@ class CZapit : public OpenThreads::Thread
 		/* Whether the picture comes in over fe: the last zap took it and got
 		   its channel. False while that zap waits for a lock or the tables. */
 		bool PictureOver(CFrontend * fe) { return fe && picture_fe == fe && picture_in; }
+		// NULL without a picture, as after a zap that failed.
+		CFrontend * GetPictureFrontend() { return picture_fe; };
 		/* Whether a stream holds the live frontend on another transponder
 		   than the live channel's, so that a zap to the live channel is
 		   not the no-op it looks like. zapit's state is read without a

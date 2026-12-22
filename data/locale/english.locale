@@ -2738,6 +2738,7 @@ satip.use_remove_ask Delete this network tuner?
 satip.use_restart after a restart
 satip.use_search Search for SAT>IP servers
 satip.use_searching Searching the home network for SAT>IP servers. EXIT ends the search.
+satip.use_tuner Network tuner
 satip.use_tuners Tuners: %d
 satip.use_unassigned not assigned
 satip.use_unreachable not reachable

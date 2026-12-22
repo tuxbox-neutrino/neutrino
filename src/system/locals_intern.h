@@ -2765,6 +2765,7 @@ const char * locale_real_names[] =
 	"satip.use_restart",
 	"satip.use_search",
 	"satip.use_searching",
+	"satip.use_tuner",
 	"satip.use_tuners",
 	"satip.use_unassigned",
 	"satip.use_unreachable",

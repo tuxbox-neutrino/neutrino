@@ -174,7 +174,11 @@ bool screenshotNameOk(const std::string &name);
    ".cfg", like a copy such as "x.cfg.bak" or "x.cfg~", or when nothing
    stands before the ending. */
 std::string pluginCfgName(const std::string &file);
+class Font;
+/* str without blanks at its ends, and cut to width with "..." behind it where
+   it is wider. msgFont is a place in g_Font. */
 std::string cutString(const std::string str, int msgFont, const int width);
+std::string cutString(const std::string &str, Font *font, const int width);
 std::string strftime(const char *format, const struct tm *tm);
 std::string strftime(const char *format, time_t when, bool gm = false);
 time_t toEpoch(std::string &date);

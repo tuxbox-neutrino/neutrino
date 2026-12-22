@@ -78,6 +78,27 @@ std::string getFrontendFbcText(const CFrontend *fe)
 	return text;
 }
 
+std::string getNetworkBoxName(CFrontend *fe)
+{
+	if (fe == NULL || !fe->isNetwork())
+		return "";
+
+	const std::string box = CFEManager::getInstance()->networkLabel(fe);
+	return box.empty() ? g_Locale->getText(LOCALE_SATIP_USE_TUNER) : box;
+}
+
+std::string getFrontendName(CFrontend *fe)
+{
+	if (fe == NULL)
+		return "";
+	if (!fe->isNetwork())
+		return fe->getName();
+
+	const std::string box = CFEManager::getInstance()->networkLabel(fe);
+	const std::string kind = g_Locale->getText(LOCALE_SATIP_USE_TUNER);
+	return box.empty() ? kind : kind + " (" + box + ")";
+}
+
 std::string getFrontendLabelForDevice(int adapter, int number)
 {
 	/* The list numbers by the manager's index, not by adapter/frontend, and

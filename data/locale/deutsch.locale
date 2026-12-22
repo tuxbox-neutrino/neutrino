@@ -2738,6 +2738,7 @@ satip.use_remove_ask Diesen Netz-Tuner löschen?
 satip.use_restart nach Neustart
 satip.use_search SAT>IP-Server suchen
 satip.use_searching SAT>IP-Server im Heimnetz werden gesucht. Abbrechen mit EXIT.
+satip.use_tuner Netz-Tuner
 satip.use_tuners Tuner: %d
 satip.use_unassigned nicht zugeordnet
 satip.use_unreachable nicht erreichbar

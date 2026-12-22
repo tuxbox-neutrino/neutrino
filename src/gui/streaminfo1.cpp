@@ -44,6 +44,7 @@
 #include <driver/screen_max.h>
 #include <gui/color.h>
 #include <gui/color_custom.h>
+#include <gui/frontend_label.h>
 #include <gui/widget/icons.h>
 #include <daemonc/remotecontrol.h>
 #include <zapit/zapit.h>
@@ -321,7 +322,7 @@ void CStreamInfo2::paint_signal_fe_box(int _x, int _y, int w, int h)
 			tname += g_Locale->getText(LOCALE_MAINMENU_MOVIEPLAYER);
 	}
 	else
-		tname += to_string(1 + frontend->getNumber()) + ": " + frontend->getName();
+		tname += to_string(1 + frontend->getNumber()) + ": " + getFrontendName(frontend);
 
 #if 0
 	int tuner = 1 + frontend->getNumber();

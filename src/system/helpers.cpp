@@ -1032,16 +1032,20 @@ std::string pluginCfgName(const std::string &file)
 
 std::string cutString(const std::string str, int msgFont, const int width)
 {
-	Font *msgFont_ = g_Font[msgFont];
+	return cutString(str, g_Font[msgFont], width);
+}
+
+std::string cutString(const std::string &str, Font *font, const int width)
+{
 	std::string ret = str;
 	ret = trim(ret);
-	int sw = msgFont_->getRenderWidth(ret);
+	int sw = font->getRenderWidth(ret);
 	if (sw <= width)
 		return ret;
 	else
 	{
 		std::string z = "...";
-		int zw = msgFont_->getRenderWidth(z);
+		int zw = font->getRenderWidth(z);
 		if (width <= 2 * zw)
 			return ret;
 		do
@@ -1051,7 +1055,7 @@ std::string cutString(const std::string str, int msgFont, const int width)
 			while (end > 0 && ((unsigned char) ret[end] & 0xc0) == 0x80)
 				end--;
 			ret.resize(end);
-			sw = msgFont_->getRenderWidth(ret);
+			sw = font->getRenderWidth(ret);
 		}
 		while (sw + zw > width);
 		ret = trim(ret) + z;

@@ -47,4 +47,12 @@ const char *getFrontendLetter(int index);
    have a cable of their own, which nothing else in the label tells. */
 std::string getFrontendFbcText(const CFrontend *fe);
 
+/* The box that lends a network tuner, "Network tuner" where it is not known
+   which one does; "" for a tuner of this box, and without one. */
+std::string getNetworkBoxName(CFrontend *fe);
+
+/* The name of a tuner for the screen, "Network tuner (<box>)" for one that
+   another box lends: its own name is that of satipclient, the same for all. */
+std::string getFrontendName(CFrontend *fe);
+
 #endif

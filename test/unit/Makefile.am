@@ -567,6 +567,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-network-release.sh \
 	scan/check-network-tune.sh \
 	scan/check-network-device.sh \
+	scan/check-network-name.sh \
 	scan/check-satip-access.sh \
 	scan/check-live-displaced.sh \
 	scan/check-timer-epgid.sh \
@@ -803,6 +804,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-network-release.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-network-tune.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-network-device.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-network-name.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-satip-access.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-live-displaced.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-timer-epgid.sh $(top_srcdir)

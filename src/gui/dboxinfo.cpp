@@ -36,6 +36,7 @@
 #endif
 
 #include <gui/dboxinfo.h>
+#include <gui/frontend_label.h>
 
 
 #include <global.h>
@@ -468,7 +469,7 @@ void CDBoxInfoWidget::paint()
 	for (int i = 0; i < frontend_count; i++) {
 		CFrontend *fe = CFEManager::getInstance()->getFE(i);
 		if (fe) {
-			std::string s = to_string(i) + ": " + fe->getName();
+			std::string s = to_string(i) + ": " + getFrontendName(fe);
 			satWidth = std::max(satWidth, fm->getRenderWidth(s));
 		}
 	}
@@ -649,7 +650,7 @@ void CDBoxInfoWidget::paint()
 	for (int i = 0; i < frontend_count; i++) {
 		CFrontend *fe = CFEManager::getInstance()->getFE(i);
 		if (fe) {
-			std::string s = to_string(i) + ": " + fe->getName();
+			std::string s = to_string(i) + ": " + getFrontendName(fe);
 			txt += s + '\n';
 			if (i < 6)
 				ypos += mheight;

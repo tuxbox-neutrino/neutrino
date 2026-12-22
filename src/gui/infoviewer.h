@@ -38,6 +38,7 @@
 #include <driver/neutrino_msg_t.h>
 #include <system/settings.h>
 #include <string>
+#include <vector>
 #include <zapit/channel.h>
 #include <gui/components/cc.h>
 #include <gui/weather.h>
@@ -84,6 +85,10 @@ class CInfoViewer : public sigc::trackable
 	int            ChanHeight;
 	int            numbox_offset;
 	int            numbox_maxtxtwidth;
+	// the line above the channel number, see receptionName()
+	t_satellite_position reception_position;
+	std::string    reception_name;
+	std::vector<fb_pixel_t> reception_bg; // the box behind it
 
 	CSectionsdClient::CurrentNextInfo info_CurrentNext;
 	CSectionsdClient::CurrentNextInfo oldinfo;
@@ -119,6 +124,12 @@ class CInfoViewer : public sigc::trackable
 	void paintBackground(int col_Numbox);
 	void paintHead();
 	void paintBody();
+	/* Where the channel the bar shows comes from, cut to the width there is:
+	   its satellite, or the box that lends the tuner it plays from. */
+	std::string receptionName() const;
+	/* again: over the line that is there, if it says something else now.
+	   Goes before showSNR(), whose frequency touches the line. */
+	void paintReception(bool again);
 	void show_Data( bool calledFromEvent = false );
 	int liveProgress(char *rest, size_t size);
 	/* the programme of a live stream the infobar shows */

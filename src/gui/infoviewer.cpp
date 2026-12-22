@@ -56,6 +56,7 @@
 
 #include <gui/bouquetlist.h>
 #include <gui/color_custom.h>
+#include <gui/frontend_label.h>
 #include <gui/widget/icons.h>
 #include <gui/widget/hintbox.h>
 #include <gui/widget/msgbox.h>
@@ -370,6 +371,68 @@ void CInfoViewer::paintBackground(int col_NumBox)
 	numbox->enableColBodyGradient(g_settings.theme.infobar_gradient_top, g_settings.theme.infobar_gradient_top ? COL_INFOBAR_PLUS_0 : col_NumBox, g_settings.theme.infobar_gradient_top_direction);
 	numbox->setCorner(c_rad_mid, CORNER_ALL);
 	numbox->paint(CC_SAVE_SCREEN_NO);
+	reception_bg.clear(); // no line on it yet, see paintReception()
+}
+
+std::string CInfoViewer::receptionName() const
+{
+	if (IS_WEBCHAN(current_channel_id))
+	{
+		if (CNeutrinoApp::getInstance()->getMode() == NeutrinoModes::mode_webtv)
+			return g_Locale->getText(LOCALE_WEBTV_HEAD);
+		if (CNeutrinoApp::getInstance()->getMode() == NeutrinoModes::mode_webradio)
+			return g_Locale->getText(LOCALE_WEBRADIO_HEAD);
+		return "WebChannel"; // NeutrinoMode not set yet
+	}
+
+	if (CZapit::getInstance()->GetCurrentChannelID() == current_channel_id)
+	{
+		const std::string box = getNetworkBoxName(CZapit::getInstance()->GetPictureFrontend());
+		if (!box.empty())
+			return cutString(box, g_SignalFont, numbox_maxtxtwidth);
+	}
+
+	const std::string name = CServiceManager::getInstance()->GetSatelliteName(reception_position);
+	if (g_SignalFont->getRenderWidth(name) <= numbox_maxtxtwidth)
+		return name;
+
+	const size_t pos1 = name.find("(");
+	const size_t pos2 = name.find_last_of(")");
+	const size_t pos0 = name.find(" ");
+	if (pos1 == std::string::npos || pos2 == std::string::npos || pos0 == std::string::npos)
+		return name;
+
+	std::string satellite = name.substr(0, pos0);
+	if (satellite == "Hot")
+		satellite = "Hotbird";
+	return satellite + " " + name.substr(pos1 + 1, pos2 - pos1 - 1);
+}
+
+void CInfoViewer::paintReception(bool again)
+{
+	const int h = g_SignalFont->getHeight();
+	// a bar that is gone or has no line has nothing to put back,
+	// and a web channel has no tuner whose box could be named
+	if (again && (!is_visible || reception_bg.size() != size_t(numbox_maxtxtwidth * h) || IS_WEBCHAN(current_channel_id)))
+		return;
+	const std::string name = receptionName();
+	if (again && name == reception_name)
+		return;
+
+	const int x = BoxStartX + numbox_offset;
+	const int y = numbox->getYPos();
+	if (again)
+		frameBuffer->RestoreScreen(x, y, numbox_maxtxtwidth, h, &reception_bg[0]);
+	else
+	{
+		reception_bg.resize(numbox_maxtxtwidth * h);
+		frameBuffer->SaveScreen(x, y, numbox_maxtxtwidth, h, &reception_bg[0]);
+	}
+	reception_name = name;
+
+	const int renderFlag = ((g_settings.theme.infobar_gradient_top) ? Font::FULLBG : 0) | Font::IS_UTF8;
+	const int w = std::min(g_SignalFont->getRenderWidth(name), numbox_maxtxtwidth);
+	g_SignalFont->RenderString(x + (numbox_maxtxtwidth - w) / 2, y + h, w, name, COL_INFOBAR_TEXT, 0, renderFlag);
 }
 
 void CInfoViewer::paintHead()
@@ -637,43 +700,8 @@ void CInfoViewer::showTitle(CZapitChannel * channel, const bool calledFromNumZap
 
 		if (g_settings.infobar_sat_display)
 		{
-			std::string name;
-			if (IS_WEBCHAN(current_channel_id))
-			{
-				if (CNeutrinoApp::getInstance()->getMode() == NeutrinoModes::mode_webtv)
-					name = g_Locale->getText(LOCALE_WEBTV_HEAD);
-				else if (CNeutrinoApp::getInstance()->getMode() == NeutrinoModes::mode_webradio)
-					name = g_Locale->getText(LOCALE_WEBRADIO_HEAD);
-				else // NeutrinoMode not set yet
-					name = "WebChannel";
-			}
-			else
-				name = CServiceManager::getInstance()->GetSatelliteName(satellitePosition);
-			int satNameWidth = g_SignalFont->getRenderWidth (name);
-			std::string satname_tmp = name;
-			if (satNameWidth > numbox_maxtxtwidth)
-			{
-				satNameWidth = numbox_maxtxtwidth;
-				size_t pos1 = name.find("(") ;
-				size_t pos2 = name.find_last_of(")");
-				size_t pos0 = name.find(" ") ;
-				if ((pos1 != std::string::npos) && (pos2 != std::string::npos) && (pos0 != std::string::npos))
-				{
-					pos1++;
-					satname_tmp = name.substr(0, pos0 );
-
-					if(satname_tmp == "Hot")
-						satname_tmp = "Hotbird";
-
-					satname_tmp +=" ";
-					satname_tmp += name.substr( pos1,pos2-pos1 );
-					satNameWidth = g_SignalFont->getRenderWidth (satname_tmp);
-					if (satNameWidth > numbox_maxtxtwidth)
-						satNameWidth = numbox_maxtxtwidth;
-				}
-			}
-			int h_sfont = g_SignalFont->getHeight();
-			g_SignalFont->RenderString (BoxStartX + numbox_offset + ((numbox_maxtxtwidth - satNameWidth) / 2) , numbox->getYPos() + h_sfont, satNameWidth, satname_tmp, COL_INFOBAR_TEXT, 0, renderFlag);
+			reception_position = satellitePosition;
+			paintReception(false);
 		}
 
 		/* TODO: the logic will get much easier once we decouple channellogo and signal bars */
@@ -1594,6 +1622,7 @@ int CInfoViewer::handleMsg (const neutrino_msg_t msg, neutrino_msg_data_t data)
 		return messages_return::handled;
 	} else if (msg == NeutrinoMessages::EVT_ZAP_SUB_FAILED) {
 		//chanready = 1;
+		paintReception(true);
 		showSNR ();
 		t_channel_id failed_channel_id = getFailedChannelId(data);
 		// show failure..!
@@ -1608,6 +1637,7 @@ int CInfoViewer::handleMsg (const neutrino_msg_t msg, neutrino_msg_data_t data)
 		return messages_return::handled;
 	} else if (msg == NeutrinoMessages::EVT_ZAP_FAILED) {
 		//chanready = 1;
+		paintReception(true);
 		showSNR ();
 		t_channel_id failed_channel_id = getFailedChannelId(data);
 		if (!failed_channel_id)
@@ -1630,6 +1660,7 @@ int CInfoViewer::handleMsg (const neutrino_msg_t msg, neutrino_msg_data_t data)
 		return messages_return::handled;
 	} else if (msg == NeutrinoMessages::EVT_TUNE_COMPLETE) {
 		chanready = 1;
+		paintReception(true);
 		showSNR ();
 		return messages_return::handled;
 	} else if (msg == NeutrinoMessages::EVT_MODECHANGED) {
