@@ -220,6 +220,9 @@ void CWlanSetup::showResult(int result)
 	{
 		case CWlanClient::CONNECT_OK:
 			break;
+		case CWlanClient::CONNECT_NOT_SAVED:
+			ShowMsg(LOCALE_MESSAGEBOX_ERROR, g_Locale->getText(LOCALE_NETWORKMENU_ERROR_NOT_WRITTEN), CMsgBox::mbrBack, CMsgBox::mbBack);
+			break;
 		case CWlanClient::CONNECT_NOT_SUPPORTED:
 			ShowMsg(LOCALE_MESSAGEBOX_ERROR, g_Locale->getText(LOCALE_NETWORKMENU_WLAN_UNSUPPORTED), CMsgBox::mbrBack, CMsgBox::mbBack);
 			break;
@@ -293,8 +296,11 @@ void CWlanSetup::forgetSelected()
 		return;
 
 	std::string question = display_name(networks[n].name) + "\n" + g_Locale->getText(LOCALE_NETWORKMENU_WLAN_FORGET_ASK);
-	if (ShowMsg(LOCALE_NETWORKMENU_WLAN_FORGET, question, CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo, NEUTRINO_ICON_QUESTION) == CMsgBox::mbrYes)
-		wlan->forget(networks[n]);
+	if (ShowMsg(LOCALE_NETWORKMENU_WLAN_FORGET, question, CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo, NEUTRINO_ICON_QUESTION) != CMsgBox::mbrYes)
+		return;
+
+	if (!wlan->forget(networks[n]))
+		showResult(CWlanClient::CONNECT_NOT_SAVED);
 }
 
 void CWlanSetup::disconnect()

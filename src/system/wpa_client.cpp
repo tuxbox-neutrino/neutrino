@@ -31,6 +31,7 @@
 #include <signal.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -43,6 +44,8 @@
 /* wpa_supplicant gives up on a network after a few failed attempts long before this */
 #define CONNECT_TIMEOUT_MS	30000
 #define REPLY_SIZE		65536
+/* far more than the config file takes */
+#define CONFIG_ROOM		(64 * 1024)
 
 static const char *const ctrl_dirs[] = { "/var/run/wpa_supplicant", "/run/wpa_supplicant" };
 
@@ -473,9 +476,30 @@ int CWpaClient::select(int fd, const std::string &id, bool added)
 	if (!connected)
 		return CONNECT_FAILED;
 
-	request(fd, "SAVE_CONFIG", reply);
+	bool saved = saveConfig();
 	startDhcp();
-	return CONNECT_OK;
+	return saved ? CONNECT_OK : CONNECT_NOT_SAVED;
+}
+
+/* stores the networks for the next start. wpa_supplicant refuses to write its
+ * config file unless update_config is set, a line the file may lack, and it
+ * creates the file anew with the rights its umask leaves, while the
+ * passphrases in it are for root only. On a full file system it replaces the
+ * file with an empty or cut one and still reports success */
+bool CWpaClient::saveConfig()
+{
+	struct statvfs fs;
+	const bool full = statvfs(WPA_CONFIG, &fs) == 0 &&
+			  (unsigned long long)fs.f_bfree * fs.f_frsize < CONFIG_ROOM;
+
+	if (full || !requestOk("SET update_config 1") || !requestOk("SAVE_CONFIG"))
+	{
+		printf("CWpaClient::saveConfig: the config of wpa_supplicant is not written%s\n", full ? ", no space left" : "");
+		return false;
+	}
+	if (chmod(WPA_CONFIG, 0600) < 0)
+		perror(WPA_CONFIG);
+	return true;
 }
 
 /* the DHCP client of ifupdown gave up while there was no network; busybox
@@ -586,6 +610,5 @@ bool CWpaClient::forget(const wireless_network &network)
 		return false;
 	if (!requestOk("REMOVE_NETWORK " + network.known_id))
 		return false;
-	requestOk("SAVE_CONFIG");
-	return true;
+	return saveConfig();
 }

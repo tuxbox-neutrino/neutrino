@@ -24,6 +24,9 @@
 
 #include "wlan_client.h"
 
+/* the file wpa_supplicant is started with and keeps the networks in */
+#define WPA_CONFIG "/etc/wpa_supplicant.conf"
+
 /* a network's id is its SSID, its known_id the number of the stored network */
 class CWpaClient : public CWlanClient
 {
@@ -60,6 +63,7 @@ class CWpaClient : public CWlanClient
 		std::map<std::string, std::string> status();
 		int addNetwork(const std::string &ssid, std::string &passphrase, const std::string &type, bool hidden);
 		int select(int fd, const std::string &id, bool added);
+		bool saveConfig();
 		void startDhcp();
 };
 

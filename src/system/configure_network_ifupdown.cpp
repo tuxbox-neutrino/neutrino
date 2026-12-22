@@ -28,8 +28,7 @@
 #include <lib/libnet/network_interfaces.h> /* getInetAttributes, setInetAttributes */
 #include <fstream>
 #include <system/helpers.h>
-
-#define WPA_CONFIG "/etc/wpa_supplicant.conf"
+#include "wpa_client.h"                    /* WPA_CONFIG */
 
 #ifndef ENABLE_IWD
 /* the networks are wpa_supplicant's, chosen in the wireless menu; its config

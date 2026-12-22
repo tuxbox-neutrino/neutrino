@@ -37,6 +37,7 @@ class CWlanClient
 		enum
 		{
 			CONNECT_OK,
+			CONNECT_NOT_SAVED,	/* connected, but not stored for the next start */
 			CONNECT_FAILED,
 			CONNECT_NOT_SUPPORTED,
 			CONNECT_UNAVAILABLE
