@@ -51,16 +51,6 @@ CWlanSetup::CWlanSetup()
 	rescan = true;
 }
 
-bool CWlanSetup::available()
-{
-	return CWlanClient::getInstance()->available();
-}
-
-std::string CWlanSetup::connectedNetwork()
-{
-	return CWlanClient::getInstance()->connectedNetwork();
-}
-
 /* an SSID is chosen by whoever runs the access point, show nothing but text */
 static std::string display_name(const std::string &ssid)
 {
@@ -69,6 +59,16 @@ static std::string display_name(const std::string &ssid)
 		if ((unsigned char)name[i] < 0x20 || name[i] == 0x7f)
 			name[i] = '?';
 	return name;
+}
+
+bool CWlanSetup::available()
+{
+	return CWlanClient::getInstance()->available();
+}
+
+std::string CWlanSetup::connectedNetwork()
+{
+	return display_name(CWlanClient::getInstance()->connectedNetwork());
 }
 
 static int signal_percent(int signal)
