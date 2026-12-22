@@ -153,13 +153,13 @@ class CComponentsFrmClock : public CComponentsForm, public CCTextScreen
 		///start and paint ticking clock
 		bool Start();
 		///same like Start() but for usage as simple call without return value
-		void unblock(){if (cl_timer) cl_timer->OnTimer.unblock();}
+		void unblock(){if (cl_timer) cl_timer->unblock();}
 		///stop ticking clock, but don't hide, use kill() or hide() to remove from screen
 		bool Stop();
 		///same like Stop() but for usage as simple call without return value
-		void block(){if (cl_timer) cl_timer->OnTimer.block();}
+		void block(){if (cl_timer) cl_timer->block();}
 		///return true on blocked status, blocked means clock can be initalized but would be not paint, to unblock use unblock()
-		bool isBlocked(void) const {return cl_timer ? cl_timer->OnTimer.blocked() : true;}
+		bool isBlocked(void) const {return cl_timer ? cl_timer->isBlocked() : true;}
 
 		///returns true, if clock is running
 		bool isRun() const {return cl_timer ? cl_timer->isRun() : false;}

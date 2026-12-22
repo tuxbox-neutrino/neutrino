@@ -360,9 +360,9 @@ bool CComponentsFrmClock::Start()
 	if (startClock()) {
 		if (cl_timer){
 			if (!cc_allow_paint)
-				cl_timer->OnTimer.block();
+				cl_timer->block();
 			else
-				cl_timer->OnTimer.unblock();
+				cl_timer->unblock();
 		}
 		return true;
 	}
