@@ -229,10 +229,9 @@ bool CScreenShot::GetData()
 		extra_osd    = true;
 		/* One element per pixel and not one per byte: the count used to
 		   multiply the pixels by the size of one of them again and asked the
-		   allocator for four times the picture. Zeroed, because SaveScreen
-		   below returns without writing a byte while the framebuffer is
-		   inactive, and mergeOsdScreen then blends whatever this process last
-		   left in that memory into a picture that goes out over the network. */
+		   allocator for four times the picture. Zeroed, so that nothing this
+		   process left in that memory can get into a picture that goes out
+		   over the network. */
 		screenBuf    = new fb_pixel_t[_xres * _yres]();
 		if (screenBuf == NULL) {
 			printf("[CScreenShot::%s:%d] memory error\n", __func__, __LINE__);

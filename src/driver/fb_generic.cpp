@@ -1669,7 +1669,15 @@ void CFrameBuffer::paintBackground()
 void CFrameBuffer::SaveScreen(int x, int y, int dx, int dy, fb_pixel_t * const memp)
 {
 	if (!getActive())
+	{
+		/* The frame buffer cannot be read now: the screen is off in standby,
+		 * and the CST boxes switch the frame buffer off during a hardware draw
+		 * as well. The caller keeps what it gets here and may put it back
+		 * later, so hand over an empty area. */
+		if (dx > 0 && dy > 0)
+			memset(memp, 0, dx * dy * sizeof(fb_pixel_t));
 		return;
+	}
 
 	checkFbArea(x, y, dx, dy, true);
 	fb_pixel_t * pos = getFrameBufferPointer() + x + swidth * y;
