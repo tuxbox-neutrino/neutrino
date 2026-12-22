@@ -2215,6 +2215,9 @@ bool CRecordManager::CutBackNeutrino(const t_channel_id channel_id, CFrontend * 
 			ret = g_Zapit->zapTo_serviceID(channel_id) > 0;
 			printf("%s zapTo_serviceID channel_id %" PRIx64 " result %d\n", __func__, channel_id, ret);
 		}
+		// zapit has searched again for its tune
+		if (ret)
+			frontend = CFEManager::getInstance()->recordFrontend(channel, frontend);
 		if (choice.live_locked)
 			CFEManager::getInstance()->unlockFrontend(live_fe);
 	}

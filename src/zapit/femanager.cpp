@@ -329,6 +329,7 @@ CFEManager::CFEManager() : configfile(',', true)
 	config_exist = false;
 	have_locked = false;
 	enabled_count = 0;
+	own_enabled_count = 0;
 }
 
 bool CFEManager::Init()
@@ -886,6 +887,7 @@ void CFEManager::linkFrontends(bool init)
 	INFO("linking..");
 	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
 	enabled_count = 0;
+	own_enabled_count = 0;
 	unused_demux = 0;
 	int demuxes[MAX_DMX_UNITS];
 	for(unsigned i = 0; i < MAX_DMX_UNITS; i++)
@@ -966,6 +968,8 @@ void CFEManager::linkFrontends(bool init)
 		if (femode != CFrontend::FE_MODE_UNUSED)
 		{
 			enabled_count++;
+			if (!fe->isNetwork())
+				own_enabled_count++;
 			if ((fe->fenumber + 1) < (int) MAX_DMX_UNITS)
 				demuxes[fe->fenumber + 1] = 1;
 		}
@@ -1231,11 +1235,12 @@ bool CFEManager::loopCanTune(CFrontend * fe, CZapitChannel * channel)
 /* pickIdleForStream and streamsToEndFor walk the frontends the same way,
    through fesearch::pickIdle and fesearch::streamsToEnd; a change to this
    walk has to be made in both too. */
-CFrontend * CFEManager::getFrontend(CZapitChannel * channel)
+CFrontend * CFEManager::getFrontend(CZapitChannel * channel, fenetwork::Among among)
 {
 	CFrontend * retfe = NULL;
+	const std::vector<CFrontend *> fes = searchOrder(channel, among);
 
-	if (livefe && livefe->tuned && livefe->sameTsidOnid(channel->getTransponderId())) {
+	if (livefe && std::find(fes.begin(), fes.end(), livefe) != fes.end() && onTransponder(livefe, channel)) {
 		if (!noSameFE) {
 			FEDEBUG("live fe %d on the same TP", livefe->fenumber);
 			return livefe;
@@ -1246,8 +1251,8 @@ CFrontend * CFEManager::getFrontend(CZapitChannel * channel)
 	}
 
 	t_satellite_position satellitePosition = channel->getSatellitePosition();
-	for(fe_map_iterator_t it = femap.begin(); it != femap.end(); it++) {
-		CFrontend * mfe = it->second;
+	for (size_t n = 0; n < fes.size(); n++) {
+		CFrontend * mfe = fes[n];
 
 		// frontend activ
 		if (mfe->getMode() == CFrontend::FE_MODE_UNUSED || CFrontend::linked(mfe->getMode()))
@@ -1333,7 +1338,7 @@ CFrontend * CFEManager::getFrontend(CZapitChannel * channel)
 			FEDEBUG("Check fe%d: mode %d locked %d freq %d TP %" PRIx64 " - channel freq %d TP %" PRIx64, mfe->fenumber, mfe->getMode(),
 					mfe->Locked(), mfe->getFrequency(), mfe->getTsidOnid(), channel->getFreqId(), channel->getTransponderId());
 			if(mfe->Locked()) {
-				if(mfe->tuned && mfe->sameTsidOnid(channel->getTransponderId())) {
+				if (onTransponder(mfe, channel)) {
 					if (!noSameFE) {
 						FEDEBUG("fe %d on the same TP", mfe->fenumber);
 						return mfe;
@@ -1407,7 +1412,7 @@ bool CFEManager::haveFreeDemux()
 }
 #endif // DYNAMIC_DEMUX
 
-CFrontend * CFEManager::allocateFE(CZapitChannel * channel, bool forrecord)
+CFrontend * CFEManager::allocateFE(CZapitChannel * channel, bool forrecord, fenetwork::Among among)
 {
 	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
 
@@ -1416,7 +1421,7 @@ CFrontend * CFEManager::allocateFE(CZapitChannel * channel, bool forrecord)
 
 	if (forrecord)
 		fedebug = 1;
-	CFrontend * frontend = getFrontend(channel);
+	CFrontend * frontend = getFrontend(channel, among);
 	if (frontend) {
 		fbcTie(frontend, channel);
 #ifdef DYNAMIC_DEMUX
@@ -1457,8 +1462,8 @@ CFrontend * CFEManager::allocateFE(CZapitChannel * channel, bool forrecord)
 	return frontend;
 }
 
-/* One view per frontend, in the order of the map, so the walk visits them as
-   getFrontend does; a master lists the views of its links. A view is locked
+/* One view per frontend, in the order of frontends(), so the walk visits them
+   as getFrontend does; a master lists the views of its links. A view is locked
    when the frontend's use count is above zero. What getFrontend asks the FBC
    tuner manager is in the views as well: whether a root carries the input of
    an automatic link, and for a root the links tied to it with the link flag,
@@ -1466,12 +1471,10 @@ CFrontend * CFEManager::allocateFE(CZapitChannel * channel, bool forrecord)
 void CFEManager::streamViews(CZapitChannel * channel, std::vector<CFrontend *> &fes,
 			     std::vector<fesearch::FeView> &views)
 {
-	fes.clear();
+	fes = frontends();
 	std::map<CFrontend *, int> index;
-	for (fe_map_iterator_t it = femap.begin(); it != femap.end(); it++) {
-		index[it->second] = (int) fes.size();
-		fes.push_back(it->second);
-	}
+	for (size_t i = 0; i < fes.size(); i++)
+		index[fes[i]] = (int) i;
 
 	CFBCTunerManager *fbc = CFBCTunerManager::getInstance();
 	const t_satellite_position pos = channel->getSatellitePosition();
@@ -1498,6 +1501,7 @@ void CFEManager::streamViews(CZapitChannel * channel, std::vector<CFrontend *> &
 			v.usable = (sit != satmap.end()) && sit->second.configured;
 		}
 
+		v.tunable = fe->reachable();
 		v.locked = fe->Locked();
 		v.same_pos = fe->getCurrentSatellitePosition() == pos;
 		v.loop_can_tune = loopCanTune(fe, channel);
@@ -1581,7 +1585,8 @@ fesearch::StreamsToEnd CFEManager::streamsToEndFor(CZapitChannel * channel,
 		u.kept = std::find(pip_fes.begin(), pip_fes.end(), fe) != pip_fes.end() ||
 			 fesearch::keptBy(fe->usecount, u.streams, holds_lock);
 		u.live = fe == live;
-		u.on_tp = fe->tuned && fe->getTsidOnid() == channel->getTransponderId();
+		const transponder_id_t tpid = channel->getTransponderId();
+		u.on_tp = fe->tuned && (fe->isNetwork() ? fe->receives(tpid) : fe->getTsidOnid() == tpid);
 		u.same_service = fe->getChannelID() == channel->getChannelID();
 	}
 	return fesearch::streamsToEnd(views, use, live != NULL, no_same_fe);
@@ -1597,10 +1602,37 @@ std::vector<int *> CFEManager::useCounts(const std::vector<CFrontend *> &fes)
 
 std::vector<CFrontend *> CFEManager::frontends()
 {
-	std::vector<CFrontend *> fes;
+	std::vector<CFrontend *> fes, network;
 	for (fe_map_iterator_t it = femap.begin(); it != femap.end(); it++)
-		fes.push_back(it->second);
+		(it->second->isNetwork() ? network : fes).push_back(it->second);
+	fes.insert(fes.end(), network.begin(), network.end());
 	return fes;
+}
+
+std::vector<CFrontend *> CFEManager::searchOrder(CZapitChannel * channel, fenetwork::Among among)
+{
+	std::vector<CFrontend *> by_number, fes;
+	std::vector<fenetwork::Tuner> tuners;
+	for (fe_map_iterator_t it = femap.begin(); it != femap.end(); it++) {
+		CFrontend * fe = it->second;
+		fenetwork::Tuner t;
+		t.network = fe->isNetwork();
+		t.reachable = fe->reachable();
+		t.locked = fe->Locked();
+		t.on_tp = fe->receives(channel->getTransponderId());
+		tuners.push_back(t);
+		by_number.push_back(fe);
+	}
+	const std::vector<int> order = fenetwork::order(tuners, among);
+	for (size_t i = 0; i < order.size(); i++)
+		fes.push_back(by_number[order[i]]);
+	return fes;
+}
+
+bool CFEManager::onTransponder(CFrontend * fe, CZapitChannel * channel)
+{
+	const transponder_id_t tpid = channel->getTransponderId();
+	return fe->tuned && (fe->isNetwork() ? fe->receives(tpid) : fe->sameTsidOnid(tpid));
 }
 
 CFrontend * CFEManager::zapFrontendFor(CZapitChannel * channel, const std::vector<CFrontend *> &keep)
@@ -1619,6 +1651,17 @@ CFrontend * CFEManager::zapFrontendFor(CZapitChannel * channel, const std::vecto
 		CFrontend *operator()() { return fem->getFrontend(channel); }
 	} walk = { this, channel };
 	return fesearch::pickKept(frontends(), useCounts(keep), walk);
+}
+
+CFrontend * CFEManager::recordFrontend(CZapitChannel * channel, CFrontend * chosen)
+{
+#ifdef DYNAMIC_DEMUX
+	(void) channel;
+	return chosen;
+#else
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
+	return fesearch::boundTo(channel->getRecordDemux(), chosen, frontends());
+#endif
 }
 
 bool CFEManager::mayTurnDish(CFrontend * fe, CZapitChannel * channel)
@@ -1682,10 +1725,10 @@ void CFEManager::setLiveFE(CFrontend * fe)
 		cDemux::SetSource(0, livefe->fenumber);
 }
 
-bool CFEManager::canTune(CZapitChannel * channel)
+bool CFEManager::canTune(CZapitChannel * channel, fenetwork::Among among)
 {
 	fedebug = 0;
-	CFrontend * fe = getFrontend(channel);
+	CFrontend * fe = getFrontend(channel, among);
 	return (fe != NULL);
 }
 
@@ -1698,8 +1741,10 @@ CFrontend * CFEManager::getScanFrontend(t_satellite_position satellitePosition)
 		delsys = ALL_TERR;
 	CFrontend * frontend = NULL;
 	CFBCTunerManager *fbc = CFBCTunerManager::getInstance();
-	for(fe_map_iterator_t it = femap.begin(); it != femap.end(); it++) {
-		CFrontend * mfe = it->second;
+	// a network tuner only where no tuner of the box has the satellite
+	const std::vector<CFrontend *> fes = frontends();
+	for (size_t n = 0; n < fes.size(); n++) {
+		CFrontend * mfe = fes[n];
 		if (mfe->hasCable() && SAT_POSITION_CABLE(satellitePosition) && !mfe->forcedDelivery(delsys)) {
 			if (mfe->getMode() != CFrontend::FE_MODE_UNUSED) {
 				frontend = mfe;
@@ -1721,7 +1766,8 @@ CFrontend * CFEManager::getScanFrontend(t_satellite_position satellitePosition)
 			}
 			satellite_map_t & satmap = mfe->getSatellites();
 			sat_iterator_t sit = satmap.find(satellitePosition);
-			if ((sit != satmap.end()) && sit->second.configured) {
+			// where nobody answers for a network tuner, every tune would run into its timeout
+			if ((sit != satmap.end()) && sit->second.configured && mfe->reachable()) {
 				frontend = mfe;
 				break;
 			}
@@ -1816,4 +1862,10 @@ int CFEManager::getEnabledCount()
 {
 	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
 	return enabled_count;
+}
+
+int CFEManager::getOwnEnabledCount()
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
+	return own_enabled_count;
 }

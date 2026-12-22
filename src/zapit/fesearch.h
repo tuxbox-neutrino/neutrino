@@ -43,7 +43,8 @@ namespace fesearch
 {
 
 /* One frontend as the walk sees it. The adapter in CFEManager fills these in
-   the order of its frontend map. */
+   the order the search takes them: the tuners of the box by their number,
+   then the network ones. */
 struct FeView
 {
 	enum Mode
@@ -119,6 +120,18 @@ struct Binding
 };
 
 Binding binding(int fenumber);
+
+/* The frontend a demux reads from, as binding() ties them: chosen where it is
+   that one, else the first of fes that is, else chosen as well. */
+template <typename Fe>
+Fe *boundTo(int demux, Fe *chosen, const std::vector<Fe *> &fes)
+{
+	if (binding(chosen->getNumber()).demux != demux)
+		for (size_t i = 0; i < fes.size(); ++i)
+			if (binding(fes[i]->getNumber()).demux == demux)
+				return fes[i];
+	return chosen;
+}
 
 /* What uses one frontend, beside its view, as a recording of a channel
    sees it. The adapter in CFEManager fills one per view, in the same

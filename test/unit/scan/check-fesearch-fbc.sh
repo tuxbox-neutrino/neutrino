@@ -33,7 +33,7 @@ command -v md5sum > /dev/null 2>&1 || { echo "check-fesearch-fbc.sh: needs md5su
 
 # getFrontend and fbcLinksCanTune as recorded: md5 of both bodies, comments
 # and literals left out, each run of blanks one space, blank lines dropped.
-FINGERPRINT=d4a28f69eeb4e5dcb9f01f02ac9dcf32
+FINGERPRINT=89150dde3e9912f7f7cdab8e3c425330
 
 tmp=`mktemp -d`
 trap 'rm -rf "$tmp"' EXIT
@@ -53,9 +53,11 @@ body() {
 		fail=1
 	fi
 }
-body 'CFrontend * CFEManager::getFrontend(CZapitChannel * channel)' getfrontend
+body 'CFrontend * CFEManager::getFrontend(CZapitChannel * channel, fenetwork::Among among)' getfrontend
 body 'bool CFEManager::fbcLinksCanTune(CFrontend * root, CZapitChannel * channel)' linkscantune
+body 'std::vector<CFrontend *> CFEManager::searchOrder(' searchorder
 body 'void CFEManager::streamViews(' streamviews
+body 'std::vector<CFrontend *> CFEManager::frontends()' frontends
 body 'CFrontend * CFEManager::pickIdleForStream(' pickidle
 body 'fesearch::StreamsToEnd CFEManager::streamsToEndFor(' streamstoend
 [ $fail -eq 0 ] || exit 1
@@ -126,7 +128,28 @@ for b in pickidle:pickIdleForStream streamstoend:streamsToEndFor; do
 	}
 done
 
-# 5. pickIdleForStream ties the link only on the way to locking it, and
+# 5. The walks meet the frontends in one order, the tuners of the box before
+#    the network ones: getFrontend through searchOrder, which fenetwork::order
+#    sorts, the views through frontends(). Which free network tuner cannot be
+#    tuned both learn from reachable().
+grep -q -F 'searchOrder(channel, among)' "$tmp/getfrontend" && ! grep -q -F 'femap' "$tmp/getfrontend" || {
+	echo "$f: getFrontend does not walk the frontends searchOrder gives it, and those alone" >&2
+	fail=1
+}
+grep -q -F 'fenetwork::order(' "$tmp/searchorder" && grep -q -F '.reachable = fe->reachable()' "$tmp/searchorder" || {
+	echo "$f: searchOrder does not sort through fenetwork::order by what reachable() says" >&2
+	fail=1
+}
+grep -q -F 'fes = frontends()' "$tmp/streamviews" && grep -q -F '.tunable = fe->reachable()' "$tmp/streamviews" || {
+	echo "$f: streamViews does not list the frontends as frontends() orders them, tunable by what reachable() says" >&2
+	fail=1
+}
+tr -d ' \t\n' < "$tmp/frontends" | grep -q -F '(it->second->isNetwork()?network:fes).push_back(it->second);fes.insert(fes.end(),network.begin(),network.end());returnfes;' || {
+	echo "$f: frontends() does not name the tuners of the box before the network ones" >&2
+	fail=1
+}
+
+# 6. pickIdleForStream ties the link only on the way to locking it, and
 #    before: a locked frontend is never tied, and binding is undone only by
 #    the unlock.
 set -- `awk '
@@ -143,7 +166,7 @@ if [ "$4" -ne 1 ] || [ "$1" -eq 0 ] || [ "$1" -ge "$2" ] || [ "$2" -ge "$3" ] ||
 	fail=1
 fi
 
-# 6. The fingerprint.
+# 7. The fingerprint.
 fp=`cat "$tmp/getfrontend" "$tmp/linkscantune" | tr '\t' ' ' | tr -s ' ' |
 	sed -e 's/^ //' -e 's/ $//' -e '/^$/d' | md5sum | cut -d' ' -f1`
 if [ "$fp" != "$FINGERPRINT" ]; then

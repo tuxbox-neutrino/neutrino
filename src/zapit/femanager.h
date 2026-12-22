@@ -99,6 +99,7 @@ class CFEManager
 		fe_open_state_map_t	fe_open_state;
 		fe_mode_t		mode;
 		int			enabled_count;
+		int			own_enabled_count;
 		CConfigFile		configfile;
 		common_fe_config_t	config;
 		bool			config_exist;
@@ -130,8 +131,15 @@ class CFEManager
 		bool		loopCanTune(CFrontend * fe, CZapitChannel * channel);
 		// The use counts of fes, in their order, for the kept zap (fesearch.h).
 		static std::vector<int *> useCounts(const std::vector<CFrontend *> &fes);
-		// Every frontend, in the order of the map.
+		/* Every frontend, in the order a search takes them: the tuners of the
+		   box as the map has them, then those over the network. */
 		std::vector<CFrontend *> frontends();
+		// Those of them a search for channel's tuner may use (fenetwork::order).
+		std::vector<CFrontend *> searchOrder(CZapitChannel * channel, fenetwork::Among among);
+		/* Whether a tuner is tuned to channel's transponder, so that sharing it
+		   takes no tune. One of the box says so too while its transponder is
+		   not known (sameTsidOnid), a network tuner does not. */
+		static bool	onTransponder(CFrontend * fe, CZapitChannel * channel);
 		void		streamViews(CZapitChannel * channel, std::vector<CFrontend *> &fes,
 					    std::vector<fesearch::FeView> &views);
 		void		copySettings(CFrontend * from, CFrontend * to);
@@ -165,7 +173,9 @@ class CFEManager
 		CFrontend *	getLiveFE() { return livefe; };
 		void		setLiveFE(CFrontend * fe);
 
-		CFrontend *	allocateFE(CZapitChannel * channel, bool forrecord = false);
+		// among: as getFrontend takes it
+		CFrontend *	allocateFE(CZapitChannel * channel, bool forrecord = false,
+					   fenetwork::Among among = fenetwork::AllTuners);
 
 		/* The frontend a stream of channel may take: one nobody uses and
 		   whose number is not in held, found the way getFrontend walks the
@@ -200,6 +210,12 @@ class CFEManager
 		   once more. Nothing is bound, tied or locked, and the use counts and
 		   channel ids getFrontend may set are put back as they were. */
 		CFrontend *	zapFrontendFor(CZapitChannel * channel, const std::vector<CFrontend *> &keep);
+		/* The frontend a recording of channel is to lock once zapit has tuned
+		   for it: the one the channel's record demux reads from. zapit
+		   searches once more for that tune, and finds another one than
+		   chosen where a network tuner went or came back in between. For
+		   fixed demux numbers only; with dynamic demux it is chosen. */
+		CFrontend *	recordFrontend(CZapitChannel * channel, CFrontend * chosen);
 		// Whether tuning channel on fe may drive a motor, of fe or of the master it is linked to.
 		bool		mayTurnDish(CFrontend * fe, CZapitChannel * channel);
 		/* Counts every frontend in keep as busy once more, for the length of a
@@ -211,11 +227,14 @@ class CFEManager
 
 		fe_mode_t	getMode() { return mode; };
 
-		CFrontend *	getFrontend(CZapitChannel * channel);
+		/* The tuner for channel, one of those among names (fenetwork::order),
+		   a free one of the box before a free one over the network. */
+		CFrontend *	getFrontend(CZapitChannel * channel, fenetwork::Among among = fenetwork::AllTuners);
 		int		getFrontendCount() { return femap.size(); };
 		int		getEnabledCount();
 		// The tuners in the box itself, without those other boxes lend it.
 		int		getOwnFrontendCount();
+		int		getOwnEnabledCount();
 		/* The first satellite tuner in the box itself, NULL where it has none.
 		   with_input: that is switched on and has an input of its own. */
 		CFrontend *	getOwnSat(bool with_input = false);
@@ -236,7 +255,7 @@ class CFEManager
 		CFrontend *	findFBCRoot(CFrontend * link, CZapitChannel * channel);
 
 		CFrontend *	getScanFrontend(t_satellite_position satellitePosition);
-		bool		canTune(CZapitChannel * channel);
+		bool		canTune(CZapitChannel * channel, fenetwork::Among among = fenetwork::AllTuners);
 
 		bool		configExist() { return config_exist; };
 		bool		loadSettings();

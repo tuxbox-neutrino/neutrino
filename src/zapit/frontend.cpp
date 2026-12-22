@@ -43,6 +43,8 @@
 #include <connection/basicserver.h>
 #include <zapit/client/msgtypes.h>
 #include <driver/abstime.h>
+#include <driver/signalhold.h>
+#include <OpenThreads/ScopedLock>
 #include <linux/dvb/frontend.h>
 #include <linux/dvb/version.h>
 
@@ -167,6 +169,7 @@ CFrontend::CFrontend(int Number, int Adapter)
 
 	tuned			= false;
 	tune_count		= 0;
+	received_tp		= 0;
 	uncommitedInput		= 255;
 
 	currentDiseqc		= 255;
@@ -220,7 +223,7 @@ CFrontend::fe_open_result_t CFrontend::Open(bool init)
 		info.type = FE_QPSK;
 		// the second dummy is there to be a network tuner (SIMULATE_FE=net)
 		strcpy(info.name, fenumber > 0 ? "SAT>IP DVB-S2 VTUNER" : "dummy fe for testing DVB-S/S2/S2X");
-		network = fenetwork::isNetworkName(info.name);
+		setNetwork();
 		return FE_OPEN_OK;
 	}
 
@@ -254,11 +257,18 @@ CFrontend::fe_open_result_t CFrontend::Open(bool init)
 	return FE_OPEN_OK;
 }
 
+void CFrontend::setNetwork()
+{
+	network = fenetwork::isNetworkName(info.name);
+	if (network && !net)
+		net = std::make_shared<fenetwork::NetState>();
+}
+
 void CFrontend::getFEInfo(void)
 {
 	fop(ioctl, FE_GET_INFO, &info);
 	// before /proc/bus/nim_sockets below adds to the name or replaces it
-	network = fenetwork::isNetworkName(info.name);
+	setNetwork();
 
 	//FIXME if (fenumber > 1) info.type = FE_QAM;
 
@@ -426,6 +436,7 @@ void CFrontend::Close(void)
 	secSetVoltage(SEC_VOLTAGE_OFF, 50);
 
 	tuned	= false;
+	setReceivedTp(0);
 	standby	= true;;
 	close(fd);
 	fd = -1;
@@ -1470,6 +1481,7 @@ int CFrontend::setFrontend(const FrontendParameters *feparams, bool nowait)
 {
 	tuned = false;
 	tune_count++;
+	setReceivedTp(0);
 
 	struct dvb_frontend_event ev;
 	{
@@ -1906,7 +1918,6 @@ void CFrontend::positionMotor(uint8_t motorPosition)
 
 bool CFrontend::setInput(CZapitChannel * channel, bool nvod)
 {
-	transponder_list_t::iterator tpI;
 	transponder_id_t ct = nvod ? (channel->getTransponderId() & 0xFFFFFFFFULL) : channel->getTransponderId();
 	transponder_id_t current_id = nvod ? (currentTransponder.getTransponderId() & 0xFFFFFFFFULL) : currentTransponder.getTransponderId();
 	//printf("CFrontend::setInput tuned %d nvod %d current_id %llx new %llx\n\n", tuned, nvod, current_id, ct);
@@ -1914,23 +1925,40 @@ bool CFrontend::setInput(CZapitChannel * channel, bool nvod)
 	if (tuned && (ct == current_id))
 		return false;
 
-	if (nvod) {
-		for (tpI = transponders.begin(); tpI != transponders.end(); ++tpI) {
-			if ((ct & 0xFFFFFFFFULL) == (tpI->first & 0xFFFFFFFFULL))
-				break;
-		}
-	} else
-		tpI = transponders.find(channel->getTransponderId());
+	bool found;
+	transponder_id_t tpid = 0;
+	uint32_t frequency = 0;
+	uint8_t polarization = 0;
+	{
+		/* A reload empties the list under this lock, which is not held
+		   while the input is switched. */
+		SignalHold hold;
+		CServiceManager::ChannelGuard guard;
+		transponder_list_t::iterator tpI;
+		if (nvod) {
+			for (tpI = transponders.begin(); tpI != transponders.end(); ++tpI) {
+				if ((ct & 0xFFFFFFFFULL) == (tpI->first & 0xFFFFFFFFULL))
+					break;
+			}
+		} else
+			tpI = transponders.find(channel->getTransponderId());
 
-	if (tpI == transponders.end()) {
+		found = tpI != transponders.end();
+		if (found) {
+			tpid = tpI->first;
+			frequency = tpI->second.getFrequency();
+			polarization = tpI->second.getPolarization();
+		}
+	}
+	if (!found) {
 		printf("Transponder %" PRIx64 " for channel %" PRIx64 " not found\n", ct, channel->getChannelID());
 		return false;
 	}
 
-	currentTransponder.setTransponderId(tpI->first);
+	currentTransponder.setTransponderId(tpid);
 
 	currentSatellitePosition = channel->getSatellitePosition();
-	setInput(channel->getSatellitePosition(), tpI->second.getFrequency(), tpI->second.getPolarization());
+	setInput(channel->getSatellitePosition(), frequency, polarization);
 	return true;
 }
 
@@ -1952,6 +1980,7 @@ void CFrontend::setInput(t_satellite_position satellitePosition, uint32_t freque
 	   the tune that follows does not come, as when a motor wait is
 	   aborted. */
 	tune_count++;
+	setReceivedTp(0);
 	if ((config.diseqcType != DISEQC_1_1) && (config.diseqcType != DISEQC_ADVANCED)) {
 		setDiseqc(sit->second.diseqc, polarization, frequency);
 		return;
@@ -2055,12 +2084,42 @@ uint32_t CFrontend::sendEN50607TuningCommand(const uint32_t frequency, const int
 	return 0;
 }
 
+/* The handler of SIGTERM and SIGINT waits for zapit's thread, which may want
+   this lock to close the frontend: the thread that holds it must not be the
+   one that handler interrupts. */
+void CFrontend::setReceivedTp(transponder_id_t tpid)
+{
+	SignalHold hold;
+	OpenThreads::ScopedLock<OpenThreads::Mutex> r_lock(received_mutex);
+	received_tp = tpid;
+}
+
+transponder_id_t CFrontend::receivedTp() const
+{
+	SignalHold hold;
+	OpenThreads::ScopedLock<OpenThreads::Mutex> r_lock(received_mutex);
+	return received_tp;
+}
+
 bool CFrontend::tuneChannel(CZapitChannel * /*channel*/, bool /*nvod*/)
 {
-	transponder_list_t::iterator transponder = transponders.find(currentTransponder.getTransponderId());
-	if (transponder == transponders.end())
-		return false;
-	return tuneFrequency(&transponder->second.feparams, false);
+	transponder_id_t tpid;
+	FrontendParameters feparams;
+	{
+		/* A reload empties the list under this lock, which is not held
+		   while the tune waits for its own. */
+		SignalHold hold;
+		CServiceManager::ChannelGuard guard;
+		transponder_list_t::iterator transponder = transponders.find(currentTransponder.getTransponderId());
+		if (transponder == transponders.end())
+			return false;
+		tpid = transponder->first;
+		feparams = transponder->second.feparams;
+	}
+	const bool locked_on = tuneFrequency(&feparams, false);
+	if (locked_on)
+		setReceivedTp(tpid);
+	return locked_on;
 }
 
 int CFrontend::tuneFrequency(FrontendParameters *feparams, bool nowait)

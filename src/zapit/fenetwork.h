@@ -27,6 +27,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -74,6 +75,15 @@ struct Assigned
 	Assigned() : known(false) {}
 };
 Assigned assign(const std::vector<Entry> &entries, size_t network_frontends);
+
+/* What is known about the box behind a network tuner. The frontend shares it
+   with whoever asks that box, so that neither has to outlive the other. */
+struct NetState
+{
+	std::atomic<bool> reachable;
+
+	NetState() : reachable(true) {}
+};
 
 // One frontend as a search for a channel's tuner sees it.
 struct Tuner

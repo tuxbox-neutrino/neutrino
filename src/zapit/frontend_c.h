@@ -33,7 +33,9 @@
 #include "channel.h"
 #include "satconfig.h"
 #include "frontend_types.h"
+#include "fenetwork.h"
 #include <map>
+#include <memory>
 
 #define FEC_S2_QPSK_BASE (fe_code_rate_t)(FEC_AUTO+1)
 #define FEC_S2_QPSK_1_2 (fe_code_rate_t)(FEC_S2_QPSK_BASE+0)	//10
@@ -106,6 +108,8 @@ class CFrontend
 		struct dvb_frontend_info info;
 		/* the tuner of another box, reached over the network (fenetwork.h) */
 		bool network;
+		// for a network tuner, from its first opening on
+		std::shared_ptr<fenetwork::NetState> net;
 		/* current 22kHz tone mode */
 		fe_sec_tone_mode_t currentToneMode;
 		fe_sec_voltage_t currentVoltage;
@@ -146,6 +150,10 @@ class CFrontend
 		   voltage, so a reader of a transponder can tell whether the
 		   frontend moved under it. */
 		std::atomic<unsigned>		tune_count;
+		/* see receivedTp(); under a lock of its own, as not every box can
+		   read and write 64 bits at once */
+		transponder_id_t		received_tp;
+		mutable OpenThreads::Mutex	received_mutex;
 
 		uint32_t			deliverySystemMask;
 		uint32_t			forcedSystemMask;
@@ -168,6 +176,8 @@ class CFrontend
 		int				setFrontend(const FrontendParameters *feparams, bool nowait = false);
 		void				setSec(const uint8_t pol, const bool high_band);
 		void				reset(void);
+		void				setNetwork();
+		void				setReceivedTp(transponder_id_t tpid);
 		/* Private constructor */
 		CFrontend(int Number = 0, int Adapter = 0);
 		fe_open_result_t		Open(bool init = false);
@@ -244,6 +254,15 @@ class CFrontend
 		fe_code_rate_t 			getCFEC ();
 		transponder_id_t		getTsidOnid() { return currentTransponder.getTransponderId(); }
 		unsigned			getTuneCount() const { return tune_count.load(); }
+		/* The transponder a channel's tune ended on with a lock, 0 from the
+		   next tune or switch on. Unlike getTsidOnid() it stays when
+		   setTsidOnid() asks for the channel to be tuned again, so it says
+		   what the frontend receives meanwhile. */
+		transponder_id_t		receivedTp() const;
+		bool				receives(transponder_id_t tpid) const
+		{
+			return tpid != 0 && receivedTp() == tpid;
+		}
 		bool				sameTsidOnid(transponder_id_t tpid)
 		{
 			return (currentTransponder.getTransponderId() == 0)
@@ -277,6 +296,8 @@ class CFrontend
 		int				getAdapter() const { return adapter; };
 		int				getNumber() const { return fenumber; };
 		bool				isNetwork() const { return network; }
+		// false for a network tuner whose box does not answer
+		bool				reachable() const { return !net || net->reachable.load(); }
 		static void			getDelSys(delivery_system_t delsys, int f, int m, const char * &fec, const char * &sys, const char * &mod);
 		fe_work_mode_t			getMode() { return femode; }
 		void				setMode(int mode) {femode = (fe_work_mode_t) mode; }

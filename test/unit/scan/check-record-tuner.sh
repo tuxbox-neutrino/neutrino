@@ -11,6 +11,11 @@
 # the frontend in between. Record counts itself as starting through a guard
 # that is set up before CutBackNeutrino and ended right after the start.
 #
+# zapit looks for the frontend once more when it tunes, and may find another
+# one than CutBackNeutrino did. The recording locks the frontend its demux
+# reads from, so CutBackNeutrino asks for that one after either zap, while
+# the live frontend is still locked.
+#
 # The unit cases drive the decisions as plain functions; this holds the
 # recording's code to using them. The recording manager cannot be linked
 # into the test binary, so it is checked as text.
@@ -25,7 +30,10 @@ SRC="$1"
 }
 HERE=`dirname "$0"`
 f=src/driver/record.cpp
-[ -r "$SRC/$f" ] || { echo "check-record-tuner.sh: cannot read $SRC/$f" >&2; exit 1; }
+m=src/zapit/femanager.cpp
+for i in $f $m; do
+	[ -r "$SRC/$i" ] || { echo "check-record-tuner.sh: cannot read $SRC/$i" >&2; exit 1; }
+done
 [ -r "$HERE/strip-comments.awk" ] || { echo "check-record-tuner.sh: cannot read $HERE/strip-comments.awk" >&2; exit 1; }
 
 tmp=`mktemp -d`
@@ -113,6 +121,29 @@ if [ -z "$g" ] || [ -z "$c" ] || [ -z "$r" ] || [ -z "$e" ] || [ "$g" -gt "$c" ]
 fi
 grep -q -F 'beginRecordingStart()' "$SRC/$f" && grep -q -F 'endRecordingStart()' "$SRC/$f" || {
 	echo "$f: the guard does not count with the frontend manager" >&2
+	fail=1
+}
+
+# 4. The recording's frontend is the one its demux reads from, asked for
+#    after either zap and before the live frontend is unlocked.
+awk '
+	/zapTo_record\(channel_id\)/ { r = NR }
+	/zapTo_serviceID\(channel_id\)/ { s = NR }
+	/frontend = CFEManager::getInstance\(\)->recordFrontend\(channel, frontend\)/ { f = NR }
+	/unlockFrontend\(live_fe\)/ { u = NR }
+	END { exit !(r && s && f > r && f > s && u > f) }
+' "$tmp/cutback" || {
+	echo "$f: CutBackNeutrino does not take the frontend zapit tuned for the recording" >&2
+	fail=1
+}
+awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/$m" | awk '
+	index($0, "CFrontend * CFEManager::recordFrontend(") == 1 { inside = 1 }
+	inside && /ScopedLock/ { l = 1 }
+	inside && /boundTo\(channel->getRecordDemux\(\)/ { ok = l }
+	inside && /^}/ { exit }
+	END { exit !ok }
+' || {
+	echo "$m: CFEManager::recordFrontend does not read the frontends under its lock" >&2
 	fail=1
 }
 

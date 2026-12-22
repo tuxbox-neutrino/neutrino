@@ -1311,3 +1311,24 @@ TEST_CASE("N4: a frontend out of reach is shared while it is in use, and not onc
 	c.add(0, false, true, false);
 	CHECK(fesearch::streamsToEnd(c.fes, c.use, false, false).stage == 0);
 }
+
+TEST_CASE("N5: a recording holds the frontend its demux reads from", "[zapit][fesearch][network]")
+{
+	KeptFe own(0), usb(0), net(1);
+	std::vector<KeptFe *> fes;
+	fes.push_back(&own);
+	fes.push_back(&usb);
+	fes.push_back(&net);
+	const int first = fesearch::binding(0).demux;
+	const int second = fesearch::binding(1).demux;
+
+	CHECK(fesearch::boundTo(first, &own, fes) == &own);
+	CHECK(fesearch::boundTo(second, &net, fes) == &net);
+	// Its tune searched again and found another one.
+	CHECK(fesearch::boundTo(second, &own, fes) == &net);
+	CHECK(fesearch::boundTo(first, &net, fes) == &own);
+	// Two adapters have the number: the chosen one is as good as the first.
+	CHECK(fesearch::boundTo(first, &usb, fes) == &usb);
+	// No frontend has the demux.
+	CHECK(fesearch::boundTo(7, &net, fes) == &net);
+}
