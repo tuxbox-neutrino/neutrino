@@ -245,10 +245,9 @@ bool CIwdClient::registerAgent()
 
 void CIwdClient::unregisterAgent()
 {
-	if (!agent_registered || agent_conn != bus.connection())
-		return;
-
-	bus.simpleCall(IWD_AGENT_MANAGER_PATH, IWD_AGENT_MANAGER, "UnregisterAgent", AGENT_PATH, true);
+	if (agent_registered && agent_conn == bus.connection())
+		bus.simpleCall(IWD_AGENT_MANAGER_PATH, IWD_AGENT_MANAGER, "UnregisterAgent", AGENT_PATH, true);
+	/* a connection that is gone has taken the agent with it */
 	agent_registered = false;
 }
 

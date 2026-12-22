@@ -15,11 +15,14 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include <config.h>
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <string.h>
 
 #include <dbus/dbus.h>
+
+#include <driver/abstime.h>
 
 #include "dbus_objects.h"
 
@@ -71,10 +74,12 @@ DBusMessage *CDBusObjects::call(const std::string &path, const char *iface, cons
 				const char *arg, bool arg_is_path, int timeout_ms, std::string *error)
 {
 	if (error)
-		error->clear();
+		*error = DBUS_ERROR_DISCONNECTED;
 	if (!open())
 		return NULL;
 
+	if (error)
+		*error = DBUS_ERROR_FAILED;
 	DBusMessage *msg = dbus_message_new_method_call(service.c_str(), path.c_str(), iface, method);
 	if (!msg)
 		return NULL;
@@ -89,6 +94,8 @@ DBusMessage *CDBusObjects::call(const std::string &path, const char *iface, cons
 	dbus_error_init(&err);
 	DBusMessage *reply = dbus_connection_send_with_reply_and_block(conn, msg, timeout_ms, &err);
 	dbus_message_unref(msg);
+	if (error && reply)
+		error->clear();
 	if (!reply)
 	{
 		if (error && err.name)
@@ -147,9 +154,12 @@ bool CDBusObjects::callDispatching(const std::string &path, const char *iface, c
 				   const char *arg, int timeout_ms, std::string &error)
 {
 	bool ok = false;
-	error.clear();
+	error = DBUS_ERROR_FAILED;
 	if (!open())
+	{
+		error = DBUS_ERROR_DISCONNECTED;
 		return false;
+	}
 
 	DBusMessage *msg = dbus_message_new_method_call(service.c_str(), path.c_str(), iface, method);
 	DBusPendingCall *pending = NULL;
@@ -158,29 +168,46 @@ bool CDBusObjects::callDispatching(const std::string &path, const char *iface, c
 
 	if (msg && dbus_connection_send_with_reply(conn, msg, &pending, timeout_ms) && pending)
 	{
-		while (!dbus_pending_call_get_completed(pending))
+		/* libdbus leaves it to a main loop to watch the time, and there is
+		 * none here. A dialog which an agent of ours opens in between may
+		 * take as long as it needs: it counts as one round */
+		const int64_t round_ms = 100;
+		int64_t waited = 0, last = time_monotonic_ms();
+		while (waited < timeout_ms && !dbus_pending_call_get_completed(pending))
 		{
-			if (!dbus_connection_read_write_dispatch(conn, 100))
+			if (!dbus_connection_read_write_dispatch(conn, round_ms))
 				break;
+			const int64_t now = time_monotonic_ms();
+			waited += std::min(now - last, round_ms);
+			last = now;
 		}
 
-		DBusMessage *reply = dbus_pending_call_steal_reply(pending);
+		/* libdbus ends the program when the reply of an open call is taken */
+		DBusMessage *reply = NULL;
+		if (dbus_pending_call_get_completed(pending))
+			reply = dbus_pending_call_steal_reply(pending);
+		else
+		{
+			dbus_pending_call_cancel(pending);
+			error = dbus_connection_get_is_connected(conn) ? DBUS_ERROR_NO_REPLY : DBUS_ERROR_DISCONNECTED;
+		}
 		if (reply)
 		{
+			const char *name = dbus_message_get_error_name(reply);
 			if (dbus_message_get_type(reply) == DBUS_MESSAGE_TYPE_METHOD_RETURN)
 				ok = true;
-			else
-			{
-				const char *name = dbus_message_get_error_name(reply);
-				error = name ? name : "failed";
-				printf("[dbus] %s.%s: %s\n", iface, method, error.c_str());
-			}
+			else if (name)
+				error = name;
 			dbus_message_unref(reply);
 		}
 		dbus_pending_call_unref(pending);
 	}
 	if (msg)
 		dbus_message_unref(msg);
+	if (ok)
+		error.clear();
+	else
+		printf("[dbus] %s.%s: %s\n", iface, method, error.c_str());
 	return ok;
 }
 

@@ -54,7 +54,7 @@ class CDBusObjects
 		std::string find(const char *iface) const;
 
 		/* synchronous calls; the reply is the caller's to unref. error gets
-		 * the D-Bus error name when the call fails. */
+		 * the D-Bus error name, it is empty only when the call succeeded */
 		DBusMessage *call(const std::string &path, const char *iface, const char *method,
 				  const char *arg = NULL, bool arg_is_path = false, int timeout_ms = 10000,
 				  std::string *error = NULL);
@@ -63,7 +63,8 @@ class CDBusObjects
 		bool setProperty(const std::string &path, const char *iface, const char *name, bool value);
 
 		/* a call that is waited for while this connection keeps being served,
-		 * so that the service can call an object of ours in the meantime */
+		 * so that the service can call an object of ours in the meantime.
+		 * error is empty only when the call succeeded */
 		bool callDispatching(const std::string &path, const char *iface, const char *method,
 				     const char *arg, int timeout_ms, std::string &error);
 
