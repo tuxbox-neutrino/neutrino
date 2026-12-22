@@ -1046,7 +1046,11 @@ std::string cutString(const std::string str, int msgFont, const int width)
 			return ret;
 		do
 		{
-			ret = ret.substr(0, ret.length() - 1);
+			// all bytes of the last character: the font stops at a part of one
+			size_t end = ret.length() - 1;
+			while (end > 0 && ((unsigned char) ret[end] & 0xc0) == 0x80)
+				end--;
+			ret.resize(end);
 			sw = msgFont_->getRenderWidth(ret);
 		}
 		while (sw + zw > width);
