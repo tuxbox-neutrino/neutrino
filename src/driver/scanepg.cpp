@@ -622,6 +622,12 @@ _repeat:
 	CFEManager::getInstance()->Unlock();
 	if (next_chid)
 		g_Zapit->zapTo_epg(next_chid, standby);
-	else 
+	else {
+		/* Nothing of what is left can be tuned, and in standby only the
+		   rescan changes that. Kept, the list would count as a scan that
+		   runs: zapit would never sleep. */
+		if (standby)
+			scanmap.clear();
 		EnterStandby();
+	}
 }
