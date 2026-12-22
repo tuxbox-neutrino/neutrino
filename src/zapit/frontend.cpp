@@ -442,6 +442,23 @@ void CFrontend::Close(void)
 	fd = -1;
 }
 
+bool CFrontend::release()
+{
+	if (standby) {
+		// closing it switched it off, unless the driver refused
+		if (currentVoltage != SEC_VOLTAGE_OFF) {
+			Open();
+			Close();
+		}
+		return currentVoltage == SEC_VOLTAGE_OFF;
+	}
+	secSetTone(SEC_TONE_OFF, 20);
+	secSetVoltage(SEC_VOLTAGE_OFF, 50);
+	tuned = false;
+	setReceivedTp(0);
+	return currentVoltage == SEC_VOLTAGE_OFF;
+}
+
 void CFrontend::setMasterSlave(bool _slave)
 {
 	if(slave == _slave)

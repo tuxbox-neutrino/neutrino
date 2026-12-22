@@ -19,8 +19,9 @@
 # The tuner of another box that got no channel, as when that box has none
 # free, is no reason to miss a recording: CutBackNeutrino tries once more with
 # the tuners of the box, the live one too, and zapit ends the streams in the
-# way of those and tunes for it on one of those. The live tuner of another box
-# is none of them, whatever it is tuned to.
+# way of those and tunes for it on one of those. Such a tuner may hold its lock
+# all the same, so the live channel is recorded off it as it is only with its
+# picture there, and never at the second try.
 #
 # The program wakes zapit for the recording of a timer. The end of the record
 # mode puts it back to sleep, and a recording that did not start has none, so
@@ -111,8 +112,8 @@ else
 		echo "$f: CutBackNeutrino takes the live frontend for the live channel without asking whether it serves" >&2
 		fail=1
 	}
-	tr -d ' \t\n' < "$tmp/liverecords" | grep -q -F 'returnfalse;return!live_fe->isNetwork()||among!=fenetwork::OwnTuners;}' || {
-		echo "$f: CRecordTunerOps::liveRecords takes the tuner of another box at the second try" >&2
+	tr -d ' \t\n' < "$tmp/liverecords" | grep -q -F 'returnfalse;return!live_fe->isNetwork()||(among!=fenetwork::OwnTuners&&live_fe->reachable()&&CZapit::getInstance()->PictureOver(live_fe));}' || {
+		echo "$f: CRecordTunerOps::liveRecords takes the tuner of another box as it is without its picture, or at the second try" >&2
 		fail=1
 	}
 	grep -q -E 'static_cast<CFrontend \*>\(fe\)' "$tmp/liverecords" || {

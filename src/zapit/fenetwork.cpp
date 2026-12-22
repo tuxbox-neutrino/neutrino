@@ -99,4 +99,17 @@ int epgScanShown(int stored, int modes, int standby_mode)
 	return modes > 1 ? stored & standby_mode : 0;
 }
 
+bool NetIdle::due(const NetUse &u, int64_t now_ms)
+{
+	const bool tuned = u.tunes != tunes;
+	tunes = u.tunes;
+	if (tuned)
+		given_back = false;
+	if (tuned || u.picture || u.pip || u.locked || u.streamed || u.starting || u.scanning || u.testing) {
+		used_ms = now_ms;
+		return false;
+	}
+	return !given_back && now_ms - used_ms >= kReleaseMs;
+}
+
 } // namespace fenetwork

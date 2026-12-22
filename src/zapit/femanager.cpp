@@ -1578,6 +1578,31 @@ bool CFEManager::networkReceives(CZapitChannel * channel)
 	return false;
 }
 
+void CFEManager::releaseIdleNetwork(const FrontendUsers &users, int64_t now_ms)
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
+	for (fe_map_iterator_t it = femap.begin(); it != femap.end(); it++) {
+		CFrontend * fe = it->second;
+		if (!fe->isNetwork())
+			continue;
+		fenetwork::NetUse use;
+		use.picture = fe == users.picture;
+		use.testing = fe == users.testing;
+		use.pip = std::find(users.pips.begin(), users.pips.end(), fe) != users.pips.end();
+		use.streamed = std::find(users.streams.begin(), users.streams.end(), fe) != users.streams.end();
+		use.scanning = users.scanning;
+		use.locked = fe->Locked();
+		use.starting = users.starting || recording_starts > 0;
+		use.tunes = fe->getTuneCount();
+
+		fenetwork::NetIdle &idle = network_idle[fe];
+		if (idle.due(use, now_ms) && fe->release()) {
+			INFO("network fe%d/%d is not used any more, given back", fe->getAdapter(), fe->fenumber);
+			idle.released();
+		}
+	}
+}
+
 fesearch::StreamsToEnd CFEManager::streamsToEndFor(CZapitChannel * channel,
 						 const std::vector<CFrontend *> &stream_fes,
 						 CFrontend * live, const std::vector<CFrontend *> &pip_fes,

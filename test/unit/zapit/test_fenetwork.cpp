@@ -235,3 +235,93 @@ TEST_CASE("fenetwork: the menu shows the mode that works now", "[zapit][fenetwor
 	CHECK(epgScanShown(kStandby, 2, kStandby) == kStandby);
 	CHECK(epgScanShown(kAlways, 2, kStandby) == kStandby);
 }
+
+namespace
+{
+
+// A tuner that a zap tuned at 1000 and left at 2000.
+struct Left
+{
+	NetIdle idle;
+	NetUse  use;
+
+	Left()
+	{
+		use.tunes = 1;
+		use.picture = true;
+		idle.due(use, 1000);
+		idle.due(use, 2000);
+		use.picture = false;
+	}
+};
+
+} // namespace
+
+TEST_CASE("fenetwork: a tuner nobody uses goes back after a while, once", "[zapit][fenetwork][release]")
+{
+	Left l;
+	CHECK_FALSE(l.idle.due(l.use, 2000 + kReleaseMs - 1));
+	CHECK(l.idle.due(l.use, 2000 + kReleaseMs));
+	// Not switched off: asked for again.
+	CHECK(l.idle.due(l.use, 3000 + kReleaseMs));
+	l.idle.released();
+	CHECK_FALSE(l.idle.due(l.use, 4000 + kReleaseMs));
+	CHECK_FALSE(l.idle.due(l.use, 4000 + 10 * kReleaseMs));
+
+	// The next tune starts it all over.
+	const int64_t again = 5000 + 10 * kReleaseMs;
+	l.use.tunes++;
+	CHECK_FALSE(l.idle.due(l.use, again));
+	CHECK_FALSE(l.idle.due(l.use, again + kReleaseMs - 1));
+	CHECK(l.idle.due(l.use, again + kReleaseMs));
+}
+
+TEST_CASE("fenetwork: a tuner that was never tuned has nothing to give back", "[zapit][fenetwork][release]")
+{
+	NetIdle idle;
+	NetUse use;
+	CHECK_FALSE(idle.due(use, 0));
+	CHECK_FALSE(idle.due(use, 100 * kReleaseMs));
+	use.scanning = true;
+	CHECK_FALSE(idle.due(use, 101 * kReleaseMs));
+	use.scanning = false;
+	CHECK_FALSE(idle.due(use, 200 * kReleaseMs));
+}
+
+TEST_CASE("fenetwork: every single user keeps the tuner", "[zapit][fenetwork][release]")
+{
+	bool NetUse::*const users[] = { &NetUse::picture, &NetUse::pip, &NetUse::locked, &NetUse::streamed,
+					&NetUse::starting, &NetUse::scanning, &NetUse::testing };
+	for (size_t i = 0; i < sizeof(users) / sizeof(users[0]); ++i) {
+		INFO("user " << i);
+		Left l;
+		l.use.*users[i] = true;
+		CHECK_FALSE(l.idle.due(l.use, 2000 + kReleaseMs));
+		CHECK_FALSE(l.idle.due(l.use, 2000 + 5 * kReleaseMs));
+		// And its end counts from when it was seen last.
+		l.use.*users[i] = false;
+		CHECK_FALSE(l.idle.due(l.use, 2000 + 6 * kReleaseMs - 1));
+		CHECK(l.idle.due(l.use, 2000 + 6 * kReleaseMs));
+	}
+}
+
+TEST_CASE("fenetwork: a zap away and back in time keeps the tuner", "[zapit][fenetwork][release]")
+{
+	Left l;
+	CHECK_FALSE(l.idle.due(l.use, 2000 + kReleaseMs - 1000));
+	l.use.picture = true;
+	CHECK_FALSE(l.idle.due(l.use, 2000 + kReleaseMs));
+	CHECK_FALSE(l.idle.due(l.use, 2000 + 2 * kReleaseMs));
+}
+
+TEST_CASE("fenetwork: a tune alone counts as a use", "[zapit][fenetwork][release]")
+{
+	NetIdle idle;
+	NetUse use;
+	use.tunes = 4;
+	CHECK_FALSE(idle.due(use, 50000));
+	use.tunes = 5;
+	CHECK_FALSE(idle.due(use, 50000 + kReleaseMs - 1));
+	CHECK_FALSE(idle.due(use, 50000 + kReleaseMs + 5));
+	CHECK(idle.due(use, 50000 + 2 * kReleaseMs - 1));
+}

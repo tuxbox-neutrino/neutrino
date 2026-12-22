@@ -31,6 +31,7 @@
 #include "fenetwork.h"
 #include <map>
 #include <set>
+#include <vector>
 
 #include <OpenThreads/ReentrantMutex>
 
@@ -79,6 +80,19 @@ class CFeDmx
 		void Unlock();
 };
 
+// What zapit has frontends in use for at the moment, besides the recordings.
+struct FrontendUsers
+{
+	CFrontend *			picture;
+	CFrontend *			testing;  // the signal test
+	std::vector<CFrontend *>	pips;
+	std::vector<CFrontend *>	streams;
+	bool				starting; // a PiP starts, and may take any frontend
+	bool				scanning; // a channel scan, on any frontend
+
+	FrontendUsers() : picture(NULL), testing(NULL), starting(false), scanning(false) {}
+};
+
 class CFEManager
 {
 	public:
@@ -120,6 +134,7 @@ class CFEManager
 		std::map<CFrontend *, int>	network_entry;
 		// network tuners whose demux the HAL does not know by a fixed number
 		std::set<CFrontend *>		network_no_demux;
+		std::map<CFrontend *, fenetwork::NetIdle>	network_idle;
 
 		void		loadNetworkFrontends();
 		void		loadNetworkSettings(CFrontend * fe, const fenetwork::Entry * entry);
@@ -249,6 +264,11 @@ class CFEManager
 		void		setNetworkEntries(const std::vector<fenetwork::Entry> &entries);
 		// The place in those entries a network tuner belongs to, -1 where that is not known.
 		int		networkEntry(CFrontend * fe);
+		/* Gives every network tuner back that nothing has used for a while
+		   (fenetwork::NetIdle). To be called again and again by the thread
+		   that tunes, between two tunes: under the lock a recording takes
+		   its frontend under, so that none can take this one meanwhile. */
+		void		releaseIdleNetwork(const FrontendUsers &users, int64_t now_ms);
 
 		/* The root an FBC link should tune from for a channel: a root of the
 		 * link's own set that is already tuning something the link can share

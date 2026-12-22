@@ -163,6 +163,19 @@ class CZapit : public OpenThreads::Thread
 		fast_scan_type_t scant;
 
 		CFrontend * live_fe;
+		/* The frontend the picture runs from, NULL while there is none:
+		   live_fe stays what it was when the picture ends. Only for whether
+		   a network tuner is used, see giveNetworkBack(). The program's
+		   thread clears it as well. */
+		std::atomic<CFrontend *> picture_fe;
+		// The zap that set picture_fe has come through, see PictureOver().
+		std::atomic<bool> picture_in;
+		// The frontend the signal test tuned last, NULL once that has ended.
+		CFrontend * test_fe;
+		/* PiPs being started, from before they look for a frontend until
+		   pip_fe names it. */
+		std::atomic<int> pip_starts;
+		int64_t network_checked_ms;
 #ifdef ENABLE_PIP
 		CFrontend * pip_fe[3];
 #endif
@@ -201,6 +214,12 @@ class CZapit : public OpenThreads::Thread
 		//void SaveChannelPids(CZapitChannel* channel);
 		void RestoreChannelPids(CZapitChannel* channel);
 		//void ConfigFrontend();
+
+		/* Gives the tuners of other boxes back that nothing here uses any
+		   more. For zapit's loop: what tunes on another thread, a channel
+		   scan and a PiP of the quad PiP setup, counts as a use of them all
+		   from its start. */
+		void giveNetworkBack();
 
 		bool TuneChannel(CFrontend *frontend, CZapitChannel * channel, bool &transponder_change, bool send_event = true);
 		/* With stop, reading the PMT is not begun once it is set. */
@@ -312,7 +331,13 @@ class CZapit : public OpenThreads::Thread
 
 		/* inlines */
 		void Abort() { abort_zapit = 1; };
-		void SetBoxStandby(bool on) { box_standby = on; }
+		/* No picture outlives the change: none is shown in standby, and a
+		   zap follows the way out of it. */
+		void SetBoxStandby(bool on)
+		{
+			if (box_standby.exchange(on) != on)
+				picture_fe = NULL;
+		}
 		/* The program stops: a stream hold that is tuning ends without a
 		   hold, a motor wait and a wait for a tuner end within a slice. Safe
 		   to call more than once and from any thread. */
@@ -333,8 +358,17 @@ class CZapit : public OpenThreads::Thread
 		t_channel_id GetLastTVChannel() { return lastChannelTV; }
 		t_channel_id GetLastRADIOChannel() { return lastChannelRadio; }
 		void SetCurrentChannelID(const t_channel_id channel_id) { live_channel_id = channel_id; };
-		void SetLiveFrontend(CFrontend * fe) { if(fe) live_fe = fe; }
+		void SetLiveFrontend(CFrontend * fe)
+		{
+			if (fe) {
+				live_fe = fe;
+				picture_fe = NULL;
+			}
+		}
 		CFrontend * GetLiveFrontend() { return live_fe; };
+		/* Whether the picture comes in over fe: the last zap took it and got
+		   its channel. False while that zap waits for a lock or the tables. */
+		bool PictureOver(CFrontend * fe) { return fe && picture_fe == fe && picture_in; }
 		/* Whether a stream holds the live frontend on another transponder
 		   than the live channel's, so that a zap to the live channel is
 		   not the no-op it looks like. zapit's state is read without a

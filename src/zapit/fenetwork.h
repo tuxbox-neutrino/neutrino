@@ -130,6 +130,49 @@ int epgScanModes(int own_enabled, bool network_enabled);
    where the menu offers less. standby_mode is the mode's bit for standby. */
 int epgScanShown(int stored, int modes, int standby_mode);
 
+// What uses a network tuner at the moment.
+struct NetUse
+{
+	bool     picture;   // the picture runs from it
+	bool     pip;       // a PiP shows from it
+	bool     locked;    // a recording, or a zap that locked it
+	bool     streamed;  // a stream holds it
+	bool     starting;  // a recording or a PiP starts and may take any tuner
+	bool     scanning;  // a channel scan runs and may tune it
+	bool     testing;   // the signal test tuned it last
+	unsigned tunes;     // the tunes of the frontend so far
+
+	NetUse()
+		: picture(false), pip(false), locked(false), streamed(false), starting(false), scanning(false),
+		  testing(false), tunes(0)
+	{
+	}
+};
+
+/* How long a network tuner is kept after its last use: a zap away and back
+   finds it still tuned. */
+const int kReleaseMs = 10000;
+
+/* When a network tuner goes back to the box that lends it. That box keeps
+   its tuner busy until the voltage here is switched off, which nothing does
+   for a tuner a zap leaves behind. One of these per network tuner, asked
+   again and again on one thread. */
+class NetIdle
+{
+	public:
+		NetIdle() : tunes(0), given_back(true), used_ms(0) {}
+		/* Whether the tuner is to be given back now: it was tuned since it
+		   last was, and nothing has used it for kReleaseMs. A tune counts
+		   as a use. Stays true until released() says that it went back. */
+		bool due(const NetUse &u, int64_t now_ms);
+		void released() { given_back = true; }
+
+	private:
+		unsigned tunes;
+		bool     given_back;
+		int64_t  used_ms;
+};
+
 } // namespace fenetwork
 
 #endif

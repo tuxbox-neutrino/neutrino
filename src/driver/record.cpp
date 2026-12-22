@@ -2097,7 +2097,10 @@ class CRecordTunerOps : public recordtuner::Ops
 									 channel->getTransponderId());
 			if (live_channel_id != channel->getChannelID() || !live_serves)
 				return false;
-			return !live_fe->isNetwork() || among != fenetwork::OwnTuners;
+			/* The tuner of another box may hold its lock while nothing comes in
+			   over it: the zap for the recording finds that out, this would not. */
+			return !live_fe->isNetwork() ||
+			       (among != fenetwork::OwnTuners && live_fe->reachable() && CZapit::getInstance()->PictureOver(live_fe));
 		}
 
 		/* executed in neutrino thread - possible race with zap NOWAIT and epg scan zap */

@@ -183,6 +183,10 @@ class CFrontend
 		fe_open_result_t		Open(bool init = false);
 		void				Close(void);
 		void				Init(void);
+		/* Switches a network tuner off, for the box that lends it to have
+		   it back, and leaves the device as it was, open or closed. The next
+		   tune switches it on again. False when the voltage is still on. */
+		bool				release();
 
 		friend class CFEManager;
 	public:

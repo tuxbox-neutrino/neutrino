@@ -25,6 +25,7 @@
 #include <linux/dvb/frontend.h>
 
 #include <inttypes.h>
+#include <atomic>
 #include <map>
 #include <list>
 #include <string>
@@ -62,6 +63,7 @@ class CServiceScan : public OpenThreads::Thread
 	private:
 		bool started;
 		bool running;
+		std::atomic<bool> active;
 		bool abort_scan;
 		scan_type_t scan_mode;
 		int flags;
@@ -142,6 +144,9 @@ class CServiceScan : public OpenThreads::Thread
 		/* From Start() to Stop(), also before the scan's thread runs and
 		   after it has ended. Read on the thread that calls both. */
 		bool Started() { return started; };
+		/* From Start() until the scan's thread has done its work, whether or
+		   not Stop() is called. */
+		bool Active() { return active; };
 		void Abort() { abort_scan = true; };
 		bool Aborted() { return abort_scan; };
 

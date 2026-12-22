@@ -169,6 +169,11 @@ CZapit::CZapit()
 	eventServer = NULL;
 	settings_loaded = false;
 	live_fe = NULL;
+	picture_fe = NULL;
+	picture_in = false;
+	test_fe = NULL;
+	pip_starts = 0;
+	network_checked_ms = 0;
 	video_mode = 0;
 	volume_percent_ac3 = 0;
 	volume_percent_pcm = 0;
@@ -731,6 +736,7 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
 	CZapitChannel* newchannel;
 
 	abort_zapit = 0;
+	test_fe = NULL;
 	if((newchannel = CServiceManager::getInstance()->FindChannel(channel_id, &current_is_nvod)) == NULL) {
 		INFO("channel_id " PRINTF_CHANNEL_ID_TYPE " not found", channel_id);
 		return false;
@@ -745,6 +751,7 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
 
 	if (IS_WEBCHAN(newchannel->getChannelID()) && !newchannel->getUrl().empty()) {
 		dvbsub_stop();
+		picture_fe = NULL;
 
 		if (current_channel && current_channel->getChannelID() == newchannel->getChannelID() && !newchannel->getScriptName().empty()){
 			INFO("[zapit] stop rezap to channel %s id %" PRIx64 ")", newchannel->getName().c_str(), newchannel->getChannelID());
@@ -795,8 +802,10 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
 	StopPlayBack(!forupdate);
 
 	/* then select the new one... */
+	picture_in = false;
 	live_fe = fe;
 	CFEManager::getInstance()->setLiveFE(live_fe);
+	picture_fe = live_fe;
 
 	/* Under the channel lock, so that a reload, which destroys every channel
 	   in the map under it, cannot free this one in the middle of the reset,
@@ -825,6 +834,7 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
  again:
 	if(!TuneChannel(live_fe, newchannel, transponder_change)) {
 		if (retry < 1) {
+			picture_fe = NULL;
 			t_channel_id chid = 0;
 			SendEvent(CZapitClient::EVT_TUNE_COMPLETE, &chid, sizeof(t_channel_id));
 			return false;
@@ -876,8 +886,11 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
 	if (transponder_change)
 		SdtMonitor.Wakeup();
 
-	if (failed)
+	if (failed) {
+		picture_fe = NULL;
 		return false;
+	}
+	picture_in = true;
 
 	//current_channel->getCaPmt()->ca_pmt_list_management = transponder_change ? 0x03 : 0x04;
 
@@ -1015,6 +1028,13 @@ bool CZapit::StartPip(const t_channel_id channel_id, int pip)
 	if (!g_info.hw_caps->can_pip)
 		return false;
 
+	struct Starting
+	{
+		std::atomic<int> &n;
+		explicit Starting(std::atomic<int> &_n) : n(_n) { ++n; }
+		~Starting() { --n; }
+	} starting(pip_starts);
+
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 	if (CNeutrinoApp::getInstance()->avinput_pip) {
 		StopPip(0);
@@ -1057,7 +1077,9 @@ bool CZapit::StartPip(const t_channel_id channel_id, int pip)
 	if(!ParsePatPmt(newchannel))
 		return false;
 
+	CFEManager::getInstance()->Lock();
 	pip_fe[pip] = frontend;
+	CFEManager::getInstance()->Unlock();
 
 #if HAVE_CST_HARDWARE
 	INFO("[pip] vpid %X apid %X pcr %X", newchannel->getVideoPid(), newchannel->getAudioPid(), newchannel->getPcrPid());
@@ -2081,6 +2103,7 @@ bool CZapit::PrepareChannels()
 void CZapit::PrepareScan()
 {
 	StopPlayBack(true);
+	picture_fe = NULL;
 	pmt_stop_update_filter(&pmt_update_fd);
 	current_channel = 0;
 }
@@ -2454,6 +2477,7 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
 	case CZapitMessages::CMD_SCANSTOP:
 		CServiceScan::getInstance()->Abort();
 		CServiceScan::getInstance()->Stop();
+		test_fe = NULL;
 		break;
 #if 0
 	case CZapitMessages::CMD_SETCONFIG:
@@ -2501,6 +2525,7 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
 				return false;
 			}
 
+			test_fe = live_fe;
 			live_fe->tuneFrequency(&TP.feparams, true);
 		}
 		break;
@@ -2554,8 +2579,10 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
 			if(setfe) {
 				/* for test signal; without a tuner for the satellite the
 				   scan still holds the one of the scan before */
-				if (CServiceScan::getInstance()->SetFrontend(sat.position))
+				if (CServiceScan::getInstance()->SetFrontend(sat.position)) {
 					live_fe = CServiceScan::getInstance()->GetFrontend();
+					picture_fe = NULL;
+				}
 				setfe = false;
 			}
 		}
@@ -3456,6 +3483,8 @@ void CZapit::enterStandby(void)
 	}
 
 	standby = true;
+	picture_fe = NULL;
+	test_fe = NULL;
 
 	SaveSettings(true);
 	SaveAudioMap();
@@ -3771,6 +3800,37 @@ void CZapit::setMoviePlayer(bool enable)
 	CCamManager::getInstance()->enableMoviePlayer(enable);
 }
 
+void CZapit::giveNetworkBack()
+{
+	const int64_t now_ms = CZapitMessages::streamHoldClockMs();
+	if (now_ms - network_checked_ms < 1000)
+		return;
+	network_checked_ms = now_ms;
+
+	CFEManager *fem = CFEManager::getInstance();
+	if (fem->getOwnFrontendCount() == fem->getFrontendCount())
+		return;
+
+	FrontendUsers users;
+	users.testing = test_fe;
+	users.scanning = CServiceScan::getInstance()->Active();
+	streamHoldFrontends(users.streams);
+
+	/* A PiP that starts counts before it asks for a frontend, which takes
+	   this lock, and one that ends gives its frontend up under it. */
+	fem->Lock();
+	users.starting = pip_starts > 0;
+	if (!standby && !box_standby)
+		users.picture = picture_fe;
+#if ENABLE_PIP
+	for (int i = 0; i < streamadmission::kMaxSlots; ++i)
+		if (pip_fe[i])
+			users.pips.push_back(pip_fe[i]);
+#endif
+	fem->releaseIdleNetwork(users, now_ms);
+	fem->Unlock();
+}
+
 void CZapit::run()
 {
 	set_threadname("zap:main");
@@ -3791,6 +3851,7 @@ void CZapit::run()
 		/* Streams that ended since the last command give their frontends
 		   back here, between two commands. */
 		collectStreamHolds();
+		giveNetworkBack();
 		if (pmt_update_fd != -1) {
 			unsigned char buf[4096];
 			int ret = pmtDemux->Read(buf, 4095, 10);
