@@ -19,6 +19,7 @@
 
 #include "support/catch.hpp"
 #include "support/headerlines.h"
+#include "support/nofreefile.h"
 #include "support/wireserver.h"
 
 #include "helper.h"
@@ -179,6 +180,83 @@ TEST_CASE("stop alone ends an idle accept loop", "[nhttpd]")
 		pthread_cancel(runner);
 	CWebserver::is_threading = threading_was;
 	httpd::setBoundPortFromBridge(0);
+	REQUIRE(joined == 0);
+}
+
+TEST_CASE("a webserver that gets no descriptor waits for one, and a stop ends the wait", "[nhttpd]")
+{
+	const bool threading_was = CWebserver::is_threading;
+	CWebserver ws;
+	const int port = freeLoopbackPort();
+	REQUIRE(port > 0);
+	ws.init((unsigned) port, false, "127.0.0.1");
+
+	struct Runner
+	{
+		static void *run(void *arg)
+		{
+			((CWebserver *) arg)->run();
+			return NULL;
+		}
+	};
+	pthread_t runner;
+	REQUIRE(pthread_create(&runner, NULL, &Runner::run, &ws) == 0);
+
+	struct sockaddr_in to;
+	std::memset(&to, 0, sizeof(to));
+	to.sin_family = AF_INET;
+	to.sin_port = htons((unsigned short) port);
+	to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	int client[4];
+	for (int i = 0; i < 4; i++)
+		client[i] = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	bool up = false;
+	for (int i = 0; i < 100 && !up; i++) {
+		usleep(50 * 1000);
+		up = connect(client[0], (struct sockaddr *) &to, sizeof(to)) == 0;
+	}
+	shutdown(client[0], SHUT_WR);
+	usleep(300 * 1000);
+
+	/* The server waits in accept() by now and has a descriptor for one
+	   connection more; the one after it stays in the queue. A client that
+	   ends its side at once is let go as soon as it was taken. */
+	NoFreeFile files;
+	files.lower();
+	for (int i = 1; i < 3; i++) {
+		up = up && connect(client[i], (struct sockaddr *) &to, sizeof(to)) == 0;
+		shutdown(client[i], SHUT_WR);
+	}
+	const long cpu = cpuMs(runner);
+	usleep(500 * 1000);
+	const long used = cpuMs(runner) - cpu;
+	struct pollfd queued = { client[2], POLLIN, 0 };
+	const int before = poll(&queued, 1, 0);
+	files.restore();
+	const int after = poll(&queued, 1, 5000);
+
+	// Another one, and the server is stopped while it has no descriptor.
+	files.lower();
+	up = up && connect(client[3], (struct sockaddr *) &to, sizeof(to)) == 0;
+	shutdown(client[3], SHUT_WR);
+	usleep(300 * 1000);
+	ws.stop();
+	struct timespec until;
+	clock_gettime(CLOCK_REALTIME, &until);
+	until.tv_sec += 5;
+	const int joined = pthread_timedjoin_np(runner, NULL, &until);
+	files.restore();
+	if (joined != 0)
+		pthread_cancel(runner);
+	for (int i = 0; i < 4; i++)
+		close(client[i]);
+	CWebserver::is_threading = threading_was;
+	httpd::setBoundPortFromBridge(0);
+
+	REQUIRE(up);
+	CHECK(used < 100);
+	CHECK(before == 0);
+	CHECK(after == 1);
 	REQUIRE(joined == 0);
 }
 

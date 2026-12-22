@@ -134,7 +134,9 @@ coreapi_tests_SOURCES = \
 	coreapi/test_conditions.cpp \
 	coreapi/test_couple.cpp \
 	coreapi/test_available.cpp \
+	lib/connection/test_acceptretry.cpp \
 	lib/connection/test_basicclient.cpp \
+	lib/connection/test_basicserver.cpp \
 	lib/connection/test_basicsocket.cpp \
 	lib/libconfigfile/test_configfile.cpp \
 	lib/libeventserver/test_eventserver_outbox.cpp \
@@ -177,6 +179,7 @@ coreapi_tests_SOURCES = \
 	system/test_recordname.cpp \
 	driver/test_postmsg.cpp \
 	driver/test_eventframe.cpp \
+	driver/test_eventaccept.cpp \
 	driver/test_streamsetup.cpp \
 	driver/test_recordtuner.cpp \
 	driver/test_scanpause.cpp \
@@ -498,7 +501,7 @@ TESTS = coreapi_tests
 # needs, one line each with what brings the case back.
 LOG_COMPILER = $(SHELL) $(srcdir)/support/run-tests.sh
 
-EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/fakes.h support/rcfixture.h support/conditions.h support/boundedrows.h support/settle.h support/counts.h support/answers.h support/wireserver.h support/fetchserver.h support/accept4.h support/headerlines.h support/counts.txt support/counts-mcp.txt \
+EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/fakes.h support/rcfixture.h support/conditions.h support/boundedrows.h support/settle.h support/counts.h support/answers.h support/wireserver.h support/fetchserver.h support/accept4.h support/headerlines.h support/nofreefile.h support/counts.txt support/counts-mcp.txt \
 	scan/extract-enum.sh support/merge-counts.sh \
 	scan/check-hook.sh scan/check-fieldtypes.sh \
 	scan/check-hardware.sh scan/check-appliers.sh scan/check-denominator.sh \
