@@ -3896,6 +3896,7 @@ void CMoviePlayerGui::PlayFileLoop(void)
 		} else if (timeshift != TSHIFT_MODE_OFF && (msg == CRCInput::RC_text || msg == CRCInput::RC_epg || msg == NeutrinoMessages::SHOW_EPG)) {
 			bool restore = FileTimeOSD->IsVisible();
 			FileTimeOSD->kill();
+			disableOsdElements(NO_MUTE);
 
 			if (g_settings.movieplayer_display_playtime)
 				updateLcd(false); // force title
@@ -3909,6 +3910,7 @@ void CMoviePlayerGui::PlayFileLoop(void)
 				tuxtx_main(g_RemoteControl->current_PIDs.PIDs.vtxtpid, 0, 2);
 				frameBuffer->paintBackground();
 			}
+			enableOsdElements(NO_MUTE);
 			if (restore)
 				FileTimeOSD->show(position);
 #if 0
