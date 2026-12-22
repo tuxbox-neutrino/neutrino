@@ -32,14 +32,33 @@
 
 #ifndef ENABLE_IWD
 /* the networks are wpa_supplicant's, chosen in the wireless menu; its config
- * needs the control socket for that menu and has to let it store networks */
+ * needs the control socket for that menu and has to let it store networks.
+ * A network that names neither an SSID nor a BSSID, as in the config of the
+ * wpa_supplicant package, stands for any open network in reach: left out, so
+ * that the box connects to nothing but what was chosen */
 static bool prepareWpaConfig()
 {
-	std::string s, conf;
-	bool ctrl = false, update = false;
+	std::string s, conf, network;
+	bool ctrl = false, update = false, named = false;
 	std::ifstream in(WPA_CONFIG);
 	while (in.is_open() && getline(in, s))
 	{
+		std::string untrimmed = s;
+		const std::string line = trim(untrimmed);
+		if (!network.empty() || line == "network={")
+		{
+			network += s + "\n";
+			if (line.compare(0, 5, "ssid=") == 0 || line.compare(0, 6, "bssid=") == 0)
+				named = true;
+			if (line == "}")
+			{
+				if (named)
+					conf += network;
+				network.clear();
+				named = false;
+			}
+			continue;
+		}
 		if (s.compare(0, 15, "ctrl_interface=") == 0)
 			ctrl = true;
 		else if (s.compare(0, 14, "update_config=") == 0)
@@ -50,6 +69,7 @@ static bool prepareWpaConfig()
 		conf += s + "\n";
 	}
 	in.close();
+	conf += network;
 	if (!update)
 		conf = "update_config=1\n" + conf;
 	if (!ctrl)

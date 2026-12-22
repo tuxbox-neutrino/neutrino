@@ -63,6 +63,7 @@ class CWpaClient : public CWlanClient
 		std::map<std::string, std::string> status();
 		int addNetwork(const std::string &ssid, std::string &passphrase, const std::string &type, bool hidden);
 		int select(int fd, const std::string &id, bool added);
+		void removeNameless();
 		bool saveConfig();
 		void startDhcp();
 };

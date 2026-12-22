@@ -472,6 +472,7 @@ int CWpaClient::select(int fd, const std::string &id, bool added)
 	/* SELECT_NETWORK disables every other network, they are to stay usable */
 	if (!connected && added)
 		request(fd, "REMOVE_NETWORK " + id, reply);
+	removeNameless();
 	request(fd, "ENABLE_NETWORK all", reply);
 	if (!connected)
 		return CONNECT_FAILED;
@@ -479,6 +480,24 @@ int CWpaClient::select(int fd, const std::string &id, bool added)
 	bool saved = saveConfig();
 	startDhcp();
 	return saved ? CONNECT_OK : CONNECT_NOT_SAVED;
+}
+
+/* a network that names neither an SSID nor a BSSID stands for any open network
+ * in reach. The config that comes with wpa_supplicant has one */
+void CWpaClient::removeNameless()
+{
+	std::string list;
+	if (!request("LIST_NETWORKS", list))
+		return;
+
+	/* number, ssid, bssid, flags */
+	std::vector<std::string> lines = split_fields(list, '\n');
+	for (size_t i = 1; i < lines.size(); i++)
+	{
+		std::vector<std::string> f = split_fields(lines[i], '\t');
+		if (f.size() >= 3 && f[1].empty() && f[2] == "any")
+			requestOk("REMOVE_NETWORK " + f[0]);
+	}
 }
 
 /* stores the networks for the next start. wpa_supplicant refuses to write its
@@ -610,5 +629,6 @@ bool CWpaClient::forget(const wireless_network &network)
 		return false;
 	if (!requestOk("REMOVE_NETWORK " + network.known_id))
 		return false;
+	removeNameless();
 	return saveConfig();
 }
