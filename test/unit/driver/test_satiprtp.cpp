@@ -27,6 +27,7 @@
 #include <future>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace satip;
@@ -1440,4 +1441,144 @@ TEST_CASE("a demux that takes no PID away is opened anew for one that goes", "[s
 	CHECK(p.add == Pids({ 100 }));
 	CHECK(pidPlan(pidsOf(0, 17), pidsOf(17), false).empty());
 	CHECK(pidPlan(pidsOf(0, 17), std::set<uint16_t>(), false).close);
+}
+
+/* Demux classes by what they offer a program: the call, the call for their
+   friends alone, none. */
+struct OpenDemux
+{
+	Pids gone;
+	void removePid(unsigned short pid) { gone.push_back(pid); }
+};
+
+class ClosedDemux
+{
+	public:
+		Pids gone;
+
+	private:
+		void removePid(unsigned short pid) { gone.push_back(pid); }
+};
+
+struct BareDemux
+{
+	Pids gone;
+};
+
+TEST_CASE("a PID is taken out of the filter where the demux offers that to a program", "[satiprtp]")
+{
+	OpenDemux open;
+	CHECK(bool(RemovePid<OpenDemux>::kThere));
+	RemovePid<OpenDemux>::call(open, 100);
+	CHECK(open.gone == Pids({ 100 }));
+
+	ClosedDemux closed;
+	CHECK_FALSE(bool(RemovePid<ClosedDemux>::kThere));
+	RemovePid<ClosedDemux>::call(closed, 100);
+	CHECK(closed.gone.empty());
+
+	BareDemux bare;
+	CHECK_FALSE(bool(RemovePid<BareDemux>::kThere));
+	RemovePid<BareDemux>::call(bare, 100);
+	CHECK(bare.gone.empty());
+}
+
+/* One packet for each pair: its PID and the number it is told by, in byte 4. */
+Bytes packetsOf(const std::vector<std::pair<int, int> > &list)
+{
+	Bytes b(list.size() * kTsPacket, 0xff);
+	for (size_t i = 0; i < list.size(); ++i)
+	{
+		unsigned char *p = &b[i * kTsPacket];
+		p[0] = 0x47;
+		p[1] = (unsigned char) (0x40 | (list[i].first >> 8));
+		p[2] = (unsigned char) list[i].first;
+		p[4] = (unsigned char) list[i].second;
+	}
+	return b;
+}
+
+/* The numbers of the packets in the first n bytes from p. */
+std::vector<int> numbersIn(const unsigned char *p, size_t n)
+{
+	std::vector<int> v;
+	for (size_t at = 0; at < n; at += kTsPacket)
+		v.push_back(p[at + 4]);
+	return v;
+}
+
+typedef std::vector<int> Numbers;
+
+TEST_CASE("the packets of the PIDs wanted are picked, in their order", "[satiprtp]")
+{
+	const Bytes ts = packetsOf({ { 0, 0 }, { 0x1fff, 1 }, { 0x100, 2 }, { 0x101, 3 }, { 0x100, 4 }, { 0, 5 },
+				     { 1, 6 }, { 0x100, 7 } });
+
+	Bytes b = ts;
+	REQUIRE(pickPids(b.data(), b.size(), pidsOf(0x100)) == 3 * kTsPacket);
+	CHECK(numbersIn(b.data(), 3 * kTsPacket) == Numbers({ 2, 4, 7 }));
+	b.resize(3 * kTsPacket);
+	CHECK(b == packetsOf({ { 0x100, 2 }, { 0x100, 4 }, { 0x100, 7 } }));
+
+	b = ts;
+	REQUIRE(pickPids(b.data(), b.size(), pidsOf(0, 0x101)) == 3 * kTsPacket);
+	CHECK(numbersIn(b.data(), 3 * kTsPacket) == Numbers({ 0, 3, 5 }));
+
+	b = ts;
+	CHECK(pickPids(b.data(), b.size(), std::set<uint16_t>()) == 0);
+	CHECK(pickPids(b.data(), 0, pidsOf(0)) == 0);
+	b = packetsOf({ { 17, 1 }, { 17, 2 } });
+	CHECK(pickPids(b.data(), b.size(), pidsOf(17)) == b.size());
+	CHECK(b == packetsOf({ { 17, 1 }, { 17, 2 } }));
+}
+
+TEST_CASE("a PID that goes leaves the RTP packet being filled, the others stay", "[satiprtp]")
+{
+	Sink sink;
+	RtpOut out(sink, 9, tuned(), 0, kRtcpEveryMs);
+	out.setPids(pidsOf(17, 100, 101));
+	const Bytes ts = packetsOf({ { 100, 0 }, { 17, 1 }, { 101, 2 }, { 100, 3 }, { 17, 4 } });
+	out.ts(ts.data(), ts.size(), 1000);
+	CHECK(sink.rtps.empty());
+
+	out.setPids(pidsOf(100, 101));
+	const Bytes more = packetsOf({ { 101, 5 }, { 100, 6 }, { 100, 7 }, { 101, 8 } });
+	out.ts(more.data(), more.size(), 1010);
+	REQUIRE(sink.rtps.size() == 1);
+	REQUIRE(sink.rtps[0].size() == kRtpMax);
+	CHECK(numbersIn(&sink.rtps[0][kRtpHeader], 7 * kTsPacket) == Numbers({ 0, 2, 3, 5, 6, 7, 8 }));
+
+	// Nothing of a PID that went is left to go out.
+	const Bytes last = packetsOf({ { 100, 9 } });
+	out.ts(last.data(), last.size(), 1020);
+	out.setPids(pidsOf(101));
+	out.tick(2000, true);
+	REQUIRE(sink.rtps.size() == 2);
+	CHECK(sink.rtps[1].size() == kRtpHeader);
+}
+
+TEST_CASE("what waits to be sent stays while the lend gives its turn up", "[satiprtp]")
+{
+	Sink lend, server;
+	SenderCount kept(kRtcpEveryMs);
+	RtpOut out(lend, 9, tuned(), 0, kRtcpEveryMs);
+	bool after_yield = false;
+	RtpCount from = kept.takeForLend(after_yield);
+	out.resume(from, after_yield);
+	const Bytes ts = packetsOf({ { 100, 1 }, { 17, 2 }, { 100, 3 } });
+	out.setPids(pidsOf(17, 100));
+	out.ts(ts.data(), ts.size(), 1000);
+	kept.lendSet(out.count());
+
+	kept.lendYield();
+	CHECK(kept.serverEmpty(server, 9, 1010));
+	from = kept.takeForLend(after_yield);
+	CHECK(after_yield);
+	out.resume(from, after_yield);
+	out.setPids(pidsOf(100));
+	const Bytes more = packetsOf({ { 100, 4 }, { 100, 5 }, { 100, 6 }, { 100, 7 }, { 100, 8 } });
+	out.ts(more.data(), more.size(), 1020);
+	REQUIRE(lend.rtps.size() == 1);
+	CHECK(seqOf(lend.rtps[0]) == 1);
+	CHECK(numbersIn(&lend.rtps[0][kRtpHeader], 7 * kTsPacket) == Numbers({ 1, 3, 4, 5, 6, 7, 8 }));
 }

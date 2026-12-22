@@ -30,9 +30,10 @@
 # A lend's thread reads its demux and sends; it does not touch a frontend,
 # the frontend manager, the channel list or the GUI's queue. It gives its
 # session's turn to the server before it closes its demux, so that the
-# server sends while the demux is gone. What its socket tells of a packet
-# goes into the session's count, where the server reads that the client has
-# closed its port.
+# server sends while the demux is gone. A change of its pids costs no packet
+# of a pid that stays. What its socket tells of a packet goes into the
+# session's count, where the server reads that the client has closed its
+# port.
 #
 # In the SAT>IP server the table of sessions changes under the lock of the
 # queue of asks, and the asks that wait are settled in the same hold of it:
@@ -379,6 +380,52 @@ for p in rtp rtcp; do
 		fail=1
 	fi
 done
+
+# 3c. A change of the pids costs no packet of a pid that stays, and one that
+#     went is not sent on: the filter is changed by its plan, right after the
+#     yield of the turn, nothing that waits to be sent is dropped but where
+#     the demux closes, and what was read goes out in one statement, picked
+#     by the pids the filter passes and the client wants.
+body 'void CSatipStream::run(' < "$tmp/stream" > "$tmp/fn"
+set -- `awk '
+	!/^[ \t]*$/ { l[++k] = $0; text = text " " $0 }
+	END {
+		for (i = 1; i <= k; i++) {
+			if (l[i] ~ /(^|[^[:alnum:]_])Filter[ \t]*\(/) {
+				filters++
+				if (i > 1 && l[i] ~ /^[ \t]*alive = Filter\(plan\);[ \t]*$/ &&
+				    l[i - 1] ~ /^[ \t]*count->lendYield\(\);[ \t]*$/)
+					planned++
+			}
+			if (l[i] ~ /(^|[^[:alnum:]_])out[.]drop[ \t]*\(/) {
+				drops++
+				if (i + 2 <= k && l[i + 1] ~ /^[ \t]*count->lendYield\(\);[ \t]*$/ &&
+				    l[i + 2] ~ /^[ \t]*delete dmx;[ \t]*$/)
+					closing++
+			}
+			if (l[i] ~ /(^|[^[:alnum:]_])out[.]ts[ \t]*\(/) {
+				sends++
+				if (l[i] ~ /^[ \t]*out[.]ts\(buf, satip::pickPids\(buf, whole, gets\), now\);[ \t]*$/)
+					picked++
+			}
+		}
+		gsub(/[ \t]+/, "", text)
+		both = index(text, "std::set<uint16_t>gets;std::set_intersection(installed.begin(),installed.end()," \
+			"want.begin(),want.end(),std::inserter(gets,gets.end()));out.setPids(gets);") > 0
+		print filters + 0, planned + 0, drops + 0, closing + 0, sends + 0, picked + 0, both
+	}' "$tmp/fn"`
+if [ "$1" != 1 ] || [ "$2" != 1 ]; then
+	echo "src/driver/satip/satipstream.cpp: CSatipStream::run changes its filter in $1 places, $2 of them by the plan and right after the yield of the turn; one, so" >&2
+	fail=1
+fi
+if [ "$3" != "$4" ]; then
+	echo "src/driver/satip/satipstream.cpp: CSatipStream::run drops what waits to be sent in $3 places, $4 of them where the demux closes; only there" >&2
+	fail=1
+fi
+if [ "$5" != 1 ] || [ "$6" != 1 ] || [ "$7" != 1 ]; then
+	echo "src/driver/satip/satipstream.cpp: CSatipStream::run does not pick what it sends by the pids the filter passes and the client wants" >&2
+	fail=1
+fi
 
 # 4. Each change of the table of sessions that can renew or end an ask is
 #    made under the lock of the queue, and the queue is settled right after
