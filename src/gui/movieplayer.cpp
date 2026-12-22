@@ -4062,6 +4062,8 @@ void CMoviePlayerGui::PlayFileEnd(bool restore)
 void CMoviePlayerGui::set_vzap_it(bool up)
 {
 	//printf("CMoviePlayerGui::%s: vzap_it: %d count %s\n", __func__, (int)(vzap_it - filelist.begin()), up ? "up" : "down");
+	if (filelist.empty())
+		return;
 	if (up)
 	{
 		if (vzap_it < (filelist.end() - 1))
@@ -4168,6 +4170,26 @@ void CMoviePlayerGui::callInfoViewer(bool init_vzap_it)
 			cGLCD::lockChannel(pretty_name, info_1);
 	}
 #endif
+	}
+
+	/* A file picked by left/right from a playlist the movie browser did not
+	   make: nothing is read of it yet, so its name says which one it is. */
+	if (!init_vzap_it && !isMovieBrowser && vzap_it != filelist_it && vzap_it < filelist.end()) {
+		// its own name, else the last part of the path, or all of it
+		std::string name = vzap_it->Url.empty() ? "" : vzap_it->Name;
+		if (name.empty()) {
+			const std::string &path = vzap_it->Url.empty() ? vzap_it->Name : vzap_it->Url;
+			name = path.substr(path.find_last_of('/') + 1);
+			if (name.empty())
+				name = path;
+			std::replace(name.begin(), name.end(), '_', ' ');
+		}
+		if (g_settings.movieplayer_display_playtime)
+			updateLcd(false); // force title
+		g_InfoViewer->stay_up = audio_view;
+		g_InfoViewer->showMovieTitle(playstate, 0, name, "", "", duration, position, repeat_mode);
+		g_InfoViewer->stay_up = false;
+		return;
 	}
 
 	if (p_movie_info) {
