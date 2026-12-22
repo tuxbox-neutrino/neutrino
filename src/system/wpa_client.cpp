@@ -113,12 +113,14 @@ static std::string hex(const std::string &s)
 	return out;
 }
 
+/* from the flags of all access points of a network. An open one among protected
+ * ones does not make the network open, whoever runs it */
 static std::string type_of(const std::string &flags)
 {
-	if (flags.find("EAP") != std::string::npos)
-		return "8021x";
 	if (flags.find("PSK") != std::string::npos || flags.find("SAE") != std::string::npos)
 		return "psk";
+	if (flags.find("EAP") != std::string::npos)
+		return "8021x";
 	if (flags.find("WEP") != std::string::npos)
 		return "wep";
 	return "open";
@@ -390,12 +392,14 @@ bool CWpaClient::getNetworks(std::vector<wireless_network> &networks)
 		if (name.empty() || name.find_first_not_of('\0') == std::string::npos)
 			continue;
 		int signal = atoi(f[2].c_str()) * 100;
+		flags[name] += f[3];
 
 		std::map<std::string, size_t>::iterator it = index.find(name);
 		if (it != index.end())
 		{
 			if (signal > networks[it->second].signal)
 				networks[it->second].signal = signal;
+			networks[it->second].type = type_of(flags[name]);
 			continue;
 		}
 
@@ -406,7 +410,6 @@ bool CWpaClient::getNetworks(std::vector<wireless_network> &networks)
 		n.known_id = known.count(name) ? known[name] : "";
 		n.signal = signal;
 		n.connected = completed && name == current;
-		flags[name] = f[3];
 		index[name] = networks.size();
 		networks.push_back(n);
 	}
