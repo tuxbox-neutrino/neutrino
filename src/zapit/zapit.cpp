@@ -142,6 +142,7 @@ CZapit::CZapit()
 	epg_tune_fe = NULL;
 	epg_tune_count = 0;
 	net_failure_channel = 0;
+	tuner_asked_ms = 0;
 	box_standby = false;
 	stopping = false;
 	pmt_update_fd = -1;
@@ -151,6 +152,7 @@ CZapit::CZapit()
 	mode43 = 0;
 	def_audio_mode = 0;
 	playbackStopForced = false;
+	decoders_lent = false;
 	standby = true;
 	event_mode = true;
 	firstzap = true;
@@ -800,6 +802,9 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
 	CFrontend * fe = CFEManager::getInstance()->allocateFE(newchannel, false, among, &left_out);
 #endif
 	if(fe == NULL) {
+		// Its box may be back since it was asked last.
+		if (left_out)
+			left_out->askReachable();
 		noteNetworkFailure(channel_id, NetworkFailure::Unreachable, left_out);
 		ERROR("Cannot get frontend\n");
 		return false;
@@ -1747,6 +1752,14 @@ void CZapit::noteNetworkFailure(t_channel_id channel_id, NetworkFailure::Why why
 		failure.why = fe->reachable() ? why : NetworkFailure::Unreachable;
 		failure.box = CFEManager::getInstance()->networkLabel(fe);
 	}
+	if (why == NetworkFailure::None)
+		zap_again.begins(channel_id);
+	/* A zap that finds no tuner leaves the picture before it on, unless that
+	   one came from a box that is gone as well. */
+	CFrontend * shown = picture_fe;
+	if (failure.why == NetworkFailure::Unreachable && (!shown || !shown->reachable()))
+		zap_again.failed();
+
 	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(net_failure_mutex);
 	net_failure_channel = channel_id;
 	net_failure = failure;
@@ -1759,6 +1772,40 @@ NetworkFailure CZapit::GetNetworkFailure(t_channel_id channel_id)
 	SignalHold hold;
 	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(net_failure_mutex);
 	return channel_id == net_failure_channel ? net_failure : NetworkFailure();
+}
+
+/* Waits on where the zap would be lost: in standby, which the box leaves with a
+   zap anyway, while a channel scan or the signal test has the tuners, and while
+   a file is played. Any tuner the zap would find will do: the one of another
+   box, or one of this box that is free by now. */
+void CZapit::tellTunerBack()
+{
+	if (!zap_again.waits() || standby || box_standby || decoders_lent || test_fe ||
+	    CServiceScan::getInstance()->Active())
+		return;
+	const int64_t now_ms = CZapitMessages::streamHoldClockMs();
+	if (now_ms - tuner_asked_ms < 500)
+		return;
+	tuner_asked_ms = now_ms;
+
+	CFEManager * fem = CFEManager::getInstance();
+	bool there = false;
+	fem->Lock();
+	{
+		/* The program may take the channel out of the list meanwhile. The
+		   lock of the frontends goes first, as in CEpgScan::Next(). That of
+		   the channels is not waited for: a program that is told to end
+		   while it has it waits for this thread. */
+		CServiceManager::ChannelGuard guard(CServiceManager::NoWait);
+		CZapitChannel * channel = guard.held() ? CServiceManager::getInstance()->FindChannel(net_failure_channel) : NULL;
+		CFrontend * fe = channel ? fem->zapFrontendFor(channel, std::vector<CFrontend *>(), false) : NULL;
+		there = fe && fe->reachable();
+	}
+	fem->Unlock();
+	if (!there)
+		return;
+	zap_again.answered();
+	SendEvent(CZapitClient::EVT_TUNER_BACK);
 }
 
 bool CZapit::ZapForEpg(const t_channel_id channel_id, bool instandby)
@@ -2186,12 +2233,15 @@ void CZapit::lockPlayBack(const bool sendpmt)
 	StopPlayBack(sendpmt);
 	standby = false;
 	playbackStopForced = true;
+	if (sendpmt)
+		decoders_lent = true;
 	lock_channel_id = live_channel_id;
 }
 
 void CZapit::unlockPlayBack(const bool /*sendpmt*/)
 {
 	playbackStopForced = false;
+	decoders_lent = false;
 	if (lock_channel_id == live_channel_id) {
 		StartPlayBack(current_channel);
 		SendPMT();
@@ -2902,6 +2952,9 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
 		CBasicServer::receive_data(connfd, &msgBool, sizeof(msgBool));
 		StopPlayBack(msgBool.truefalse, false);
 		playbackStopForced = true;
+		// The lock of a channel sends no PMT.
+		if (msgBool.truefalse)
+			decoders_lent = true;
 		lock_channel_id = live_channel_id;
 		//lockPlayBack();
 		SendCmdReady(connfd);
@@ -2912,6 +2965,7 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
 		CZapitMessages::commandBoolean msgBool;
 		CBasicServer::receive_data(connfd, &msgBool, sizeof(msgBool));
 		playbackStopForced = false;
+		decoders_lent = false;
 		if (lock_channel_id == live_channel_id) {
 			StartPlayBack(current_channel);
 			if (msgBool.truefalse)
@@ -3888,6 +3942,7 @@ void CZapit::run()
 		   back here, between two commands. */
 		collectStreamHolds();
 		giveNetworkBack();
+		tellTunerBack();
 		if (pmt_update_fd != -1) {
 			unsigned char buf[4096];
 			int ret = pmtDemux->Read(buf, 4095, 10);

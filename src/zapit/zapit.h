@@ -154,6 +154,9 @@ class CZapit : public OpenThreads::Thread
 
 		int currentMode;
 		bool playbackStopForced;
+		/* Set where playbackStopForced is for a player or for standby, and not
+		   where it is for a channel that is locked. */
+		std::atomic<bool> decoders_lent;
 		//diseqc_t diseqcType;
 
 		//int video_mode;
@@ -202,6 +205,9 @@ class CZapit : public OpenThreads::Thread
 		t_channel_id net_failure_channel;
 		NetworkFailure net_failure;
 		OpenThreads::Mutex net_failure_mutex;
+		// Whether the last zap is to be made again, and when that was looked at.
+		fenetwork::ZapAgain zap_again;
+		int64_t tuner_asked_ms;
 
 		audio_map_t audio_map;
 		volume_map_t vol_map;
@@ -238,6 +244,10 @@ class CZapit : public OpenThreads::Thread
 		void giveNetworkBack();
 		// Nothing is noted for a tuner of the box itself.
 		void noteNetworkFailure(t_channel_id channel_id, NetworkFailure::Why why, CFrontend * fe);
+		/* Tells the program that the last zap, which a box that did not answer
+		   failed, would find a tuner now, where nothing is shown since. For
+		   zapit's loop. */
+		void tellTunerBack();
 
 		bool TuneChannel(CFrontend *frontend, CZapitChannel * channel, bool &transponder_change, bool send_event = true);
 		/* With stop, reading the PMT is not begun once it is set. */
@@ -336,6 +346,8 @@ class CZapit : public OpenThreads::Thread
 		void addChannelToBouquet(const unsigned int bouquet, const t_channel_id channel_id);
 		void SetConfig(Zapit_config * Cfg);
 		void GetConfig(Zapit_config &Cfg);
+		// This setting alone, without a copy of all of them.
+		bool NoSameFE() const { return config.noSameFE != 0; }
 		/* the single place the built-in defaults live; LoadSettings() reads
 		 * the file over the top of them, so both callers agree by construction */
 		void SetConfigDefaults();
@@ -417,7 +429,11 @@ class CZapit : public OpenThreads::Thread
 #endif
 		void Lock() { mutex.lock(); }
 		void Unlock() { mutex.unlock(); }
-		void EnablePlayback(bool enable) { playbackStopForced = !enable; }
+		void EnablePlayback(bool enable)
+		{
+			playbackStopForced = !enable;
+			decoders_lent = !enable;
+		}
 		void lockPlayBack(const bool sendpmt = true);
 		void unlockPlayBack(const bool sendpmt = true);
 		void Rezap();

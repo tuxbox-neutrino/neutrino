@@ -73,8 +73,10 @@
 #   class LoadGuard) and in CServiceManager::LoadServices;
 # - LoadGuard in getservices.h (the class) and once in channelsInit();
 # - channels_mutex, LockChannels, UnlockChannels and ChannelGuard in no header
-#   but getservices.h, and there only at the declaration, at LockChannels and
-#   UnlockChannels and in the class ChannelGuard;
+#   but getservices.h, and there only at the declaration, at LockChannels,
+#   TryLockChannels and UnlockChannels and in the class ChannelGuard;
+# - TryLockChannels in getservices.h only, at its definition and in the class
+#   ChannelGuard: a guard that does not wait is read as any other;
 # - the same names in no source file under src/ and lib/ but those of HOLDERS
 #   and OTHER_LOCKED, whose holds this reads;
 # - channels_mutex in no source file but src/zapit/getservices.cpp, and there
@@ -423,10 +425,11 @@ while IFS= read -r x; do
 		BEGIN {
 			gsub(/[ \t]+/, " ", readers)
 			cls = ""; depth = 0; cdepth = 0; copened = 0
-			split("service_load_mutex LoadGuard channels_mutex LockChannels UnlockChannels ChannelGuard", names, " ")
+			nnames = split("service_load_mutex LoadGuard channels_mutex LockChannels TryLockChannels UnlockChannels ChannelGuard", names, " ")
 			blank = "[ \t]*"
 			scoped = "^" blank "OpenThreads::ScopedLock" blank "<" blank "OpenThreads::Mutex" blank ">[ \t]+[A-Za-z_][A-Za-z_0-9]*" blank "\\(" blank "channels_mutex" blank "\\)" blank ";" blank "$"
 			lockdef = "^" blank "void[ \t]+LockChannels" blank "\\(" blank "\\)" blank "\\{" blank "channels_mutex" blank "\\." blank "lock" blank "\\(" blank "\\)" blank ";" blank "\\}" blank "$"
+			trylockdef = "^" blank "bool[ \t]+TryLockChannels" blank "\\(" blank "\\)" blank "\\{" blank "return[ \t]+channels_mutex" blank "\\." blank "trylock" blank "\\(" blank "\\)" blank "==" blank "0" blank ";" blank "\\}" blank "$"
 			unlockdef = "^" blank "void[ \t]+UnlockChannels" blank "\\(" blank "\\)" blank "\\{" blank "channels_mutex" blank "\\." blank "unlock" blank "\\(" blank "\\)" blank ";" blank "\\}" blank "$"
 		}
 		{
@@ -449,7 +452,7 @@ while IFS= read -r x; do
 			}
 			if (cls != "" && copened && depth <= cdepth)
 				cls = ""
-			for (k = 1; k <= 6; k++) {
+			for (k = 1; k <= nnames; k++) {
 				w = names[k]
 				if (!match(text, "(^|[^A-Za-z_0-9])" w "([^A-Za-z_0-9]|$)"))
 					continue
@@ -459,14 +462,16 @@ while IFS= read -r x; do
 					else if (w == "LoadGuard")
 						ok = (incls == "LoadGuard")
 					else if (w == "channels_mutex")
-						ok = (text ~ ("^" blank "OpenThreads::Mutex[ \t]+channels_mutex" blank ";" blank "$") || text ~ lockdef || text ~ unlockdef)
+						ok = (text ~ ("^" blank "OpenThreads::Mutex[ \t]+channels_mutex" blank ";" blank "$") || text ~ lockdef || text ~ trylockdef || text ~ unlockdef)
 					else if (w == "LockChannels")
 						ok = (text ~ lockdef || incls == "ChannelGuard")
+					else if (w == "TryLockChannels")
+						ok = (text ~ trylockdef || incls == "ChannelGuard")
 					else if (w == "UnlockChannels")
 						ok = (text ~ unlockdef || incls == "ChannelGuard")
 					else
 						ok = (incls == "ChannelGuard")
-				} else if (header)
+				} else if (header || w == "TryLockChannels")
 					ok = 0
 				else if (w == "service_load_mutex")
 					ok = (file == "src/zapit/getservices.cpp" && $4 == "LoadServices")

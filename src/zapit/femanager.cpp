@@ -1700,12 +1700,13 @@ bool CFEManager::onTransponder(CFrontend * fe, CZapitChannel * channel)
 	return fe->tuned && (fe->isNetwork() ? fe->receives(tpid) : fe->sameTsidOnid(tpid));
 }
 
-CFrontend * CFEManager::zapFrontendFor(CZapitChannel * channel, const std::vector<CFrontend *> &keep)
+CFrontend * CFEManager::zapFrontendFor(CZapitChannel * channel, const std::vector<CFrontend *> &keep, bool settings)
 {
 	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
 
-	CZapit::getInstance()->GetConfig(zapitCfg);
-	noSameFE = zapitCfg.noSameFE;
+	if (settings)
+		CZapit::getInstance()->GetConfig(zapitCfg);
+	noSameFE = CZapit::getInstance()->NoSameFE();
 	fedebug = 0;
 
 	// getFrontend as allocateFE runs it, under the lock taken above.

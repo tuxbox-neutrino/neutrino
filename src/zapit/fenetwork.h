@@ -139,6 +139,30 @@ int epgScanShown(int stored, int modes, int standby_mode);
    one more try would only wait for that answer a second time. */
 bool retryTune(bool network, bool has_lock, int retries_left);
 
+/* Whether a zap that failed is to be made again. It is where the box behind
+   the network tuner it needed did not answer and nothing is shown, as soon as
+   it would find a tuner: the two boxes may have been switched on together.
+   Once only for each zap, as a box that is silent while it tunes would have
+   the same one made for ever. Told of every zap in turn, on one thread. */
+class ZapAgain
+{
+	public:
+		ZapAgain() : waiting(false), repeats(false), channel(0), told(0) {}
+		// A zap begins, and the one before it is over.
+		void begins(uint64_t channel_id);
+		// It got no answer from that box, and no picture is left.
+		void failed();
+		bool waits() const { return waiting; }
+		// It would find a tuner, and is made again by whoever asks for zaps.
+		void answered();
+
+	private:
+		bool     waiting;
+		bool     repeats;  // the zap is the one made again
+		uint64_t channel;  // the last zap's
+		uint64_t told;     // the channel to be zapped to again, 0 once that began
+};
+
 // What uses a network tuner at the moment.
 struct NetUse
 {

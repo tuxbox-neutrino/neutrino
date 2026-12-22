@@ -179,16 +179,28 @@ class CServiceManager
 		 * values and take it themselves, so none of them may be called
 		 * under it. */
 		void LockChannels() { channels_mutex.lock(); }
+		bool TryLockChannels() { return channels_mutex.trylock() == 0; }
 		void UnlockChannels() { channels_mutex.unlock(); }
 
+		enum NoWait_t { NoWait };
 		class ChannelGuard
 		{
 			public:
-				ChannelGuard() { CServiceManager::getInstance()->LockChannels(); }
-				~ChannelGuard() { CServiceManager::getInstance()->UnlockChannels(); }
+				ChannelGuard() : has(true) { CServiceManager::getInstance()->LockChannels(); }
+				/* Does without the lock where another thread has it,
+				   which held() tells: for one that the other may be
+				   waiting for. */
+				explicit ChannelGuard(NoWait_t) : has(CServiceManager::getInstance()->TryLockChannels()) {}
+				~ChannelGuard()
+				{
+					if (has)
+						CServiceManager::getInstance()->UnlockChannels();
+				}
+				bool held() const { return has; }
 			private:
 				ChannelGuard(const ChannelGuard &);
 				ChannelGuard & operator=(const ChannelGuard &);
+				const bool has;
 		};
 
 		/* service_load_mutex for a scope, for channelsInit(): declared

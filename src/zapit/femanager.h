@@ -231,8 +231,12 @@ class CFEManager
 		/* The frontend a zap of channel would take: getFrontend as
 		   allocateFE runs it, with every frontend in keep counted as busy
 		   once more. Nothing is bound, tied or locked, and the use counts and
-		   channel ids getFrontend may set are put back as they were. */
-		CFrontend *	zapFrontendFor(CZapitChannel * channel, const std::vector<CFrontend *> &keep);
+		   channel ids getFrontend may set are put back as they were. Who
+		   asks again and again leaves the settings as they were read for
+		   the zap before: they are read into zapitCfg, which the menus
+		   work on. */
+		CFrontend *	zapFrontendFor(CZapitChannel * channel, const std::vector<CFrontend *> &keep,
+					       bool settings = true);
 		/* The frontend a recording of channel is to lock once zapit has tuned
 		   for it: the one the channel's record demux reads from. zapit
 		   searches once more for that tune, and finds another one than

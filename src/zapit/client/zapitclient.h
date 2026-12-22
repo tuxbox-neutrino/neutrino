@@ -77,6 +77,7 @@ class CZapitClient:public CBasicClient
 			EVT_TUNE_COMPLETE,
 			EVT_BACK_ZAP_COMPLETE,
 			EVT_WEBTV_ZAP_COMPLETE,
+			EVT_TUNER_BACK,
 			LAST_EVENT_MARKER // <- no actual event, needed by pzapit
 		};
 

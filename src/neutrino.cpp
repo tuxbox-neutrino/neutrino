@@ -3589,6 +3589,7 @@ void CNeutrinoApp::InitZapitClient()
 		CZapitClient::EVT_TUNE_COMPLETE,
 		CZapitClient::EVT_BACK_ZAP_COMPLETE,
 		CZapitClient::EVT_WEBTV_ZAP_COMPLETE,
+		CZapitClient::EVT_TUNER_BACK,
 	};
 
 	for (int i = 0; i < ZAPIT_EVENT_COUNT; i++)
@@ -5352,6 +5353,20 @@ static void rezapAfterStreams(int mode, CChannelList *list)
 		list->zapTo_ChannelID(target, true);
 }
 
+/* There is a tuner now for the last zap, which a box that did not answer kept
+   from its channel. Zapped again the way a wake does it, with its PIN check and
+   infobar, unless another zap went out since. */
+static void rezapOverNetwork(int mode, CChannelList *list)
+{
+	if ((mode != NeutrinoModes::mode_tv && mode != NeutrinoModes::mode_radio) || !list)
+		return;
+	const t_channel_id asked = g_RemoteControl->current_channel_id;
+	if (CZapit::getInstance()->GetNetworkFailure(asked).why == NetworkFailure::None)
+		return;
+	printf("[neutrino] a tuner is there for the last zap: zap again to %" PRIx64 "\n", asked);
+	list->zapTo_ChannelID(asked, true);
+}
+
 /* The XMLTV guide is read this long after start, wake-up or the start of a
    web channel: a web channel fills its buffer in this time, and the download
    and parsing of a large guide starve it on a slow box (HD1). */
@@ -6095,6 +6110,10 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		CEpgScan::getInstance()->Resume();
 		standbyToStandby();
 		rezapAfterStreams(mode, channelList);
+		return messages_return::handled;
+	}
+	else if (msg == NeutrinoMessages::EVT_TUNER_BACK) {
+		rezapOverNetwork(mode, channelList);
 		return messages_return::handled;
 	}
 	else if( msg == NeutrinoMessages::EVT_PMT_CHANGED) {

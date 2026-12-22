@@ -171,6 +171,11 @@ struct NeutrinoMessages
 		   the list of the devices is kept; no data */
 		EVT_SATIP_ACCESS			= CRCInput::RC_Events + 71,
 
+		/* from zapit: the last zap left nothing to see, as the box whose
+		   tuner it needed did not answer, and would find a tuner now; no
+		   data */
+		EVT_TUNER_BACK				= CRCInput::RC_Events + 72,
+
 		/* END of CRCInput::RC_Events */
 
 		EVT_CURRENTEPG				= CRCInput::RC_WithData +  1,

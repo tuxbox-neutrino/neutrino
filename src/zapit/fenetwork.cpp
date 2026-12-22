@@ -104,6 +104,25 @@ bool retryTune(bool network, bool has_lock, int retries_left)
 	return retries_left > 0 && (!network || has_lock);
 }
 
+void ZapAgain::begins(uint64_t channel_id)
+{
+	repeats = told != 0 && channel_id == told;
+	told = 0;
+	waiting = false;
+	channel = channel_id;
+}
+
+void ZapAgain::failed()
+{
+	waiting = !repeats;
+}
+
+void ZapAgain::answered()
+{
+	waiting = false;
+	told = channel;
+}
+
 bool NetIdle::due(const NetUse &u, int64_t now_ms)
 {
 	const bool tuned = u.tunes != tunes;

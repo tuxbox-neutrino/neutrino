@@ -337,3 +337,47 @@ TEST_CASE("fenetwork: a tune over the network that gets no lock is not tried aga
 		CHECK(retryTune(true, true, left) == (left > 0));
 	}
 }
+
+TEST_CASE("fenetwork: a zap that a silent box failed is made again once that box answers", "[zapit][fenetwork][again]")
+{
+	ZapAgain a;
+	CHECK_FALSE(a.waits());
+	a.begins(7);
+	CHECK_FALSE(a.waits());
+	a.failed();
+	CHECK(a.waits());
+	a.answered();
+	CHECK_FALSE(a.waits());
+
+	// That zap may find the box silent as well, one that only answers while
+	// it does not tune: it is not made a third time.
+	a.begins(7);
+	a.failed();
+	CHECK_FALSE(a.waits());
+
+	// The next one is the viewer's.
+	a.begins(7);
+	a.failed();
+	CHECK(a.waits());
+}
+
+TEST_CASE("fenetwork: only the last zap is made again", "[zapit][fenetwork][again]")
+{
+	ZapAgain a;
+	a.begins(7);
+	a.failed();
+	// The one after it got its channel, or failed for another reason.
+	a.begins(8);
+	CHECK_FALSE(a.waits());
+
+	// Told to zap to 8 again, somebody zapped to 7 first.
+	a.failed();
+	a.answered();
+	a.begins(7);
+	a.failed();
+	CHECK(a.waits());
+	// And 8 is a new zap by now.
+	a.begins(8);
+	a.failed();
+	CHECK(a.waits());
+}

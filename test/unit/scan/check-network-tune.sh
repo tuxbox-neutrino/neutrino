@@ -15,6 +15,13 @@
 # did not come in. The program's thread reads the reason with the shutdown
 # signals held back, as their handler waits for zapit's thread.
 #
+# A zap that such a box failed is made again once the box answers, where
+# nothing is shown since: the box is asked at once, zapit's loop looks between
+# two commands whether that zap would find a tuner now and tells the program,
+# and the program zaps to the channel asked for last, unless another zap went
+# out since. The wait holds on where that zap would be lost: in standby, under
+# a channel scan or the signal test, and while a file is played.
+#
 # zapit sorts and sets up its tuners once, when it starts, so what satipclient
 # was started with is read before. The thread that asks the boxes begins with
 # the tuners zapit found, and ends before zapit does.
@@ -30,8 +37,8 @@ SRC="$1"
 	exit 2
 }
 HERE=`dirname "$0"`
-for f in src/zapit/zapit.cpp src/zapit/femanager.cpp src/zapit/frontend.cpp src/zapit/scan.cpp src/zapit/fastscan.cpp src/neutrino.cpp src/gui/scan.cpp \
-	src/system/zap_failure_analyzer.cpp src/gui/zap_failure_message.cpp; do
+for f in src/zapit/zapit.cpp src/zapit/zapit.h src/zapit/femanager.cpp src/zapit/frontend.cpp src/zapit/scan.cpp src/zapit/fastscan.cpp src/neutrino.cpp src/gui/scan.cpp \
+	src/system/zap_failure_analyzer.cpp src/gui/zap_failure_message.cpp src/driver/rcinput.cpp; do
 	[ -r "$SRC/$f" ] || { echo "check-network-tune.sh: cannot read $SRC/$f" >&2; exit 1; }
 done
 [ -r "$HERE/strip-comments.awk" ] || { echo "check-network-tune.sh: cannot read $HERE/strip-comments.awk" >&2; exit 1; }
@@ -180,8 +187,83 @@ awk '/getScanFrontend\(/ { on = 1 } on && /, &left_out\) == NULL/ { l = 1 }
      on && /return/ { exit } END { exit !ok }' "$tmp/gscan" ||
 	bad "the signal test does not say that the box of its network tuner does not answer"
 
-# 4. The order in which the program starts and ends what is behind them.
+# 4. A zap that a silent box failed is made again. Every zap is told to
+#    ZapAgain where it begins, and its failure where it leaves nothing to see:
+#    no picture, or one from a box that is gone as well.
+awk '/if \(why == NetworkFailure::None\)/ { b = NR } b && NR == b + 1 && /zap_again\.begins\(channel_id\);/ { n = 1 }
+     /shown = picture_fe;/ { p = 1 }
+     p && /if \(failure\.why == NetworkFailure::Unreachable && \(!shown \|\| !shown->reachable\(\)\)\)/ { f = NR }
+     f && NR == f + 1 && /zap_again\.failed\(\);/ { m = 1 } END { exit !(n && m) }' "$tmp/note" ||
+	bad "CZapit::noteNetworkFailure does not have a zap without a picture made again"
+for f in begins failed answered; do
+	[ "`count "$tmp/zapit" "zap_again\.$f\("`" = 1 ] || bad "zapit.cpp does not call zap_again.$f() once"
+done
+awk '/fe == NULL\) \{/ { on = 1 } on && /if \(left_out\)/ { l = NR } l && NR == l + 1 && /left_out->askReachable\(\);/ { ok = 1 }
+     on && /return false/ { exit } END { exit !ok }' "$tmp/zap" ||
+	bad "CZapit::ZapIt does not have the box asked whose tuner it left out"
+#    Which tuner it would get is asked of its own search, as another one may be
+#    free by now, and one whose box is silent is found while it is in use.
+body 'void CZapit::tellTunerBack(' < "$tmp/zapit" > "$tmp/tell"
+has() {
+	tr -s ' \t\n' ' ' < "$1" | grep -q -F -- "$2"
+}
+has "$tmp/tell" 'if (!zap_again.waits() || standby || box_standby || decoders_lent || test_fe || CServiceScan::getInstance()->Active()) return;' ||
+	bad "CZapit::tellTunerBack tells of a tuner where the zap would be lost"
+has "$tmp/tell" 'std::vector<CFrontend *>(), false) : NULL; there = fe && fe->reachable(); }' &&
+has "$tmp/tell" 'if (!there) return; zap_again.answered(); SendEvent(CZapitClient::EVT_TUNER_BACK); }' ||
+	bad "CZapit::tellTunerBack does not tell, once, that the zap would find a tuner now"
+#    The program may take the channel out of the list meanwhile. The lock of the
+#    frontends goes first, as in CEpgScan::Next(). That of the channels is not
+#    waited for: who has it may be waiting for zapit, as the program's end does.
+has "$tmp/tell" 'bool there = false; fem->Lock(); { CServiceManager::ChannelGuard guard(CServiceManager::NoWait); CZapitChannel * channel = guard.held() ? CServiceManager::getInstance()->FindChannel(net_failure_channel) : NULL;' &&
+has "$tmp/tell" 'there = fe && fe->reachable(); } fem->Unlock();' ||
+	bad "CZapit::tellTunerBack does not hold the lock of the frontends and then, where nobody has it, that of the channels while it reads the channel"
+awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/src/zapit/getservices.h" > "$tmp/getservices_h"
+has "$tmp/getservices_h" 'bool TryLockChannels() { return channels_mutex.trylock() == 0; }' &&
+has "$tmp/getservices_h" 'explicit ChannelGuard(NoWait_t) : has(CServiceManager::getInstance()->TryLockChannels()) {} ~ChannelGuard() { if (has) CServiceManager::getInstance()->UnlockChannels(); } bool held() const { return has; }' ||
+	bad "CServiceManager::ChannelGuard waits for the lock of the channels where it is asked not to, or gives back what it does not have"
+#    It asks twice a second. zapitCfg is what the pages of the tuners work on:
+#    read anew each time, it would take back what is being changed there. What
+#    the search goes by is as zapit has it now all the same.
+has "$tmp/tell" 'fem->zapFrontendFor(channel, std::vector<CFrontend *>(), false)' ||
+	bad "CZapit::tellTunerBack has the settings read anew, which a page may be changing"
+body 'CFrontend * CFEManager::zapFrontendFor(' < "$tmp/femanager" > "$tmp/search"
+has "$tmp/search" 'bool settings) { OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex); if (settings) CZapit::getInstance()->GetConfig(zapitCfg); noSameFE = CZapit::getInstance()->NoSameFE();' &&
+[ "`count "$tmp/search" 'zapitCfg'`" = 1 ] ||
+	bad "CFEManager::zapFrontendFor reads the settings anew for who asked it not to, or goes by an old one"
+#    The lock of a channel stops the picture as a player does, and nothing ends
+#    it but a zap with a signal. Only a player's asks for a PMT.
+awk '/case CZapitMessages::CMD_SB_LOCK_PLAYBACK:/ { on = 1 } on { print } on && /break;/ { exit }' "$tmp/zapit" > "$tmp/lock"
+awk '/case CZapitMessages::CMD_SB_UNLOCK_PLAYBACK:/ { on = 1 } on { print } on && /break;/ { exit }' "$tmp/zapit" > "$tmp/unlock"
+has "$tmp/lock" 'playbackStopForced = true; if (msgBool.truefalse) decoders_lent = true;' &&
+has "$tmp/unlock" 'playbackStopForced = false; decoders_lent = false;' ||
+	bad "zapit.cpp takes the lock of a channel for a player, or goes on waiting for one that has ended"
+awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/src/zapit/zapit.h" > "$tmp/zapit_h"
+has "$tmp/zapit_h" 'void EnablePlayback(bool enable) { playbackStopForced = !enable; decoders_lent = !enable; }' ||
+	bad "CZapit::EnablePlayback does not say whether a player has the decoders"
+body 'void CZapit::run(' < "$tmp/zapit" > "$tmp/run"
+[ "`count "$tmp/run" 'tellTunerBack\(\);'`" = 1 ] && [ "`count "$tmp/zapit" 'tellTunerBack\('`" = 2 ] ||
+	bad "CZapit::tellTunerBack is to be called once, in CZapit::run"
+#    The event gets to the program, and the zap is the last one's again.
+awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/src/driver/rcinput.cpp" > "$tmp/rcinput"
+awk '/case CZapitClient::EVT_TUNER_BACK:/ { c = NR } c && NR == c + 1 && /\*msg[ \t]*= NeutrinoMessages::EVT_TUNER_BACK;/ { ok = 1 }
+     END { exit !ok }' "$tmp/rcinput" || bad "rcinput.cpp does not pass EVT_TUNER_BACK on"
 awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/src/neutrino.cpp" > "$tmp/neutrino"
+body 'void CNeutrinoApp::InitZapitClient(' < "$tmp/neutrino" > "$tmp/client"
+n=`sed -n 's/^#define ZAPIT_EVENT_COUNT[ \t]*\([0-9]*\).*/\1/p' "$tmp/client"`
+a=`count "$tmp/client" '^[[:space:]]*CZapitClient::EVT_[A-Z_]+,'`
+[ -n "$n" ] && [ "$n" = "$a" ] && [ "`count "$tmp/client" '^[[:space:]]*CZapitClient::EVT_TUNER_BACK,'`" = 1 ] ||
+	bad "InitZapitClient registers $a events of ${n:-none}, or not EVT_TUNER_BACK"
+awk '/msg == NeutrinoMessages::EVT_TUNER_BACK\)/ { c = NR } c && NR == c + 1 && /rezapOverNetwork\(mode, channelList\);/ { ok = 1 }
+     END { exit !ok }' "$tmp/neutrino" || bad "the program does not zap again at EVT_TUNER_BACK"
+body 'static void rezapOverNetwork(' < "$tmp/neutrino" > "$tmp/again"
+awk '/mode != NeutrinoModes::mode_tv && mode != NeutrinoModes::mode_radio/ { m = 1 }
+     /asked = g_RemoteControl->current_channel_id;/ { a = 1 }
+     a && /GetNetworkFailure\(asked\)\.why == NetworkFailure::None/ { f = 1 }
+     /return;/ { r = NR } /zapTo_ChannelID\(asked, true\)/ { ok = m && f && r } END { exit !ok }' "$tmp/again" ||
+	bad "rezapOverNetwork does not zap to the channel asked for last, or not only while its last zap has failed"
+
+# 5. The order in which the program starts and ends what is behind them.
 for f in readTuners watchTuners stopWatch; do
 	[ "`count "$tmp/neutrino" "satip::$f\(\)"`" = 1 ] || bad "neutrino.cpp does not call satip::$f() once"
 done
