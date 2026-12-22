@@ -85,6 +85,10 @@ class CFile
 		mode_t Mode;
 		bool Marked;
 		time_t Time;
+		/* The place in a list, from 1, set by the one who hands the list to
+		   the playlist dialog and wants to find the entries again after it.
+		   0 for a file that came in there. */
+		size_t Place;
 };
 
 typedef std::vector<CFile> CFileList;

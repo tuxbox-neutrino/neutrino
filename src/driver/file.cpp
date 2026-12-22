@@ -96,7 +96,7 @@ int mycasecmp(const void * a, const void * b)
 	return strcasecmp(((file_ext_s *)a)->ext, ((file_ext_s *)b)->ext);
 }
 
-CFile::CFile() : Size( 0 ), Mode( 0 ), Marked( false ), Time( 0 )
+CFile::CFile() : Size( 0 ), Mode( 0 ), Marked( false ), Time( 0 ), Place( 0 )
 {
 }
 

@@ -251,6 +251,7 @@ class CMoviePlayerGui : public CMenuTarget
 	static CMovieBrowser* moviebrowser;
 	MI_MOVIE_INFO movie_info;
 	P_MI_MOVIE_LIST milist;
+	MI_MOVIE_INFO *movieInfoOf(const CFile &file);
 	std::string recording_to_play;
 	bool recording_done;
 	bool selecting;
@@ -295,7 +296,12 @@ class CMoviePlayerGui : public CMenuTarget
 	CFileFilter filefilter_audio;
 	CFileList filelist;
 	CFileList::iterator filelist_it;
+	/* the file that plays was taken out of filelist: filelist_it is at the
+	   one that comes next, or at the end */
+	bool playing_removed;
 	CFileList::iterator vzap_it;
+	/* vzap_it is at a file picked by left/right, not at the one that plays */
+	bool vzap_picked;
 	void set_vzap_it(bool up);
 	bool fromInfoviewer;
 	std::string Path_local;
