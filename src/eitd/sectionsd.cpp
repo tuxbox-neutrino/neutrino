@@ -2316,10 +2316,12 @@ static void print_meminfo(void)
 static void *houseKeepingThread(void *)
 {
 	int count = 0, scount = 0, ecount = 0, xcount = 0;
+	/* only the sleep below may be cut short: cancelled at work, this thread
+	   would leave a lock behind that the others wait for */
+	pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, 0);
 	set_threadname("sd:housekeeping");
 
 	debug(DEBUG_INFO, "housekeeping-thread started.");
-	pthread_setcanceltype (PTHREAD_CANCEL_ASYNCHRONOUS, 0);
 
 	while (!sectionsd_stop)
 	{
@@ -2332,7 +2334,9 @@ static void *houseKeepingThread(void *)
 		int i = HOUSEKEEPING_SLEEP;
 
 		while (i > 0 && !sectionsd_stop) {
+			pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, 0);
 			sleep(1);
+			pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, 0);
 			i--;
 		}
 		if (sectionsd_stop)
