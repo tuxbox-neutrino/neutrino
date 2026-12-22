@@ -63,6 +63,7 @@
 #include <iostream>
 #include <poll.h>
 #include <sstream>
+#include <strings.h>
 #include <sys/vfs.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -132,6 +133,43 @@ static string pm_cmd[CMD_MAX] =
 	OPKG " clean "
 };
 
+/* The input for what to search for. Its red key starts the search instead of
+   saving, and there is nothing to lose that leaving would have to ask about. */
+class CPackageSearchInput : public CKeyboardInput
+{
+	public:
+		CPackageSearchInput(std::string *text)
+			: CKeyboardInput(LOCALE_OPKG_SEARCH, text, 40, NULL, NEUTRINO_ICON_EDIT_FIND, LOCALE_OPKG_SEARCH_HINT)
+		{
+			setPlaceholder(g_Locale->getText(LOCALE_OPKG_SEARCH_PLACEHOLDER));
+			setSaveButtonText(LOCALE_OPKG_BUTTON_SEARCH);
+			setAllowEmpty();
+			setConfirmDiscard(false);
+		}
+};
+
+/* What the list can show by the state of the packages. */
+static const struct
+{
+	opkgcategories::View::Kind kind;
+	neutrino_locale_t name;
+	neutrino_locale_t hint;
+	const char *icon;
+} package_states[] =
+{
+	{ opkgcategories::View::ALL,		LOCALE_OPKG_CATEGORY_ALL,		LOCALE_MENU_HINT_OPKG_CATEGORY_ALL,		NEUTRINO_ICON_HINT_IMAGEINFO },
+	{ opkgcategories::View::UPGRADABLE,	LOCALE_OPKG_SEPARATOR_UPGRADES_AVAILABLE, LOCALE_MENU_HINT_OPKG_CATEGORY_UPGRADES,	NEUTRINO_ICON_HINT_RELOAD_CHANNELS },
+	{ opkgcategories::View::INSTALLED,	LOCALE_OPKG_CATEGORY_INSTALLED,		LOCALE_MENU_HINT_OPKG_CATEGORY_INSTALLED,	NEUTRINO_ICON_HINT_HDD },
+	{ opkgcategories::View::AVAILABLE,	LOCALE_OPKG_CATEGORY_AVAILABLE,		LOCALE_MENU_HINT_OPKG_CATEGORY_AVAILABLE,	NEUTRINO_ICON_HINT_SW_UPDATE }
+};
+static const size_t package_states_count = sizeof(package_states)/sizeof(package_states[0]);
+
+/* A name with the number of packages behind it. */
+static std::string withCount(const std::string &name, size_t count)
+{
+	return name + " (" + to_string(count) + ")";
+}
+
 COPKGManager::COPKGManager(int wizard_mode)
 {
 	init(wizard_mode);
@@ -147,6 +185,9 @@ void COPKGManager::init(int wizard_mode)
 	width = 100;
 	menu = NULL;
 	pkg_map.clear();
+	packages_read = false;
+	first_row = 0;
+	position_before_search = 0;
 	expert_mode = false;
 	local_dir = &g_settings.update_dir_opkg;
 	initPackagePatternLists();
@@ -209,11 +250,23 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 		loadBox->paint();
 
 		updateMenu();
-		menu->setSelectedByName(pkg_name);
+		setCursor(pkg_name, selected);
 
 		// Close message
 		loadBox->hide();
 		return res;
+	}
+
+	// Choose what the list shows, or search in it
+	if (actionKey == "select_category" || actionKey == "search_package")
+	{
+		if (packages.empty())
+			return res;
+
+		if (parent)
+			parent->hide();
+
+		return actionKey == "select_category" ? chooseView() : startSearch(pkg_name, selected);
 	}
 
 	// Install local/3rd party package
@@ -249,6 +302,7 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 
 			pullPkgData();
 			updateMenu();
+			setCursor(pkg_name, selected);
 
 			// Close message
 			loadBox->hide();
@@ -282,6 +336,7 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 		// Reloading package lists
 		pullPkgData();
 		updateMenu();
+		setCursor(pkg_name, selected);
 
 		// Close message
 		loadBox->hide();
@@ -463,7 +518,7 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 
 		pullPkgData();
 		updateMenu();
-		menu->setSelectedByName(pkg_name);
+		setCursor(pkg_name, selected);
 
 		// Close message
 		loadBox->hide();
@@ -481,8 +536,7 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 
 		loadBox->setMsgText(LOCALE_OPKG_UPDATE_READING_LISTS);
 		updateMenu();
-
-		menu->setSelected(selected);
+		setCursor(pkg_name, selected);
 
 		// Close message
 		loadBox->hide();
@@ -758,14 +812,243 @@ int COPKGManager::doUpdate()
 	return 0;
 }
 
+void COPKGManager::readPackages()
+{
+	if (packages_read)
+		return;
+
+	packages.clear();
+	for (map<string, struct pkg>::iterator it = pkg_map.begin(); it != pkg_map.end(); ++it)
+	{
+		// the pattern lists say what to hide, but not a package with an update
+		if (!isPermittedPackage(it->second.name) && !it->second.upgradable)
+			continue;
+
+		opkgcategories::Package package;
+		package.name = it->second.name;
+		package.section = it->second.section;
+		package.description = it->second.desc;
+		package.installed = it->second.installed;
+		package.upgradable = it->second.upgradable;
+		packages.push_back(package);
+	}
+	packages_read = true;
+}
+
+std::string COPKGManager::getCategoryName(const std::string &category)
+{
+	const opkgcategories::Known *known = opkgcategories::known(category);
+	if (known)
+		return g_Locale->getText(known->name);
+
+	// a section of the package lists goes by the name of its first part
+	std::string name = category;
+	if (!name.empty() && name[0] >= 'a' && name[0] <= 'z')
+		name[0] -= 'a' - 'A';
+	return name;
+}
+
+std::string COPKGManager::getViewName(const opkgcategories::View &v) const
+{
+	if (v.kind == opkgcategories::View::ALL && !search.empty())
+		return g_Locale->getText(LOCALE_OPKG_SEARCH_ALL_HITS);
+
+	for (size_t i = 0; i < package_states_count; i++)
+		if (v.kind == package_states[i].kind)
+			return g_Locale->getText(package_states[i].name);
+	return getCategoryName(v.category);
+}
+
+std::string COPKGManager::getCategoryHint(const opkgcategories::Category &category)
+{
+	const opkgcategories::Known *known = opkgcategories::known(category.id);
+	std::string hint = g_Locale->getText(known ? known->hint : LOCALE_MENU_HINT_OPKG_CATEGORY_UNKNOWN);
+
+	hint += string(". ") + g_Locale->getText(LOCALE_OPKG_CATEGORY_INSTALLED) + ": ";
+	hint += to_string(category.installed) + "/" + to_string(category.packages) + ".";
+
+	for (size_t i = 0; i < category.examples.size(); i++)
+	{
+		hint += i ? ", " : string(" ") + g_Locale->getText(LOCALE_OPKG_CATEGORY_EXAMPLES) + ": ";
+		hint += category.examples[i];
+	}
+	return hint;
+}
+
+int COPKGManager::chooseView()
+{
+	const opkgcategories::Packages listed = getListedPackages();
+	std::vector<opkgcategories::Category> categories = opkgcategories::categories(listed);
+	const opkgcategories::View current = opkgcategories::usable(getChosenView(), categories);
+
+	// by name, as the user reads them, and what is left over last
+	std::sort(categories.begin(), categories.end(),
+		[](const opkgcategories::Category &a, const opkgcategories::Category &b)
+		{
+			const bool a_other = a.id == opkgcategories::kOther;
+			const bool b_other = b.id == opkgcategories::kOther;
+			if (a_other != b_other)
+				return b_other;
+			return strcasecmp(getCategoryName(a.id).c_str(), getCategoryName(b.id).c_str()) < 0;
+		});
+
+	int selected = -1;
+	CMenuSelectorTarget selector(&selected);
+	std::vector<opkgcategories::View> views;
+
+	CMenuWidget chooser(LOCALE_SERVICEMENU_UPDATE, NEUTRINO_ICON_UPDATE, width);
+	chooser.addIntroItems(LOCALE_OPKG_CATEGORY_CHOOSE);
+
+	auto add = [&](const opkgcategories::View &v, size_t count, const char *icon, const std::string &hint)
+	{
+		const bool is_current = (v == current);
+		CMenuForwarder *mf = new CMenuForwarder(withCount(getViewName(v), count), count > 0 || is_current, NULL, &selector, to_string(views.size()).c_str());
+		mf->setItemButton(NEUTRINO_ICON_BUTTON_OKAY, true);
+		mf->setHint(icon, hint);
+		mf->setInfoIconRight(is_current ? NEUTRINO_ICON_MARKER_DIALOG_OK : NULL);
+		chooser.addItem(mf, is_current);
+		views.push_back(v);
+	};
+
+	for (size_t i = 0; i < package_states_count; i++)
+	{
+		const opkgcategories::View v(package_states[i].kind);
+		const bool all_hits = v.kind == opkgcategories::View::ALL && !search.empty();
+		add(v, opkgcategories::select(listed, v).size(), package_states[i].icon,
+			g_Locale->getText(all_hits ? LOCALE_MENU_HINT_OPKG_CATEGORY_ALL_HITS : package_states[i].hint));
+	}
+
+	if (!categories.empty())
+		chooser.addItem(GenericMenuSeparatorLine);
+
+	for (size_t i = 0; i < categories.size(); i++)
+	{
+		const opkgcategories::Known *known = opkgcategories::known(categories[i].id);
+		add(opkgcategories::View(opkgcategories::View::CATEGORY, categories[i].id), categories[i].packages,
+			known ? known->icon : NEUTRINO_ICON_HINT_DEFAULT, getCategoryHint(categories[i]));
+	}
+
+	int res = chooser.exec(NULL, "");
+	chooser.hide();
+
+	if (selected < 0)
+		return res;
+
+	if (search.empty())
+	{
+		view = views[selected];
+		setSettingsText(g_settings.opkg_category, opkgcategories::toSetting(view));
+	}
+	else
+		search_view = views[selected];
+
+	updateMenu();
+	setCursor(std::string(), first_row);
+	return res;
+}
+
+bool COPKGManager::hasHits(const std::string &text, std::string &reason)
+{
+	if (!opkgcategories::search(packages, text).empty())
+		return true;
+
+	reason = g_Locale->getText(LOCALE_OPKG_SEARCH_NOTHING_FOUND);
+	return false;
+}
+
+int COPKGManager::startSearch(const std::string &row, int position)
+{
+	std::string text = search;
+	CPackageSearchInput input(&text);
+	input.setValidator(sigc::mem_fun(*this, &COPKGManager::hasHits));
+	int res = input.exec(NULL, "");
+	input.hide();
+
+	if (!input.wasSaved())
+		return res;
+
+	const bool searching = !search.empty();
+	text = trim(text);
+	if (text.empty())
+	{
+		// nothing to search for: that ends a search, too
+		if (searching)
+			endSearch();
+		return res;
+	}
+
+	if (!searching)
+	{
+		row_before_search = row;
+		position_before_search = position;
+	}
+	search = text;
+	search_view = opkgcategories::View();
+
+	updateMenu();
+	setCursor(std::string(), first_row);
+	return res;
+}
+
+void COPKGManager::endSearch()
+{
+	search.clear();
+	search_view = opkgcategories::View();
+
+	updateMenu();
+	setCursor(row_before_search, position_before_search);
+}
+
+void COPKGManager::setCursor(const std::string &name, int position)
+{
+	const std::vector<CMenuItem*> &items = menu->getItems();
+	const int count = items.size();
+
+	for (int i = 0; i < count; i++)
+	{
+		if (items[i]->isSelectable() && name == items[i]->getName())
+		{
+			menu->setSelected(i);
+			return;
+		}
+	}
+
+	position = std::max(0, std::min(position, count - 1));
+	int row = position;
+	while (row < count && !items[row]->isSelectable())
+		row++;
+	if (row == count)
+	{
+		row = position;
+		while (row >= 0 && !items[row]->isSelectable())
+			row--;
+	}
+	menu->setSelected(row);
+}
+
 void COPKGManager::updateMenu()
 {
 	// Reset widget, we need a clean list
 	if (!menu->getItems().empty())
 		menu->resetWidget(true);
 
-	// Set subhead title with short update information
+	// The packages to show. A category that is not offered at the moment, because no package is in it
+	// or because all of them are, stays chosen, but shows them all.
+	readPackages();
+	const opkgcategories::Packages listed = getListedPackages();
+	const opkgcategories::View shown_view = opkgcategories::usable(getChosenView(), opkgcategories::categories(listed));
+	const opkgcategories::Packages shown = opkgcategories::select(listed, shown_view);
+
+	// Set subhead title with what the list shows and short update information
 	std::string subhead_txt = !expert_mode ? g_Locale->getText(LOCALE_OPKG_TITLE) : g_Locale->getText(LOCALE_OPKG_TITLE_EXPERT_MODE);
+	if (!search.empty())
+	{
+		subhead_txt += " - ";
+		subhead_txt += g_Locale->getText(LOCALE_OPKG_SEARCH);
+		subhead_txt += ": " + search;
+	}
+	if (shown_view != opkgcategories::View())
+		subhead_txt += " - " + getViewName(shown_view);
 	if (num_updates)
 	{
 		subhead_txt += " - ";
@@ -778,14 +1061,35 @@ void COPKGManager::updateMenu()
 	menu->setWizardMode(is_wizard);
 
 	// We need some vectors which contains intro items and forwarders with different package modes
-	std::vector<CMenuItem*> v_intro_items, v_upgradable, v_plugins_installed, v_plugins_not_installed, v_not_installed, v_installed;
+	std::vector<CMenuItem*> v_intro_items, v_hits, v_upgradable, v_plugins_installed, v_plugins_not_installed, v_not_installed, v_installed;
 
 	// Create forwarders for intro items. addIntroItems() is unsuited here for this plan
 	// to assemble this widget, because we must work with each element individually.
 	// This makes it easier to assemble the items after any menu content update.
 	v_intro_items.push_back(GenericMenuSeparator);
-	v_intro_items.push_back(GenericMenuBack);
-// 	v_intro_items.push_back(GenericMenuSeparatorLine); // TODO: check if we need separator if there are no packages below, but most likely not
+	// the row leads on in the start wizard, but out of the hits of a search it leads back to the list
+	v_intro_items.push_back(is_wizard && search.empty() ? GenericMenuNext : GenericMenuBack);
+
+	// Rows to choose what the list shows and to search in it, if there is a list
+	if (!packages.empty())
+	{
+		std::string option = withCount(getViewName(shown_view), shown.size());
+		CMenuForwarder *mf = new CMenuForwarder(LOCALE_OPKG_CATEGORY, true, option.c_str(), this, "select_category", CRCInput::RC_1);
+		mf->setHint(NEUTRINO_ICON_HINT_MANAGE_SETTINGS, search.empty() ? LOCALE_MENU_HINT_OPKG_CATEGORY : LOCALE_MENU_HINT_OPKG_CATEGORY_HITS);
+		v_intro_items.push_back(mf);
+
+		option = search.empty() ? "" : withCount(search, listed.size());
+		mf = new CMenuForwarder(LOCALE_OPKG_SEARCH, true, option.c_str(), this, "search_package", CRCInput::RC_2);
+		mf->setHint(NEUTRINO_ICON_HINT_SERVICE_SCAN, LOCALE_MENU_HINT_OPKG_SEARCH);
+		v_intro_items.push_back(mf);
+
+		// outside a search the packages come in groups with separators of their own
+		if (shown.empty() || !search.empty())
+			v_intro_items.push_back(GenericMenuSeparatorLine);
+		if (shown.empty())
+			v_intro_items.push_back(new CMenuForwarder(LOCALE_OPKG_CATEGORY_EMPTY, false));
+	}
+	first_row = v_intro_items.size();
 
 	// Add marker for descriptive separators,
 	// only one separator is required for each package section.
@@ -796,17 +1100,24 @@ void COPKGManager::updateMenu()
 	bool not_install_marked_plugin = false;
 
 	// Creating forwarders with package contents
-	for (map<string, struct pkg>::iterator it = pkg_map.begin(); it != pkg_map.end(); ++it)
+	for (size_t i = 0; i < shown.size(); i++)
 	{
-		/* this should no longer trigger at all */
-		if (!isPermittedPackage(it->second.name) && !it->second.upgradable)
+		map<string, struct pkg>::iterator it = pkg_map.find(shown[i].name);
+		if (it == pkg_map.end())
 			continue;
 
 		// Create raw forwarders
 		it->second.forwarder = new CMenuForwarder(it->second.name, true, it->second.version.c_str() , this, it->second.name.c_str());
 
 		// Modify forwarder content, we fill vectors with packages in dependence of install mode and plugin status
-		if (it->second.upgradable)
+		if (!search.empty())
+		{
+			// The hits of a search stay in one list, the best ones first; the icon tells the state
+			it->second.forwarder->iconName_Info_right = it->second.upgradable ? NEUTRINO_ICON_MARKER_UPDATE_AVAILABLE
+				: it->second.installed ? NEUTRINO_ICON_MARKER_DIALOG_OK : NEUTRINO_ICON_MARKER_DOWNLOAD_LATER;
+			v_hits.push_back(it->second.forwarder);
+		}
+		else if (it->second.upgradable)
 		{
 			// Here we fill vector v_upgradable with upgradable and permitted packages
 			if (!upgrades_marked)
@@ -889,12 +1200,15 @@ void COPKGManager::updateMenu()
 	   gets here, and the menu must still have its intro items, or the
 	   colour keys find no item to read a name from. */
 	std::vector<CMenuItem*> v_all_items;
-	v_all_items.reserve(v_intro_items.size() + v_upgradable.size()
+	v_all_items.reserve(v_intro_items.size() + v_hits.size() + v_upgradable.size()
 		+ v_plugins_installed.size() + v_plugins_not_installed.size()
 		+ v_installed.size() + v_not_installed.size());
 
 	// At 1st we add intro items...
 	v_all_items.insert(v_all_items.end(), v_intro_items.begin(), v_intro_items.end());
+
+	// ... the hits of a search, or else
+	v_all_items.insert(v_all_items.end(), v_hits.begin(), v_hits.end());
 
 	// ... section upgradeable packages
 	v_all_items.insert(v_all_items.end(), v_upgradable.begin(), v_upgradable.end());
@@ -916,6 +1230,10 @@ void COPKGManager::updateMenu()
 	menu->addKey(CRCInput::RC_green, this, "rc_green");
 	menu->addKey(CRCInput::RC_red, this, "rc_red");
 
+	// the keys of the two rows, from everywhere in the list and without taking the cursor there
+	menu->addKey(CRCInput::RC_1, this, "select_category");
+	menu->addKey(CRCInput::RC_2, this, "search_package");
+
 	if (expert_mode)
 		menu->setFooter(COPKGManagerFooterButtonsExpert, COPKGManagerFooterButtonCountExpert);
 	else
@@ -925,6 +1243,10 @@ void COPKGManager::updateMenu()
 int COPKGManager::initMenu()
 {
 	installed = false;
+
+	view = opkgcategories::fromSetting(g_settings.opkg_category);
+	search.clear();
+	search_view = opkgcategories::View();
 
 	loadBox->paint();
 	setUpdateCheckResult(false); // without message
@@ -941,6 +1263,13 @@ int COPKGManager::initMenu()
 	loadBox->hide();
 
 	int res = menu->exec(NULL, "");
+
+	// Leaving the hits of a search leads back to the list
+	while (!search.empty() && res != menu_return::RETURN_EXIT_ALL)
+	{
+		endSearch();
+		res = menu->exec(NULL, "");
+	}
 
 	menu->hide();
 
@@ -1021,6 +1350,7 @@ void COPKGManager::pullPkgData()
 	   pattern lists may have changed too. The menu items hold copies of
 	   names and versions, so nothing points into the old map. */
 	pkg_map.clear();
+	packages_read = false;
 	initPackagePatternLists();
 
 	// for better readability, we "mask" std::string::npos here

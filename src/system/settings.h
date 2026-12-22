@@ -1001,6 +1001,7 @@ struct SNeutrinoSettings
 	std::string backup_dir;
 	std::string update_dir;
 	std::string update_dir_opkg;
+	std::string opkg_category; // what the package manager lists, see gui/opkg/opkg_categories.h
 
 	// parentallock
 	int parentallock_prompt;

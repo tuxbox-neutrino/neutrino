@@ -35,18 +35,18 @@ fields the bound scan read	46
 fields the chooser scan read	208
 fields with a stated label	92
 flags compared against a screen	125
-key to field pairs read out of the program	428
+key to field pairs read out of the program	429
 keys an applier lists	41
 keys compared against what the program reads	364
-keys read anywhere in the tree	733
-keys whose default the scan can compare	291
+keys read anywhere in the tree	734
+keys whose default the scan can compare	292
 labels compared against a chooser	190
 labels compared against a number chooser	30
 labels compared against a stated field	82
 labels compared against the locale names	344
 labels stated beside a field	102
 listed keys compared against the table	31
-locale names the program has	3270
+locale names the program has	3322
 memory backed folders tried	1
 options an applier or its notifier branches on	60
 parameters the document describes	206

@@ -1680,8 +1680,32 @@ menu.hint_numeric_adjust Adjust channel list mode on numeric zap
 menu.hint_omdb_api_key Type your OMDb API key. An empty input disables OMDb support
 menu.hint_omdb_enabled Enable or disable OMDb support (omdb.org)
 menu.hint_opkg Install or update software packages
+menu.hint_opkg_category Choose what the list shows: all packages, only installed or not installed ones, or a category. The choice is remembered
+menu.hint_opkg_category_all All packages, grouped into updates, plugins, installed and available ones
+menu.hint_opkg_category_all_hits Everything the search has found, the best results first
+menu.hint_opkg_category_available Packages that are not installed yet
+menu.hint_opkg_category_devel Programming languages and tools for developers
+menu.hint_opkg_category_doc Manuals and descriptions
+menu.hint_opkg_category_fonts Fonts for the on-screen display
+menu.hint_opkg_category_games Games to play on the TV
+menu.hint_opkg_category_hits Narrow the search results down to installed or not installed packages, or to a category
+menu.hint_opkg_category_installed Packages installed on this device
+menu.hint_opkg_category_kernel Kernel modules, drivers and firmware
+menu.hint_opkg_category_libs Libraries other packages need
+menu.hint_opkg_category_multimedia Programs and extensions for audio and video
+menu.hint_opkg_category_network Network services and tools, e.g. for shares and remote access
+menu.hint_opkg_category_optional Additional content, e.g. channel lists for WebTV and WebRadio
+menu.hint_opkg_category_other Packages without a category of their own
+menu.hint_opkg_category_plugins Extensions for Neutrino, e.g. media libraries, tools and games
+menu.hint_opkg_category_system Base system and packages not assigned more precisely
+menu.hint_opkg_category_themes Colors and icons for the user interface
+menu.hint_opkg_category_unknown Section from the package lists, without further description
+menu.hint_opkg_category_upgrades Installed packages a newer version is available for
+menu.hint_opkg_category_utils Programs for the console, e.g. editors and file tools
+menu.hint_opkg_category_x11 Graphics drivers and programs for X11
 menu.hint_opkg_feed_addresses_edit Edit feed addresses
 menu.hint_opkg_install_local_package Install package from USB, SD, share or local directory.
+menu.hint_opkg_search Find packages by name or description, installed or not. 'Back' ends the search
 menu.hint_opkg_upgrade Updates all installed packages to the most recent version available
 menu.hint_osd Colors, fonts, screen size.\nGUI look and feel options
 menu.hint_osd_behavior_infobar Show infobar depending on time set or manually on or off.
@@ -2462,8 +2486,31 @@ opkg.button.expert_on Expert mode
 opkg.button.info Package information
 opkg.button.install Install
 opkg.button.reinstall Reinstall
+opkg.button.search Search
 opkg.button.uninstall Uninstall
 opkg.button.update.check Update check
+opkg.category Category
+opkg.category.all All packages
+opkg.category.available Not installed
+opkg.category.choose Choose category
+opkg.category.devel Development
+opkg.category.doc Documentation
+opkg.category.empty No packages in this selection
+opkg.category.examples Examples
+opkg.category.fonts Fonts
+opkg.category.games Games
+opkg.category.installed Installed
+opkg.category.kernel Kernel
+opkg.category.libs Libraries
+opkg.category.multimedia Multimedia
+opkg.category.network Network
+opkg.category.optional Optional packages
+opkg.category.other Other
+opkg.category.plugins Plugins
+opkg.category.system System
+opkg.category.themes Themes
+opkg.category.utils Tools
+opkg.category.x11 X11 graphics
 opkg.enter.feed.address Please enter address for server, local folder or share!
 opkg.enter.feed.address.example Example: http://pkg.nevis.neutrino-hd.com
 opkg.failure.install Install failed
@@ -2481,6 +2528,11 @@ opkg.messagebox.remove.recommended %s is only recommended by: %s\nNo installed p
 opkg.messagebox.remove.required %s can not be removed, it is needed by: %s
 opkg.messagebox.size.error Not enough free memory available for this package!
 opkg.messagebox.updates.available Package update(s) available!
+opkg.search Search
+opkg.search.all_hits All results
+opkg.search.hint Several words must all occur, in the name or in the description.
+opkg.search.nothing_found No package found
+opkg.search.placeholder Name or keyword
 opkg.separator.packages.available Available packages
 opkg.separator.packages.available.plugins Available plugins
 opkg.separator.packages.installed Installed

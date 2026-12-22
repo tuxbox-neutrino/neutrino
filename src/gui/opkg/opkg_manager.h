@@ -30,6 +30,7 @@
 #ifndef __OPKG_MANAGER__
 #define __OPKG_MANAGER__
 
+#include "gui/opkg/opkg_categories.h"
 #include "gui/opkg/opkg_companions.h"
 #include "gui/widget/hintbox.h"
 #include "gui/widget/menue.h"
@@ -102,6 +103,23 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		};
 		std::map<std::string,pkg> pkg_map;
 
+		// The packages of pkg_map the user gets to see, by name; read anew when pkg_map was
+		opkgcategories::Packages packages;
+		bool packages_read;
+
+		// What the list shows of them. The settings keep it.
+		opkgcategories::View view;
+
+		// What is searched for, empty if nothing is. The list then shows the hits, the best
+		// ones first, or what search_view shows of them, and leaves view as it is.
+		std::string search;
+		opkgcategories::View search_view;
+
+		// The row of the first package in the menu, and where the cursor was when the search began
+		int first_row;
+		std::string row_before_search;
+		int position_before_search;
+
 		int width;
 		int is_wizard;
 		std::string terminal_str;
@@ -172,6 +190,31 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 
 		int initMenu();
 		void updateMenu();
+
+		//!Fills 'packages' if pkg_map was read since
+		void readPackages();
+		//!The packages the list is about: all of them, or the hits of a search
+		opkgcategories::Packages getListedPackages() const { return opkgcategories::search(packages, search); }
+		//!What was chosen to be shown of them
+		const opkgcategories::View &getChosenView() const { return search.empty() ? view : search_view; }
+		std::string getViewName(const opkgcategories::View &v) const;
+		static std::string getCategoryName(const std::string &category);
+		static std::string getCategoryHint(const opkgcategories::Category &category);
+
+		//!Lets the user choose what the list shows, in a menu of its own. Returns a menu_return value.
+		int chooseView();
+		//!Asks what to search for and shows the hits, with the row the cursor is on now to come back to. Returns a menu_return value.
+		int startSearch(const std::string &row, int position);
+		//!Shows the list again as it was before the search
+		void endSearch();
+		//!Checks what the user wants to search for before the input closes
+		bool hasHits(const std::string &text, std::string &reason);
+
+		/*!
+		* Puts the cursor on the row with this name. If the menu does not have it any more, the cursor
+		* goes to the row that took its place, or else to the last one before it.
+		*/
+		void setCursor(const std::string &name, int position);
 
 		typedef enum
 		{

@@ -1680,8 +1680,32 @@ menu.hint_numeric_adjust Bei numerischer Programmwahl die Kanalliste am neu gew�
 menu.hint_omdb_api_key Geben Sie den OMDb API Schlüssel ein. Eine leere Eingabe schaltet die OMDb-Unterstützung aus
 menu.hint_omdb_enabled Schaltet die OMDb-Unterstützung (omdb.org) ein bzw. aus
 menu.hint_opkg Software-Pakete installieren oder vorhandene aktualisieren
+menu.hint_opkg_category Wählen, was die Liste zeigt: alle Pakete, nur installierte, nur nicht installierte oder eine Kategorie. Die Auswahl bleibt gespeichert
+menu.hint_opkg_category_all Alle Pakete, gegliedert in Aktualisierungen, Plugins, installierte und verfügbare
+menu.hint_opkg_category_all_hits Alles, was die Suche gefunden hat, die besten Treffer zuerst
+menu.hint_opkg_category_available Pakete, die noch nicht installiert sind
+menu.hint_opkg_category_devel Programmiersprachen und Werkzeuge für Entwickler
+menu.hint_opkg_category_doc Handbücher und Beschreibungen
+menu.hint_opkg_category_fonts Schriftarten für die Bildschirmanzeige
+menu.hint_opkg_category_games Spiele für den Fernseher
+menu.hint_opkg_category_hits Die Treffer der Suche eingrenzen: nur installierte, nur nicht installierte oder eine Kategorie
+menu.hint_opkg_category_installed Pakete, die auf diesem Gerät installiert sind
+menu.hint_opkg_category_kernel Kernel-Module, Treiber und Firmware
+menu.hint_opkg_category_libs Programmbibliotheken, die andere Pakete benötigen
+menu.hint_opkg_category_multimedia Programme und Erweiterungen für Audio und Video
+menu.hint_opkg_category_network Netzwerkdienste und -werkzeuge, etwa für Freigaben und Fernzugriff
+menu.hint_opkg_category_optional Zusätzliche Inhalte, etwa Senderlisten für WebTV und WebRadio
+menu.hint_opkg_category_other Pakete ohne eigene Kategorie
+menu.hint_opkg_category_plugins Erweiterungen für Neutrino, etwa Mediatheken, Werkzeuge und Spiele
+menu.hint_opkg_category_system Grundsystem und Pakete ohne genauere Zuordnung
+menu.hint_opkg_category_themes Farben und Symbole für die Bedienoberfläche
+menu.hint_opkg_category_unknown Sektion aus den Paketlisten, ohne nähere Beschreibung
+menu.hint_opkg_category_upgrades Installierte Pakete, für die es eine neuere Version gibt
+menu.hint_opkg_category_utils Programme für die Konsole, etwa Editoren und Dateiwerkzeuge
+menu.hint_opkg_category_x11 Grafiktreiber und Programme für X11
 menu.hint_opkg_feed_addresses_edit Bearbeiten von Feed-Adressen
 menu.hint_opkg_install_local_package Paket von USB-Stick, SD, Freigabe oder lokalem Ordner installieren.
+menu.hint_opkg_search Pakete nach Name oder Beschreibung suchen, ob installiert oder nicht. 'Zurück' beendet die Suche
 menu.hint_opkg_upgrade Aktualisiert alle installierten Pakete auf die neueste verfügbare Version
 menu.hint_osd Farben, Schriftarten, Anzeigegröße, Ansichtsoptionen der Menüs usw.
 menu.hint_osd_behavior_infobar Infobar nach Zeitvorgabe oder manuell ein- oder ausblenden.
@@ -2462,8 +2486,31 @@ opkg.button.expert_on Experten-Modus
 opkg.button.info Paket-Informationen
 opkg.button.install Installieren
 opkg.button.reinstall Neu installieren
+opkg.button.search Suchen
 opkg.button.uninstall Deinstallieren
 opkg.button.update.check Updateprüfung
+opkg.category Kategorie
+opkg.category.all Alle Pakete
+opkg.category.available Nicht installiert
+opkg.category.choose Kategorie wählen
+opkg.category.devel Entwicklung
+opkg.category.doc Dokumentation
+opkg.category.empty Keine Pakete in dieser Auswahl
+opkg.category.examples Beispiele
+opkg.category.fonts Schriften
+opkg.category.games Spiele
+opkg.category.installed Installiert
+opkg.category.kernel Kernel
+opkg.category.libs Bibliotheken
+opkg.category.multimedia Multimedia
+opkg.category.network Netzwerk
+opkg.category.optional Optionale Pakete
+opkg.category.other Sonstige
+opkg.category.plugins Plugins
+opkg.category.system System
+opkg.category.themes Themes
+opkg.category.utils Werkzeuge
+opkg.category.x11 X11-Grafik
 opkg.enter.feed.address Bitte Adresse für Server-Feed oder lokalen Ordner eintragen!
 opkg.enter.feed.address.example Beispiel: http://pkg.nevis.neutrino-hd.com
 opkg.failure.install Installation fehlgeschlagen
@@ -2481,6 +2528,11 @@ opkg.messagebox.remove.recommended %s wird nur empfohlen von: %s\nKein installie
 opkg.messagebox.remove.required %s lässt sich nicht entfernen, es wird benötigt von: %s
 opkg.messagebox.size.error Nicht genügend freier Speicher für Paketinstallation verfügbar!
 opkg.messagebox.updates.available Paket-Aktualisierung(en) verfügbar!
+opkg.search Suche
+opkg.search.all_hits Alle Treffer
+opkg.search.hint Mehrere Wörter müssen alle vorkommen, im Namen oder in der Beschreibung.
+opkg.search.nothing_found Kein Paket gefunden
+opkg.search.placeholder Name oder Stichwort
 opkg.separator.packages.available verfügbare Pakete
 opkg.separator.packages.available.plugins verfügbare Plugins
 opkg.separator.packages.installed installiert

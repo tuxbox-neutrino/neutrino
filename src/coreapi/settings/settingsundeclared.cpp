@@ -69,6 +69,12 @@ const UndeclaredSetting kUndeclared[] =
 	{ "the shipped web page writes the key and no consumer reads the member",
 	  COREAPI_NUMBER_FIELD(recording_epg_for_filename) },
 
+	/* Loaded, saved and read, yet no option to offer: the package manager keeps
+	   in it what its list was left showing. The categories it can name follow
+	   from the packages of the box, so a row could not state what it takes. */
+	{ "what the package list was left showing, which the package manager writes as the user chooses",
+	  COREAPI_TEXT_FIELD(opkg_category) },
+
 	/* Options this fork stilled in 2021: load and save are commented out in
 	   src/neutrino.cpp and no screen of this tree offers them, so a row would
 	   declare a key nothing reads. The source declares all five; they are port
