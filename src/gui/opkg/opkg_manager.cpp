@@ -1052,14 +1052,17 @@ void COPKGManager::pullPkgData()
 			name = line.substr(9);
 			/* A package installed in another version than the feeds have
 			   comes twice, the installed one last. Its record from the
-			   status file has no Section. */
+			   status file has neither Section nor Description, so it
+			   starts with those of the first one. */
 			map<string, struct pkg>::const_iterator known = pkg_map.find(name);
 			const std::string section = known != pkg_map.end() ? known->second.section : std::string();
+			const std::string desc = known != pkg_map.end() ? known->second.desc : std::string();
 			// Add a new package to the map
 			pkg_map[name] = pkg(name);
 			pkg_map[name].installed = false;
 			pkg_map[name].upgradable = false;
 			pkg_map[name].section = section;
+			pkg_map[name].desc = desc;
 		}
 		// Add details to pkg_map
 		else if (field("Version: "))
