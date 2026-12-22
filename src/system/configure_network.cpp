@@ -188,7 +188,7 @@ bool CNetworkConfig::modified_from_orig(void)
 #endif
 }
 
-bool CNetworkConfig::commitConfig(void)
+bool CNetworkConfig::commitConfig(bool start)
 {
 	// settings put back from an archive wait for the restart that reads them
 	coreapi::SettingsWrite may;
@@ -203,7 +203,7 @@ bool CNetworkConfig::commitConfig(void)
 		return true;
 	}
 
-	bool modified = modified_from_orig();
+	bool modified = modified_from_orig() || (start && !backendHasSetup());
 	bool nameserver_changed = (nameserver != orig_nameserver);
 
 	if (modified && orig_hostname != hostname)
@@ -218,7 +218,7 @@ bool CNetworkConfig::commitConfig(void)
 	}
 
 	/* what was not written stays a change, the menu asks for it again */
-	if (!backendCommit(modified, nameserver_changed))
+	if (!backendCommit(modified, nameserver_changed, start))
 		return false;
 
 	if (modified || nameserver_changed)

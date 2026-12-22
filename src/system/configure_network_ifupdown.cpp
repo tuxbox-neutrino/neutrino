@@ -38,11 +38,12 @@
  * that the box connects to nothing but what was chosen */
 static bool prepareWpaConfig()
 {
-	std::string s, conf, network;
+	std::string s, old, conf, network;
 	bool ctrl = false, update = false, named = false;
 	std::ifstream in(WPA_CONFIG);
 	while (in.is_open() && getline(in, s))
 	{
+		old += s + "\n";
 		std::string untrimmed = s;
 		const std::string line = trim(untrimmed);
 		if (!network.empty() || line == "network={")
@@ -74,6 +75,13 @@ static bool prepareWpaConfig()
 		conf = "update_config=1\n" + conf;
 	if (!ctrl)
 		conf = "ctrl_interface=/var/run/wpa_supplicant\n" + conf;
+	/* the passphrases in the file are for root only */
+	if (conf == old)
+	{
+		if (chmod(WPA_CONFIG, 0600) < 0)
+			perror(WPA_CONFIG);
+		return true;
+	}
 
 	std::string tmp = std::string(WPA_CONFIG) + ".tmp";
 	FILE *f = fopen(tmp.c_str(), "w");
@@ -112,9 +120,18 @@ bool CNetworkConfig::hasAutomaticStart(void)
 void CNetworkConfig::backendRead(void)
 {
 	inet_static = getInetAttributes(ifname, automatic_start, address, netmask, broadcast, gateway);
+	/* without an entry yet: offer the automatic start, or the interface
+	 * would stay down after the next start of the box */
+	if (!hasInterface(ifname))
+		automatic_start = true;
 }
 
-bool CNetworkConfig::backendCommit(bool modified, bool nameserver_changed)
+bool CNetworkConfig::backendHasSetup(void)
+{
+	return hasInterface(ifname);
+}
+
+bool CNetworkConfig::backendCommit(bool modified, bool nameserver_changed, bool start)
 {
 	bool ok = true;
 	if (modified)
@@ -134,12 +151,13 @@ bool CNetworkConfig::backendCommit(bool modified, bool nameserver_changed)
 			ok = setDhcpAttributes(ifname, automatic_start, wireless) && ok;
 		if (!ok)
 			printf("CNetworkConfig::commitConfig: /etc/network/interfaces not written\n");
-
-#ifndef ENABLE_IWD
-		if (wireless)
-			ok = prepareWpaConfig() && ok;
-#endif
 	}
+#ifndef ENABLE_IWD
+	if (wireless && (modified || start))
+		ok = prepareWpaConfig() && ok;
+#else
+	(void)start;
+#endif
 	if (nameserver_changed && (nameserver.empty() || validAddress(nameserver)))
 		netSetNameserver(nameserver);
 	return ok;

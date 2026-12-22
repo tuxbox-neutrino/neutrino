@@ -403,7 +403,15 @@ void CNetworkConfig::backendRead(void)
 	broadcast = inet_ntop(AF_INET, &a, buf, sizeof(buf)) ? buf : "";
 }
 
-bool CNetworkConfig::backendCommit(bool modified, bool nameserver_changed)
+/* networkd leaves an interface alone that no file of it matches */
+bool CNetworkConfig::backendHasSetup(void)
+{
+	if (is_wireless(ifname) && iwd_configures_network())
+		return true;
+	return !active_file(ifname).empty() || access(config_file(ifname).c_str(), F_OK) == 0;
+}
+
+bool CNetworkConfig::backendCommit(bool modified, bool nameserver_changed, bool /*start*/)
 {
 	if (!modified && !nameserver_changed)
 		return true;

@@ -345,6 +345,16 @@ bool getInetAttributes(const std::string &name, bool &automatic_start, std::stri
 	return true;
 }
 
+bool hasInterface(const std::string &name)
+{
+	bool automatic_start;
+	std::string family;
+	std::string method;
+	std::map<std::string, std::string> attribute;
+
+	return read_interface("/etc/network/interfaces", name, automatic_start, family, method, attribute) && !family.empty();
+}
+
 bool addLoopbackDevice(const std::string &name, const bool automatic_start)
 {
 	std::map<std::string, std::string> attribute;

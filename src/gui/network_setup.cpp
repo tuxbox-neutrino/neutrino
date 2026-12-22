@@ -779,7 +779,7 @@ void CNetworkSetup::saveNetworkSettings()
 	dprintf(DEBUG_NORMAL, "[CNetworkSetup]\t[%s - %d], saving current network settings...\n", __func__, __LINE__);
 
 	prepareSettings();
-	settings_written = networkConfig->commitConfig();
+	settings_written = networkConfig->commitConfig(true);
 }
 
 //saves settings and apply

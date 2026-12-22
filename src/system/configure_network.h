@@ -42,7 +42,9 @@ class CNetworkConfig
 
 	/* implemented once per backend, see configure_network_*.cpp */
 	void backendRead(void);
-	bool backendCommit(bool modified, bool nameserver_changed);
+	/* false when nothing is there yet to start the interface with */
+	bool backendHasSetup(void);
+	bool backendCommit(bool modified, bool nameserver_changed, bool start);
 	void waitForAddress(void);
 
  public:
@@ -65,8 +67,9 @@ class CNetworkConfig
 	bool modified_from_orig(void);
 
 	void readConfig(std::string iname);
-	/* false when the settings could not be written */
-	bool commitConfig(void);
+	/* writes what has changed, and with start also what the interface needs
+	 * to be started. false when the settings could not be written */
+	bool commitConfig(bool start = false);
 
 	void startNetwork(void);
 	void stopNetwork(void);
