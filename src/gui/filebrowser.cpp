@@ -1228,13 +1228,13 @@ void CFileBrowser::paintItem(unsigned int pos)
 
 	if ( !actual_file->Name.empty() )
 	{
-		std::string fname_temp = actual_file->Name;
-		fname_temp = str_replace("%20", " ", fname_temp);
-		fname_temp = str_replace("%26", "&", fname_temp);
-		actual_file->Name = fname_temp;
+		// radio genres are listed with %20 and %26; Name stays as it is, it can be the path
+		std::string shown = actual_file->getFileName();
+		str_replace("%20", " ", shown);
+		str_replace("%26", "&", shown);
 
 		if (currpos == selected)
-			CVFD::getInstance()->showMenuText(0, FILESYSTEM_ENCODING_TO_UTF8_STRING(actual_file->getFileName()).c_str(), -1, true); // UTF-8
+			CVFD::getInstance()->showMenuText(0, FILESYSTEM_ENCODING_TO_UTF8_STRING(shown).c_str(), -1, true); // UTF-8
 
 		switch(actual_file->getType())
 		{
@@ -1296,7 +1296,7 @@ void CFileBrowser::paintItem(unsigned int pos)
 		}
 
 		int col1_offset = OFFSET_INNER_MID + icon_w + OFFSET_INNER_MID;
-		fnt_item->RenderString(x + col1_offset, ypos + item_height, col1_width - col1_offset, FILESYSTEM_ENCODING_TO_UTF8_STRING(actual_file->getFileName()), color);
+		fnt_item->RenderString(x + col1_offset, ypos + item_height, col1_width - col1_offset, FILESYSTEM_ENCODING_TO_UTF8_STRING(shown), color);
 
 		if( S_ISREG(actual_file->Mode) )
 		{
