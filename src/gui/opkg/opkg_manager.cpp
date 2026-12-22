@@ -1114,71 +1114,60 @@ void COPKGManager::pullPkgData()
 	}
 	v_lines.clear();
 
-	// STEP 2: Create vector with all upgradable packages
+	// STEP 2: Mark all upgradable packages, opkg names one in each line
 	execCmd(pm_cmd[CMD_LIST_UPGRADEABLE], CShellWindow::QUIET);
 	std::istringstream ss2(terminal_str);
-	std::vector<std::string> v_upgradeables;
-
-	// read lines with upgradeable packages from terminal_str into vector
-	l.clear();
-	while (std::getline(ss2, l))
-		v_upgradeables.push_back(l);
 
 	// reset num_updates
 	num_updates = 0;
 
-	// set upgrade mode for packages
-	for (map<string, struct pkg>::iterator it = pkg_map.begin(); it != pkg_map.end(); ++it)
+	// Parse package name and possible hint and set upgrade flag with possibly deviating version information.
+	while (std::getline(ss2, l))
 	{
-		// Parse package name and possible hint and set upgrade flag with possibly deviating version information.
-		for (const auto &package : v_upgradeables)
-		{
-			if (!package.empty())
-			{
-				string s(package);
+		if (l.empty())
+			continue;
 
-				// Extract package name, we must ensure to get a clean package name from possible text around it.
-				s = str_replace("Not selecting", "", s);
-				s = str_replace("as installing it would break existing dependencies.", "", s);
-				s = trim(s, " ");
+		string s(l);
 
-				// Cache package name with included version text
-				string s1 = s;
+		// Extract package name, we must ensure to get a clean package name from possible text around it.
+		s = str_replace("Not selecting", "", s);
+		s = str_replace("as installing it would break existing dependencies.", "", s);
+		s = trim(s, " ");
 
-				// Parse pure package name
-				size_t pos1 = s.find(" ");
-				if (pos1 != npos)
-					s = s.substr(0, pos1);
+		// Cache package name with included version text
+		string s1 = s;
 
-				// Set upgrade flag and version
-				if (s == it->second.name)
-				{
-					// Set upgrade tag
-					it->second.upgradable = true;
+		// Parse pure package name
+		size_t pos1 = s.find(" ");
+		if (pos1 != npos)
+			s = s.substr(0, pos1);
 
-					// Set version
-					// First we must normalize version string ...
-					s1 = trim(s1, " ");
-					s1 = str_replace(" - ", " to ", s1, s1.find(" - ")+3);
-					s1 = str_replace(" - ", " ", s1);
+		map<string, struct pkg>::iterator it = pkg_map.find(s);
+		if (it == pkg_map.end())
+			continue;
 
-					// ... then set version string to map
-					size_t pos2 = s1.find(' ');
-					if (pos2 != npos)
-						it->second.version = s1.substr(pos2 + 1);
+		// Set upgrade tag
+		it->second.upgradable = true;
 
-					// Catch possible hint(s).
-					size_t pos0 = package.find("installing it would break existing dependencies");
-					if (pos0 != npos)
-						it->second.hint = package;
+		// Set version
+		// First we must normalize version string ...
+		s1 = trim(s1, " ");
+		s1 = str_replace(" - ", " to ", s1, s1.find(" - ")+3);
+		s1 = str_replace(" - ", " ", s1);
 
-					// Count up num_updates
-					num_updates++;
-				}
-			}
-		}
+		// ... then set version string to map
+		size_t pos2 = s1.find(' ');
+		if (pos2 != npos)
+			it->second.version = s1.substr(pos2 + 1);
+
+		// Catch possible hint(s).
+		size_t pos0 = l.find("installing it would break existing dependencies");
+		if (pos0 != npos)
+			it->second.hint = l;
+
+		// Count up num_updates
+		num_updates++;
 	}
-	v_upgradeables.clear();
 }
 
 string COPKGManager::getBlankPkgName(const string &line)
