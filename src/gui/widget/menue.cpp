@@ -945,6 +945,7 @@ int CMenuWidget::exec(CMenuTarget* parent, const std::string &)
 							fader.StartFadeIn();
 						checkHints();
 						paint();
+						pos = selected;
 						break;
 				}
 				continue;
@@ -1039,6 +1040,9 @@ int CMenuWidget::exec(CMenuTarget* parent, const std::string &)
 							pos -= dir * items.size();
 						wrap = true;
 				}
+				/* pos is -1 while no row can be selected */
+				if (pos < 0)
+					pos = 0;
 				if (!items.empty() && pos >= (int)items.size())
 					pos = (int)items.size() - 1;
 				do {
@@ -1122,8 +1126,8 @@ int CMenuWidget::exec(CMenuTarget* parent, const std::string &)
 							if (fade && washidden)
 								fader.StartFadeIn();
 							checkHints();
-							pos = selected;
 							paint();
+							pos = selected;
 							break;
 					}
 				} else
