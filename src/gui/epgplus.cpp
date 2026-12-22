@@ -31,6 +31,7 @@
 #include <global.h>
 #include <neutrino.h>
 
+#include <gui/infoclock.h>
 #include <gui/infoviewer.h>
 #include <gui/followscreenings.h>
 #include <gui/epgplus.h>
@@ -1113,6 +1114,9 @@ int EpgPlus::exec(CChannelList *pchannelList, int selectedChannelIndex, CBouquet
 				this->channelList = bouquetList->Bouquets[current_bouquet]->channelList;
 				this->channelListStartIndex = int (channelList->getSelectedChannelIndex() / maxNumberOfDisplayableEntries) * maxNumberOfDisplayableEntries;
 				g_InfoViewer->killTitle();
+				/* Taking the infobar down turns the clock on. Left running, it
+				   paints itself over the header of this view. */
+				CInfoClock::getInstance()->enableInfoClock(false);
 
 				int selectedChannelEntryIndex = this->channelList->getSelectedChannelIndex();
 				if (selectedChannelEntryIndex < this->channelList->getSize())
