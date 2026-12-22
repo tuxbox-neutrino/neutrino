@@ -16,7 +16,9 @@
 
 #include <driver/recordtuner.h>
 
+#include <algorithm>
 #include <cstdio>
+#include <list>
 #include <string>
 #include <vector>
 
@@ -464,4 +466,110 @@ TEST_CASE("F14: the live tuner of another box is recorded from at the first try 
 	REQUIRE(box.steps == list("live own", "own live locked"));
 	REQUIRE(c.way == recordtuner::Allocated);
 	REQUIRE(c.live_locked);
+}
+
+namespace
+{
+
+/* The recordings that wait for a tuner, as numbers. One that finds none again
+   comes back at the end as another entry, here 100 higher, as Record() files
+   a copy of it. */
+struct Waiting
+{
+	std::list<int> list, starting;
+	std::vector<int> no_tuner, failing; // the others start
+	std::vector<int> over;              // taken out while the first is tried
+	bool one_ends;                      // a recording ends while the first is tried
+	std::vector<int> tried, dropped;
+
+	Waiting() : one_ends(false) {}
+
+	static bool in(const std::vector<int> &these, int entry)
+	{
+		return std::find(these.begin(), these.end(), entry % 100) != these.end();
+	}
+	void run()
+	{
+		recordtuner::startWaiting(list, starting,
+			[this](int entry)
+			{
+				tried.push_back(entry);
+				if (tried.size() == 1) {
+					for (size_t i = 0; i < over.size(); i++)
+						list.remove(over[i]);
+					if (one_ends)
+						run();
+				}
+				if (in(failing, entry))
+					return false;
+				if (in(no_tuner, entry))
+					list.push_back(entry + 100);
+				return true;
+			},
+			[this](int entry) { dropped.push_back(entry); });
+	}
+};
+
+} // namespace
+
+TEST_CASE("W1: of two recordings that wait and find a tuner both start", "[driver][recordtuner]")
+{
+	Waiting w;
+	w.list = {1, 2};
+	w.run();
+	REQUIRE(w.tried == (std::vector<int>{1, 2}));
+	REQUIRE(w.dropped == (std::vector<int>{1, 2}));
+	REQUIRE(w.list.empty());
+}
+
+TEST_CASE("W2: one that finds no tuner again waits on, tried once, and the next has its turn", "[driver][recordtuner]")
+{
+	Waiting w;
+	w.list = {1, 2, 3};
+	w.no_tuner = {1};
+	w.run();
+	REQUIRE(w.tried == (std::vector<int>{1, 2, 3}));
+	REQUIRE(w.dropped == (std::vector<int>{1, 2, 3}));
+	REQUIRE(w.list == (std::list<int>{101}));
+}
+
+TEST_CASE("W3: one whose start fails stays where it is", "[driver][recordtuner]")
+{
+	Waiting w;
+	w.list = {1, 2, 3};
+	w.failing = {2};
+	w.run();
+	REQUIRE(w.tried == (std::vector<int>{1, 2, 3}));
+	REQUIRE(w.dropped == (std::vector<int>{1, 3}));
+	REQUIRE(w.list == (std::list<int>{2}));
+}
+
+TEST_CASE("W4: one whose time is over while another is tried is not tried any more", "[driver][recordtuner]")
+{
+	// The error box of a start that fails lets the end of a timer through.
+	Waiting w;
+	w.list = {1, 2, 3};
+	w.failing = {1};
+	w.over = {1, 2};
+	w.run();
+	REQUIRE(w.tried == (std::vector<int>{1, 3}));
+	REQUIRE(w.dropped == (std::vector<int>{3}));
+	REQUIRE(w.list.empty());
+}
+
+TEST_CASE("W5: a recording that ends while one is tried has the others tried, not that one again", "[driver][recordtuner]")
+{
+	// The error box of a start that fails may be up for hours, and lets that end through.
+	Waiting w;
+	w.list = {1, 2, 3};
+	w.failing = {1};
+	w.one_ends = true;
+	w.run();
+	REQUIRE(w.tried == (std::vector<int>{1, 2, 3}));
+	REQUIRE(w.dropped == (std::vector<int>{2, 3}));
+	REQUIRE(w.list == (std::list<int>{1}));
+
+	// It has its turn when the next one ends.
+	w.run();
+	REQUIRE(w.tried == (std::vector<int>{1, 2, 3, 1}));
 }

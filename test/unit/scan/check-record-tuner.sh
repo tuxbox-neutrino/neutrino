@@ -28,6 +28,10 @@
 # the program sees to that itself once the start was tried. The end of a
 # recording that waited for a tuner tries the next one that waits.
 #
+# When a recording ends, those that wait for a tuner are tried through the walk
+# in recordtuner.h, which tries each once and holds none by an iterator while
+# it starts: a start can file an entry anew, and its error box let one go.
+#
 # The unit cases drive the decisions as plain functions; this holds the
 # recording's code to using them. The recording manager cannot be linked
 # into the test binary, so it is checked as text.
@@ -275,6 +279,31 @@ awk '
 	END { exit !woke }
 ' "$tmp/neutrino" || {
 	echo "$n: a timer's recording does not wake zapit where this looks for it" >&2
+	fail=1
+}
+
+# 7. Those that wait are tried through the walk the cases drive.
+awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/$f" | awk '
+	/^void CRecordManager::StartNextRecording\(\)/ { on = 1 }
+	on && /recordtuner::startWaiting\(nextmap, nextmap_starting,/ { walk = 1 }
+	on && walk && /return .*canTune\(channel\) && Record\(eventinfo\);/ { start = 1 }
+	on && /nextmap(\.|_)(begin|erase|iterator|pop|remove)/ { own = 1 }
+	on && /^}/ { exit }
+	END { exit !(start && !own) }
+' || {
+	echo "$f: StartNextRecording walks the recordings that wait by itself, not through recordtuner::startWaiting" >&2
+	fail=1
+}
+#    One that is deleted meanwhile leaves both lists before: another may get
+#    its address.
+awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/$f" | awk '
+	/^bool CRecordManager::Stop\(const CTimerd::RecordingStopInfo \* recinfo\)/ { on = 1 }
+	on && /nextmap_starting\.remove\(\*it\);/ { off = 1 }
+	on && /delete\[\]/ { ok = off }
+	on && /^}/ { exit }
+	END { exit !ok }
+' || {
+	echo "$f: a recording that waits is deleted while its start may be under way, and still counts as started" >&2
 	fail=1
 }
 
