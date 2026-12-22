@@ -254,6 +254,7 @@ coreapi_tests_SOURCES = \
 	gui/test_ccpicturesize.cpp \
 	gui/test_opkgdeps.cpp \
 	gui/test_opkgcompanions.cpp \
+	gui/test_opkgcategories.cpp \
 	eitd/test_dvbstring.cpp \
 	nhttpd/test_yhttpd_api.cpp \
 	nhttpd/test_bridge.cpp \
@@ -345,7 +346,8 @@ coreapi_tests_SOURCES = \
 # opkg_deps.o reads what opkg reports about dependencies it cannot satisfy and
 # needs nothing but the C++ library; it is linked alone as well, without the
 # package manager beside it. So is opkg_companions.o, which tells what the
-# package manager installs and removes along with a package.
+# package manager installs and removes along with a package, and
+# opkg_categories.o, which sorts its packages into categories and searches them.
 # helpers.o carries the spawn helper the shipped program uses, so the case that
 # pins what it does with an ampersand drives that object and not a copy. debug.o,
 # the json archive and the network library are what it needs besides;
@@ -397,6 +399,7 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/gui/components/cc_picture_size.o \
 	$(top_builddir)/src/gui/opkg/opkg_deps.o \
 	$(top_builddir)/src/gui/opkg/opkg_companions.o \
+	$(top_builddir)/src/gui/opkg/opkg_categories.o \
 	$(top_builddir)/src/eitd/edvbstring.o \
 	$(top_builddir)/src/eitd/SIutils.o \
 	$(top_builddir)/src/timerd/timerwake.o \

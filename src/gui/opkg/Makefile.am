@@ -24,15 +24,15 @@ AM_CPPFLAGS += \
 
 noinst_LIBRARIES = libneutrino_gui_opkg.a
 
-# opkg_deps.cpp and opkg_companions.cpp are built in every configuration, as
-# the unit tests link them; the package manager that uses them only with
-# package management
+# opkg_categories.cpp, opkg_companions.cpp and opkg_deps.cpp are built in every
+# configuration, as the unit tests link them; the package manager that uses
+# them only with package management
 libneutrino_gui_opkg_a_SOURCES = \
+	opkg_categories.cpp \
 	opkg_companions.cpp \
 	opkg_deps.cpp
 
 if ENABLE_PKG_MANAGEMENT
 libneutrino_gui_opkg_a_SOURCES += \
-	opkg_categories.cpp \
 	opkg_manager.cpp
 endif
