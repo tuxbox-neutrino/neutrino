@@ -19,12 +19,16 @@
  *
  */
 
+#include <cstdio>
 #include <fstream>
 #include <list>
 #include <map>
 #include <string>
 #include <sstream>
+#include <sys/stat.h>
 #include <unistd.h>
+
+#include <system/helpers.h>
 
 /*
  * Known bugs:
@@ -52,17 +56,22 @@ bool read_file(const std::string &filename, std::list<std::string> &line)
 
 bool write_file(const std::string &filename, const std::list<std::string> &line)
 {
-	std::ofstream out(filename.c_str());
+	/* the file may hold a passphrase, so its rights stay as they are */
+	mode_t mode = CAtomicFileWriter::DefaultMode;
+	struct stat st;
+	if (stat(filename.c_str(), &st) == 0)
+		mode = st.st_mode & 07777;
 
-	if (!out.is_open())
+	CAtomicFileWriter out(filename, mode);
+
+	if (!out.file())
 		return false;
 
 	for (std::list<std::string>::const_iterator it = line.begin(); it != line.end(); ++it)
-		out << (*it) << std::endl;
+		fprintf(out.file(), "%s\n", (*it).c_str());
 
-	/* a full disk shows only now */
-	out.close();
-	return !out.fail();
+	/* a full disk shows here at the latest, and the former file is still there */
+	return out.commit();
 }
 
 std::list<std::string>::iterator add_attributes(const std::map<std::string, std::string> &attribute, std::list<std::string> &line, std::list<std::string>::iterator here)

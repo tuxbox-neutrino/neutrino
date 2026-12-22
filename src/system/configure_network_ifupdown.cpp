@@ -83,22 +83,11 @@ static bool prepareWpaConfig()
 		return true;
 	}
 
-	std::string tmp = std::string(WPA_CONFIG) + ".tmp";
-	FILE *f = fopen(tmp.c_str(), "w");
-	if (!f)
-	{
-		perror(WPA_CONFIG " write error");
+	CAtomicFileWriter out(WPA_CONFIG, 0600);
+	if (!out.file())
 		return false;
-	}
-	bool ok = fchmod(fileno(f), 0600) == 0 && fputs(conf.c_str(), f) >= 0;
-	ok = fclose(f) == 0 && ok;
-	if (!ok || rename(tmp.c_str(), WPA_CONFIG) < 0)
-	{
-		perror(WPA_CONFIG " write error");
-		unlink(tmp.c_str());
-		return false;
-	}
-	return true;
+	fputs(conf.c_str(), out.file());
+	return out.commit();
 }
 #endif
 
