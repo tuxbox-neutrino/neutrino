@@ -1508,24 +1508,17 @@ void CRecordManager::StopAutoTimer()
 
 void CRecordManager::StartNextRecording()
 {
-	CTimerd::RecordingInfo * eventinfo = NULL;
 	printf("%s: pending count %d\n", __func__, (int)nextmap.size());
 
-	for(nextmap_iterator_t it = nextmap.begin(); it != nextmap.end(); it++) {
-		eventinfo = *it;
-		CZapitChannel * channel = CServiceManager::getInstance()->FindChannel(eventinfo->channel_id);
-		if (channel && CFEManager::getInstance()->canTune(channel))
+	recordtuner::startWaiting(nextmap, nextmap_starting,
+		[this](CTimerd::RecordingInfo * eventinfo) -> bool
 		{
+			CZapitChannel * channel = CServiceManager::getInstance()->FindChannel(eventinfo->channel_id);
 			//MountDirectory(eventinfo->recordingDir);//FIXME in old neutrino startNextRecording commented
-			bool ret = Record(eventinfo);
-			if(ret) {
-				delete[] (unsigned char *) eventinfo;
-				it = nextmap.erase(it++);
-				if (it == nextmap.end())
-					break;
-			}
-		}
-	}
+			return channel && CFEManager::getInstance()->canTune(channel) && Record(eventinfo);
+		},
+		/* Note: CTimerd::RecordingInfo is a class! => typecast to avoid destructor call */
+		[](CTimerd::RecordingInfo * eventinfo) { delete[] (unsigned char *) eventinfo; });
 }
 
 /* return true, if there are any recording running for this channel id, or global if id is 0 */
@@ -1700,6 +1693,7 @@ bool CRecordManager::Stop(const CTimerd::RecordingStopInfo * recinfo)
 		for(nextmap_iterator_t it = nextmap.begin(); it != nextmap.end(); it++) {
 			if((*it)->eventID == recinfo->eventID) {
 				printf("%s: removing pending eventID %d channel_id %" PRIx64 "\n", __func__, recinfo->eventID, recinfo->channel_id);
+				nextmap_starting.remove(*it);
 				/* Note: CTimerd::RecordingInfo is a class! => typecast to avoid destructor call */
 				delete[] (unsigned char *) (*it);
 				nextmap.erase(it);

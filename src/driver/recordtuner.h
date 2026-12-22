@@ -59,6 +59,8 @@
 
 #include <stdint.h>
 
+#include <algorithm>
+
 #include <zapit/fenetwork.h>
 
 namespace recordtuner
@@ -134,6 +136,33 @@ struct Choice
    standby; wake: zapit is to be woken for it; own_only: none of another box,
    as in the second choice. */
 Choice choose(Ops &ops, bool standby, bool wake, bool own_only = false);
+
+/* Tries the recordings that wait for a tuner, in their order and each one
+   that waits now once. start answers whether the entry is done with: its
+   recording runs, or it found no tuner again and was filed anew at the end,
+   as CRecordManager::Record() does. Such an entry leaves the list and is
+   handed to drop, any other stays. None is held by an iterator meanwhile:
+   while start runs, the list may get that new entry and, with an error box
+   up, lose the ones whose time is over. A recording that ends meanwhile gets
+   here again and has the others tried, as that box may be up for long; those
+   whose start is under way are in starting and are left out then. */
+template <class List, class Start, class Drop>
+void startWaiting(List &waiting, List &starting, Start start, Drop drop)
+{
+	const List now(waiting);
+	for (typename List::const_iterator it = now.begin(); it != now.end(); ++it) {
+		if (std::find(waiting.begin(), waiting.end(), *it) == waiting.end() ||
+		    std::find(starting.begin(), starting.end(), *it) != starting.end())
+			continue;
+		starting.push_back(*it);
+		const bool done = start(*it);
+		starting.remove(*it);
+		if (!done)
+			continue;
+		waiting.remove(*it);
+		drop(*it);
+	}
+}
 
 } // namespace recordtuner
 

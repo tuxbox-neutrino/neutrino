@@ -197,6 +197,7 @@ class CRecordManager : public CMenuTarget /*, public CChangeObserver*/
 
 		recmap_t	recmap;
 		nextmap_t	nextmap;
+		nextmap_t	nextmap_starting; // of those the ones being tried, see recordtuner::startWaiting()
 		std::string	Directory;
 		std::string	TimeshiftDirectory;
 		std::vector<std::string> durations;
