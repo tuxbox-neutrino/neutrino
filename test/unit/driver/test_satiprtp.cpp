@@ -8,12 +8,18 @@
  * The cases drive the shipped object: packets are compared byte by byte,
  * the RTCP packet is read back the way a SAT>IP client reads it, and the
  * packer, the server's side of the count and the turn between them run over
- * recorded sinks with a clock the case sets.
+ * recorded sinks with a clock the case sets. What a socket tells of a closed
+ * port is asked of real ones on the loopback interface.
  */
 
 #include "support/catch.hpp"
 
 #include <driver/satip/satiprtp.h>
+
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include <chrono>
 #include <cstdlib>
@@ -104,6 +110,46 @@ struct Sink : public Datagrams
 	{
 		rtcps.push_back(Bytes(p, p + n));
 		return Taken;
+	}
+};
+
+/* The system of a client whose ports are closed, the RTP port only where
+   rtp_open says so. It answers from the time next on, one packet a second,
+   whichever port that went to, and the socket the packet went out of tells
+   of it at its next send, which it does not take. */
+struct ClosedPorts : public Datagrams
+{
+	int64_t now, next;
+	bool rtp_open;
+	size_t packets, reports;        // handed to the sockets, taken or not
+	bool rtp_told, rtcp_told;       // an answer its socket has yet to tell of
+	explicit ClosedPorts(int64_t from, bool open = false)
+		: now(0), next(from), rtp_open(open), packets(0), reports(0), rtp_told(false), rtcp_told(false)
+	{
+	}
+	Sent send(bool open, bool &told)
+	{
+		if (told)
+		{
+			told = false;
+			return PortClosed;
+		}
+		if (!open && now >= next)
+		{
+			told = true;
+			next = now + 1000;
+		}
+		return Taken;
+	}
+	Sent rtp(const unsigned char *, size_t)
+	{
+		++packets;
+		return send(rtp_open, rtp_told);
+	}
+	Sent rtcp(const unsigned char *, size_t)
+	{
+		++reports;
+		return send(false, rtcp_told);
 	}
 };
 
@@ -413,6 +459,221 @@ TEST_CASE("a packet that does not go out leaves a gap and is not counted", "[sat
 	CHECK(end.seq == 3);
 	CHECK(end.packets == 2);
 	CHECK(end.octets == 2 * 7 * kTsPacket);
+}
+
+/* Whether the port counts as closed after a packet at each of these times
+   that a closed port refused. */
+bool closedAfter(const std::vector<int64_t> &refusals)
+{
+	Sink sink;
+	sink.answer = Datagrams::PortClosed;
+	RtpCount c;
+	unsigned char packet[kRtpMax];
+	for (size_t i = 0; i < refusals.size(); ++i)
+		CHECK_FALSE(sendRtp(sink, c, packet, 0, 9, refusals[i]));
+	return portClosed(c);
+}
+
+TEST_CASE("the port of a client counts as closed after three refusals over a second and a half", "[satiprtp]")
+{
+	CHECK_FALSE(portClosed(RtpCount()));
+	// As a system tells of it: a few in one go, then one a second.
+	CHECK_FALSE(closedAfter({ 1, 2, 3, 4, 5, 6 }));
+	CHECK_FALSE(closedAfter({ 1, 2, 3, 4, 5, 6, 1000 }));
+	CHECK(closedAfter({ 1, 2, 3, 4, 5, 6, 1000, 2000 }));
+	CHECK(closedAfter({ 1, 1001, 2001 }));
+
+	CHECK_FALSE(closedAfter({ 1, 2, 1500 }));
+	CHECK(closedAfter({ 1, 2, 1501 }));
+	// Two are too few, however far apart.
+	CHECK_FALSE(closedAfter({ 1, 2900 }));
+}
+
+TEST_CASE("a refusal long after the last one begins a new run", "[satiprtp]")
+{
+	CHECK(closedAfter({ 1, 3001, 6001 }));
+	CHECK_FALSE(closedAfter({ 1, 3001, 6002 }));
+	// The new run has to be as long as any.
+	CHECK_FALSE(closedAfter({ 1, 2, 3, 4000, 4001, 5499 }));
+	CHECK(closedAfter({ 1, 2, 3, 4000, 4001, 5500 }));
+}
+
+TEST_CASE("packets the socket takes between two refusals leave their run as it is", "[satiprtp]")
+{
+	Sink sink;
+	RtpCount c;
+	unsigned char packet[kRtpMax];
+	for (int64_t t = 1000; t <= 3000; t += 10)
+	{
+		sink.answer = t % 1000 ? Datagrams::Taken : Datagrams::PortClosed;
+		CHECK_FALSE(portClosed(c));
+		sendRtp(sink, c, packet, 0, 9, t);
+	}
+	CHECK(portClosed(c));
+	CHECK(c.seq == 201);
+	CHECK(c.packets == 198);
+}
+
+TEST_CASE("a packet that finds no room says nothing about the port", "[satiprtp]")
+{
+	Sink sink;
+	RtpCount c;
+	unsigned char packet[kRtpMax];
+	sink.answer = Datagrams::Lost;
+	for (int64_t t = 1000; t <= 60000; t += 100)
+		sendRtp(sink, c, packet, 0, 9, t);
+	CHECK_FALSE(portClosed(c));
+}
+
+TEST_CASE("the run of refusals goes on across a change of sender", "[satiprtp]")
+{
+	Sink sink;
+	sink.answer = Datagrams::PortClosed;
+	SenderCount kept(kRtcpEveryMs);
+	REQUIRE(kept.serverEmpty(sink, 9, 1000));
+	REQUIRE(kept.serverEmpty(sink, 9, 1500));
+	CHECK_FALSE(portClosed(kept.get()));
+
+	bool after_yield = false;
+	RtpOut out(sink, 9, tuned(), 0, kRtcpEveryMs);
+	RtpCount from = kept.takeForLend(after_yield);
+	out.resume(from, after_yield);
+	const Bytes ts = tsPackets(0, 7);
+	out.ts(ts.data(), ts.size(), 2499);
+	REQUIRE(kept.lendSet(out.count()));
+	CHECK_FALSE(portClosed(kept.get()));
+	kept.lendYield();
+	REQUIRE(kept.serverEmpty(sink, 9, 2600));
+	CHECK(portClosed(kept.get()));
+	CHECK(sink.tried == 4);
+}
+
+TEST_CASE("the reports leave it to the RTP port to be told that a client has ended", "[satiprtp]")
+{
+	/* Without data an empty packet goes out every 90 ms and a report every
+	   200, every fifth of them right when the next answer can come. Whenever
+	   the client's system is back, its RTP port counts as closed within
+	   three and a half seconds. */
+	int64_t longest = 0;
+	size_t kept = 0;
+	for (int64_t from = 1; from <= 1000; from += 7)
+	{
+		ClosedPorts client(from);
+		RtpOut out(client, 9, tuned(), 0, kRtcpEveryMs);
+		int64_t t = 0;
+		while (t < from + 60000 && !portClosed(out.count()))
+		{
+			client.now = ++t;
+			out.tick(t, true);
+		}
+		longest = std::max(longest, t - from);
+		kept += !portClosed(out.count());
+	}
+	CHECK(kept == 0);
+	CHECK(longest <= 3500);
+}
+
+TEST_CASE("a client without an RTCP port gets a report now and then and is not taken for gone", "[satiprtp]")
+{
+	ClosedPorts client(1, true);
+	RtpOut out(client, 9, tuned(), 0, kRtcpEveryMs);
+	for (int64_t t = 1; t <= 37000; ++t)
+	{
+		client.now = t;
+		out.tick(t, true);
+	}
+	CHECK_FALSE(portClosed(out.count()));
+	CHECK(out.count().closed == 0);
+	// As ever: one every 90 ms.
+	CHECK(client.packets == 412);
+	// One that goes out, one that is told of it, and then none for three and a half seconds.
+	CHECK(client.reports == 20);
+}
+
+TEST_CASE("a refused report holds back those of the same turn only", "[satiprtp]")
+{
+	ClosedPorts client(1000, true);
+	SenderCount kept(kRtcpEveryMs);
+	client.now = 1000;
+	REQUIRE(kept.serverReport(client, 9, 1000, "line"));
+	client.now = 1200;
+	REQUIRE(kept.serverReport(client, 9, 1200, "line"));
+	CHECK_FALSE(kept.serverReport(client, 9, 1400, "line"));
+	REQUIRE(kept.serverEmpty(client, 9, 1400));
+	// Only the empty packet is due before the report.
+	CHECK(kept.dueOf(1400) == 1490);
+
+	/* The first report of a lend tells the client of the lock, and the
+	   client may have opened its port since. */
+	bool after_yield = false;
+	RtpOut out(client, 9, tuned(), 0, kRtcpEveryMs);
+	RtpCount from = kept.takeForLend(after_yield);
+	out.resume(from, after_yield);
+	CHECK_FALSE(after_yield);
+	const size_t reports = client.reports;
+	for (int64_t t = 1500; t <= 2500; ++t)
+	{
+		client.now = t;
+		out.tick(t, true);
+	}
+	// One every 200 ms, the first at once. The last, at 2300, is refused.
+	CHECK(client.reports == reports + 5);
+
+	// After a yield, as when the PIDs change, the pause goes on.
+	REQUIRE(kept.lendSet(out.count()));
+	kept.lendYield();
+	from = kept.takeForLend(after_yield);
+	out.resume(from, after_yield);
+	CHECK(after_yield);
+	for (int64_t t = 2501; t <= 3000; ++t)
+	{
+		client.now = t;
+		out.tick(t, true);
+	}
+	CHECK(client.reports == reports + 5);
+
+	// The first of the server after the lend tells of the tuner that went.
+	REQUIRE(kept.lendSet(out.count()));
+	kept.backToServer();
+	CHECK(kept.dueOf(3001) == 3001);
+	CHECK(kept.serverReport(client, 9, 3001, "line"));
+}
+
+TEST_CASE("a closed port is told apart from a socket that cannot send", "[satiprtp]")
+{
+	struct sockaddr_in a;
+	memset(&a, 0, sizeof(a));
+	a.sin_family = AF_INET;
+	a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	const int open = socket(AF_INET, SOCK_DGRAM, 0), fd = socket(AF_INET, SOCK_DGRAM, 0);
+	REQUIRE(open >= 0);
+	REQUIRE(fd >= 0);
+	socklen_t len = sizeof(a);
+	REQUIRE(bind(open, (struct sockaddr *) &a, sizeof(a)) == 0);
+	REQUIRE(getsockname(open, (struct sockaddr *) &a, &len) == 0);
+	REQUIRE(connect(fd, (struct sockaddr *) &a, sizeof(a)) == 0);
+
+	const unsigned char packet[] = "packet";
+	CHECK(sendPacket(fd, packet, sizeof(packet)) == Datagrams::Taken);
+	CHECK(sendPacket(fd, packet, sizeof(packet)) == Datagrams::Taken);
+	// More than a datagram can hold.
+	const std::vector<unsigned char> huge(70000);
+	CHECK(sendPacket(fd, huge.data(), huge.size()) == Datagrams::Lost);
+	CHECK(sendPacket(-1, packet, sizeof(packet)) == Datagrams::Lost);
+
+	/* From here on it takes nothing but what comes from itself: for the
+	   packets of any other socket its port is closed. */
+	REQUIRE(connect(open, (struct sockaddr *) &a, sizeof(a)) == 0);
+	CHECK(sendPacket(fd, packet, sizeof(packet)) == Datagrams::Taken);
+	struct pollfd p;
+	p.fd = fd;
+	p.events = 0;
+	REQUIRE(poll(&p, 1, 2000) == 1);
+	CHECK(sendPacket(fd, packet, sizeof(packet)) == Datagrams::PortClosed);
+	// Told once: the next one goes out again.
+	CHECK(sendPacket(fd, packet, sizeof(packet)) == Datagrams::Taken);
+	close(fd);
+	close(open);
 }
 
 TEST_CASE("without play nothing is sent and a waiting packet is dropped", "[satiprtp]")

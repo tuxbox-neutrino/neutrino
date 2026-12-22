@@ -598,12 +598,16 @@ struct Client
 	int cseq;
 	std::string session;
 	int stream;
+	/* The ports the server sends from, 0 before a SETUP. */
+	int server_rtp;
+	int server_rtcp;
 
 	/* rcvbuf: the receive buffer of the connection in bytes, set before it
 	   is made; 0: as the system sets it. from: the loopback address the
 	   connection comes from, 127.0.0.1 where NULL. */
 	explicit Client(int server_port, int rcvbuf = 0, const char *from = NULL)
-		: tcp(-1), rtp(-1), rtcp(-1), rtp_port(0), port(server_port), cseq(0), stream(-1)
+		: tcp(-1), rtp(-1), rtcp(-1), rtp_port(0), port(server_port), cseq(0), stream(-1), server_rtp(0),
+		  server_rtcp(0)
 	{
 		tcp = socket(AF_INET, SOCK_STREAM, 0);
 		if (rcvbuf > 0)
@@ -766,8 +770,27 @@ struct Client
 			session = header(r, "Session");
 			session = session.substr(0, session.find(';'));
 			stream = atoi(header(r, "com.ses.streamID").c_str());
+			const std::string way = header(r, "Transport");
+			const size_t at = way.find(";server_port=");
+			REQUIRE(at != std::string::npos);
+			REQUIRE(sscanf(way.c_str() + at, ";server_port=%d-%d", &server_rtp, &server_rtcp) == 2);
 		}
 		return status(r);
+	}
+
+	/* Closes the RTP or the RTCP port for the server and opens it again. The
+	   socket keeps the port and takes only what comes from one other port:
+	   its own, or the one the server sends from. */
+	void shutPort(int fd)
+	{
+		const struct sockaddr_in a = loopback(fd == rtp ? rtp_port : rtp_port + 1);
+		REQUIRE(connect(fd, (const struct sockaddr *) &a, sizeof(a)) == 0);
+	}
+
+	void openPort(int fd)
+	{
+		const struct sockaddr_in a = loopback(fd == rtp ? server_rtp : server_rtcp);
+		REQUIRE(connect(fd, (const struct sockaddr *) &a, sizeof(a)) == 0);
 	}
 
 	std::string streamUri(const std::string &query) const
@@ -2396,6 +2419,93 @@ TEST_CASE("a client that falls silent loses its session after the timeout", "[dr
 	Client again(r.server.Port());
 	again.adopt(c);
 	REQUIRE(again.play() == 454);
+}
+
+/* The clock of the stage in steps of half a second up to until_ms, or until
+   backend's log has an entry that starts with prefix: whether it has. A lend
+   sends one packet a step, on its own thread, and a closed port is told at
+   every other one: once a second, as a system tells of it. */
+bool stepUntil(FakeBackend &backend, const std::string &prefix, int64_t until_ms)
+{
+	while (stagedClock() < until_ms)
+	{
+		REQUIRE(stage.passTo(stagedClock() + 500));
+		if (backend.waitCount(prefix, 1, 10))
+			return true;
+	}
+	return false;
+}
+
+TEST_CASE("a client whose RTP port is closed loses its tuner within seconds", "[driver][satipserver]")
+{
+	Staged s;
+	s.backend.fallback = satip::AskGranted;
+	Client c(s.port());
+	REQUIRE(c.setup(kTune) == 200);
+	REQUIRE(c.play() == 200);
+	REQUIRE(s.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	REQUIRE_FALSE(stepUntil(s.backend, "end 1", kT0 + 2500));
+
+	c.shutPort(c.rtp);
+	REQUIRE(stepUntil(s.backend, "end 1", kT0 + 12500));
+	CHECK(stagedClock() >= kT0 + 2500 + satip::kClosedForMs);
+	CHECK(stagedClock() <= kT0 + 7500);
+	// It ends as one whose time ran out: its connection goes with it.
+	CHECK(c.closed());
+	Client again(s.port());
+	again.adopt(c);
+	CHECK(again.play() == 454);
+}
+
+TEST_CASE("a session without a tuner ends as well when the client's RTP port is closed", "[driver][satipserver]")
+{
+	Staged s;
+	Client c(s.port());
+	REQUIRE(c.setup("") == 200);
+	REQUIRE(c.play() == 200);
+	c.shutPort(c.rtp);
+	while (c.open(0) && stagedClock() < kT0 + 10000)
+		REQUIRE(stage.passTo(stagedClock() + 500));
+	CHECK(stagedClock() >= kT0 + satip::kClosedForMs);
+	CHECK(stagedClock() <= kT0 + 5000);
+	CHECK(c.closed());
+}
+
+TEST_CASE("a client that opens its RTP port late keeps its session, and so does one without an RTCP port",
+	  "[driver][satipserver]")
+{
+	Staged s;
+	s.backend.fallback = satip::AskGranted;
+	Client c(s.port());
+	REQUIRE(c.setup(kTune) == 200);
+	c.shutPort(c.rtp);
+	c.shutPort(c.rtcp);
+	REQUIRE(c.play() == 200);
+	REQUIRE(s.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	REQUIRE_FALSE(stepUntil(s.backend, "end 1", kT0 + 1000));
+	c.openPort(c.rtp);
+	CHECK_FALSE(stepUntil(s.backend, "end 1", kT0 + 6000));
+	CHECK_FALSE(Client::datagram(c.rtp, 1000).empty());
+	CHECK(Client::status(c.ask("OPTIONS", c.base(), c.named())) == 200);
+}
+
+TEST_CASE("the server's reports pause once one found the RTCP port closed", "[driver][satipserver]")
+{
+	Staged s;
+	Client c(s.port());
+	REQUIRE(c.setup("") == 200);
+	c.shutPort(c.rtcp);
+	REQUIRE(c.play() == 200);
+	// The first report finds the port closed, and the second is told so.
+	REQUIRE(stage.passTo(kT0 + satip::kRtcpEveryMs));
+	c.openPort(c.rtcp);
+	const int64_t until = kT0 + satip::kRtcpEveryMs + satip::kReportPauseMs;
+	for (int64_t t = kT0 + 2 * satip::kRtcpEveryMs; t < until; t += satip::kRtcpEveryMs)
+		REQUIRE(stage.passTo(t));
+	REQUIRE(stage.passTo(until - 1));
+	CHECK(Client::datagram(c.rtcp, 50).empty());
+	REQUIRE(stage.passTo(until));
+	CHECK_FALSE(c.serverReport(1000).empty());
 }
 
 TEST_CASE("a keep-alive keeps the session", "[driver][satipserver]")

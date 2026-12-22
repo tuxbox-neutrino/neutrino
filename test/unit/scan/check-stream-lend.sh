@@ -30,7 +30,9 @@
 # A lend's thread reads its demux and sends; it does not touch a frontend,
 # the frontend manager, the channel list or the GUI's queue. It gives its
 # session's turn to the server before it closes its demux, so that the
-# server sends while the demux is gone.
+# server sends while the demux is gone. What its socket tells of a packet
+# goes into the session's count, where the server reads that the client has
+# closed its port.
 #
 # In the SAT>IP server the table of sessions changes under the lock of the
 # queue of asks, and the asks that wait are settled in the same hold of it:
@@ -363,6 +365,20 @@ if [ "$1" -lt 2 ] || [ "$2" != "$1" ]; then
 	echo "src/driver/satip/satipstream.cpp: CSatipStream::run has $1 closes of its demux, $2 of them right after the yield of the turn; it needs at least two, each right after it" >&2
 	fail=1
 fi
+
+# 3b. A lend sends every packet by the one function that tells a closed port
+#     from any other failure, and hands on what it says.
+for p in rtp rtcp; do
+	body "satip::Datagrams::Sent CSatipStream::$p(" < "$tmp/stream" > "$tmp/fn"
+	set -- `awk -v fd="${p}_fd" '
+		{ n += gsub(/;/, ";"); gsub(/^[ \t]+|[ \t]+$/, "") }
+		$0 == "return satip::sendPacket(" fd ", p, n);" { ok++ }
+		END { print n + 0, ok + 0 }' "$tmp/fn"`
+	if [ "$1" != 1 ] || [ "$2" != 1 ]; then
+		echo "src/driver/satip/satipstream.cpp: CSatipStream::$p does not hand on what satip::sendPacket() says of the packet, and nothing else" >&2
+		fail=1
+	fi
+done
 
 # 4. Each change of the table of sessions that can renew or end an ask is
 #    made under the lock of the queue, and the queue is settled right after

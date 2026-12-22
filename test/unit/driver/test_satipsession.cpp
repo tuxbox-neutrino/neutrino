@@ -488,6 +488,39 @@ TEST_CASE("a session ends when its time runs out", "[satipsession]")
 	CHECK(t.sessions.count() == 0);
 }
 
+TEST_CASE("a session whose client is gone runs out at once", "[satipsession]")
+{
+	Table t(3);
+	REQUIRE(t.setup(1, kAstra) == 200);
+	REQUIRE(t.setup(2, kAstra) == 200);
+	REQUIRE(t.setup(2, kOther) == 200);
+
+	t.now += 100;
+	t.sessions.gone(1, t.now);
+	t.sessions.gone(3, t.now);
+	// Of no session.
+	t.sessions.gone(99, t.now);
+	CHECK(t.sessions.count() == 3);
+	std::vector<Step> out;
+	t.sessions.tick(t.now, out);
+	REQUIRE(out.size() == 2);
+	CHECK(out[0].kind == Step::End);
+	CHECK(out[0].stream == 1);
+	CHECK(out[0].timed_out);
+	CHECK(out[0].conns == listOf(1));
+	CHECK(out[0].last_of == listOf(1));
+	CHECK(out[1].stream == 3);
+	CHECK(out[1].timed_out);
+	// The connection still manages the session beside it.
+	CHECK(out[1].last_of.empty());
+	CHECK(t.sessions.count() == 1);
+
+	// A request comes too late for it as for any that ran out.
+	t.sessions.gone(2, t.now);
+	CHECK(t.play(2, 2) == 454);
+	CHECK(t.has(Step::End, 2));
+}
+
 TEST_CASE("any request on its connection keeps a session alive", "[satipsession]")
 {
 	Table t;
