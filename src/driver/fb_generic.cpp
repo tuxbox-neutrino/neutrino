@@ -529,13 +529,13 @@ void CFrameBuffer::paletteSetColor(int i, __u32 rgb, int tr)
 
 void CFrameBuffer::paletteSet(struct fb_cmap *map)
 {
-	if (!active)
-		return;
-
 	if(map == NULL)
 		map = &cmap;
 
-	if(bpp == 8) {
+	/* The color table below is worked out in standby as well: what is painted
+	 * after waking takes its colors from there. Only the device is left alone
+	 * while the screen is off. */
+	if(active && bpp == 8) {
 		//printf("Set palette for %dbit\n", bpp);
 		ioctl(fd, FBIOPUTCMAP, map);
 	}
