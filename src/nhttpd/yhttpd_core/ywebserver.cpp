@@ -19,6 +19,7 @@
 #include <fcntl.h>
 // tuxbox
 #include <configfile.h>
+#include <connection/acceptretry.h>
 
 // yhttpd
 #include <yhttpd.h>
@@ -236,15 +237,21 @@ bool CWebserver::run(void) {
 
 	}//while
 #else
+	CAcceptRetry retry;
 	while (!terminate) {
 		CySocket *newConnectionSock;
 		if (!(newConnectionSock = listenSocket.accept())) //Now: Blocking wait
 		{
+			const int cause = errno;
+			if (terminate) // stop() shut the socket down
+				break;
 			pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, NULL);
 			pthread_testcancel();
-			yperror("Socket accept error. Continue.\n");
+			if (retry.failed(cause, "yhttpd"))
+				usleep(CAcceptRetry::pause_ms * 1000);
 			continue;
 		}
+		retry.taken();
 		log_level_printf(3, "Socket connect from %s\n",
 				(listenSocket.get_client_ip()).c_str());
 #ifdef Y_CONFIG_USE_OPEN_SSL

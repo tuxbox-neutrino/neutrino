@@ -54,7 +54,7 @@ public:
 	void 		close(void);					// Close Socket
 	void 		shutdown(void);					// Shutdown Socket
 	bool 		listen(int port, int max_connections, const std::string &bindAddress = std::string());		// Listen on Port for max Slave Connections
-	CySocket* 	accept();					// Wait for Connection. Returns "slave" Socket
+	CySocket* 	accept();					// Wait for Connection. Returns "slave" Socket, NULL: none, errno says why
 	void 		setAddr(sockaddr_in _clientaddr);
 	std::string 	get_client_ip(void);				// Get IP from Client
 	std::string 	get_local_authority(void);			// "address:port" this end answers on, empty if unknown

@@ -223,10 +223,8 @@ CySocket* CySocket::accept() {
 		if (newSock != INVALID_SOCKET)
 			fcntl(newSock, F_SETFD, FD_CLOEXEC);
 	}
-	if (newSock == INVALID_SOCKET) {
-		yperror("accept: invalid socket\n");
+	if (newSock == INVALID_SOCKET)
 		return NULL;
-	}
 	CySocket *new_ySocket = new CySocket(newSock);
 	if (new_ySocket != NULL) {
 		new_ySocket->setAddr(addr);
