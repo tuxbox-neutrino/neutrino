@@ -444,6 +444,11 @@ TEST_CASE("the interfaces of this machine are read without the ones no box is kn
 {
 	std::vector<Hw> list(1, kEth);
 	hardware(list);
+	if (list.empty())
+	{
+		WARN("no interface besides loopback here");
+		SUCCEED();
+	}
 	for (size_t i = 0; i < list.size(); ++i)
 	{
 		const unsigned char *m = list[i].mac;

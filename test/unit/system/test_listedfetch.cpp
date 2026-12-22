@@ -361,6 +361,7 @@ TEST_CASE("a fetch of a listed address does not connect to an address of this bo
 	if (own.empty())
 	{
 		WARN("no interface besides loopback is up: left to the rule itself");
+		SUCCEED();
 		return;
 	}
 	FetchServer s;
