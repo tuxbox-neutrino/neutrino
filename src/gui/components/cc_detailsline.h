@@ -78,6 +78,8 @@ class CComponentsDetailsLine : public CComponents
 
 		///paint all to screen
 		void paint(const bool &do_save_bg = CC_SAVE_SCREEN_YES);
+		///hide the line and drop the saved screen, so that a second hide() restores nothing
+		void hide();
 };
 
 #endif

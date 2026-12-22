@@ -135,6 +135,14 @@ void CComponentsDetailsLine::paint(const bool &do_save_bg)
 	paintFbItems(do_save_bg);
 }
 
+//hide() also runs for a line that is hidden already: paint() starts with it, and
+//menus call it when they close. What was saved for the last time shown is stale by then.
+void CComponentsDetailsLine::hide()
+{
+	CCDraw::hide();
+	clearSavedScreen();
+}
+
 //synchronize colors for details line
 //This is usefull if the system colors are changed during runtime
 //so you can ensure correct applied system colors in relevant objects with unchanged instances.
