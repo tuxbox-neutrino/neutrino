@@ -79,7 +79,9 @@ class CNetworkSetup : public CMenuTarget, CChangeObserver
 		void restoreNetworkSettings();
 		void prepareSettings();
 		void readNetworkSettings();
+		void readNetworkAddresses();
 		void backupNetworkSettings();
+		void refreshNetworkSettings();
 		int showNetworkSetup();
 		int showManagedNetworkSetup();
 		void addBluetoothItem(CMenuWidget *menu);

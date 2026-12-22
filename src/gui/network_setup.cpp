@@ -139,6 +139,7 @@ int CNetworkSetup::exec(CMenuTarget *parent, const std::string &actionKey)
 	{
 		CWlanSetup wlan;
 		res = wlan.exec(parent, "");
+		refreshNetworkSettings();
 		updateWlan();
 		return res;
 	}
@@ -185,13 +186,18 @@ void CNetworkSetup::readNetworkSettings()
 	network_automatic_start = networkConfig->automatic_start;
 	network_dhcp 		= networkConfig->inet_static ? NETWORK_DHCP_OFF : NETWORK_DHCP_ON;
 
+	readNetworkAddresses();
+	network_hostname	= networkConfig->hostname;
+	mac_addr		= networkConfig->mac_addr;
+}
+
+void CNetworkSetup::readNetworkAddresses()
+{
 	network_address		= networkConfig->address;
 	network_netmask		= networkConfig->netmask;
 	network_broadcast	= networkConfig->broadcast;
 	network_nameserver	= networkConfig->nameserver;
 	network_gateway		= networkConfig->gateway;
-	network_hostname	= networkConfig->hostname;
-	mac_addr		= networkConfig->mac_addr;
 }
 
 void CNetworkSetup::backupNetworkSettings()
@@ -207,6 +213,35 @@ void CNetworkSetup::backupNetworkSettings()
 	old_network_hostname		= networkConfig->hostname;
 	old_ifname 			= g_settings.ifname;
 	old_mac_addr			= mac_addr;
+}
+
+/* Reads the interface again after the wireless menu: another network may have
+   another address, and with iwd a setup of its own. What was entered here and
+   is not applied yet stays. */
+void CNetworkSetup::refreshNetworkSettings()
+{
+	/* the broadcast is no entry, it follows the address and the netmask */
+	const bool entered = networkConfig->canConfigure() &&
+		(networkConfig->modified_from_orig() ||
+		 network_automatic_start != networkConfig->automatic_start ||
+		 network_address != networkConfig->address ||
+		 network_netmask != networkConfig->netmask ||
+		 network_gateway != networkConfig->gateway ||
+		 network_nameserver != networkConfig->nameserver ||
+		 network_hostname != networkConfig->hostname);
+
+	networkConfig->readConfig(g_settings.ifname);
+	/* an interface that was only chosen is still to be applied */
+	if (old_ifname == g_settings.ifname)
+		backupNetworkSettings();
+	/* with DHCP the addresses are no entries either */
+	if (!entered)
+		readNetworkSettings();
+	else if (network_dhcp == NETWORK_DHCP_ON)
+		readNetworkAddresses();
+
+	configEnable.Activate(networkConfig->canConfigure());
+	changeNotify(LOCALE_NETWORKMENU_DHCP, NULL);
 }
 
 #define OPTIONS_NTPENABLE_OPTION_COUNT 2
