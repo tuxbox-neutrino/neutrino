@@ -438,3 +438,46 @@ TEST_CASE("satipfind: a search can be ended at any time", "[driver][satipfind]")
 	close(wake[0]);
 	close(wake[1]);
 }
+
+TEST_CASE("satipfind: a search on a thread of its own", "[driver][satipfind]")
+{
+	std::vector<Made> m(1, Made("127.0.0.11", boxAnswer("One", "u1")));
+	Net net(m);
+	std::vector<Found> found(1);
+	{
+		Search s;
+		REQUIRE(s.start(net.config()));
+		CHECK_FALSE(s.start(net.config()));
+		CHECK_FALSE(s.done());
+		for (int i = 0; i < 200 && !s.done(); ++i)
+			usleep(10 * 1000);
+		REQUIRE(s.done());
+		REQUIRE(s.finish(found));
+		REQUIRE(found.size() == 1);
+		CHECK(found[0].name == "One");
+		CHECK_FALSE(s.finish(found));
+		CHECK(found.empty());
+	}
+
+	// Ended by its caller, or with it.
+	FindConfig c = net.config();
+	c.collect_ms = 10000;
+	c.whole_ms = 20000;
+	for (int i = 0; i < 2; ++i) {
+		const int64_t t = monoMs();
+		{
+			Search s;
+			REQUIRE(s.start(c));
+			usleep(50 * 1000);
+			found.resize(1);
+			if (i == 0) {
+				CHECK_FALSE(s.finish(found));
+				CHECK(found.empty());
+			}
+		}
+		CHECK(monoMs() - t < 1000);
+	}
+
+	Search never;
+	CHECK_FALSE(never.finish(found));
+}

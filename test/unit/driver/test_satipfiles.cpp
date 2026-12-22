@@ -802,3 +802,28 @@ TEST_CASE("what is no file under the name of the list of devices is not read", "
 		REQUIRE(l.entries().empty());
 	}
 }
+
+TEST_CASE("a configuration file is read as it is, and one that is not there is empty", "[driver][satipfiles]")
+{
+	Dir dir;
+	const std::string conf = dir.path + "/conf";
+	std::string text = "x";
+	CHECK(loadConf(conf, text));
+	CHECK(text == "");
+
+	const std::string stored = "# a line\n\n0=a:b\n";
+	REQUIRE(storeText(conf, stored));
+	CHECK(loadConf(conf, text));
+	CHECK(text == stored);
+	struct stat st;
+	REQUIRE(stat(conf.c_str(), &st) == 0);
+	CHECK((st.st_mode & 07777) == 0600);
+
+	REQUIRE(storeText(conf, std::string(kMaxConfFile, 'x')));
+	CHECK(loadConf(conf, text));
+	CHECK(text.size() == kMaxConfFile);
+	REQUIRE(storeText(conf, std::string(kMaxConfFile + 1, 'x')));
+	CHECK_FALSE(loadConf(conf, text));
+	CHECK(text == "");
+	CHECK_FALSE(loadConf(dir.path, text));
+}

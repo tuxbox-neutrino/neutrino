@@ -20,6 +20,7 @@
 #include <config.h>
 #endif
 
+#include <fcntl.h>
 #include <poll.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +37,8 @@
 #include <driver/satip/satipfind.h>
 #include <driver/satip/satipnet.h>
 #include <driver/satip/satiprtp.h>
+#include <driver/signalhold.h>
+#include <system/set_threadname.h>
 
 namespace satip
 {
@@ -436,6 +439,51 @@ bool find(std::vector<Found> &out, int wake, const FindConfig &config)
 			out.push_back(f);
 	}
 	return !wokenUp(wake);
+}
+
+Search::~Search()
+{
+	std::vector<Found> none;
+	finish(none);
+	for (int i = 0; i < 2; ++i)
+		if (wake_fd[i] >= 0)
+			close(wake_fd[i]);
+}
+
+bool Search::start(const FindConfig &c)
+{
+	if (wake_fd[0] >= 0 || pipe2(wake_fd, O_NONBLOCK | O_CLOEXEC) < 0)
+		return false;
+	config = c;
+	// The thread inherits the mask: the program's handler never runs on it.
+	SignalHold hold;
+	started = pthread_create(&thread, NULL, entry, this) == 0;
+	return started;
+}
+
+void *Search::entry(void *self)
+{
+	set_threadname("n:satipfind");
+	Search *s = static_cast<Search *>(self);
+	s->complete = find(s->found, s->wake_fd[0], s->config);
+	s->over = true;
+	return NULL;
+}
+
+bool Search::finish(std::vector<Found> &out)
+{
+	out.clear();
+	if (!started)
+		return false;
+	if (!over && write(wake_fd[1], "", 1) < 0)
+	{
+		// Only a full pipe refuses, and nothing else writes to this one.
+	}
+	pthread_join(thread, NULL);
+	started = false;
+	if (complete)
+		out.swap(found);
+	return complete;
 }
 
 }

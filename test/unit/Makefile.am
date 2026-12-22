@@ -200,6 +200,7 @@ coreapi_tests_SOURCES = \
 	driver/test_satipconf.cpp \
 	driver/test_satipwatch.cpp \
 	driver/test_satipfind.cpp \
+	driver/test_satipuse.cpp \
 	coreapi/test_eventbus.cpp \
 	coreapi/test_messagebridge.cpp \
 	coreapi/test_channels.cpp \
@@ -307,8 +308,9 @@ coreapi_tests_SOURCES = \
 # of the server, which the cases keep in folders of their own. satipaccess.o
 # is which devices may borrow a tuner and the list of them, plain code over
 # values like the first group, and so is satiplist.o, the channel list the
-# server offers, and satipconf.o, the tuners the box borrows itself as the
-# file of its client names them. satipserver.o is the server with its sockets
+# server offers, and satipconf.o and satipuse.o, the tuners the box borrows
+# itself as the file of its client names them and what the box makes of them.
+# satipserver.o is the server with its sockets
 # and threads over a seam for the tuner, which the cases fill in. satipwatch.o
 # asks the servers the box borrows from whether they are there, and
 # satipfind.o searches the home network for them, both by satipask.o; the
@@ -422,6 +424,7 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/driver/satip/satipwatch.o \
 	$(top_builddir)/src/driver/satip/satipfind.o \
 	$(top_builddir)/src/driver/satip/satipask.o \
+	$(top_builddir)/src/driver/satip/satipuse.o \
 	$(top_builddir)/lib/libmd5sum/libmd5sum.a \
 	$(top_builddir)/lib/libconfigfile/libconfigfile.a \
 	$(top_builddir)/lib/timerdclient/libtimerdclient.a \

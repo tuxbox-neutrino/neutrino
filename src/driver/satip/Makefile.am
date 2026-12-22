@@ -38,4 +38,6 @@ libneutrino_driver_satip_a_SOURCES = \
 	satipsource.cpp \
 	satipssdp.cpp \
 	satipstream.cpp \
+	satipuse.cpp \
+	satipuse_real.cpp \
 	satipwatch.cpp

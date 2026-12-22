@@ -152,10 +152,14 @@ bool syncFolderOf(const std::string &path)
 	return close(fd) == 0 && synced;
 }
 
-/* Writes text as a new file, path with ".new" behind it and for its owner
-   only, and puts that in the place of path once it is on the disk. True:
-   path holds the text for good. False: path is as it was, or it holds the
-   text under a name that could not be put on the disk. */
+}
+
+bool loadConf(const std::string &path, std::string &text)
+{
+	bool missing = false;
+	return readFile(path, kMaxConfFile, text, true, &missing) || missing;
+}
+
 bool storeText(const std::string &path, const std::string &text)
 {
 	const std::string fresh = path + ".new";
@@ -172,8 +176,6 @@ bool storeText(const std::string &path, const std::string &text)
 		return false;
 	}
 	return syncFolderOf(path);
-}
-
 }
 
 bool loadState(const std::string &path, State &out)

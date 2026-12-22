@@ -76,6 +76,20 @@ bool loadAccess(const std::string &path, AccessList &out, unsigned &skipped);
    returns. */
 bool storeAccess(const std::string &path, const AccessList &list);
 
+/* A longer file is no configuration file. */
+const size_t kMaxConfFile = 64 * 1024;
+
+/* The text of a configuration file. True with no text where nothing is
+   under the name. False with no text where loadAccess() would not read
+   either: what is there is not to be written over then. */
+bool loadConf(const std::string &path, std::string &text);
+
+/* Writes text as a new file, path with ".new" behind it and for its owner
+   only, and puts that in the place of path once it is on the disk. True:
+   path holds the text for good. False: path is as it was, or it holds the
+   text under a name that could not be put on the disk. */
+bool storeText(const std::string &path, const std::string &text);
+
 /* A larger file is no icon of the server. */
 const size_t kMaxIcon = 64 * 1024;
 

@@ -23,10 +23,12 @@
 #ifndef __SATIPFIND_H__
 #define __SATIPFIND_H__
 
+#include <atomic>
 #include <string>
 #include <vector>
 
 #include <netinet/in.h>
+#include <pthread.h>
 
 #include <driver/satip/satipssdp.h>
 
@@ -74,6 +76,35 @@ struct FindConfig
    order they answered. Something coming in on wake ends the search. False:
    it was ended, or there is no home network to search. */
 bool find(std::vector<Found> &out, int wake, const FindConfig &config = FindConfig());
+
+/* A search on a thread of its own, for a caller that shows meanwhile that it
+   runs. For one thread, and for one search. */
+class Search
+{
+	public:
+		Search() : started(false), over(false), complete(false) { wake_fd[0] = wake_fd[1] = -1; }
+		// Ends it where it still runs.
+		~Search();
+		// False: it does not run.
+		bool start(const FindConfig &config = FindConfig());
+		bool done() const { return over; }
+		/* Ends the search where it still runs, and waits for its thread. True
+		   with the servers in out where it had come to its end. */
+		bool finish(std::vector<Found> &out);
+
+	private:
+		Search(const Search &);
+		Search &operator=(const Search &);
+		static void *entry(void *self);
+
+		FindConfig         config;
+		std::vector<Found> found;
+		bool               started;   // and its thread not yet waited for
+		std::atomic<bool>  over;
+		bool               complete;  // the thread's until it ended
+		int                wake_fd[2];
+		pthread_t          thread;
+};
 
 }
 
