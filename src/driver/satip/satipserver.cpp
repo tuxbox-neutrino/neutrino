@@ -485,6 +485,10 @@ void CSatipServer::serve()
 	// The connections stand behind the listen socket, the wake pipe and the SSDP socket, where there is one.
 	const size_t first_conn = ssdp_fd >= 0 ? 3 : 2;
 	int64_t wait = kPollMs;
+	/* Whether the wait heeds the listen socket. A connection that cannot be
+	   taken, as without a free descriptor, stays in the queue and would end
+	   every wait at once: the round after it waits without the socket. */
+	bool listening = true;
 
 	for (;;)
 	{
@@ -493,7 +497,7 @@ void CSatipServer::serve()
 		struct pollfd p;
 		p.events = POLLIN;
 		p.revents = 0;
-		p.fd = listen_fd;
+		p.fd = listening ? listen_fd : -1;
 		pfd.push_back(p);
 		p.fd = wake_fd[0];
 		pfd.push_back(p);
@@ -573,8 +577,7 @@ void CSatipServer::serve()
 
 		// A connection that is to go makes its room before new ones are taken.
 		closeSome(now);
-		if (pfd[0].revents)
-			acceptSome(now);
+		listening = !pfd[0].revents || acceptSome(now);
 
 		watchLends(now);
 		takeAnswers(now);
@@ -614,7 +617,7 @@ void CSatipServer::serve()
 	}
 }
 
-void CSatipServer::acceptSome(int64_t now)
+bool CSatipServer::acceptSome(int64_t now)
 {
 	for (int taken = 0; taken < kAcceptsARound && !stopping; ++taken)
 	{
@@ -622,7 +625,7 @@ void CSatipServer::acceptSome(int64_t now)
 		socklen_t len = sizeof(c.peer);
 		c.fd = acceptCloexec(listen_fd, (struct sockaddr *) &c.peer, &len, true);
 		if (c.fd < 0)
-			return;
+			return errno == EAGAIN || errno == EINTR || errno == ECONNABORTED;
 
 		struct sockaddr_in local;
 		len = sizeof(local);
@@ -672,6 +675,7 @@ void CSatipServer::acceptSome(int64_t now)
 		c.answers = 0;
 		conns[next_conn++] = c;
 	}
+	return true;
 }
 
 /* The requests that are whole, one after the other, as long as the client

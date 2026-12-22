@@ -1180,6 +1180,7 @@ void CStreamManager::run()
 	struct pollfd pfd[128];
 	int poll_cnt;
 	int poll_timeout = -1;
+	int accept_error = 0; // why the last connection could not be taken; 0: it was
 
 	printf("Starting STREAM thread keeper, tid %ld\n", syscall(__NR_gettid));
 	set_threadname("n:streammanager");
@@ -1214,14 +1215,23 @@ void CStreamManager::run()
 		}
 		for (int i = poll_cnt - 1; i >= 0; i--) {
 			if (pfd[i].revents & (POLLIN | POLLPRI | POLLHUP | POLLRDHUP)) {
-				printf("fd %d has events %x\n", pfd[i].fd, pfd[i].revents);
+				if (pfd[i].fd != listenfd || !accept_error)
+					printf("fd %d has events %x\n", pfd[i].fd, pfd[i].revents);
 				if (pfd[i].fd == listenfd) {
 					int connfd = acceptCloexec(listenfd, (struct sockaddr *) &servaddr, (socklen_t *) & clilen);
-					printf("CStreamManager::run(): connection, fd %d\n", connfd);
 					if (connfd < 0) {
-						perror("CStreamManager::run(): accept");
+						/* The connection stays in the queue, and poll() reports it
+						   again at once: a cause that lasts, such as no free
+						   descriptor, is logged once and tried again after a pause. */
+						if (errno != accept_error) {
+							accept_error = errno;
+							perror("CStreamManager::run(): accept");
+						}
+						usleep(100 * 1000);
 						continue;
 					}
+					accept_error = 0;
+					printf("CStreamManager::run(): connection, fd %d\n", connfd);
 
 					const streamsetup::Outcome added = AddClient(connfd);
 					if (added.result == streamsetup::Refused)

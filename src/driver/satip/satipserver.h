@@ -403,7 +403,8 @@ class CSatipServer
 		void serve();
 		void lendLoop();
 
-		void acceptSome(int64_t now);
+		// False when the last try to take a connection failed for a reason that may last.
+		bool acceptSome(int64_t now);
 		void readFrom(int id, Conn &c, unsigned answered);
 		void parseIn(int id, Conn &c);
 		void handle(int id, Conn &c, const satip::Request &rq, int64_t now);
