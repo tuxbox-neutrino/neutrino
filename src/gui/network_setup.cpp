@@ -112,9 +112,13 @@ int CNetworkSetup::exec(CMenuTarget *parent, const std::string &actionKey)
 
 	if (actionKey == "networkapply")
 	{
-		applyNetworkSettings();
+		/* what was refused stays in the menu to be corrected */
+		if (!applyNetworkSettings())
+			return res;
 		ShowHintS("Read settings...", (sigc::mem_fun(*this, &CNetworkSetup::readNetworkSettings)), 1, true, NEUTRINO_ICON_LOADER);
-		ShowHintS("Backup settings...", (sigc::mem_fun(*this, &CNetworkSetup::backupNetworkSettings)), 1, true, NEUTRINO_ICON_LOADER);
+		/* what was not written may still have to be restored */
+		if (settings_written)
+			ShowHintS("Backup settings...", (sigc::mem_fun(*this, &CNetworkSetup::backupNetworkSettings)), 1, true, NEUTRINO_ICON_LOADER);
 		updateWlan();
 		return res;
 	}
@@ -710,7 +714,6 @@ void CNetworkSetup::prepareSettings()
 	networkConfig->hostname 	= network_hostname;
 
 	readNetworkSettings();
-	backupNetworkSettings();
 }
 
 typedef struct n_settings_t
@@ -780,27 +783,29 @@ void CNetworkSetup::saveNetworkSettings()
 
 	prepareSettings();
 	settings_written = networkConfig->commitConfig(true);
+	if (settings_written)
+		backupNetworkSettings();
 }
 
-//saves settings and apply
-void CNetworkSetup::applyNetworkSettings()
+//saves settings and apply, returns false when the settings were refused and nothing was done
+bool CNetworkSetup::applyNetworkSettings()
 {
 	dprintf(DEBUG_NORMAL, "[CNetworkSetup]\t[%s - %d], apply network settings...\n", __func__, __LINE__);
 	if (!networkConfig->canConfigure())
-		return;
+		return false;
 
 	ShowHintS(LOCALE_NETWORKMENU_APPLY_SETTINGS, 1, true, NEUTRINO_ICON_LOADER);
 
 	if (!checkForIP())
-		return;
+		return false;
 
 	ShowHintS("Stopping network...", (sigc::mem_fun(networkConfig, &CNetworkConfig::stopNetwork)), 1, true, NEUTRINO_ICON_LOADER);
 	ShowHintS("Save network settings...", (sigc::mem_fun(*this, &CNetworkSetup::saveNetworkSettings)), 1, true, NEUTRINO_ICON_LOADER);
-	/* said before the network comes up again, which takes a while with DHCP;
-	 * it comes up with the settings it had, the stop above has taken them down */
+	/* said before the network comes up again, which takes a while with DHCP */
 	if (!settings_written)
 		ShowMsg(LOCALE_MAINSETTINGS_NETWORK, LOCALE_NETWORKMENU_ERROR_NOT_WRITTEN, CMsgBox::mbrOk, CMsgBox::mbOk, NEUTRINO_ICON_ERROR, width);
 	ShowHintS("Starting network...", (sigc::mem_fun(networkConfig, &CNetworkConfig::startNetwork)), 0, true, NEUTRINO_ICON_LOADER);
+	return true;
 }
 
 //open a message dialog with buttons,
@@ -858,6 +863,8 @@ void CNetworkSetup::restoreNetworkSettings()
 
 	networkConfig->commitConfig();
 	changeNotify(LOCALE_NETWORKMENU_SELECT_IF, NULL);
+	/* nothing is left to restore, also when an address is another one by now */
+	backupNetworkSettings();
 }
 
 bool CNetworkSetup::changeNotify(const neutrino_locale_t locale, void * /*Data*/)
