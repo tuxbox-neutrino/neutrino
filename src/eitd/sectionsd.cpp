@@ -1755,7 +1755,7 @@ void CTimeThread::run()
 /* sleep for sleep_time seconds, forever if sleep_time = 0 */
 int CSectionThread::Sleep()
 {
-	int rs;
+	int rs = 0;
 	struct timespec abs_wait;
 	struct timeval now;
 
@@ -1767,13 +1767,17 @@ int CSectionThread::Sleep()
 	debug(DEBUG_INFO, "%s: going to sleep for %d seconds...", name.c_str(), sleep_time);
 	pthread_mutex_lock(&start_stop_mutex);
 
-	beforeWait();
-	if (sleep_time)
-		rs = pthread_cond_timedwait( &change_cond, &start_stop_mutex, &abs_wait );
-	else
-		rs = pthread_cond_wait(&change_cond, &start_stop_mutex);
+	/* StopRun() clears running under this lock and Stop() signals once: a
+	   thread that got here later than that would sleep through its end */
+	if (running) {
+		beforeWait();
+		if (sleep_time)
+			rs = pthread_cond_timedwait( &change_cond, &start_stop_mutex, &abs_wait );
+		else
+			rs = pthread_cond_wait(&change_cond, &start_stop_mutex);
 
-	afterWait();
+		afterWait();
+	}
 
 	pthread_mutex_unlock( &start_stop_mutex );
 	return rs;
