@@ -4609,7 +4609,9 @@ void CNeutrinoApp::RealRun()
 					CRecordManager::getInstance()->exec(NULL, "Record");
 			}
 			else if ((mode == NeutrinoModes::mode_webtv) && msg == (neutrino_msg_t) g_settings.mpkey_subtitle) {
+				InfoClock->enableInfoClock(false);
 				CMoviePlayerGui::getInstance(true).selectSubtitle();
+				InfoClock->enableInfoClock(true);
 			}
 			/* after sensitive key bind, check user menu */
 			else if (usermenu.showUserMenu(msg)) {
@@ -4698,15 +4700,23 @@ void CNeutrinoApp::RealRun()
 				}
 			}
 			else if( msg == CRCInput::RC_stop) {
+				InfoClock->enableInfoClock(false);
+
 				StopSubtitles();
 				CRecordManager::getInstance()->exec(NULL, "Stop_record");
+				InfoClock->enableInfoClock(true);
+
 				StartSubtitles();
 			}
 			else if (msg == CRCInput::RC_audio)
 			{
+				InfoClock->enableInfoClock(false);
+
 				StopSubtitles();
 				CAudioSelectMenuHandler as;
 				as.exec(NULL, "-1");
+				InfoClock->enableInfoClock(true);
+
 				StartSubtitles();
 			}
 			else if( msg == CRCInput::RC_video || msg == CRCInput::RC_play || msg == CRCInput::RC_playpause || msg == CRCInput::RC_pvr)

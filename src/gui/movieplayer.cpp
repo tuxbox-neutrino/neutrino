@@ -3629,9 +3629,11 @@ void CMoviePlayerGui::PlayFileLoop(void)
 
 			if (timeshift != TSHIFT_MODE_OFF)
 			{
-				if (CRecordManager::getInstance()->Timeshift())
+				if (CRecordManager::getInstance()->Timeshift()) {
+					disableOsdElements(NO_MUTE);
 					timeshift_stopped = CRecordManager::getInstance()->ShowMenu();
-				else // timeshift playback still active, but recording already stopped
+					enableOsdElements(NO_MUTE);
+				} else // timeshift playback still active, but recording already stopped
 					timeshift_stopped = true;
 			}
 
@@ -3763,20 +3765,26 @@ void CMoviePlayerGui::PlayFileLoop(void)
 				callInfoViewer();
 		} else if (msg == (neutrino_msg_t) g_settings.mpkey_bookmark) {
 			dropInfoViewer();
+			disableOsdElements(NO_MUTE);
 #if HAVE_CST_HARDWARE || HAVE_ARM_HARDWARE
                         if (selectChapter() != 0)
 #endif
                                 handleMovieBrowser((neutrino_msg_t) g_settings.mpkey_bookmark, position);
+			enableOsdElements(NO_MUTE);
                         update_lcd = true;
                         clearSubtitle();
 		} else if (msg == (neutrino_msg_t) g_settings.mpkey_audio) {
 			dropInfoViewer();
+			disableOsdElements(NO_MUTE);
 			selectAudioPid();
+			enableOsdElements(NO_MUTE);
 			update_lcd = true;
 			clearSubtitle();
 		} else if (msg == (neutrino_msg_t) g_settings.mpkey_subtitle) {
 			dropInfoViewer();
+			disableOsdElements(NO_MUTE);
 			selectSubtitle();
+			enableOsdElements(NO_MUTE);
 			update_lcd = true;
 			clearSubtitle();
 		} else if (msg == (neutrino_msg_t) g_settings.mpkey_time) {
