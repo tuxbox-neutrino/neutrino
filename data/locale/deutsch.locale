@@ -2473,6 +2473,7 @@ networkmenu.ntpserver_hint2 braucht Reboot oder EPG-Reset
 networkmenu.ntptitle Zeitsynchronisation
 networkmenu.password Passwort (PSK)
 networkmenu.reset_settings_now Sollen die vorherigen Einstellungen \nwieder hergestellt werden?
+networkmenu.saving Netzwerkeinstellungen werden gespeichert ...
 networkmenu.select_if Schnittstelle
 networkmenu.services Netzwerkservice
 networkmenu.setupnow Einstellungen jetzt zuweisen
@@ -2482,9 +2483,11 @@ networkmenu.ssid Netzwerkname (SSID)
 networkmenu.ssid_scan WLAN-Netzwerke suchen
 networkmenu.ssid_scan_error Keine WLAN-Netzwerke gefunden.
 networkmenu.ssid_scan_wait WLAN-Netzwerke werden gesucht ...
+networkmenu.starting Netzwerk wird gestartet ...
 networkmenu.state_no_address keine Adresse
 networkmenu.state_no_cable kein Kabel
 networkmenu.state_not_connected nicht verbunden
+networkmenu.stopping Netzwerk wird angehalten ...
 networkmenu.test Netzwerk testen
 networkmenu.wlan Drahtlosnetzwerk (WLAN)
 networkmenu.wlan_check_passphrase Bitte das Passwort prüfen.

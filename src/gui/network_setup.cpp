@@ -118,10 +118,10 @@ int CNetworkSetup::exec(CMenuTarget *parent, const std::string &actionKey)
 		/* what was refused stays in the menu to be corrected */
 		if (!applyNetworkSettings())
 			return res;
-		ShowHintS("Read settings...", (sigc::mem_fun(*this, &CNetworkSetup::readNetworkSettings)), 1, true, NEUTRINO_ICON_LOADER);
+		readNetworkSettings();
 		/* what was not written may still have to be restored */
 		if (settings_written)
-			ShowHintS("Backup settings...", (sigc::mem_fun(*this, &CNetworkSetup::backupNetworkSettings)), 1, true, NEUTRINO_ICON_LOADER);
+			backupNetworkSettings();
 		updateWlan();
 		return res;
 	}
@@ -835,12 +835,12 @@ bool CNetworkSetup::applyNetworkSettings()
 	if (!checkForIP())
 		return false;
 
-	ShowHintS("Stopping network...", (sigc::mem_fun(networkConfig, &CNetworkConfig::stopNetwork)), 1, true, NEUTRINO_ICON_LOADER);
-	ShowHintS("Save network settings...", (sigc::mem_fun(*this, &CNetworkSetup::saveNetworkSettings)), 1, true, NEUTRINO_ICON_LOADER);
+	ShowHintS(LOCALE_NETWORKMENU_STOPPING, (sigc::mem_fun(networkConfig, &CNetworkConfig::stopNetwork)), 1, true, NEUTRINO_ICON_LOADER);
+	ShowHintS(LOCALE_NETWORKMENU_SAVING, (sigc::mem_fun(*this, &CNetworkSetup::saveNetworkSettings)), 1, true, NEUTRINO_ICON_LOADER);
 	/* said before the network comes up again, which takes a while with DHCP */
 	if (!settings_written)
 		ShowMsg(LOCALE_MAINSETTINGS_NETWORK, LOCALE_NETWORKMENU_ERROR_NOT_WRITTEN, CMsgBox::mbrOk, CMsgBox::mbOk, NEUTRINO_ICON_ERROR, width);
-	ShowHintS("Starting network...", (sigc::mem_fun(networkConfig, &CNetworkConfig::startNetwork)), 0, true, NEUTRINO_ICON_LOADER);
+	ShowHintS(LOCALE_NETWORKMENU_STARTING, (sigc::mem_fun(networkConfig, &CNetworkConfig::startNetwork)), 0, true, NEUTRINO_ICON_LOADER);
 	return true;
 }
 
