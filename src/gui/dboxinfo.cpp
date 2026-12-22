@@ -486,6 +486,7 @@ void CDBoxInfoWidget::paint()
 		width += diff;
 		offsetw += diff;
 		nameWidth += diff;
+		satWidth += diff;
 	}
 	height = h_max(height, 0);
 	y = getScreenStartY(height);
