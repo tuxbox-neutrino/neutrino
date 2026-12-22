@@ -729,7 +729,7 @@ void CPictureViewerGui::paintItem(int pos)
 		tmp += playlist[currpos].Type;
 		tmp += ')';
 		char timestring[18];
-		strftime(timestring, 18, "%d-%m-%Y %H:%M", gmtime(&playlist[currpos].Date));
+		strftime(timestring, 18, "%d-%m-%Y %H:%M", localtime(&playlist[currpos].Date));
 		int w = g_Font[SNeutrinoSettings::FONT_TYPE_MENU]->getRenderWidth(timestring);
 		g_Font[SNeutrinoSettings::FONT_TYPE_MENU]->RenderString(x + OFFSET_INNER_MID, ypos + item_height, width - SCROLLBAR_WIDTH - 2*OFFSET_INNER_MID - w, tmp, color, item_height);
 		g_Font[SNeutrinoSettings::FONT_TYPE_MENU]->RenderString(x + width - SCROLLBAR_WIDTH - OFFSET_INNER_MID - w, ypos + item_height, w, timestring, color, item_height);
@@ -821,7 +821,7 @@ void CPictureViewerGui::view(unsigned int index, bool unscaled)
 #endif
 	CVFD::getInstance()->showMenuText(0, playlist[index].Name.c_str());
 	char timestring[19];
-	strftime(timestring, 18, "%d-%m-%Y %H:%M", gmtime(&playlist[index].Date));
+	strftime(timestring, 18, "%d-%m-%Y %H:%M", localtime(&playlist[index].Date));
 	//CVFD::getInstance()->showMenuText(1, timestring); //FIXME
 
 	if (m_state==MENU)

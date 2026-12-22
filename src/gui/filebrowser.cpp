@@ -1352,7 +1352,7 @@ void CFileBrowser::paintItem(unsigned int pos)
 			char timestring[18];
 			time_t rawtime;
 			rawtime = actual_file->Time;
-			strftime(timestring, 18, "%d-%m-%Y %H:%M", gmtime(&rawtime));
+			strftime(timestring, 18, "%d-%m-%Y %H:%M", localtime(&rawtime));
 			/* right align directory time */
 			int time_w = fnt_item->getRenderWidth(timestring);
 			fnt_item->RenderString(x + width - SCROLLBAR_WIDTH - OFFSET_INNER_MID - time_w, ypos + item_height, time_w, timestring, color);
