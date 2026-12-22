@@ -191,6 +191,7 @@ coreapi_tests_SOURCES = \
 	driver/test_lendask.cpp \
 	driver/test_lockwait.cpp \
 	driver/test_acceptcloexec.cpp \
+	driver/test_listenport.cpp \
 	driver/test_satipmatch.cpp \
 	driver/test_satiprtsp.cpp \
 	driver/test_satipquery.cpp \
@@ -419,6 +420,7 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/driver/streamsetup.o \
 	$(top_builddir)/src/driver/recordtuner.o \
 	$(top_builddir)/src/driver/scanpause.o \
+	$(top_builddir)/src/driver/listenport.o \
 	$(top_builddir)/src/driver/tsgrid.o \
 	$(top_builddir)/src/driver/captureguard.o \
 	$(top_builddir)/src/driver/satip/satipmatch.o \
