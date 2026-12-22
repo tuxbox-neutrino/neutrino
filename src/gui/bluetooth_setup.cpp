@@ -50,6 +50,7 @@ CBluetoothSetup::CBluetoothSetup()
 	first_device = 0;
 	reload = false;
 	rescan = true;
+	declined = false;
 }
 
 CBluetoothSetup::~CBluetoothSetup()
@@ -288,6 +289,7 @@ void CBluetoothSetup::activate(const bluez_device &device)
 {
 	int result;
 
+	declined = false;
 	if (device.connected)
 	{
 		bluez->disconnect(device);
@@ -307,7 +309,8 @@ void CBluetoothSetup::activate(const bluez_device &device)
 	hideHint();
 	shown_code.clear();
 
-	showResult(result);
+	if (!declined)
+		showResult(result);
 }
 
 void CBluetoothSetup::removeSelected()
@@ -335,16 +338,26 @@ void CBluetoothSetup::displayCode(const std::string &code)
 	showHint(std::string(g_Locale->getText(LOCALE_BLUETOOTH_TYPE_CODE)) + "\n" + display_name(code));
 }
 
+/* the pairing goes on without the code, and connecting comes after it */
 void CBluetoothSetup::hideCode()
 {
-	hideHint();
+	if (shown_code.empty())
+		return;
+
+	shown_code.clear();
+	showHint(g_Locale->getText(LOCALE_BLUETOOTH_PAIRING));
 }
 
 bool CBluetoothSetup::confirmCode(const std::string &code)
 {
 	hideHint();
 	std::string question = std::string(g_Locale->getText(LOCALE_BLUETOOTH_CONFIRM_CODE)) + "\n" + display_name(code);
-	return ShowMsg(LOCALE_NETWORKMENU_BLUETOOTH, question, CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo, NEUTRINO_ICON_QUESTION) == CMsgBox::mbrYes;
+	declined = ShowMsg(LOCALE_NETWORKMENU_BLUETOOTH, question, CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo, NEUTRINO_ICON_QUESTION) != CMsgBox::mbrYes;
+	if (declined)
+		return false;
+
+	showHint(g_Locale->getText(LOCALE_BLUETOOTH_PAIRING));
+	return true;
 }
 
 bool CBluetoothSetup::requestPin(std::string &pin)
@@ -354,8 +367,11 @@ bool CBluetoothSetup::requestPin(std::string &pin)
 	CStringInput input(LOCALE_BLUETOOTH_PIN, &pin, 16, NONEXISTANT_LOCALE, NONEXISTANT_LOCALE, "0123456789 ");
 	input.exec(this, "");
 
-	/* the input pads with blanks */
-	size_t end = pin.find_last_not_of(' ');
-	pin = end == std::string::npos ? "" : pin.substr(0, end + 1);
-	return !pin.empty();
+	/* left without saving, the input puts back the PIN it began with */
+	declined = !input.wasSaved() || pin.empty();
+	if (declined)
+		return false;
+
+	showHint(g_Locale->getText(LOCALE_BLUETOOTH_PAIRING));
+	return true;
 }

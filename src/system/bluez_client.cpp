@@ -349,10 +349,9 @@ bool CBluezClient::registerAgent()
 
 void CBluezClient::unregisterAgent()
 {
-	if (!agent_registered || agent_conn != bus.connection())
-		return;
-
-	bus.simpleCall(BLUEZ_AGENT_MANAGER_PATH, BLUEZ_AGENT_MANAGER, "UnregisterAgent", AGENT_PATH, true);
+	if (agent_registered && agent_conn == bus.connection())
+		bus.simpleCall(BLUEZ_AGENT_MANAGER_PATH, BLUEZ_AGENT_MANAGER, "UnregisterAgent", AGENT_PATH, true);
+	/* a connection that is gone has taken the agent with it */
 	agent_registered = false;
 }
 
@@ -388,7 +387,8 @@ int CBluezClient::connect(const bluez_device &device)
 		{
 			if (i)
 				bus.dispatch(500);
-			refresh();
+			if (!refresh())
+				break;
 			if (bus.prop(device.path, BLUEZ_DEVICE, "Connected") == "1")
 				result = RESULT_OK;
 		}
@@ -423,7 +423,7 @@ int CBluezClient::pair(const bluez_device &device, CBluezPairingUI *ui)
 		/* the agent is served while the reply is outstanding */
 		std::string error;
 		bool ok = bus.callDispatching(device.path, BLUEZ_DEVICE, "Pair", NULL, PAIR_TIMEOUT_MS, error);
-		if (!ok && error.empty())
+		if (!ok && error == DBUS_ERROR_NO_REPLY)
 			bus.simpleCall(device.path, BLUEZ_DEVICE, "CancelPairing");
 
 		if (ui)

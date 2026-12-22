@@ -44,6 +44,8 @@ class CBluetoothSetup : public CMenuTarget, public CBluezPairingUI
 		int first_device;
 		bool reload;
 		bool rescan;
+		/* a question of the pairing was answered with no or not at all */
+		bool declined;
 
 		int show();
 		void togglePower();

@@ -498,10 +498,6 @@ void CNetworkSetup::updateWlan()
 	wlan_item->setActive(have_wlan);
 }
 
-/*
-	The network of a desktop is set up by that desktop. What is left here
-	are neutrino's own network services and a look at the active settings.
-*/
 #ifdef ENABLE_BLUETOOTH
 void CNetworkSetup::addBluetoothItem(CMenuWidget *menu)
 {
@@ -511,6 +507,10 @@ void CNetworkSetup::addBluetoothItem(CMenuWidget *menu)
 }
 #endif
 
+/*
+	The network of a desktop is set up by that desktop. What is left here
+	are neutrino's own network services and a look at the active settings.
+*/
 int CNetworkSetup::showManagedNetworkSetup()
 {
 	CMenuWidget networkSettings(LOCALE_MAINSETTINGS_HEAD, NEUTRINO_ICON_NETWORK, width, MN_WIDGET_ID_NETWORKSETUP);
