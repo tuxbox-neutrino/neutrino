@@ -7,7 +7,8 @@
  *
  * Without a free descriptor the connection an event comes in on stays in the
  * queue of the event socket, and the socket stays readable. The loop goes on
- * with everything else it waits for.
+ * with everything else it waits for. So does a second thread in the loop when
+ * the first one took the event.
  */
 
 #include "support/catch.hpp"
@@ -56,6 +57,32 @@ neutrino_msg_t next(CRCInput &rc, int wait_ms, neutrino_msg_data_t *data = NULL)
 		*data = with;
 	return msg;
 }
+
+// A thread that waits for one message, next to another one that does.
+struct Reader
+{
+	CRCInput &rc;
+	std::atomic<bool> done;
+	pthread_t thread;
+
+	explicit Reader(CRCInput &input) : rc(input), done(false)
+	{
+		REQUIRE(pthread_create(&thread, NULL, &Reader::entry, this) == 0);
+	}
+
+	~Reader()
+	{
+		pthread_join(thread, NULL);
+	}
+
+	static void *entry(void *self)
+	{
+		Reader *r = (Reader *) self;
+		next(r->rc, 20);
+		r->done = true;
+		return NULL;
+	}
+};
 
 std::atomic<int> ticks(0);
 
@@ -173,4 +200,30 @@ TEST_CASE("timer and tick keep their time while an event cannot be taken", "[rci
 	CHECK(took >= 445);
 	CHECK(took < 5000);
 	CHECK(ticks >= 5);
+}
+
+/* An event wakes both threads, and one of them takes it. Whether the other
+   gets as far as to try is a matter of microseconds, hence the rounds. Where
+   they share one processor it never does, and the case cannot tell. */
+TEST_CASE("a reader whose event another one took ends its wait in time", "[rcinput]")
+{
+	requireFreeEventSocket();
+	CRCInput rc;
+	int round = 0, late = 0;
+	while (round < 20 && !late) {
+		round++;
+		Reader one(rc), other(rc);
+		usleep(2 * 1000);
+		sendSleeptimer();
+		const long begin = nowMs();
+		while (!(one.done && other.done) && nowMs() - begin < 5000)
+			usleep(1000);
+		if (!(one.done && other.done)) {
+			late++;
+			// the next event lets it go
+			sendSleeptimer();
+		}
+	}
+	INFO("round " << round);
+	CHECK(late == 0);
 }
