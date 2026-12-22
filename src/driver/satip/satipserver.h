@@ -26,14 +26,16 @@
  * turn is this thread's, without a tuner, before the lend has taken it or
  * while the lend has given it up, this thread sends for the session: an
  * empty RTP packet kRtpEmptyMs after the session's last packet, whoever
- * sent that, and RTCP with lock 0 on the session's beat. It waits for the
- * earliest of what it has to send and of the time the next packet of a lend
- * that has the turn is due; a lend found behind then that still runs is
- * looked at again 20 ms later. A lend that gives the turn up wakes it. What
- * a client's socket does not take of an answer waits with the connection,
- * which is not read from until it is out. It reads its clock anew for each
- * request it hands to the table, and once more after the requests of a
- * round, for what runs out, closes, is taken and is sent in it.
+ * sent that, and RTCP with lock 0 on the session's beat. A client whose RTP
+ * port is closed (satip::portClosed()) ended or was started anew without a
+ * word, and its session runs out at once. The thread waits for the earliest
+ * of what it has to send and of the time the next packet of a lend that has
+ * the turn is due; a lend found behind then that still runs is looked at
+ * again 20 ms later. A lend that gives the turn up wakes it. What a client's
+ * socket does not take of an answer waits with the connection, which is not
+ * read from until it is out. It reads its clock anew for each request it
+ * hands to the table, and once more after the requests of a round, for what
+ * runs out, closes, is taken and is sent in it.
  *
  * A session belongs to the address that set it up and outlives the
  * connections it is managed through (SAT>IP 3.5.1). A connection closes
@@ -421,6 +423,7 @@ class CSatipServer
 		void release(Media &m);
 		void toServer(Media &m);
 		bool tell(Media &m, const satip::View &v);
+		void watchClients(int64_t now);
 		void watchLends(int64_t now);
 		void takeAnswers(int64_t now);
 		void queueAsks(int64_t now);

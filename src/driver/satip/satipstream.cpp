@@ -145,17 +145,17 @@ CStreamManager::LendState CSatipStream::Status(uint32_t serial)
 	return it == lends.end() ? CStreamManager::LendGone : it->second->State();
 }
 
-/* A full socket buffer drops the packet, and so does every other error: a
-   connected datagram socket reports a peer that is gone only now and then,
-   so nothing is concluded from it. */
-bool CSatipStream::rtp(const unsigned char *p, size_t n)
+/* A full socket buffer drops the packet, and so does every other error. What
+   the socket tells of a closed port goes into the count, and the server
+   draws its conclusion from there. */
+satip::Datagrams::Sent CSatipStream::rtp(const unsigned char *p, size_t n)
 {
-	return send(rtp_fd, p, n, MSG_DONTWAIT | MSG_NOSIGNAL) == (ssize_t) n;
+	return satip::sendPacket(rtp_fd, p, n);
 }
 
-void CSatipStream::rtcp(const unsigned char *p, size_t n)
+satip::Datagrams::Sent CSatipStream::rtcp(const unsigned char *p, size_t n)
 {
-	(void) send(rtcp_fd, p, n, MSG_DONTWAIT | MSG_NOSIGNAL);
+	return satip::sendPacket(rtcp_fd, p, n);
 }
 
 /* Only the state: the demux is closed by run() once the lend has given the

@@ -578,6 +578,13 @@ void Sessions::lost(int stream, bool retry, int64_t now_ms)
 		it->second.tuner = NoSignal;
 }
 
+void Sessions::gone(int stream, int64_t now_ms)
+{
+	const Table::iterator it = sessions.find(stream);
+	if (it != sessions.end())
+		it->second.deadline_ms = now_ms;
+}
+
 void Sessions::tick(int64_t now_ms, std::vector<Step> &out)
 {
 	expire(now_ms, out);

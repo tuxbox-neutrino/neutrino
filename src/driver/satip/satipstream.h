@@ -80,8 +80,8 @@ class CSatipStream : public CStreamInstance, private satip::Datagrams
 
 	private:
 		void run();
-		bool rtp(const unsigned char *p, size_t n);
-		void rtcp(const unsigned char *p, size_t n);
+		Sent rtp(const unsigned char *p, size_t n);
+		Sent rtcp(const unsigned char *p, size_t n);
 		void Want(const std::set<uint16_t> &want, bool play);
 		CStreamManager::LendState State();
 		/* Whether the demux still has the input the lend started with. */

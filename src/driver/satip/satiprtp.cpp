@@ -18,6 +18,8 @@
 
 #include "satiprtp.h"
 
+#include <errno.h>
+#include <sys/socket.h>
 #include <time.h>
 
 #include <algorithm>
@@ -178,10 +180,19 @@ int64_t emptyDue(const RtpCount &c, int64_t at_once)
 }
 
 /* When the next report is due; at_once where none went out in the current
-   beat. */
+   beat. Not before the pause behind a refused one is over. */
 int64_t reportDue(const RtpCount &c, int64_t every_ms, int64_t at_once)
 {
-	return c.reported ? c.report_ms + every_ms : at_once;
+	return std::max(c.reported ? c.report_ms + every_ms : at_once, c.report_from_ms);
+}
+
+/* A new beat of the reports. Its first one says that the tuner came or went
+   and is due at once, whatever became of the one before: the client may have
+   opened its port since. */
+void newBeat(RtpCount &c)
+{
+	c.reported = false;
+	c.report_from_ms = INT64_MIN;
 }
 
 /* A report of where c stands, at t = the latest of now_ms, the session's
@@ -198,8 +209,8 @@ void sendReport(Datagrams &out, RtpCount &c, uint32_t ssrc, int64_t now_ms, int6
 	unsigned char packet[kRtcpMax];
 	const size_t n = rtcp(packet, sizeof(packet), ssrc, t + wall_minus_mono_ms, rtpClock(t), c.packets, c.octets,
 			      line);
-	if (n > 0)
-		out.rtcp(packet, n);
+	if (n > 0 && out.rtcp(packet, n) == Datagrams::PortClosed)
+		c.report_from_ms = t + kReportPauseMs;
 	c.reported = true;
 	c.report_ms = t;
 }
@@ -248,19 +259,42 @@ int64_t readErrorWaitMs(bool play, bool has_turn, int64_t now_ms, int64_t due_ms
 	return waitMs(now_ms, due_ms, kLendWaitMinMs, kLendErrorWaitMs);
 }
 
+Datagrams::Sent sendPacket(int fd, const unsigned char *p, size_t n)
+{
+	const ssize_t r = send(fd, p, n, MSG_DONTWAIT | MSG_NOSIGNAL);
+	if (r == (ssize_t) n)
+		return Datagrams::Taken;
+	return r < 0 && errno == ECONNREFUSED ? Datagrams::PortClosed : Datagrams::Lost;
+}
+
+bool portClosed(const RtpCount &c)
+{
+	return c.closed >= kClosedTimes && c.closed_ms - c.closed_from_ms >= kClosedForMs;
+}
+
 bool sendRtp(Datagrams &out, RtpCount &c, unsigned char *packet, size_t payload, uint32_t ssrc, int64_t now_ms)
 {
 	const int64_t t = c.any && c.last_ms > now_ms ? c.last_ms : now_ms;
 	rtpHeader(packet, c.seq++, rtpClock(t), ssrc);
-	const bool taken = out.rtp(packet, kRtpHeader + payload);
-	if (taken)
+	const Datagrams::Sent sent = out.rtp(packet, kRtpHeader + payload);
+	if (sent == Datagrams::Taken)
 	{
 		++c.packets;
 		c.octets += (uint32_t) payload;
 	}
+	else if (sent == Datagrams::PortClosed)
+	{
+		if (c.closed == 0 || t - c.closed_ms > kClosedGapMs)
+		{
+			c.closed = 0;
+			c.closed_from_ms = t;
+		}
+		++c.closed;
+		c.closed_ms = t;
+	}
 	c.last_ms = t;
 	c.any = true;
-	return taken;
+	return sent == Datagrams::Taken;
 }
 
 SenderCount::SenderCount(int64_t _report_every_ms)
@@ -330,7 +364,7 @@ void SenderCount::backToServer()
 	/* The client last heard of the lend, or of a turn the lend gave up
 	   for a while: the server tells it at once how things stand. */
 	if (lend_turn || yielded)
-		count.reported = false;
+		newBeat(count);
 	lend_turn = false;
 	yielded = false;
 }
@@ -423,7 +457,7 @@ void RtpOut::resume(const RtpCount &c, bool after_yield)
 {
 	sent = c;
 	if (!after_yield)
-		sent.reported = false;
+		newBeat(sent);
 }
 
 int64_t RtpOut::nextDue(bool play) const

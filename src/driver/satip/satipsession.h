@@ -28,7 +28,7 @@
  * and does not move. A connection that closes leaves it, and nothing ends
  * with a connection. A session ends with TEARDOWN, when its time runs out,
  * when the device that set it up may not borrow any more, and with the
- * server.
+ * server. The time of one whose client is found gone runs out at once.
  *
  * Its time runs out timeout_s after the last request that renewed it: any
  * request that names it, except one of a method the server does not know,
@@ -196,6 +196,9 @@ class Sessions
 		   it; else its filter failed. */
 		void lost(int stream, bool retry, int64_t now_ms);
 
+		/* The client of a session is gone: its time runs out at now_ms,
+		   and the next tick() or request() ends it. */
+		void gone(int stream, int64_t now_ms);
 		/* Ends the sessions whose time has run out. */
 		void tick(int64_t now_ms, std::vector<Step> &out);
 		/* conn is closed: it leaves the connections of every session,

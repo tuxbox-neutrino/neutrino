@@ -96,14 +96,14 @@ class SessionOut : public satip::Datagrams
 	public:
 		SessionOut(int rtp_socket, int rtcp_socket) : rtp_fd(rtp_socket), rtcp_fd(rtcp_socket) {}
 
-		bool rtp(const unsigned char *p, size_t n)
+		Sent rtp(const unsigned char *p, size_t n)
 		{
-			return send(rtp_fd, p, n, MSG_DONTWAIT | MSG_NOSIGNAL) == (ssize_t) n;
+			return satip::sendPacket(rtp_fd, p, n);
 		}
 
-		void rtcp(const unsigned char *p, size_t n)
+		Sent rtcp(const unsigned char *p, size_t n)
 		{
-			(void) send(rtcp_fd, p, n, MSG_DONTWAIT | MSG_NOSIGNAL);
+			return satip::sendPacket(rtcp_fd, p, n);
 		}
 
 	private:
@@ -568,6 +568,7 @@ void CSatipServer::serve()
 		/* What runs out, closes, is taken and is sent, and how long to
 		   wait, go by the time after the RTSP work of the round. */
 		now = config.clock();
+		watchClients(now);
 		std::vector<satip::Step> steps;
 		pthread_mutex_lock(&lock);
 		sessions.tick(now, steps);
@@ -1361,6 +1362,22 @@ void CSatipServer::carryOut(const std::vector<satip::Step> &steps, int64_t now)
 		default:
 			break;
 		}
+	}
+}
+
+/* Which of the clients that are sent to have closed their RTP port. Their
+   sessions run out now, and the table ends them next. */
+void CSatipServer::watchClients(int64_t now)
+{
+	std::vector<int> playing;
+	sessions.playingAll(playing);
+	for (size_t i = 0; i < playing.size(); ++i)
+	{
+		const std::map<int, Media>::const_iterator m = media.find(playing[i]);
+		if (m == media.end() || !satip::portClosed(m->second.count->get()))
+			continue;
+		printf("[satip] stream %d: the client has closed its port\n", playing[i]);
+		sessions.gone(playing[i], now);
 	}
 }
 

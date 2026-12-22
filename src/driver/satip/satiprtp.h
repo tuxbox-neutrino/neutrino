@@ -41,6 +41,11 @@
  * waits to be filled goes out in its place. The reports keep one beat per
  * session, whoever sends them, and none is stamped before the session's last
  * report or last packet.
+ *
+ * A client that ends without a word closes its ports, and its system says so
+ * for a packet that finds the RTP port closed. The count keeps the run of
+ * these refusals, whoever sent the packets, and portClosed() tells when the
+ * client counts as gone.
  */
 
 #ifndef __SATIPRTP_H__
@@ -70,6 +75,27 @@ const size_t kRtcpMax = 1400;
 const int64_t kRtpLingerMs = 100;
 const int64_t kRtpEmptyMs = 90;
 const int64_t kRtcpEveryMs = 200;
+
+/* When the RTP port of a client counts as closed: after kClosedTimes
+   refusals or more in a run whose first and last are kClosedForMs apart. A
+   refusal more than kClosedGapMs after the last one begins a new run. A
+   system tells of a closed port a few times in one go and then about once a
+   second, so it takes about two seconds: a client that opens its port only
+   a moment after it asked for the stream is not taken for one that is
+   gone. */
+const unsigned kClosedTimes = 3;
+const int64_t kClosedForMs = 1500;
+const int64_t kClosedGapMs = 3000;
+
+/* How long no report goes out once one found the RTCP port of the client
+   closed. A system tells of a closed port once a second whichever port the
+   packet went to. While only empty packets go out, a report can be the
+   first to ask every time, and of the RTP port nothing is ever told. The
+   pause leaves all the answers portClosed() needs to the RTP packets. A
+   client that did not open its RTCP port misses nothing. The first report
+   after the tuner came or went does not wait for its end: the client may
+   have opened the port since. */
+const int64_t kReportPauseMs = 3500;
 
 /* A time that never comes: nothing is due. */
 const int64_t kNoDue = INT64_MAX;
@@ -136,18 +162,29 @@ size_t rtcp(unsigned char *out, size_t max, uint32_t ssrc, int64_t wall_ms, uint
 class Datagrams
 {
 	public:
+		/* What became of a packet: the socket took it; it did not,
+		   because an earlier one found its port of the client closed; or
+		   it did not go out for any other reason. */
+		enum Sent { Taken, PortClosed, Lost };
+
 		virtual ~Datagrams() {}
-		/* False: the datagram did not go out. */
-		virtual bool rtp(const unsigned char *p, size_t n) = 0;
-		virtual void rtcp(const unsigned char *p, size_t n) = 0;
+		virtual Sent rtp(const unsigned char *p, size_t n) = 0;
+		virtual Sent rtcp(const unsigned char *p, size_t n) = 0;
 };
+
+/* Hands a packet to fd, a connected datagram socket, without waiting: one
+   that finds no room is lost. */
+Datagrams::Sent sendPacket(int fd, const unsigned char *p, size_t n);
 
 /* Where the sender of a session stands: the sequence number of its next
    packet, the packets and bytes of transport stream the socket took, the
    time of the last packet handed to the socket, whether it took that one or
-   refused it (last_ms, where any says there was one), and the time of its
-   last report (report_ms, where reported says one went out in the current
-   beat; without, the next report is due at once). */
+   refused it (last_ms, where any says there was one), the time of its last
+   report (report_ms, where reported says one went out in the current beat;
+   without, the next report is due at once), the time before which none of
+   this beat goes out (report_from_ms), and the run of refusals by a closed
+   RTP port: how many, the first and the last (closed, 0 for none,
+   closed_from_ms and closed_ms). */
 struct RtpCount
 {
 	uint16_t seq;
@@ -157,8 +194,19 @@ struct RtpCount
 	bool     any;
 	int64_t  report_ms;
 	bool     reported;
-	RtpCount() : seq(0), packets(0), octets(0), last_ms(0), any(false), report_ms(0), reported(false) {}
+	int64_t  report_from_ms;
+	unsigned closed;
+	int64_t  closed_from_ms;
+	int64_t  closed_ms;
+	RtpCount()
+		: seq(0), packets(0), octets(0), last_ms(0), any(false), report_ms(0), reported(false),
+		  report_from_ms(INT64_MIN), closed(0), closed_from_ms(0), closed_ms(0)
+	{
+	}
 };
+
+/* Whether the RTP port of the client counts as closed, see kClosedTimes. */
+bool portClosed(const RtpCount &c);
 
 /* Sends one RTP packet, the one way every RTP packet goes: packet holds room
    for the header, then payload bytes of transport stream; payload 0 makes an
@@ -167,7 +215,8 @@ struct RtpCount
    sequence number rises in any case: a packet the socket refused leaves a
    gap, as one lost on the way does. packets and octets count only what the
    socket took. last_ms becomes t in any case, so that the next empty packet
-   is due kRtpEmptyMs later, after a refusal too. False: refused. */
+   is due kRtpEmptyMs later, after a refusal too. A refusal by a closed port
+   goes on with the run of them or begins one, at t. False: refused. */
 bool sendRtp(Datagrams &out, RtpCount &c, unsigned char *packet, size_t payload, uint32_t ssrc, int64_t now_ms);
 
 /* The count of the sender of one session and whose turn it is to send, the

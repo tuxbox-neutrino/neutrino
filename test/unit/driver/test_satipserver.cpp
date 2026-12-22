@@ -121,14 +121,14 @@ struct FakeLend : public satip::Datagrams
 		close(rtcp_fd);
 	}
 
-	bool rtp(const unsigned char *p, size_t n)
+	Sent rtp(const unsigned char *p, size_t n)
 	{
-		return send(rtp_fd, p, n, MSG_DONTWAIT | MSG_NOSIGNAL) == (ssize_t) n;
+		return satip::sendPacket(rtp_fd, p, n);
 	}
 
-	void rtcp(const unsigned char *p, size_t n)
+	Sent rtcp(const unsigned char *p, size_t n)
 	{
-		(void) send(rtcp_fd, p, n, MSG_DONTWAIT | MSG_NOSIGNAL);
+		return satip::sendPacket(rtcp_fd, p, n);
 	}
 
 	void data(int64_t now)

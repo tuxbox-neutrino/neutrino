@@ -90,17 +90,21 @@ Seen readAsClient(const unsigned char *packet, size_t size)
 struct Sink : public Datagrams
 {
 	std::vector<Bytes> rtps, rtcps;
-	bool refuse;                    // the socket takes no RTP
+	Sent answer;                    // what becomes of an RTP packet
 	size_t tried;                   // RTP packets handed to the socket, taken or not
-	Sink() : refuse(false), tried(0) {}
-	bool rtp(const unsigned char *p, size_t n)
+	Sink() : answer(Taken), tried(0) {}
+	Sent rtp(const unsigned char *p, size_t n)
 	{
 		++tried;
-		if (!refuse)
+		if (answer == Taken)
 			rtps.push_back(Bytes(p, p + n));
-		return !refuse;
+		return answer;
 	}
-	void rtcp(const unsigned char *p, size_t n) { rtcps.push_back(Bytes(p, p + n)); }
+	Sent rtcp(const unsigned char *p, size_t n)
+	{
+		rtcps.push_back(Bytes(p, p + n));
+		return Taken;
+	}
 };
 
 uint16_t seqOf(const Bytes &p)
@@ -397,9 +401,9 @@ TEST_CASE("a packet that does not go out leaves a gap and is not counted", "[sat
 	const Bytes ts = tsPackets(0, 7);
 
 	out.ts(ts.data(), ts.size(), 1000);
-	sink.refuse = true;
+	sink.answer = Datagrams::Lost;
 	out.ts(ts.data(), ts.size(), 1010);
-	sink.refuse = false;
+	sink.answer = Datagrams::Taken;
 	out.ts(ts.data(), ts.size(), 1020);
 
 	REQUIRE(sink.rtps.size() == 2);
@@ -549,11 +553,11 @@ TEST_CASE("a refused empty packet leaves a gap, counts nothing and is tried agai
 	out.tick(1000, true);
 	REQUIRE(sink.tried == 1);
 
-	sink.refuse = true;
+	sink.answer = Datagrams::Lost;
 	for (int64_t t = 1010; t <= 1090; t += 10)
 		out.tick(t, true);
 	CHECK(sink.tried == 2);
-	sink.refuse = false;
+	sink.answer = Datagrams::Taken;
 	for (int64_t t = 1100; t < 1180; t += 10)
 		out.tick(t, true);
 	CHECK(sink.tried == 2);
@@ -837,7 +841,7 @@ TEST_CASE("a sender whose clock reading is older than the last packet stamps the
 	CHECK(stampOf(sink.rtps[1]) == rtpClock(1000));
 	CHECK(stampOf(sink.rtps[2]) == rtpClock(1000));
 	CHECK(c.last_ms == 1000);
-	sink.refuse = true;
+	sink.answer = Datagrams::Lost;
 	CHECK_FALSE(sendRtp(sink, c, packet, 0, 7, 970));
 	CHECK(c.last_ms == 1000);
 	CHECK(c.seq == 4);
@@ -856,7 +860,7 @@ TEST_CASE("a sender whose clock reading is older than the last packet stamps the
 	CHECK(stampOf(wire.rtps[1]) == rtpClock(1000));
 	CHECK(out.count().last_ms == 1000);
 	CHECK(out.nextDue(true) == 1090);
-	wire.refuse = true;
+	wire.answer = Datagrams::Lost;
 	out.ts(ts.data(), ts.size(), 970);
 	CHECK(out.count().last_ms == 1000);
 	CHECK(out.count().seq == 7);
