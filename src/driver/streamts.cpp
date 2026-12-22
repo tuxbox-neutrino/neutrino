@@ -61,6 +61,7 @@
 #include <zapit/client/msgtypes.h>
 #include <driver/streamts.h>
 #include <driver/abstime.h>
+#include <driver/acceptcloexec.h>
 #include <driver/record.h>
 #include <driver/satip/satipstream.h>
 #include <driver/lendask.h>
@@ -1215,7 +1216,7 @@ void CStreamManager::run()
 			if (pfd[i].revents & (POLLIN | POLLPRI | POLLHUP | POLLRDHUP)) {
 				printf("fd %d has events %x\n", pfd[i].fd, pfd[i].revents);
 				if (pfd[i].fd == listenfd) {
-					int connfd = accept4(listenfd, (struct sockaddr *) &servaddr, (socklen_t *) & clilen, SOCK_CLOEXEC);
+					int connfd = acceptCloexec(listenfd, (struct sockaddr *) &servaddr, (socklen_t *) & clilen);
 					printf("CStreamManager::run(): connection, fd %d\n", connfd);
 					if (connfd < 0) {
 						perror("CStreamManager::run(): accept");

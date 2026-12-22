@@ -38,6 +38,7 @@
 
 #include <algorithm>
 
+#include <driver/acceptcloexec.h>
 #include <driver/satip/satipdesc.h>
 #include <driver/satip/satiplist.h>
 #include <driver/satip/satipquery.h>
@@ -619,7 +620,7 @@ void CSatipServer::acceptSome(int64_t now)
 	{
 		Conn c;
 		socklen_t len = sizeof(c.peer);
-		c.fd = accept4(listen_fd, (struct sockaddr *) &c.peer, &len, SOCK_NONBLOCK | SOCK_CLOEXEC);
+		c.fd = acceptCloexec(listen_fd, (struct sockaddr *) &c.peer, &len, true);
 		if (c.fd < 0)
 			return;
 
