@@ -135,6 +135,7 @@ coreapi_tests_SOURCES = \
 	coreapi/test_couple.cpp \
 	coreapi/test_available.cpp \
 	lib/connection/test_basicclient.cpp \
+	lib/connection/test_basicsocket.cpp \
 	lib/libconfigfile/test_configfile.cpp \
 	lib/libeventserver/test_eventserver_outbox.cpp \
 	lib/libmd5sum/test_md5.cpp \
