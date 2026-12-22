@@ -252,6 +252,12 @@ CRCInput::CRCInput()
 		perror("[neutrino] listen failed...\n");
 		exit( -1 );
 	}
+
+	/* An event wakes every thread that waits for a message, and one of them
+	   takes it. The others go back to their wait: a blocking accept() would
+	   hold them until the next event comes. */
+	fcntl(fd_event, F_SETFL, O_NONBLOCK);
+
 	repeat_block = repeat_block_generic = 0;
 	repeat_start_ms = repeat_period_ms = 0;
 	repeat_given = false;
