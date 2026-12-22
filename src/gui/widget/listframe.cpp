@@ -341,6 +341,7 @@ void CListFrame::onNewLineArray(void)
 	{
 		m_nNrOfLines = 0;
 		m_nCurrentLine = 0;
+		m_nCurrentPage = 0;
 		m_nSelectedLine = 0;
 		m_nLinesPerPage = 1;
 		m_nNrOfPages = 1;
