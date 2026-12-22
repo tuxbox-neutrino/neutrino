@@ -345,15 +345,17 @@ class CZapitClient:public CBasicClient
 	   giving it budget_ms from now; channel_id 0 only has it give back
 	   the holds dropped so far. False when no whole answer came; reply is
 	   then one that ended nothing. A Deadline on the calling thread bounds
-	   the exchange itself. */
-	bool yieldStreams(const t_channel_id channel_id, unsigned budget_ms, responseStreamYield &reply);
+	   the exchange itself. own_only: the recording takes a tuner of the box
+	   itself only (commandStreamHold::own_only). */
+	bool yieldStreams(const t_channel_id channel_id, unsigned budget_ms, responseStreamYield &reply, bool own_only = false);
  private:
 	bool streamHoldAnswer(bool sent, responseStreamHold &reply);
  public:
 
-	/* zaps to channel, returns the "zap-status" */
-	unsigned int zapTo_serviceID(const t_channel_id channel_id);
-	unsigned int zapTo_record(const t_channel_id channel_id);
+	/* zaps to channel, returns the "zap-status"; own_only: for a recording
+	   that takes a tuner of the box itself only */
+	unsigned int zapTo_serviceID(const t_channel_id channel_id, bool own_only = false);
+	unsigned int zapTo_record(const t_channel_id channel_id, bool own_only = false);
 	unsigned int zapTo_pip(const t_channel_id channel_id, int pip = 0);
 	unsigned int zapTo_epg(const t_channel_id channel_id, bool standby = false);
 

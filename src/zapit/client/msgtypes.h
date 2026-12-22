@@ -205,7 +205,8 @@ class CZapitMessages
 		bool pip;
 		int pip_dev;
 		bool epg;
-		commandZaptoServiceID():channel_id(0), record(false), pip(false), pip_dev(0), epg(false){}
+		bool own_only;   // a recording takes no tuner of another box for it
+		commandZaptoServiceID():channel_id(0), record(false), pip(false), pip_dev(0), epg(false), own_only(false){}
 	};
 	struct commandZaptoEpg
 	{
@@ -370,7 +371,8 @@ class CZapitMessages
 	   with streaming_decryptmode off), so it does not need the CI module.
 	   no_pids: the stream needs no PIDs of the channel, only a frontend on
 	   its transponder, so the hold does not depend on the channel's PAT and
-	   PMT; such a stream is not descrambled either. */
+	   PMT; such a stream is not descrambled either. own_only: the recording
+	   takes no tuner of another box, so none is a reason to keep a stream. */
 	struct commandStreamHold
 	{
 		t_channel_id channel_id;
@@ -378,8 +380,8 @@ class CZapitMessages
 		int32_t      ask_switch;
 		int32_t      no_ca;
 		int32_t      no_pids;
-		int32_t      unused;   // fills the struct, so that no byte goes out unset
-		commandStreamHold() : channel_id(0), deadline_ms(0), ask_switch(0), no_ca(0), no_pids(0), unused(0) {}
+		int32_t      own_only;
+		commandStreamHold() : channel_id(0), deadline_ms(0), ask_switch(0), no_ca(0), no_pids(0), own_only(0) {}
 	};
 
 	struct responseZapComplete

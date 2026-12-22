@@ -5,7 +5,8 @@
  *
  * License: GPL-2.0-or-later
  *
- * CZapitClient::holdForStream, probeStream and yieldStreams over a real
+ * CZapitClient::holdForStream, probeStream and yieldStreams, and the zaps a
+ * recording asks for on a tuner of the box itself, over a real
  * socket, against a peer that stands in for zapit: one that answers, one
  * that answers late, one that answers short, and none at all. The client is the one the program
  * ships with its address replaced.
@@ -67,10 +68,11 @@ std::string bytesOf(const T &r)
 
 /* One exchange: reads the header and the body the client sends, waits as long
    as it is told to, sends as many bytes of the reply as it is told to. */
-class Peer
+template <class Body>
+class PeerFor
 {
 public:
-	Peer(const std::string &r, size_t bytes, unsigned delay_ms)
+	PeerFor(const std::string &r, size_t bytes, unsigned delay_ms)
 		: got_header(false), got_body(false), reply(r), reply_len(bytes), delay(delay_ms),
 		  listen_fd(-1), joined(false)
 	{
@@ -91,7 +93,7 @@ public:
 		REQUIRE(pthread_create(&thread, 0, &serve, this) == 0);
 	}
 
-	~Peer()
+	~PeerFor()
 	{
 		finish();
 		close(listen_fd);
@@ -106,14 +108,14 @@ public:
 	}
 
 	CBasicMessage::Header header;
-	CZapitMessages::commandStreamHold body;
+	Body body;
 	bool got_header;
 	bool got_body;
 
 private:
 	static void *serve(void *arg)
 	{
-		static_cast<Peer *>(arg)->loop();
+		static_cast<PeerFor *>(arg)->loop();
 		return 0;
 	}
 
@@ -159,6 +161,8 @@ private:
 	pthread_t thread;
 	bool joined;
 };
+
+typedef PeerFor<CZapitMessages::commandStreamHold> Peer;
 
 CZapitClient::responseStreamHold granted(uint32_t id, int fe)
 {
@@ -292,6 +296,54 @@ TEST_CASE("a yield sends its channel and deadline and reads the whole answer", "
 	REQUIRE(peer.body.channel_id == 0xb544000800850088ULL);
 	REQUIRE(peer.body.deadline_ms >= before + 12000);
 	REQUIRE(peer.body.deadline_ms <= monotonicMs() + 12000);
+	REQUIRE(peer.body.own_only == 0);
+}
+
+TEST_CASE("a yield for a tuner of the box itself says so", "[zapit][client][streamhold][streamyield]")
+{
+	Peer peer(bytesOf(yielded(2, 0x1)), sizeof(CZapitClient::responseStreamYield), 0);
+	ZapitClientHere client;
+	CZapitClient::responseStreamYield r;
+
+	REQUIRE(client.yieldStreams(0x1001, 12000, r, true));
+	peer.finish();
+	REQUIRE(peer.got_body);
+	REQUIRE(peer.body.own_only == 1);
+}
+
+TEST_CASE("a recording's zap to a tuner of the box itself says so", "[zapit][client][streamyield]")
+{
+	CZapitMessages::responseZapComplete done;
+	done.zapStatus = CZapitClient::ZAP_OK;
+	PeerFor<CZapitMessages::commandZaptoServiceID> peer(bytesOf(done), sizeof(done), 0);
+	ZapitClientHere client;
+
+	bool record = true, own_only = true;
+	SECTION("beside the picture")
+	{
+		REQUIRE(client.zapTo_record(0x1001, true) == CZapitClient::ZAP_OK);
+	}
+	SECTION("with the picture")
+	{
+		record = false;
+		REQUIRE(client.zapTo_serviceID(0x1001, true) == CZapitClient::ZAP_OK);
+	}
+	SECTION("not while one of another box will do")
+	{
+		own_only = false;
+		REQUIRE(client.zapTo_record(0x1001) == CZapitClient::ZAP_OK);
+	}
+	SECTION("nor for the picture alone")
+	{
+		record = own_only = false;
+		REQUIRE(client.zapTo_serviceID(0x1001) == CZapitClient::ZAP_OK);
+	}
+	peer.finish();
+	REQUIRE(peer.got_body);
+	REQUIRE(peer.header.cmd == CZapitMessages::CMD_ZAPTO_SERVICEID);
+	REQUIRE(peer.body.channel_id == 0x1001u);
+	REQUIRE(peer.body.record == record);
+	REQUIRE(peer.body.own_only == own_only);
 }
 
 TEST_CASE("a yield answer that comes too late is given up and ended nothing", "[zapit][client][streamhold][streamyield]")

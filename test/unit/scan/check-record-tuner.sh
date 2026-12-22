@@ -13,8 +13,19 @@
 #
 # zapit looks for the frontend once more when it tunes, and may find another
 # one than CutBackNeutrino did. The recording locks the frontend its demux
-# reads from, so CutBackNeutrino asks for that one after either zap, while
-# the live frontend is still locked.
+# reads from, so CutBackNeutrino asks for that one after either zap, a failed
+# one too, while the live frontend is still locked.
+#
+# The tuner of another box that got no channel, as when that box has none
+# free, is no reason to miss a recording: CutBackNeutrino tries once more with
+# the tuners of the box, the live one too, and zapit ends the streams in the
+# way of those and tunes for it on one of those. The live tuner of another box
+# is none of them, whatever it is tuned to.
+#
+# The program wakes zapit for the recording of a timer. The end of the record
+# mode puts it back to sleep, and a recording that did not start has none, so
+# the program sees to that itself once the start was tried. The end of a
+# recording that waited for a tuner tries the next one that waits.
 #
 # The unit cases drive the decisions as plain functions; this holds the
 # recording's code to using them. The recording manager cannot be linked
@@ -31,7 +42,9 @@ SRC="$1"
 HERE=`dirname "$0"`
 f=src/driver/record.cpp
 m=src/zapit/femanager.cpp
-for i in $f $m; do
+z=src/zapit/zapit.cpp
+n=src/neutrino.cpp
+for i in $f $m $z $n; do
 	[ -r "$SRC/$i" ] || { echo "check-record-tuner.sh: cannot read $SRC/$i" >&2; exit 1; }
 done
 [ -r "$HERE/strip-comments.awk" ] || { echo "check-record-tuner.sh: cannot read $HERE/strip-comments.awk" >&2; exit 1; }
@@ -63,10 +76,6 @@ grep -q -F 'recordtuner::liveServes(' "$tmp/cutback" || {
 	echo "$f: CutBackNeutrino does not ask recordtuner::liveServes whether the live frontend carries the channel" >&2
 	fail=1
 }
-grep -q -E 'return[ \t]+live_channel_id[ \t]*==[ \t]*channel->getChannelID\(\)[ \t]*&&[ \t]*live_serves[ \t]*;' "$tmp/cutback" || {
-	echo "$f: CutBackNeutrino takes the live frontend for the live channel without asking whether it serves" >&2
-	fail=1
-}
 grep -q -F 'recordtuner::choose(' "$tmp/cutback" || {
 	echo "$f: CutBackNeutrino does not choose the frontend through recordtuner::choose" >&2
 	fail=1
@@ -85,14 +94,27 @@ grep -q -E 'found[ \t]*=[ \t]*!recordtuner::fullZap\(' "$tmp/cutback" || {
 # frontend the choice read under the frontend manager's lock, not of the one
 # zapit names when the question comes.
 awk '
-	/bool liveRecords\(void \*fe\)/ { f = 1 }
+	/bool liveRecords\(void \*fe, fenetwork::Among among\)/ { f = 1 }
 	f { print }
 	f && /^\t\t}$/ { exit }
 ' "$tmp/cutback" > "$tmp/liverecords"
 if [ ! -s "$tmp/liverecords" ]; then
-	echo "$f: CRecordTunerOps has no liveRecords(void *fe)" >&2
+	echo "$f: CRecordTunerOps has no liveRecords(void *fe, fenetwork::Among among)" >&2
 	fail=1
 else
+	awk '
+		/if \(live_channel_id != channel->getChannelID\(\) \|\| !live_serves\)/ { c = NR }
+		c && NR == c + 1 && /return false;/ { ok = 1 }
+		/return / && !ok { exit }
+		END { exit !ok }
+	' "$tmp/liverecords" || {
+		echo "$f: CutBackNeutrino takes the live frontend for the live channel without asking whether it serves" >&2
+		fail=1
+	}
+	tr -d ' \t\n' < "$tmp/liverecords" | grep -q -F 'returnfalse;return!live_fe->isNetwork()||among!=fenetwork::OwnTuners;}' || {
+		echo "$f: CRecordTunerOps::liveRecords takes the tuner of another box at the second try" >&2
+		fail=1
+	}
 	grep -q -E 'static_cast<CFrontend \*>\(fe\)' "$tmp/liverecords" || {
 		echo "$f: CRecordTunerOps::liveRecords does not read the frontend it is given" >&2
 		fail=1
@@ -125,12 +147,14 @@ grep -q -F 'beginRecordingStart()' "$SRC/$f" && grep -q -F 'endRecordingStart()'
 }
 
 # 4. The recording's frontend is the one its demux reads from, asked for
-#    after either zap and before the live frontend is unlocked.
+#    after either zap, whether it failed or not, and before the live frontend
+#    is unlocked.
 awk '
-	/zapTo_record\(channel_id\)/ { r = NR }
-	/zapTo_serviceID\(channel_id\)/ { s = NR }
-	/frontend = CFEManager::getInstance\(\)->recordFrontend\(channel, frontend\)/ { f = NR }
+	/zapTo_record\(channel_id, own_only\)/ { r = NR }
+	/zapTo_serviceID\(channel_id, own_only\)/ { s = NR }
+	/^\t\tfrontend = CFEManager::getInstance\(\)->recordFrontend\(channel, frontend\)/ && prev !~ /if[ \t]*\(/ { f = NR }
 	/unlockFrontend\(live_fe\)/ { u = NR }
+	/[^ \t]/ { prev = $0 }
 	END { exit !(r && s && f > r && f > s && u > f) }
 ' "$tmp/cutback" || {
 	echo "$f: CutBackNeutrino does not take the frontend zapit tuned for the recording" >&2
@@ -144,6 +168,112 @@ awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/$m" | awk '
 	END { exit !ok }
 ' || {
 	echo "$m: CFEManager::recordFrontend does not read the frontends under its lock" >&2
+	fail=1
+}
+
+# 5. The second try comes once, after the live frontend was unlocked and
+#    before anything a recording that has its frontend does. It wakes zapit
+#    and changes the mode no more, and where it finds none the mode goes back.
+awk '
+	/^again:$/ { a = NR }
+	/recordtuner::choose\(ops, standby, standby && recmap\.empty\(\) && !own_only, own_only\)/ { c = NR }
+	/if \(choice\.way == recordtuner::NoFrontend\) \{/ { n = NR }
+	n && NR == n + 1 && !/if \(!own_only\)/ { n = 0 }
+	n && NR == n + 2 && !/return false;/ { n = 0 }
+	n && NR == n + 3 && !/ret = false;/ { n = 0 }
+	/if \(!mode_changed && mode != last_mode/ { m = NR }
+	/unlockFrontend\(live_fe\)/ { u = NR }
+	/if \(!ret && !own_only && frontend->isNetwork\(\)\)/ { i = NR }
+	/own_only = true;/ { o = NR; os++ }
+	/ret = true;/ { r = NR }
+	/goto again;/ { g = NR; gs++ }
+	/setRecordMode\( true \)/ { s = NR }
+	END { exit !(a && c > a && n > c && m && u && i > u && o > i && r > i && g > o && g > r && s > g && os == 1 && gs == 1) }
+' "$tmp/cutback" || {
+	echo "$f: CutBackNeutrino does not try once more with the tuners of the box when one of another box fails" >&2
+	fail=1
+}
+grep -q -E 'yieldStreams\([^;]*, own_only\)' "$tmp/cutback" || {
+	echo "$f: the second try does not have zapit end the streams on the tuners of the box" >&2
+	fail=1
+}
+grep -q -F 'allocateFE(channel, true, among)' "$tmp/cutback" || {
+	echo "$f: CRecordTunerOps::allocate does not search among the tuners it is told" >&2
+	fail=1
+}
+#    zapit searches again for its zap, so it is told as well.
+awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/$z" > "$tmp/zapit"
+body() {
+	awk -v start="$1" 'index($0, start) == 1 { f = 1 } f { print } f && /^}/ { exit }' "$tmp/zapit"
+}
+grep -q -F 'among = msgZaptoServiceID.own_only ? fenetwork::OwnTuners : fenetwork::AllTuners;' "$tmp/zapit" &&
+grep -q -F 'ZapForRecord(msgZaptoServiceID.channel_id, among)' "$tmp/zapit" &&
+grep -q -F 'ZapTo(msgZaptoServiceID.channel_id, (rmsg.cmd == CZapitMessages::CMD_ZAPTO_SUBSERVICEID), among)' "$tmp/zapit" &&
+body 'unsigned int CZapit::ZapTo(t_channel_id ' | grep -q -F 'ZapIt(channel_id, false, true, among)' || {
+	echo "$z: the zap for the second try does not hand on that it takes a tuner of the box" >&2
+	fail=1
+}
+for i in ZapIt ZapForRecord; do
+	body "bool CZapit::$i(" | awk '
+		/allocateFE\(/ { n++ }
+		/allocateFE\(newchannel, false, among[,)]/ { a++ }
+		END { exit !(n && n == a) }
+	' || {
+		echo "$z: CZapit::$i does not search among the tuners it is told" >&2
+		fail=1
+	}
+done
+awk '
+	/^void CZapit::YieldStreams\(/ { y = 1 }
+	y && /StreamYieldOps ops\(\*this, connfd, msg\.own_only != 0\)/ { a = 1 }
+	y && /^}/ { y = 0 }
+	/streamsToEndFor\(channel, streams,/ { s = NR }
+	s && NR <= s + 1 && /zapit\.config\.noSameFE, own_only\)/ { b = 1 }
+	END { exit !(a && b) }
+' "$tmp/zapit" || {
+	echo "$z: a yield does not hand on that the recording takes a tuner of the box only" >&2
+	fail=1
+}
+awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/$m" | awk '
+	index($0, "fesearch::StreamsToEnd CFEManager::streamsToEndFor(") == 1 { inside = 1 }
+	inside && /const bool left_out = own_only && fe->isNetwork\(\);/ { d = 1 }
+	inside && d && /if \(left_out\)/ { o = NR }
+	inside && o && NR == o + 1 && /views\[i\]\.usable = false;/ { u = 1 }
+	inside && d && /u\.live = fe == live && !left_out;/ { l = 1 }
+	inside && /^}/ { exit }
+	END { exit !(u && l) }
+' || {
+	echo "$m: CFEManager::streamsToEndFor keeps a stream for a tuner of another box the recording does not take" >&2
+	fail=1
+}
+
+# 6. Whichever way the start of a recording ends, zapit may sleep again. So it
+#    may after the end of one, which starts those that wait. The call stands in
+#    the block that returns, so that it hangs on nothing.
+awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/$n" > "$tmp/neutrino"
+for w in 'START Record 2' 'STOP Stop 1'; do
+	set -- $w
+	awk -v msg="msg == NeutrinoMessages::RECORD_$1)" -v call="CRecordManager::getInstance()->$2(" -v ways="$3" '
+		index($0, msg) { on = 1; next }
+		on && /^\t}/ { exit }
+		{ match($0, /^\t*/); depth = RLENGTH }
+		on && index($0, call) { tried = 1; back = -1 }
+		on && /^\t*standbyToStandby\(\);/ { back = tried && prev ~ /[;}]$/ ? depth : -1 }
+		on && /return / { n++; if (back != depth) bad = 1; tried = 0; back = -1 }
+		/[^ \t]/ { prev = $0 }
+		END { exit !(n == ways && !bad) }
+	' "$tmp/neutrino" || {
+		echo "$n: a recording that did not start leaves zapit awake in standby (RECORD_$1)" >&2
+		fail=1
+	}
+done
+awk '
+	/msg == NeutrinoMessages::RECORD_START\)/ { on = 1; next }
+	on && /^\t}/ { exit }
+	on && /wakeupFromStandby\(\);/ { woke = 1 }
+	END { exit !woke }
+' "$tmp/neutrino" || {
+	echo "$n: a timer's recording does not wake zapit where this looks for it" >&2
 	fail=1
 }
 

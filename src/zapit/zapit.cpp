@@ -724,7 +724,7 @@ bool CZapit::ParsePatPmt(CZapitChannel * channel, const std::atomic<bool> *stop)
 	return true;
 }
 
-bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplayback)
+bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplayback, fenetwork::Among among)
 {
 	bool transponder_change = false;
 	bool failed = false;
@@ -773,16 +773,16 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
 	CFEManager::getInstance()->Lock();
 	if (pip_fe[0])
 		CFEManager::getInstance()->lockFrontend(pip_fe[0]);
-	CFrontend * fe = CFEManager::getInstance()->allocateFE(newchannel);
+	CFrontend * fe = CFEManager::getInstance()->allocateFE(newchannel, false, among);
 	if (pip_fe[0])
 		CFEManager::getInstance()->unlockFrontend(pip_fe[0]);
 	if (fe == NULL && !zap_keeps_pip) {
 		StopPip();
-		fe = CFEManager::getInstance()->allocateFE(newchannel);
+		fe = CFEManager::getInstance()->allocateFE(newchannel, false, among);
 	}
 	CFEManager::getInstance()->Unlock();
 #else
-	CFrontend * fe = CFEManager::getInstance()->allocateFE(newchannel);
+	CFrontend * fe = CFEManager::getInstance()->allocateFE(newchannel, false, among);
 #endif
 	if(fe == NULL) {
 		ERROR("Cannot get frontend\n");
@@ -1130,7 +1130,7 @@ static void retuneForRecord(CFrontend * frontend)
 		frontend->tuned = false;
 }
 
-bool CZapit::ZapForRecord(const t_channel_id channel_id)
+bool CZapit::ZapForRecord(const t_channel_id channel_id, fenetwork::Among among)
 {
 	CZapitChannel* newchannel;
 	bool transponder_change;
@@ -1141,7 +1141,7 @@ bool CZapit::ZapForRecord(const t_channel_id channel_id)
 	}
 	INFO("%s: %s (%" PRIx64 ")", __FUNCTION__, newchannel->getName().c_str(), channel_id);
 
-	CFrontend * frontend = CFEManager::getInstance()->allocateFE(newchannel);
+	CFrontend * frontend = CFEManager::getInstance()->allocateFE(newchannel, false, among);
 	if(frontend == NULL) {
 		ERROR("Cannot get frontend\n");
 		return false;
@@ -1586,7 +1586,7 @@ static_assert(MAX_FE <= 32, "a frontend number must fit the yield's mask");
 class CZapit::StreamYieldOps : public streamyield::Ops
 {
 	public:
-		StreamYieldOps(CZapit &z, int fd) : zapit(z), connfd(fd) {}
+		StreamYieldOps(CZapit &z, int fd, bool own) : zapit(z), connfd(fd), own_only(own) {}
 
 		void collect() { collectStreamHolds(); }
 		bool serving() { return zapit.started && !zapit.stopping; }
@@ -1615,7 +1615,7 @@ class CZapit::StreamYieldOps : public streamyield::Ops
 #endif
 			CFrontend *live = streamadmission::liveRuns(f) ? zapit.live_fe : NULL;
 			const fesearch::StreamsToEnd r = CFEManager::getInstance()->streamsToEndFor(channel, streams,
-									live, pips, kHoldLocksFrontend, zapit.config.noSameFE);
+									live, pips, kHoldLocksFrontend, zapit.config.noSameFE, own_only);
 			end = r.end;
 			return r.stage;
 		}
@@ -1643,6 +1643,7 @@ class CZapit::StreamYieldOps : public streamyield::Ops
 	private:
 		CZapit &zapit;
 		int connfd;
+		bool own_only;
 };
 
 /* As a hold, the body is read before any lock is taken. */
@@ -1652,7 +1653,7 @@ void CZapit::YieldStreams(int connfd)
 	if (!CBasicServer::receive_data(connfd, &msg, sizeof(msg)))
 		return;
 
-	StreamYieldOps ops(*this, connfd);
+	StreamYieldOps ops(*this, connfd, msg.own_only != 0);
 	const streamyield::Reply r = streamyield::run(ops, msg.channel_id, msg.deadline_ms, kHoldLocksFrontend);
 	INFO("stream yield %" PRIx64 ": stage %d mask 0x%x", msg.channel_id, r.stage, r.fe_mask);
 }
@@ -2187,14 +2188,15 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
 		CZapitMessages::responseZapComplete msgResponseZapComplete;
 		VALGRIND_PARANOIA(msgResponseZapComplete);
 		CBasicServer::receive_data(connfd, &msgZaptoServiceID, sizeof(msgZaptoServiceID));
+		const fenetwork::Among among = msgZaptoServiceID.own_only ? fenetwork::OwnTuners : fenetwork::AllTuners;
 		if(msgZaptoServiceID.record)
-			msgResponseZapComplete.zapStatus = ZapForRecord(msgZaptoServiceID.channel_id);
+			msgResponseZapComplete.zapStatus = ZapForRecord(msgZaptoServiceID.channel_id, among);
 #if ENABLE_PIP
 		else if(msgZaptoServiceID.pip)
 			msgResponseZapComplete.zapStatus = StartPip(msgZaptoServiceID.channel_id, msgZaptoServiceID.pip_dev);
 #endif
 		else
-			msgResponseZapComplete.zapStatus = ZapTo(msgZaptoServiceID.channel_id, (rmsg.cmd == CZapitMessages::CMD_ZAPTO_SUBSERVICEID));
+			msgResponseZapComplete.zapStatus = ZapTo(msgZaptoServiceID.channel_id, (rmsg.cmd == CZapitMessages::CMD_ZAPTO_SUBSERVICEID), among);
 
 		CBasicServer::send_data(connfd, &msgResponseZapComplete, sizeof(msgResponseZapComplete));
 		break;
@@ -3505,11 +3507,11 @@ unsigned CZapit::ZapTo(const unsigned int bouquet, const unsigned int pchannel)
 	return ZapTo((*channels)[pchannel]->getChannelID(), false);
 }
 
-unsigned int CZapit::ZapTo(t_channel_id channel_id, bool isSubService)
+unsigned int CZapit::ZapTo(t_channel_id channel_id, bool isSubService, fenetwork::Among among)
 {
 	unsigned int result = 0;
 
-	if (!ZapIt(channel_id)) {
+	if (!ZapIt(channel_id, false, true, among)) {
 		DBG("[zapit] zapit failed, chid %" PRIx64 "\n", channel_id);
 		SendEvent((isSubService ? CZapitClient::EVT_ZAP_SUB_FAILED : CZapitClient::EVT_ZAP_FAILED), &channel_id, sizeof(channel_id));
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE

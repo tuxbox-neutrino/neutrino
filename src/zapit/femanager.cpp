@@ -1569,7 +1569,7 @@ CFrontend * CFEManager::pickIdleForStream(CZapitChannel * channel, const std::ve
 fesearch::StreamsToEnd CFEManager::streamsToEndFor(CZapitChannel * channel,
 						 const std::vector<CFrontend *> &stream_fes,
 						 CFrontend * live, const std::vector<CFrontend *> &pip_fes,
-						 bool holds_lock, bool no_same_fe)
+						 bool holds_lock, bool no_same_fe, bool own_only)
 {
 	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
 
@@ -1580,11 +1580,14 @@ fesearch::StreamsToEnd CFEManager::streamsToEndFor(CZapitChannel * channel,
 	std::vector<fesearch::Use> use(fes.size());
 	for (size_t i = 0; i < fes.size(); i++) {
 		CFrontend * fe = fes[i];
+		const bool left_out = own_only && fe->isNetwork();
+		if (left_out)
+			views[i].usable = false;
 		fesearch::Use &u = use[i];
 		u.streams = (int) std::count(stream_fes.begin(), stream_fes.end(), fe);
 		u.kept = std::find(pip_fes.begin(), pip_fes.end(), fe) != pip_fes.end() ||
 			 fesearch::keptBy(fe->usecount, u.streams, holds_lock);
-		u.live = fe == live;
+		u.live = fe == live && !left_out; // the live one is shared even where it is not usable
 		const transponder_id_t tpid = channel->getTransponderId();
 		u.on_tp = fe->tuned && (fe->isNetwork() ? fe->receives(tpid) : fe->getTsidOnid() == tpid);
 		u.same_service = fe->getChannelID() == channel->getChannelID();

@@ -223,7 +223,8 @@ class CZapit : public OpenThreads::Thread
 		void enterStandby();
 		//void leaveStandby();
 		unsigned int ZapTo(const unsigned int bouquet, const unsigned int pchannel);
-		unsigned int ZapTo(t_channel_id channel_id, bool isSubService = false);
+		unsigned int ZapTo(t_channel_id channel_id, bool isSubService = false,
+				   fenetwork::Among among = fenetwork::AllTuners);
 		unsigned int ZapTo(const unsigned int pchannel);
 		void PrepareScan();
 
@@ -279,8 +280,10 @@ class CZapit : public OpenThreads::Thread
 		virtual bool Start(Z_start_arg* ZapStart_arg);
 		bool Stop();
 		bool ParseCommand(CBasicMessage::Header &rmsg, int connfd);
-		bool ZapIt(const t_channel_id channel_id, bool for_update = false, bool startplayback = true);
-		bool ZapForRecord(const t_channel_id channel_id);
+		// among: the tuners to choose from (CFEManager::getFrontend)
+		bool ZapIt(const t_channel_id channel_id, bool for_update = false, bool startplayback = true,
+			   fenetwork::Among among = fenetwork::AllTuners);
+		bool ZapForRecord(const t_channel_id channel_id, fenetwork::Among among);
 		bool ZapForEpg(const t_channel_id channel_id, bool standby);
 		bool ChangeAudioPid(uint8_t index);
 		void SetRadioMode();

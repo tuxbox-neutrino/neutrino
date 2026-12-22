@@ -85,6 +85,7 @@ struct Box : public recordtuner::Ops
 	int live_after_read;     // a zap right after the next read of the live frontend; -1 none
 	bool live_records;       // the live channel is the recorded one, carried by fe[carrier]
 	int carrier;
+	bool live_network;       // that one is a tuner of another box
 	void *judged;            // the frontend liveRecords was asked about
 	bool judged_locked;      // and whether the frontend manager's lock was held then
 	int reads;               // reads of the live frontend
@@ -97,7 +98,7 @@ struct Box : public recordtuner::Ops
 
 	Box()
 		: lock_depth(0), live(0), live_after_yield(-1), live_after_read(-1), live_records(false), carrier(0),
-		  judged(0), judged_locked(false), reads(0), allocated(0), yield_ok(true), yield_stage(2),
+		  live_network(false), judged(0), judged_locked(false), reads(0), allocated(0), yield_ok(true), yield_stage(2),
 		  yield_mask(0x2), yield_under_lock(false)
 	{
 		for (int i = 0; i < 3; ++i)
@@ -111,12 +112,12 @@ struct Box : public recordtuner::Ops
 	bool liveLocked() const { return locks[live] > 0; }
 
 	void wake() { steps.push_back("wake"); }
-	bool liveRecords(void *p)
+	bool liveRecords(void *p, fenetwork::Among among)
 	{
-		steps.push_back("live");
+		steps.push_back(among == fenetwork::OwnTuners ? "live own" : "live");
 		judged = p;
 		judged_locked = lock_depth > 0;
-		return live_records && p == &fe[carrier];
+		return live_records && p == &fe[carrier] && !(live_network && among == fenetwork::OwnTuners);
 	}
 	void lockFrontends() { lock_depth++; }
 	void unlockFrontends() { lock_depth--; }
@@ -133,20 +134,24 @@ struct Box : public recordtuner::Ops
 	}
 	void lockFrontend(void *p) { locks[*static_cast<int *>(p)]++; }
 	void unlockFrontend(void *p) { locks[*static_cast<int *>(p)]--; }
-	bool allocate()
+	/* "own": a tuner of the box; "first": one of these too, but none where
+	   a network tuner receives the transponder. */
+	bool allocate(fenetwork::Among among)
 	{
 		const bool got = allocated < allocations.size() && allocations[allocated];
 		allocated++;
-		std::string step = liveLocked() ? "allocate live locked" : "allocate live free";
+		std::string step = among == fenetwork::OwnTuners ? "own" :
+				   among == fenetwork::OwnUnlessReceived ? "first" : "allocate";
+		step += liveLocked() ? " live locked" : " live free";
 		if (lock_depth <= 0)
 			step += " without the lock";
 		steps.push_back(got ? step : step + ": none");
 		return got;
 	}
-	bool yield(int &stage, uint32_t &mask)
+	bool yield(bool own_only, int &stage, uint32_t &mask)
 	{
 		yield_under_lock = yield_under_lock || lock_depth > 0 || locked() > 0;
-		steps.push_back("yield");
+		steps.push_back(own_only ? "yield own" : "yield");
 		if (live_after_yield >= 0)
 			live = live_after_yield;
 		stage = yield_stage;
@@ -171,11 +176,11 @@ struct Box : public recordtuner::Ops
 };
 
 std::vector<std::string> list(const char *a, const char *b = 0, const char *c = 0, const char *d = 0,
-			      const char *e = 0, const char *f = 0)
+			      const char *e = 0, const char *f = 0, const char *g = 0, const char *h = 0)
 {
-	const char *all[] = { a, b, c, d, e, f };
+	const char *all[] = { a, b, c, d, e, f, g, h };
 	std::vector<std::string> v;
-	for (size_t i = 0; i < 6 && all[i]; ++i)
+	for (size_t i = 0; i < 8 && all[i]; ++i)
 		v.push_back(all[i]);
 	return v;
 }
@@ -254,8 +259,9 @@ TEST_CASE("F5: in standby the streams end before zapit wakes, then the frontend 
 	box.yield_mask = 0x1;
 	box.allocations.push_back(true);
 	const recordtuner::Choice c = recordtuner::choose(box, true, true);
-	REQUIRE(box.steps == list("yield", "stop 0x1", "wake", "live", "allocate live locked"));
+	REQUIRE(box.steps == list("yield", "stop 0x1", "wake", "live", "first live locked"));
 	REQUIRE(c.way == recordtuner::Allocated);
+	REQUIRE(c.live_locked);
 	REQUIRE(c.streams_ended);
 }
 
@@ -266,7 +272,8 @@ TEST_CASE("F6: in standby nothing ends a second time after the wake", "[driver][
 	box.allocations.push_back(false);
 	box.allocations.push_back(false);
 	const recordtuner::Choice c = recordtuner::choose(box, true, true);
-	REQUIRE(box.steps == list("yield", "stop 0x1", "wake", "live", "allocate live locked: none", "allocate live free: none"));
+	REQUIRE(box.steps == list("yield", "stop 0x1", "wake", "live", "first live locked: none", "first live free: none",
+				  "allocate live locked: none", "allocate live free: none"));
 	REQUIRE(box.count("yield") == 1);
 	REQUIRE(c.way == recordtuner::NoFrontend);
 	// The caller announces the streams' end: nothing was started for them.
@@ -284,7 +291,8 @@ TEST_CASE("F6b: a recording that got its frontend after streams ended says so an
 	const recordtuner::Choice c = recordtuner::choose(box, true, true);
 	REQUIRE(c.way == recordtuner::Allocated);
 	REQUIRE(c.streams_ended);
-	REQUIRE(box.steps == list("yield", "stop 0x1", "wake", "live", "allocate live locked: none", "allocate live free"));
+	REQUIRE(box.steps == list("yield", "stop 0x1", "wake", "live", "first live locked: none", "first live free"));
+	REQUIRE_FALSE(c.live_locked);
 }
 
 TEST_CASE("F7: the live channel on a live frontend that carries it is recorded from it", "[driver][recordtuner]")
@@ -391,4 +399,69 @@ TEST_CASE("F11: the live frontend asked about is the one the choice reports, tho
 		REQUIRE(box.locks[1] == 0);
 		REQUIRE(box.reads == 1);
 	}
+}
+
+TEST_CASE("F12: in standby one of another box comes after every tuner of this one", "[driver][recordtuner]")
+{
+	Box box;
+	box.yield_ok = false;
+	box.allocations.push_back(false);
+	box.allocations.push_back(false);
+	SECTION("beside the live frontend, which keeps its use count")
+	{
+		box.allocations.push_back(true);
+		const recordtuner::Choice c = recordtuner::choose(box, true, true);
+		REQUIRE(box.steps == list("yield", "wake", "live", "first live locked: none", "first live free: none",
+					  "allocate live locked"));
+		REQUIRE(c.way == recordtuner::Allocated);
+		REQUIRE(c.live_locked);
+		REQUIRE(c.live == &box.fe[0]);
+		REQUIRE(box.locked() == 1);
+	}
+	SECTION("or on it, where the only tuner is one of another box")
+	{
+		box.allocations.push_back(false);
+		box.allocations.push_back(true);
+		const recordtuner::Choice c = recordtuner::choose(box, true, true);
+		REQUIRE(box.steps == list("yield", "wake", "live", "first live locked: none", "first live free: none",
+					  "allocate live locked: none", "allocate live free"));
+		REQUIRE(c.way == recordtuner::Allocated);
+		REQUIRE_FALSE(c.live_locked);
+		REQUIRE(box.locked() == 0);
+	}
+	REQUIRE(box.lock_depth == 0);
+}
+
+TEST_CASE("F13: the second try takes the tuners of the box alone, the live one too", "[driver][recordtuner]")
+{
+	Box box;
+	box.allocations.push_back(false);
+	box.allocations.push_back(false);
+	box.allocations.push_back(true);
+	const recordtuner::Choice c = recordtuner::choose(box, false, false, true);
+	REQUIRE(box.steps == list("live own", "own live locked: none", "yield own", "stop 0x2", "own live locked: none", "own live free"));
+	REQUIRE(c.way == recordtuner::Allocated);
+	REQUIRE_FALSE(c.live_locked);
+
+	Box asleep;
+	asleep.yield_ok = false;
+	const recordtuner::Choice none = recordtuner::choose(asleep, true, false, true);
+	REQUIRE(asleep.steps == list("yield own", "live own", "own live locked: none", "own live free: none"));
+	REQUIRE(none.way == recordtuner::NoFrontend);
+	REQUIRE(asleep.locked() == 0);
+}
+
+TEST_CASE("F14: the live tuner of another box is recorded from at the first try alone", "[driver][recordtuner]")
+{
+	Box box;
+	box.live_records = true;
+	box.live_network = true;
+	REQUIRE(recordtuner::choose(box, false, false).way == recordtuner::LiveFrontend);
+
+	box.steps.clear();
+	box.allocations.push_back(true);
+	const recordtuner::Choice c = recordtuner::choose(box, false, false, true);
+	REQUIRE(box.steps == list("live own", "own live locked"));
+	REQUIRE(c.way == recordtuner::Allocated);
+	REQUIRE(c.live_locked);
 }

@@ -224,10 +224,11 @@ bool CZapitClient::switchForStream(const t_channel_id channel_id, int &outcome)
 }
 
 /* As a hold, the answer is taken only whole. */
-bool CZapitClient::yieldStreams(const t_channel_id channel_id, unsigned budget_ms, responseStreamYield &reply)
+bool CZapitClient::yieldStreams(const t_channel_id channel_id, unsigned budget_ms, responseStreamYield &reply, bool own_only)
 {
 	CZapitMessages::commandStreamHold msg;
 	msg.channel_id = channel_id;
+	msg.own_only = own_only ? 1 : 0;
 	msg.deadline_ms = CZapitMessages::streamHoldClockMs() + budget_ms;
 
 	reply = responseStreamYield();
@@ -242,7 +243,7 @@ bool CZapitClient::yieldStreams(const t_channel_id channel_id, unsigned budget_m
 }
 
 /* zaps to onid_sid, returns the "zap-status" */
-unsigned int CZapitClient::zapTo_serviceID(const t_channel_id channel_id)
+unsigned int CZapitClient::zapTo_serviceID(const t_channel_id channel_id, bool own_only)
 {
 	CZapitMessages::commandZaptoServiceID msg;
 	VALGRIND_PARANOIA;
@@ -251,6 +252,7 @@ unsigned int CZapitClient::zapTo_serviceID(const t_channel_id channel_id)
 	msg.record = false;
 	msg.pip = false;
 	msg.epg = false;
+	msg.own_only = own_only;
 
 	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(mutex);
 	send(CZapitMessages::CMD_ZAPTO_SERVICEID, (const char *) & msg, sizeof(msg));
@@ -263,7 +265,7 @@ unsigned int CZapitClient::zapTo_serviceID(const t_channel_id channel_id)
 	return response.zapStatus;
 }
 
-unsigned int CZapitClient::zapTo_record(const t_channel_id channel_id)
+unsigned int CZapitClient::zapTo_record(const t_channel_id channel_id, bool own_only)
 {
 	CZapitMessages::commandZaptoServiceID msg;
 	VALGRIND_PARANOIA;
@@ -272,6 +274,7 @@ unsigned int CZapitClient::zapTo_record(const t_channel_id channel_id)
 	msg.record = true;
 	msg.pip = false;
 	msg.epg = false;
+	msg.own_only = own_only;
 
 	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(mutex);
 	send(CZapitMessages::CMD_ZAPTO_SERVICEID, (const char *) & msg, sizeof(msg));

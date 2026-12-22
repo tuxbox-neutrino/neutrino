@@ -1332,3 +1332,19 @@ TEST_CASE("N5: a recording holds the frontend its demux reads from", "[zapit][fe
 	// No frontend has the demux.
 	CHECK(fesearch::boundTo(7, &net, fes) == &net);
 }
+
+TEST_CASE("N6: a recording that takes no network tuner has the streams end on its own one", "[zapit][fesearch][streamstoend][network]")
+{
+	Box b;
+	b.add(1, false, false);
+	b.add(1, true, true);
+	b.use[1].live = true;
+	CHECK(fesearch::streamsToEnd(b.fes, b.use, true, false).stage == 1);
+
+	// What is left out is not the live one either.
+	b.fes[1].usable = false;
+	b.use[1].live = false;
+	const StreamsToEnd r = fesearch::streamsToEnd(b.fes, b.use, true, false);
+	CHECK(r.stage == 2);
+	CHECK(r.end == std::vector<int>(1, 0));
+}

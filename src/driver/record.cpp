@@ -2088,14 +2088,16 @@ class CRecordTunerOps : public recordtuner::Ops
 		   an EPG scan in standby, leave the live channel id where the frontend
 		   is not. fe is the live frontend the choice read under the frontend
 		   manager's lock; the reads here take no lock. */
-		bool liveRecords(void *fe)
+		bool liveRecords(void *fe, fenetwork::Among among)
 		{
 			const t_channel_id live_channel_id = CZapit::getInstance()->GetCurrentChannelID();
 			CFrontend *live_fe = static_cast<CFrontend *>(fe);
 			const bool live_serves = recordtuner::liveServes(live_fe != NULL, live_fe && live_fe->tuned,
 									 live_fe ? live_fe->getTsidOnid() : 0,
 									 channel->getTransponderId());
-			return live_channel_id == channel->getChannelID() && live_serves;
+			if (live_channel_id != channel->getChannelID() || !live_serves)
+				return false;
+			return !live_fe->isNetwork() || among != fenetwork::OwnTuners;
 		}
 
 		/* executed in neutrino thread - possible race with zap NOWAIT and epg scan zap */
@@ -2113,18 +2115,18 @@ class CRecordTunerOps : public recordtuner::Ops
 				CFEManager::getInstance()->unlockFrontend(static_cast<CFrontend *>(fe));
 		}
 
-		bool allocate()
+		bool allocate(fenetwork::Among among)
 		{
-			frontend = CFEManager::getInstance()->allocateFE(channel, true);
+			frontend = CFEManager::getInstance()->allocateFE(channel, true, among);
 			return frontend != NULL;
 		}
 
-		bool yield(int &stage, uint32_t &mask)
+		bool yield(bool own_only, int &stage, uint32_t &mask)
 		{
 			/* Bounds the exchange; zapit acts only with a second of it left. */
 			CBasicClient::Deadline until(kYieldBudgetMs);
 			CZapitClient::responseStreamYield reply;
-			const bool ok = g_Zapit->yieldStreams(channel->getChannelID(), kYieldBudgetMs, reply);
+			const bool ok = g_Zapit->yieldStreams(channel->getChannelID(), kYieldBudgetMs, reply, own_only);
 			printf("[recordmanager] stream yield %" PRIx64 ": %s, stage %d mask 0x%x\n",
 			       channel->getChannelID(), ok ? "answered" : "no answer", reply.stage, reply.fe_mask);
 			stage = reply.stage;
@@ -2173,9 +2175,13 @@ bool CRecordManager::CutBackNeutrino(const t_channel_id channel_id, CFrontend * 
 
 	last_mode = CNeutrinoApp::getInstance()->getMode();
 	const bool standby = last_mode == NeutrinoModes::mode_standby;
+	bool mode_changed = false;
+	bool own_only = false;
+
+again:
 	CRecordTunerOps ops(channel);
-	const recordtuner::Choice choice = recordtuner::choose(ops, standby, standby && recmap.empty());
-	streams_ended = choice.streams_ended;
+	const recordtuner::Choice choice = recordtuner::choose(ops, standby, standby && recmap.empty() && !own_only, own_only);
+	streams_ended = streams_ended || choice.streams_ended;
 
 	/* The live frontend the choice last read, which a zap while streams
 	   were ended may have moved, and the live channel with it. */
@@ -2185,10 +2191,12 @@ bool CRecordManager::CutBackNeutrino(const t_channel_id channel_id, CFrontend * 
 							  live_fe ? live_fe->getTsidOnid() : 0,
 							  channel->getTransponderId());
 
-	bool mode_changed = false;
 	frontend = live_fe;
-	if (choice.way == recordtuner::NoFrontend)
-		return false;
+	if (choice.way == recordtuner::NoFrontend) {
+		if (!own_only)
+			return false;
+		ret = false;
+	}
 	if (choice.way == recordtuner::Allocated) {
 		frontend = ops.frontend;
 
@@ -2201,28 +2209,36 @@ bool CRecordManager::CutBackNeutrino(const t_channel_id channel_id, CFrontend * 
 			CStreamManager::getInstance()->StopStream(frontend);
 
 		if(found) {
-			ret = g_Zapit->zapTo_record(channel_id) > 0;
+			ret = g_Zapit->zapTo_record(channel_id, own_only) > 0;
 			printf("%s found same tp, zapTo_record channel_id %" PRIx64 " result %d\n", __func__, channel_id, ret);
 		}
 		else {
 			printf("%s mode %s last_mode %s getLastMode %s\n", __FUNCTION__, neutrinoMode_to_string(mode), neutrinoMode_to_string(last_mode), neutrinoMode_to_string(CNeutrinoApp::getInstance()->getLastMode()));
 			StopAutoRecord(false);
-			if (mode != last_mode && (last_mode != NeutrinoModes::mode_standby || mode != CNeutrinoApp::getInstance()->getLastMode())) {
+			if (!mode_changed && mode != last_mode && (last_mode != NeutrinoModes::mode_standby || mode != CNeutrinoApp::getInstance()->getLastMode())) {
 				CNeutrinoApp::getInstance()->handleMsg( NeutrinoMessages::CHANGEMODE , mode | NeutrinoModes::norezap );
 				mode_changed = true;
 			}
 
-			ret = g_Zapit->zapTo_serviceID(channel_id) > 0;
+			ret = g_Zapit->zapTo_serviceID(channel_id, own_only) > 0;
 			printf("%s zapTo_serviceID channel_id %" PRIx64 " result %d\n", __func__, channel_id, ret);
 		}
-		// zapit has searched again for its tune
-		if (ret)
-			frontend = CFEManager::getInstance()->recordFrontend(channel, frontend);
+		// zapit has searched again for its tune, also for one that failed
+		frontend = CFEManager::getInstance()->recordFrontend(channel, frontend);
 		if (choice.live_locked)
 			CFEManager::getInstance()->unlockFrontend(live_fe);
+
+		/* The other box may have no tuner free, which shows only here:
+		   once more with the tuners of this one, the live one too. */
+		if (!ret && !own_only && frontend->isNetwork()) {
+			printf("%s no channel over the network, once more with the tuners of the box\n", __func__);
+			own_only = true;
+			ret = true;
+			goto again;
+		}
 	}
 #ifdef DYNAMIC_DEMUX
-	else {
+	else if (choice.way == recordtuner::LiveFrontend) {
 		frontend = CFEManager::getInstance()->allocateFE(channel, true);
 	}
 	printf("%s: record demux: %d\n", __FUNCTION__, channel->getRecordDemux());

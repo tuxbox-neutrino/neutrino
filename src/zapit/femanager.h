@@ -200,11 +200,12 @@ class CFEManager
 		   stream_fes holds the frontend of every stream hold, once per
 		   hold; live is the picture's frontend while the picture runs,
 		   else NULL; pip_fes are the frontends active PiPs show from. With
-		   holds_lock a stream hold is one of its frontend's use count. */
+		   holds_lock a stream hold is one of its frontend's use count.
+		   own_only: the recording takes a tuner of the box itself only. */
 		fesearch::StreamsToEnd streamsToEndFor(CZapitChannel * channel,
 						       const std::vector<CFrontend *> &stream_fes,
 						       CFrontend * live, const std::vector<CFrontend *> &pip_fes,
-						       bool holds_lock, bool no_same_fe);
+						       bool holds_lock, bool no_same_fe, bool own_only);
 		/* The frontend a zap of channel would take: getFrontend as
 		   allocateFE runs it, with every frontend in keep counted as busy
 		   once more. Nothing is bound, tied or locked, and the use counts and
