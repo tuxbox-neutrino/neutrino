@@ -174,6 +174,7 @@ static void queueNeutrinoChannelReload(const std::function<bool()> &job);
 #include <system/helpers.h>
 #include <system/rootdisk.h>
 #include <system/proc_tools.h>
+#include <system/stopsignal.h>
 #include <system/sysload.h>
 
 #include <timerdclient/timerdclient.h>
@@ -229,10 +230,6 @@ t_channel_id standby_channel_id = 0;
 //NEW
 static pthread_t timer_thread;
 static bool timerd_thread_started = false;
-/* set once teardown (ExitRun/stop_daemons) has started; checked by sighandler()
-   so a SIGTERM/SIGINT arriving during shutdown cannot run the teardown twice
-   and double-delete the singletons */
-static volatile sig_atomic_t shutdown_in_progress = 0;
 /* The zap back to the live channel once the stream that took its tuner
    ended, tried once per displacement. */
 static livetp::Rezap live_rezap;
@@ -3860,6 +3857,9 @@ TIMER_START();
 	ZapStart_arg.osd_resolution = g_settings.osd_resolution;
 
 	CCamManager::getInstance()->SetCITuner(g_settings.ci_tuner);
+	// nothing runs yet that has something to save
+	if (stopsignal::pending())
+		_exit(CNeutrinoApp::EXIT_NORMAL);
 	// before zapit looks for its tuners, which it sets up with it
 	satip::readTuners();
 	/* create decoders, read channels */
@@ -4080,6 +4080,9 @@ TIMER_START();
 	g_CamHandler = new CCAMMenuHandler();
 	g_CamHandler->init();
 
+	// stop_daemons() has all it takes down
+	stopsignal::ready();
+
 	if (! zapit_init) {
 		/* Zapit stays down for this session either way, but the two causes
 		 * deserve different words: a machine without a usable tuner is the
@@ -4122,6 +4125,7 @@ TIMER_START();
 	}
 	dprintf(DEBUG_NORMAL, "had to wait %" PRId64 " ms for timerd start...\n", time_monotonic_ms() - timerd_wait);
 	InitTimerdClient();
+	stopsignal::checkpoint();
 
 	// volume
 	if (g_settings.show_mute_icon && g_settings.current_volume == 0)
@@ -4171,6 +4175,7 @@ TIMER_START();
 	}
 
 	InitZapper();
+	stopsignal::checkpoint();
 
 	CHDDDestExec * hdd = new CHDDDestExec();
 	hdd->exec(NULL, "");
@@ -4252,6 +4257,7 @@ TIMER_STOP("################################## after all #######################
 	if (!timer_wakeup && !g_settings.power_standby)
 		CNhttpdSetup::showFirstPassword(true);
 
+	stopsignal::checkpoint();
 	RealRun();
 	ExitRun(g_info.hw_caps->can_shutdown);
 
@@ -6766,7 +6772,7 @@ void CNeutrinoApp::ExitRun(int exit_code)
 	if (!do_exiting)
 		return;
 
-	shutdown_in_progress = 1;
+	stopsignal::begin();
 
 	/* From here on no change of the bouquets over the network and no new edit
 	   at the box is let in, and a writer that waits for the channel daemon to
@@ -7790,6 +7796,7 @@ int CNeutrinoApp::exec(CMenuTarget* parent, const std::string & actionKey)
 		if (recordingstatus)
 			DisplayErrorMessage(g_Locale->getText(LOCALE_SERVICEMENU_RESTART_REFUSED_RECORDING));
 		else {
+			stopsignal::begin();
 			// Closed to the bouquet writers as in ExitRun.
 			coreapi::editgate::closing();
 #ifdef ENABLE_MCP
@@ -7877,6 +7884,12 @@ int CNeutrinoApp::exec(CMenuTarget* parent, const std::string & actionKey)
 			}
 #endif
 
+			// a signal the new image would not hear of
+			if (stopsignal::release())
+			{
+				fflush(NULL);
+				_exit(CNeutrinoApp::EXIT_NORMAL);
+			}
 			execvp(global_argv[0], global_argv); // no return if successful
 
 			/* Worker threads still run here, and exit() would run the static
@@ -7941,6 +7954,7 @@ bool CNeutrinoApp::changeNotify(const neutrino_locale_t OptionName, void * /*dat
 
 void CNeutrinoApp::stopDaemonsForFlash()
 {
+	stopsignal::begin();
 	// Closed to the bouquet writers as in ExitRun.
 	coreapi::editgate::closing();
 #ifdef ENABLE_MCP
@@ -7960,7 +7974,6 @@ void CNeutrinoApp::stopDaemonsForFlash()
 **************************************************************************************/
 void stop_daemons(bool stopall, bool for_flash)
 {
-	shutdown_in_progress = 1;
 	/* First, so that whatever zapit is tuning ends while the rest stops,
 	   rather than holding up the join of zapit's thread below. */
 	CZapit::getInstance()->RequestStop();
@@ -8018,10 +8031,9 @@ void stop_daemons(bool stopall, bool for_flash)
 		/* without a delivered CMD_SHUTDOWN the timerd thread stays in its
 		   accept loop and pthread_join blocks forever (e.g. after a second
 		   instance unlinked /tmp/timerd.sock) */
-		bool timerd_stopped = false;
-		if (g_Timerd)
-			timerd_stopped = g_Timerd->shutdown();
-		if (timerd_thread_started && timerd_stopped)
+		/* a client of its own: a stop during the start comes here before
+		   g_Timerd is made */
+		if (timerd_thread_started && CTimerdClient().shutdown())
 			pthread_join(timer_thread, NULL);
 		else if (timerd_thread_started)
 			printf("timerd shutdown: no reply, not joining timer thread\n");
@@ -8092,50 +8104,62 @@ void stop_video()
 	cs_api_exit();
 }
 
-void sighandler (int signum)
+/* After SIGTERM or SIGINT, on the thread of the message loops. Asks nothing,
+   saves no settings and leaves no action to the start script. */
+static void endOnSignal()
 {
-	signal (signum, SIG_IGN);
-	switch (signum) {
-	case SIGTERM:
-	case SIGINT:
-		if (shutdown_in_progress) {
-			/* teardown is already running (ExitRun or an earlier signal);
-			   running it again double-deletes the singletons. Only
-			   async-signal-safe calls here: fflush() could deadlock on
-			   a stdio lock held by the interrupted thread. */
-			_exit(CNeutrinoApp::EXIT_NORMAL);
-		}
-		shutdown_in_progress = 1;
-		/* Closed to the bouquet writers as in ExitRun; a store to a lock-free
-		   flag, which a signal handler may make. */
-		coreapi::editgate::closing();
-		CVFD::getInstance()->ShowText("Exiting ...");
+	/* Closed to the bouquet writers as in ExitRun. */
+	coreapi::editgate::closing();
+	CVFD::getInstance()->ShowText("Exiting ...");
 #ifdef ENABLE_MCP
-		/* Drained before the first thing taken down, as in ExitRun. This runs on
-		   whichever thread the signal interrupted, so the drain asks for no lock,
-		   and its bound comes from defaultLimits(): limits() takes a lock, and
-		   nothing on a box sets other limits. */
-		if (!httpd::mcp::drain(httpd::mcp::defaultLimits().call_timeout_ms))
-			printf("[neutrino] calls of AI clients still running at shutdown\n");
+	/* Drained before the first thing taken down, as in ExitRun. */
+	if (!httpd::mcp::drain(httpd::mcp::limits().call_timeout_ms))
+		printf("[neutrino] calls of AI clients still running at shutdown\n");
 #endif
-		CNeutrinoApp::getInstance()->OnShutDown();
-		CProgressBarCache::pbcClear();
-		delete cHddStat::getInstance();
-		CRecordManager::getInstance()->Shutdown();
-		//CNeutrinoApp::getInstance()->saveSetup(NEUTRINO_SETTINGS_FILE);
-		stop_daemons();
-		CVFD::getInstance()->setMode(CVFD::MODE_SHUTDOWN);
-		delete CVFD::getInstance();
-		delete SHTDCNT::getInstance();
-		stop_video();
-		clearUsermenuConfig();
-		/* _exit() like at the end of ExitRun(): worker threads are still
-		   alive, the atexit/static-destructor pass would crash in them */
-		fflush(NULL);
-		_exit(CNeutrinoApp::EXIT_NORMAL);
-	default:
-		break;
-	}
+	// ends before what it reads goes, as in ExitRun
+	CAdZapMenu::Stop();
+	CNeutrinoApp::getInstance()->OnShutDown();
+	CProgressBarCache::pbcClear();
+	delete cHddStat::getInstance();
+	CRecordManager::getInstance()->Shutdown();
+	//CNeutrinoApp::getInstance()->saveSetup(NEUTRINO_SETTINGS_FILE);
+	stop_daemons();
+	CVFD::getInstance()->setMode(CVFD::MODE_SHUTDOWN);
+	delete CVFD::getInstance();
+	delete SHTDCNT::getInstance();
+	stop_video();
+	clearUsermenuConfig();
+	/* _exit() like at the end of ExitRun(): worker threads are still
+	   alive, the atexit/static-destructor pass would crash in them */
+	fflush(NULL);
+	_exit(CNeutrinoApp::EXIT_NORMAL);
+}
+
+/* The same where another thread may be in the middle of the GUI: the one of the
+   message loops, which hangs or is busy, or that of a client script. Stops what
+   saves something as it stops - the recordings, the device list, the timers,
+   the last channel, the services - and paints nothing. What the GUI paints with
+   stays; zapit frees its own objects, but only once it has saved. */
+static void endBesideGui()
+{
+	coreapi::editgate::closing();
+	CZapit::getInstance()->RequestStop();
+#ifdef ENABLE_MCP
+	/* Shorter than elsewhere: a call that waits for the GUI does not end,
+	   and the start script waits a few seconds only. */
+	httpd::mcp::drain(500);
+#endif
+	CRecordManager::getInstance()->Shutdown(true);
+	CStreamManager::getInstance()->Stop();
+	satip::stopServer();
+	// a client of its own: a call on g_Timerd may be under way
+	if (timerd_thread_started && CTimerdClient().shutdown())
+		pthread_join(timer_thread, NULL);
+	CZapit::getInstance()->Stop();
+	// only now, as in stop_daemons()
+	satip::stopWatch();
+	fflush(stdout);
+	fflush(stderr);
 }
 
 int main(int argc, char **argv)
@@ -8144,9 +8168,9 @@ int main(int argc, char **argv)
 	g_Radiotext = NULL;
 	g_Zapit = NULL;
 	setDebugLevel(DEBUG_NORMAL);
-	signal(SIGTERM, sighandler);	// TODO: consider the following
-	signal(SIGINT, sighandler);	// NOTES: The effects of signal() in a multithreaded
-	signal(SIGHUP, SIG_IGN);	//        process are unspecified (signal(2))
+	// SIGTERM and SIGINT, before the first thread starts
+	stopsignal::install(endOnSignal, endBesideGui);
+	signal(SIGHUP, SIG_IGN);
 	/* don't die in streamts.cpp from a SIGPIPE if client disconnects */
 	signal(SIGPIPE, SIG_IGN);
 	/* An ignored SIGCHLD passes from the starting process to this one, and

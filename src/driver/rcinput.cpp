@@ -31,6 +31,7 @@
 #include <driver/rcinput.h>
 #include <driver/abstime.h>
 #include <system/helpers.h>
+#include <system/stopsignal.h>
 
 #include <stdio.h>
 #include <poll.h>
@@ -53,6 +54,8 @@
 #include <netinet/in.h>
 
 #include <dirent.h>
+
+#include <algorithm>
 
 #include <eventserver.h>
 
@@ -796,6 +799,8 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 	uint64_t getKeyBegin = time_monotonic_us();
 
 	while(1) {
+		// SIGTERM or SIGINT came: does not return on the GUI thread
+		stopsignal::checkpoint();
 		/* what is left, counted from the start each time: a tick, a key
 		   nobody gets or a timer removed meanwhile begins no new wait */
 		const uint64_t passed = time_monotonic_us() - getKeyBegin;
@@ -872,6 +877,9 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 		FD_SET(fd_event, &rfds);
 		FD_SET(fd_pipe_high_priority[0], &rfds);
 		FD_SET(fd_pipe_low_priority[0], &rfds);
+		const int fd_stop = stopsignal::wakeFd();
+		if (fd_stop != -1)
+			FD_SET(fd_stop, &rfds);
 
 		/* events keyPending() read ahead come first, so do not wait */
 		bool have_peeked = false;
@@ -881,7 +889,7 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 		if (have_peeked)
 			tvselect.tv_sec = tvselect.tv_usec = 0;
 
-		int status =  select(fd_max+1, &rfds, NULL, NULL, &tvselect);
+		int status =  select(std::max(fd_max, fd_stop) + 1, &rfds, NULL, NULL, &tvselect);
 
 		if (have_peeked && status != -1) {
 			for (unsigned int i = 0; i < indev.size(); i++)
@@ -893,6 +901,9 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 
 		if ( status == -1 )
 		{
+			// a signal handler ran: the wait goes on
+			if (errno == EINTR)
+				continue;
 			perror("[neutrino - getMsg_us]: select returned ");
 			// in case of an error return timeout...?!
 			*msg = RC_timeout;

@@ -83,7 +83,8 @@ struct Watched
    nothing to do, or the thread runs already or does not start. */
 bool startWatch(const std::vector<Watched> &servers, const std::vector<std::shared_ptr<fenetwork::NetState> > &tuners);
 /* Ends the thread and waits for it, also amid a question. Nothing where it
-   does not run. Both are for the program's thread. */
+   does not run. Both are for the program's thread, or for the one that takes
+   the program down in its place. */
 void stopWatch();
 
 }

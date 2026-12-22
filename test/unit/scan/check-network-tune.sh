@@ -267,20 +267,28 @@ awk '/mode != NeutrinoModes::mode_tv && mode != NeutrinoModes::mode_radio/ { m =
      /return;/ { r = NR } /zapTo_ChannelID\(asked, true\)/ { ok = m && f && r } END { exit !ok }' "$tmp/again" ||
 	bad "rezapOverNetwork does not zap to the channel asked for last, or not only while its last zap has failed"
 
-# 5. The order in which the program starts and ends what is behind them.
-for f in readTuners watchTuners stopWatch; do
+# 5. The order in which the program starts and ends what is behind them. Two
+#    functions end it: stop_daemons, and endBesideGui after a signal that finds
+#    the program's thread held up.
+for f in readTuners watchTuners; do
 	[ "`count "$tmp/neutrino" "satip::$f\(\)"`" = 1 ] || bad "neutrino.cpp does not call satip::$f() once"
 done
-for f in 'Start\(' 'Stop\(\)'; do
-	[ "`count "$tmp/neutrino" "CZapit::getInstance\(\)->$f"`" = 1 ] ||
-		bad "neutrino.cpp starts or ends zapit at more than the one place this looks at"
-done
+[ "`count "$tmp/neutrino" 'CZapit::getInstance\(\)->Start\('`" = 1 ] ||
+	bad "neutrino.cpp starts zapit at more than the one place this looks at"
 awk '/satip::readTuners\(\)/ { r = NR } /CZapit::getInstance\(\)->Start\(/ { z = NR; read = r }
      /satip::watchTuners\(\)/ { ok = read && z } END { exit !ok }' "$tmp/neutrino" ||
 	bad "neutrino.cpp does not start zapit between satip::readTuners() and satip::watchTuners()"
+for f in 'satip::stopWatch()' 'CZapit::getInstance()->Stop()'; do
+	[ "`grep -c -F -- "$f" "$tmp/neutrino" || true`" = 2 ] ||
+		bad "neutrino.cpp does not call $f at the two places this looks at, and only there"
+done
 body 'void stop_daemons(bool stopall, bool for_flash)' < "$tmp/neutrino" > "$tmp/stop"
 awk '/CEitManager::getInstance\(\)->Stop\(\)/ { e = NR } /CZapit::getInstance\(\)->Stop\(\)/ { z = e }
      /^\tsatip::stopWatch\(\)/ { ok = z } END { exit !ok }' "$tmp/stop" ||
 	bad "stop_daemons does not end sectionsd and zapit before satip::stopWatch()"
+#    The other one leaves sectionsd as it is.
+body 'static void endBesideGui()' < "$tmp/neutrino" > "$tmp/beside"
+awk '/CZapit::getInstance\(\)->Stop\(\)/ { z = NR } /^\tsatip::stopWatch\(\)/ { ok = z } END { exit !ok }' "$tmp/beside" ||
+	bad "endBesideGui does not end zapit before satip::stopWatch()"
 
 exit $fail

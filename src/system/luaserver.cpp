@@ -51,6 +51,7 @@ chmod +x /usr/share/tuxbox/neutrino/client-scripts/luaclient/test.lua
 #include <neutrino.h>
 #include <system/helpers.h>
 #include <system/set_threadname.h>
+#include <system/stopsignal.h>
 #include <luaclient/luaclient.h>
 #include <gui/lua/luainstance.h>
 
@@ -127,7 +128,8 @@ void CLuaServer::UnBlock()
 
 bool CLuaServer::Block(const neutrino_msg_t msg, const neutrino_msg_data_t data)
 {
-	sem_wait(&may_run);
+	/* held by a client script as long as it runs: a stop has to get through */
+	stopsignal::waitFor(&may_run);
 	if (did_run) {
 		/* read before the script's run ended: ahead of what came meanwhile */
 		if (msg != CRCInput::RC_timeout)
@@ -187,6 +189,8 @@ void *CLuaServer::luaclient_watchdog(void *arg) {
 
 void *CLuaServer::luaserver_thread(void *arg) {
 	set_threadname(__func__);
+	// the script uses what a stop on the main loop would free
+	stopsignal::Guest guest;
 	Lock();
 	if (instance) {
 		instance->count++;

@@ -37,6 +37,8 @@
 #include <errno.h>
 #include <math.h>
 
+#include <memory>
+
 #include <global.h>
 #include <neutrino.h>
 #include <gui/filebrowser.h>
@@ -125,7 +127,7 @@ class CStreamRec : public CRecordInstance, OpenThreads::Thread
 		CStreamRec(const CTimerd::RecordingInfo * const eventinfo, std::string &dir, bool timeshift = false, bool stream_vtxt_pid = false, bool stream_pmt_pid = false, bool stream_subtitle_pids = false);
 		~CStreamRec();
 		record_error_msg_t Record();
-		bool Stop(bool remove_event = true);
+		bool Stop(bool remove_event = true, bool quiet = false);
 		static int Interrupt(void * data);
 };
 
@@ -485,7 +487,7 @@ record_error_msg_t CRecordInstance::Start(CZapitChannel * channel)
 	return RECORD_OK;
 }
 
-bool CRecordInstance::Stop(bool remove_event)
+bool CRecordInstance::Stop(bool remove_event, bool quiet)
 {
 	char buf[FILENAMEBUFFERSIZE+4]={0};
 
@@ -501,9 +503,12 @@ bool CRecordInstance::Stop(bool remove_event)
 	time_t end_time = time(0);
 	recMovieInfo->length = (end_time - start_time + 30) / 60;
 
-	CHintBox hintBox(LOCALE_MESSAGEBOX_INFO, rec_stop_msg.c_str());
-	if ((!(autoshift && g_settings.timeshift_auto)) && g_settings.recording_startstop_msg)
-		hintBox.paint();
+	std::unique_ptr<CHintBox> hintBox;
+	if (!quiet && (!(autoshift && g_settings.timeshift_auto)) && g_settings.recording_startstop_msg)
+	{
+		hintBox.reset(new CHintBox(LOCALE_MESSAGEBOX_INFO, rec_stop_msg.c_str()));
+		hintBox->paint();
+	}
 
 	printf("%s: channel %" PRIx64 " recording_id %d\n", __func__, channel_id, recording_id);
 	printf("%s: file %s.ts\n", __FUNCTION__, filename);
@@ -517,20 +522,33 @@ bool CRecordInstance::Stop(bool remove_event)
 	if(!autoshift)
 		CFEManager::getInstance()->unlockFrontend(frontend, true);//FIXME testing
 
-	if (autoshift && g_settings.timeshift_delete)
+	// for the player to do as it ends; quiet: it may be in use, or not made yet
+	if (!quiet && autoshift && g_settings.timeshift_delete)
 		CMoviePlayerGui::getInstance().deleteTimeshift();
 
-	if(recording_id && remove_event) {
-		g_Timerd->stopTimerEvent(recording_id);
-		recording_id = 0;
-	}
+	StopTimer(remove_event, quiet);
 	//CVFD::getInstance()->ShowIcon(VFD_ICON_CAM1, false);
 #ifdef ENABLE_GRAPHLCD
-	cGLCD::unlockIcon(cGLCD::REC);
+	if (!quiet)
+		cGLCD::unlockIcon(cGLCD::REC);
 #endif
 	WaitRecMsg(end_time, 2);
-	hintBox.hide();
+	if (hintBox)
+		hintBox->hide();
 	return true;
+}
+
+/* timerd hears that the recording's timer is over. quiet: the GUI's thread may
+   be in the middle of a call on g_Timerd. */
+void CRecordInstance::StopTimer(bool remove_event, bool quiet)
+{
+	if (!recording_id || !remove_event)
+		return;
+	if (quiet)
+		CTimerdClient().stopTimerEvent(recording_id);
+	else
+		g_Timerd->stopTimerEvent(recording_id);
+	recording_id = 0;
 }
 
 static CZapitAudioChannel::ZapitAudioChannelType audio_type_from_apid_response(CZapitClient::responseGetAPIDs &apid)
@@ -1117,6 +1135,7 @@ CRecordManager::CRecordManager()
 	nextmap.clear();
 	durations.clear();
 	autoshift = false;
+	shut_down = false;
 	shift_timer = 0;
 	check_timer = 0;
 	error_display = true;
@@ -1143,14 +1162,15 @@ CRecordManager::~CRecordManager()
 }
 
 /* What the destructor did, under the lock the readers of the maps take. The
-   lock is tried for 2 s in steps of 10 ms, never waited for: from a signal
-   handler the thread the signal interrupted may be the one holding it, and
-   on the program's own end a loop a recording start runs may be. The
-   recordings then stay as they are on disc, and the end goes on. */
-bool CRecordManager::Shutdown()
+   lock is tried for 2 s in steps of 10 ms, never waited for: the caller may
+   hold it itself, in a loop a recording start runs, and beside a GUI that
+   hangs that thread may. The recordings then stay as they are on disc, and
+   the end goes on. Beside the GUI it is 1 s: that end begins late, and the
+   timers and zapit still have to save before the start script kills it. */
+bool CRecordManager::Shutdown(bool quiet)
 {
 	bool locked = false;
-	for (int i = 0; i < 200 && !locked; i++) {
+	for (int i = 0; i < (quiet ? 100 : 200) && !locked; i++) {
 		locked = mutex.trylock() == 0;
 		if (!locked)
 			usleep(10 * 1000);
@@ -1161,16 +1181,21 @@ bool CRecordManager::Shutdown()
 	}
 	for (recmap_iterator_t it = recmap.begin(); it != recmap.end(); it++) {
 		CRecordInstance * inst = it->second;
-		inst->Stop();
+		inst->Stop(true, quiet);
 		delete inst;
 	}
 	recmap.clear();
-	for (nextmap_iterator_t it = nextmap.begin(); it != nextmap.end(); it++) {
-		/* Note: CTimerd::RecordingInfo is a class! => typecast to avoid destructor call */
-		delete[] (unsigned char *) (*it);
+	shut_down = true;
+	/* Beside the GUI its thread may be about to start one of those that wait:
+	   it does so without the lock for as long as the start script runs. */
+	if (!quiet) {
+		for (nextmap_iterator_t it = nextmap.begin(); it != nextmap.end(); it++) {
+			/* Note: CTimerd::RecordingInfo is a class! => typecast to avoid destructor call */
+			delete[] (unsigned char *) (*it);
+		}
+		nextmap.clear();
+		durations.clear();
 	}
-	nextmap.clear();
-	durations.clear();
 	autoshift = false;
 	mutex.unlock();
 	return true;
@@ -1390,6 +1415,11 @@ bool CRecordManager::Record(const CTimerd::RecordingInfo * const eventinfo, cons
 		newdir = Directory;
 
 	mutex.lock();
+	if (shut_down) {
+		// the program ends, and nothing would stop this one
+		mutex.unlock();
+		return false;
+	}
 	if (IS_WEBCHAN(eventinfo->channel_id)) {
 		inst = new CStreamRec(eventinfo, newdir, timeshift, StreamVTxtPid, StreamPmtPid, StreamSubtitlePids);
 		error_msg = inst->Record();
@@ -2558,15 +2588,18 @@ bool CStreamRec::Start()
 	return (ret == 0);
 }
 
-bool CStreamRec::Stop(bool remove_event)
+bool CStreamRec::Stop(bool remove_event, bool quiet)
 {
 	if (stopped)
 		return false;
 
 	time_t end_time = time_monotonic();
-	CHintBox hintBox(LOCALE_MESSAGEBOX_INFO, rec_stop_msg.c_str());
-	if ((!(autoshift && g_settings.timeshift_auto)) && g_settings.recording_startstop_msg)
-		hintBox.paint();
+	std::unique_ptr<CHintBox> hintBox;
+	if (!quiet && (!(autoshift && g_settings.timeshift_auto)) && g_settings.recording_startstop_msg)
+	{
+		hintBox.reset(new CHintBox(LOCALE_MESSAGEBOX_INFO, rec_stop_msg.c_str()));
+		hintBox->paint();
+	}
 
 	printf("%s: Stopping...\n", __FUNCTION__);
 	interrupt = true;
@@ -2574,10 +2607,7 @@ bool CStreamRec::Stop(bool remove_event)
 	int ret = join();
 	interrupt = false;
 
-	if(recording_id && remove_event) {
-		g_Timerd->stopTimerEvent(recording_id);
-		recording_id = 0;
-	}
+	StopTimer(remove_event, quiet);
 
 	struct stat test;
 	std::string xmlfile = std::string(filename) + ".xml";
@@ -2592,7 +2622,8 @@ bool CStreamRec::Stop(bool remove_event)
 	printf("%s: len %d\n", __FUNCTION__, recMovieInfo->length);
 
 	SaveXml();
-	hintBox.hide();
+	if (hintBox)
+		hintBox->hide();
 	return (ret == 0);
 }
 

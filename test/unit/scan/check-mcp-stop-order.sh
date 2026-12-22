@@ -4,18 +4,18 @@
 #     before the first thing it takes down (OnShutDown): a tool still running
 #     reaches what is taken down after it;
 #  2. so do the other ways the program ends, each before the first thing it
-#     takes down: the handler of SIGTERM and SIGINT before OnShutDown, with a
-#     bound that takes no lock (defaultLimits and never limits, which locks:
-#     the handler runs on whichever thread the signal interrupted), the flash
-#     as the first thing stopDaemonsForFlash does, and the restart once it is
-#     sure to happen (a recording refuses it) and before it stops anything,
-#     with nothing but the gate below ahead of it;
+#     takes down: the teardown after SIGTERM and SIGINT (endOnSignal) before
+#     OnShutDown, the one beside a busy GUI (endBesideGui) before it stops the
+#     recordings, the flash as the first thing stopDaemonsForFlash does, and
+#     the restart once it is sure to happen (a recording refuses it) and before
+#     it stops anything, with nothing ahead of it but the word that a teardown
+#     begins (stopsignal::begin) and the gate below;
 #  3. a stop of the web server (CApiBridge::stopStreams) unwires /mcp and
 #     closes its calls before it stops the carried answers and the event
 #     streams, and waits for all of them together last;
 #  4. all of it stands under ENABLE_MCP, so a build without the endpoint
 #     carries none of it;
-#  5. on each of the four ways the program ends, the gate of the bouquet
+#  5. on each of the five ways the program ends, the gate of the bouquet
 #     writers closes ahead of the drain and under no preprocessor condition:
 #     it only sets a flag, takes nothing down, and lets a writer that waits
 #     for the channel daemon stop waiting, in every build.
@@ -115,6 +115,7 @@ direct() {
 # 1. ExitRun: taken up, drained, then taken down.
 drain='httpd::mcp::drain(httpd::mcp::limits().call_timeout_ms)'
 close='coreapi::editgate::closing();'
+begin='stopsignal::begin('
 body "$tmp/neutrino" 'void CNeutrinoApp::ExitRun(' > "$tmp/exitrun"
 if ! inOrder "$tmp/exitrun" 'carryWaitingSettings();' "$drain" 'OnShutDown();'; then
 	echo "$F: ExitRun does not drain the calls of AI clients between carryWaitingSettings() and OnShutDown()" >&2
@@ -133,18 +134,21 @@ fi
 [ "`guarded "$tmp/exitrun" "$drain"`" = yes ] ||
 	{ echo "$F: ExitRun drains the calls of AI clients outside ENABLE_MCP or under a further condition" >&2; fail=1; }
 
-# 2a. The handler of SIGTERM and SIGINT: drained once the teardown is its own, before OnShutDown,
-# with a bound that takes no lock.
-sigdrain='httpd::mcp::drain(httpd::mcp::defaultLimits().call_timeout_ms)'
-body "$tmp/neutrino" 'void sighandler (' > "$tmp/signal"
-inOrder "$tmp/signal" 'shutdown_in_progress = 1;' "$sigdrain" 'OnShutDown();' ||
-	{ echo "$F: sighandler does not drain the calls of AI clients, with defaultLimits(), before OnShutDown()" >&2; fail=1; }
-[ "`guarded "$tmp/signal" "$sigdrain"`" = yes ] ||
-	{ echo "$F: sighandler drains the calls of AI clients outside ENABLE_MCP or under a further condition" >&2; fail=1; }
-if grep -q -F 'httpd::mcp::limits()' "$tmp/signal"; then
-	echo "$F: sighandler reads httpd::mcp::limits(), which takes a lock the interrupted thread may hold" >&2
-	fail=1
-fi
+# 2a. The teardown after SIGTERM and SIGINT: drained before OnShutDown.
+body "$tmp/neutrino" 'static void endOnSignal(' > "$tmp/signal"
+inOrder "$tmp/signal" 'endOnSignal(' "$drain" 'OnShutDown();' ||
+	{ echo "$F: endOnSignal does not drain the calls of AI clients before OnShutDown()" >&2; fail=1; }
+[ "`guarded "$tmp/signal" "$drain"`" = yes ] ||
+	{ echo "$F: endOnSignal drains the calls of AI clients outside ENABLE_MCP or under a further condition" >&2; fail=1; }
+
+# 2a'. The teardown beside a busy GUI: no new call from its start on, and a
+# short wait for the running ones, before a recording is stopped.
+brief='httpd::mcp::drain('
+body "$tmp/neutrino" 'static void endBesideGui(' > "$tmp/beside"
+inOrder "$tmp/beside" 'endBesideGui(' "$brief" 'CRecordManager::getInstance()->Shutdown(' ||
+	{ echo "$F: endBesideGui does not drain the calls of AI clients before it stops the recordings" >&2; fail=1; }
+[ "`guarded "$tmp/beside" "$brief"`" = yes ] ||
+	{ echo "$F: endBesideGui drains the calls of AI clients outside ENABLE_MCP or under a further condition" >&2; fail=1; }
 
 # 2b. The flash: drained as the first thing stopDaemonsForFlash does.
 body "$tmp/neutrino" 'void CNeutrinoApp::stopDaemonsForFlash(' > "$tmp/flash"
@@ -152,7 +156,7 @@ if ! inOrder "$tmp/flash" 'stopDaemonsForFlash(' "$drain" 'stop_daemons(false, t
 	echo "$F: stopDaemonsForFlash does not drain the calls of AI clients before stop_daemons()" >&2
 	fail=1
 else
-	ahead=`between "$tmp/flash" 'stopDaemonsForFlash(' "$drain" | grep -v -F "$close" || true`
+	ahead=`between "$tmp/flash" 'stopDaemonsForFlash(' "$drain" | grep -v -F -e "$close" -e "$begin" || true`
 	if [ -n "$ahead" ]; then
 		echo "$F: stopDaemonsForFlash runs something before the drain of the calls:" >&2
 		printf '%s\n' "$ahead" | sed 's/^/  /' >&2
@@ -242,11 +246,12 @@ else
 	if [ -n "$slotsline" ]; then
 		ahead=`sed -n "1,$((slotsline - 1))p" "$tmp/past" | grep -v -E '^[[:blank:]]*(#.*)?$' |
 			sed -e 's/^[[:blank:]]*//' -e 's/[[:blank:]]*$//' || true`
-		want="$close
+		want="stopsignal::begin();
+$close
 if (!$drain)
 printf(0);"
 		if [ "$ahead" != "$want" ]; then
-			echo "$F: the restart runs more than the gate of the bouquet writers and the drain ahead of OnBeforeRestart():" >&2
+			echo "$F: the restart runs more than stopsignal::begin(), the gate of the bouquet writers and the drain ahead of OnBeforeRestart():" >&2
 			printf '%s\n' "$ahead" | sed 's/^/  /' >&2
 			fail=1
 		fi
@@ -285,8 +290,9 @@ closesFirst() {
 	[ "`unconditional "$1" "$close"`" = yes ] ||
 		{ echo "$F: $4 closes the gate of the bouquet writers under a preprocessor condition" >&2; fail=1; }
 }
-closesFirst "$tmp/exitrun" 'shutdown_in_progress = 1;' 'carryWaitingSettings();' ExitRun
-closesFirst "$tmp/signal" 'shutdown_in_progress = 1;' "$sigdrain" sighandler
+closesFirst "$tmp/exitrun" "$begin" 'carryWaitingSettings();' ExitRun
+closesFirst "$tmp/signal" 'endOnSignal(' "$drain" endOnSignal
+closesFirst "$tmp/beside" 'endBesideGui(' "$brief" endBesideGui
 closesFirst "$tmp/flash" 'stopDaemonsForFlash(' "$drain" stopDaemonsForFlash
 closesFirst "$tmp/restart" 'if (recordingstatus)' "$drain" 'the restart'
 

@@ -75,7 +75,7 @@ strip() {
 	awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$1"
 }
 body() {
-	awk -v start="$1" 'index($0, start) == 1 { f = 1 } f { print } f && /^}/ { exit }'
+	awk -v start="$1" 'index($0, start) == 1 && $0 !~ /;[[:blank:]]*$/ { f = 1 } f { print } f && /^}/ { exit }'
 }
 
 strip "$SRC/src/driver/streamts.cpp" > "$tmp/streamts"
@@ -485,26 +485,35 @@ for name in request tick endKeys endAll rekey; do
 	fi
 done
 
-# 5. The SAT>IP server starts and stops after the stream server, each once.
+# 5. The SAT>IP server starts and stops after the stream server: started in
+#    one place, stopped by the teardown and by the one beside a busy GUI.
 strip "$SRC/src/neutrino.cpp" > "$tmp/neutrino"
 order() {
-	# $1 what, $2 the stream server's call, $3 the SAT>IP server's
-	a=`grep -n -F "$2" "$tmp/neutrino" | cut -d: -f1`
-	b=`grep -n -F "$3" "$tmp/neutrino" | cut -d: -f1`
+	# $1 what, $2 the stream server's call, $3 the SAT>IP server's, $4 the text read, $5 its name
+	a=`grep -n -F "$2" "$4" | cut -d: -f1`
+	b=`grep -n -F "$3" "$4" | cut -d: -f1`
 	case "$a:$b" in
 	*[!0-9:]*|:*|*:)
-		echo "src/neutrino.cpp: expected one $2 and one $3" >&2
+		echo "src/neutrino.cpp: expected one $2 and one $3$5" >&2
 		fail=1
 		return
 		;;
 	esac
 	[ "$a" -lt "$b" ] || {
-		echo "src/neutrino.cpp: the SAT>IP server $1 before the stream server (line $b, line $a)" >&2
+		echo "src/neutrino.cpp: the SAT>IP server $1 before the stream server$5" >&2
 		fail=1
 	}
 }
-order starts 'CStreamManager::getInstance()->Start()' 'satip::startServer('
-order stops 'CStreamManager::getInstance()->Stop()' 'satip::stopServer('
+order starts 'CStreamManager::getInstance()->Start()' 'satip::startServer(' "$tmp/neutrino" ''
+for f in 'void stop_daemons(' 'static void endBesideGui('; do
+	body "$f" < "$tmp/neutrino" > "$tmp/fn"
+	order stops 'CStreamManager::getInstance()->Stop()' 'satip::stopServer(' "$tmp/fn" " in ${f%(}"
+done
+n=`grep -c -F 'satip::stopServer(' "$tmp/neutrino" || true`
+[ "$n" -eq 2 ] || {
+	echo "src/neutrino.cpp: the SAT>IP server is stopped in $n places, expected the two teardowns" >&2
+	fail=1
+}
 
 # 6. A lend takes a tuner of the box, and none of what a network tuner
 #    receives. streamadmission decides on the facts; here they are filled.

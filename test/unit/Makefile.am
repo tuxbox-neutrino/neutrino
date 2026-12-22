@@ -318,8 +318,9 @@ coreapi_tests_SOURCES = \
 # asks the servers the box borrows from whether they are there, and
 # satipfind.o searches the home network for them, both by satipask.o; the
 # cases answer on the loopback interface.
-# rcinput.o carries the message queue under test; abstime.o is the only object it
-# needs besides the stubs in test_postmsg.cpp. commandsink_real.o comes out of the
+# rcinput.o carries the message queue under test; abstime.o and stopsignal.o,
+# which needs nothing but the C library, are the objects it needs besides the
+# stubs in test_postmsg.cpp. commandsink_real.o comes out of the
 # archive with it, which is why that adapter lives in a file of its own.
 # The timer daemon's client is linked for the same reason as the channel object:
 # what a list read does with an answer that stops early is its own logic.
@@ -409,6 +410,7 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/zapit/client/libzapitclient.a \
 	$(top_builddir)/src/driver/rcinput.o \
 	$(top_builddir)/src/driver/abstime.o \
+	$(top_builddir)/src/system/stopsignal.o \
 	$(top_builddir)/src/driver/streamsetup.o \
 	$(top_builddir)/src/driver/recordtuner.o \
 	$(top_builddir)/src/driver/scanpause.o \

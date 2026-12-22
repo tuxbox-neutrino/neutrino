@@ -45,6 +45,7 @@ libneutrino_system_a_SOURCES = \
 	rootdisk.cpp \
 	settings.cpp \
 	stacktrace.cpp \
+	stopsignal.cpp \
 	supportinfo.cpp \
 	sysload.cpp \
 	setting_helpers.cpp
