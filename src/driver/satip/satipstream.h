@@ -86,11 +86,9 @@ class CSatipStream : public CStreamInstance, private satip::Datagrams
 		CStreamManager::LendState State();
 		/* Whether the demux still has the input the lend started with. */
 		bool Sourced();
-		/* Brings the demux from the pids it has to the wanted ones by
-		   plan, pidPlan() of the two. anew: the demux was closed for it.
-		   False once the lend cannot go on; state says why. */
-		bool Filter(std::set<uint16_t> &installed, const std::set<uint16_t> &wanted,
-			    const satip::PidPlan &plan, bool &anew);
+		/* Changes the filter of the demux by plan. False once the lend
+		   cannot go on; state says why. */
+		bool Filter(const satip::PidPlan &plan);
 		void Ended(CStreamManager::LendState why);
 
 		uint32_t serial;

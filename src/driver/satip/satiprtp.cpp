@@ -406,7 +406,10 @@ RtpOut::RtpOut(Datagrams &_out, uint32_t _ssrc, const Tuned &_tuned, int64_t _wa
 
 void RtpOut::setPids(const std::set<uint16_t> &_pids)
 {
+	if (_pids == pids)
+		return;
 	pids = _pids;
+	fill = pickPids(buf + kRtpHeader, fill * kTsPacket, pids) / kTsPacket;
 }
 
 void RtpOut::flush(int64_t now_ms)
@@ -470,41 +473,50 @@ int64_t RtpOut::nextDue(bool play) const
 	return due;
 }
 
-int anchorPid(const std::set<uint16_t> &pids)
+namespace
 {
-	for (std::set<uint16_t>::const_iterator it = pids.begin(); it != pids.end(); ++it)
-		if ((*it < 0x0002 || *it > 0x000f) && *it < 0x1fff)
-			return *it;
-	return -1;
+
+/* The PIDs of what that are not in there, without kFilterPid. */
+std::vector<uint16_t> missingIn(const std::set<uint16_t> &there, const std::set<uint16_t> &what)
+{
+	std::vector<uint16_t> pids;
+	for (std::set<uint16_t>::const_iterator it = what.begin(); it != what.end(); ++it)
+		if (*it != kFilterPid && there.count(*it) == 0)
+			pids.push_back(*it);
+	return pids;
 }
 
-PidPlan pidPlan(const std::set<uint16_t> &installed, const std::set<uint16_t> &want)
+}
+
+PidPlan pidPlan(const std::set<uint16_t> &installed, const std::set<uint16_t> &want, bool takes_away)
 {
 	PidPlan plan;
-	plan.reopen = false;
-	if (installed == want)
+	plan.open = false;
+	plan.close = want.empty() && !installed.empty();
+	if (want.empty())
 		return plan;
 
-	bool grows = !installed.empty();
-	for (std::set<uint16_t>::const_iterator it = installed.begin(); grows && it != installed.end(); ++it)
-		grows = want.count(*it) > 0;
-	if (grows)
-	{
-		for (std::set<uint16_t>::const_iterator it = want.begin(); it != want.end(); ++it)
-			if (installed.count(*it) == 0)
-				plan.add.push_back(*it);
-		return plan;
-	}
-
-	/* Nothing runs and nothing can start: left as it is. */
-	const bool startable = anchorPid(want) >= 0;
-	if (installed.empty() && !startable)
-		return plan;
-
-	plan.reopen = true;
-	if (startable)
-		plan.add.assign(want.begin(), want.end());
+	plan.remove = missingIn(want, installed);
+	plan.open = installed.empty() || (!takes_away && !plan.remove.empty());
+	if (plan.open)
+		plan.remove.clear();
+	plan.add = missingIn(plan.open ? std::set<uint16_t>() : installed, want);
 	return plan;
+}
+
+size_t pickPids(unsigned char *p, size_t n, const std::set<uint16_t> &pids)
+{
+	size_t kept = 0;
+	for (size_t at = 0; at + kTsPacket <= n; at += kTsPacket)
+	{
+		const uint16_t pid = (uint16_t) ((p[at + 1] & 0x1f) << 8 | p[at + 2]);
+		if (pids.count(pid) == 0)
+			continue;
+		if (kept != at)
+			memcpy(p + kept, p + at, kTsPacket);
+		kept += kTsPacket;
+	}
+	return kept;
 }
 
 }

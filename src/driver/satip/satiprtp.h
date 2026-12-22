@@ -30,7 +30,7 @@
  * server checks the turn, sends and counts while no lend can take the turn
  * in between. Whoever has the turn sends the session's RTP and RTCP, and no
  * one else does. A lend takes the turn when it plays; it gives it to the
- * server before it rebuilds its filter and when it cannot go on, and wakes
+ * server before it changes its filter and when it cannot go on, and wakes
  * the server for it. The server takes it back only where the lend sends
  * nothing more.
  *
@@ -57,6 +57,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace satip
@@ -288,7 +289,9 @@ class RtpOut
 		RtpOut(Datagrams &out, uint32_t ssrc, const Tuned &tuned, int64_t wall_minus_mono_ms,
 		       int64_t report_every_ms, const RtpCount &start = RtpCount());
 
-		/* for the line in RTCP */
+		/* The PIDs the device gets from now on, for the line in RTCP. A
+		   packet of another one is taken out of the packet being
+		   filled. */
 		void setPids(const std::set<uint16_t> &pids);
 		/* n is a multiple of kTsPacket */
 		void ts(const unsigned char *p, size_t n, int64_t now_ms);
@@ -326,23 +329,53 @@ class RtpOut
 		RtpCount sent;
 };
 
-/* How a demux gets from the PIDs it has to the PIDs wanted. reopen: it is
-   closed and, when add is not empty, opened again with add, the whole wanted
-   set. Otherwise add holds the PIDs to add to the running filter. */
+/* The PID the filter of a demux is opened with, and which it passes as long
+   as it runs, wanted or not: what a filter was opened with cannot be taken
+   out of it, and this one is there on every transponder and small. */
+const uint16_t kFilterPid = 0;
+
+/* What brings a demux from the PIDs it has to the PIDs wanted. open: its
+   filter is opened, in place of one that runs. close: its filter is closed.
+   add and remove: what joins the filter and what leaves it while it runs;
+   kFilterPid is in neither. */
 struct PidPlan
 {
-	bool                  reopen;
+	bool                  open;
+	bool                  close;
 	std::vector<uint16_t> add;
+	std::vector<uint16_t> remove;
+	bool empty() const { return !open && !close && add.empty() && remove.empty(); }
 };
 
-/* installed empty means no filter runs. A filter starts only with a PID
-   that anchorPid accepts; PIDs are added to a running filter, and any
-   removal builds it anew. */
-PidPlan pidPlan(const std::set<uint16_t> &installed, const std::set<uint16_t> &want);
+/* A filter runs while any PID is wanted; installed empty means none does.
+   takes_away: whether a PID can be taken out of a filter that runs. Without
+   that the filter is opened anew for one that goes, and what the others
+   bring meanwhile is lost. */
+PidPlan pidPlan(const std::set<uint16_t> &installed, const std::set<uint16_t> &want, bool takes_away);
 
-/* The PID to open a filter with: the lowest one a PES filter takes (not 2
-   to 15, below 0x1fff), -1 when there is none. */
-int anchorPid(const std::set<uint16_t> &pids);
+/* The call that takes a PID out of a running filter, removePid(), of the
+   demux class of a HAL. libcoolstream's class has none, and in an older
+   libstb-hal it is private: then kThere is false and call() does nothing. */
+template <typename Demux>
+class RemovePid
+{
+		template <typename D>
+		static auto probe(D *d) -> decltype(d->removePid(0), std::true_type());
+		static std::false_type probe(...);
+
+		template <typename D>
+		static void call(D &d, uint16_t pid, std::true_type) { d.removePid(pid); }
+		template <typename D>
+		static void call(D &, uint16_t, std::false_type) {}
+
+	public:
+		static const bool kThere = decltype(probe((Demux *) 0))::value;
+		static void call(Demux &d, uint16_t pid) { call(d, pid, std::integral_constant<bool, kThere>()); }
+};
+
+/* Moves the packets of these PIDs to the front of p, in their order. Answers
+   how many bytes they are; n is a multiple of kTsPacket. */
+size_t pickPids(unsigned char *p, size_t n, const std::set<uint16_t> &pids);
 
 }
 

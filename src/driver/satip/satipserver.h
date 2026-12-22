@@ -138,9 +138,9 @@ namespace satip
    state on the server thread; update and state wait neither for a tuner nor
    for a stream of another kind that is being set up. A lend sends for its
    session only while it has the turn of the session's sender: it takes the
-   turn when it plays, and gives it up, waking the server, before it builds
-   its filter anew and when it cannot go on. The server takes the turn back
-   only where the lend sends nothing more, as update and state tell it. */
+   turn when it plays, and gives it up, waking the server, before it changes
+   its filter and when it cannot go on. The server takes the turn back only
+   where the lend sends nothing more, as update and state tell it. */
 class Backend
 {
 	public:

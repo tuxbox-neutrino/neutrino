@@ -24,6 +24,7 @@
 #include <stdio.h>
 
 #include <algorithm>
+#include <iterator>
 #include <map>
 #include <sys/socket.h>
 #include <sys/types.h>
@@ -176,44 +177,31 @@ bool CSatipStream::Sourced()
 	return false;
 }
 
-/* A pid is added to the running filter; a pid that goes makes the demux
-   anew, as does the first one. A filter starts only with a pid a PES filter
-   takes; without one the demux stays closed and delivers nothing. */
-bool CSatipStream::Filter(std::set<uint16_t> &installed, const std::set<uint16_t> &wanted,
-			  const satip::PidPlan &plan, bool &anew)
+/* Pids join and leave the filter while it runs, so that the others go on
+   without a gap. */
+bool CSatipStream::Filter(const satip::PidPlan &plan)
 {
-	anew = false;
-	if (!plan.reopen && plan.add.empty())
-		return true;
-	if (!plan.reopen) {
-		for (size_t i = 0; i < plan.add.size(); ++i) {
-			if (!dmx->addPid(plan.add[i])) {
-				Ended(CStreamManager::LendFailed);
-				return false;
-			}
-			installed.insert(plan.add[i]);
-		}
-		return true;
+	if (plan.open || plan.close) {
+		delete dmx;
+		dmx = NULL;
 	}
-
-	anew = true;
-	delete dmx;
-	dmx = NULL;
-	installed.clear();
-	if (plan.add.empty())
+	if (plan.close)
 		return true;
-	const int anchor = satip::anchorPid(wanted);
-	dmx = new cDemux(demux);
-	bool ok = openDemux(dmx, kDemuxBuffer) && dmx->pesFilter((unsigned short) anchor);
+	bool ok = true;
+	if (plan.open) {
+		dmx = new cDemux(demux);
+		ok = openDemux(dmx, kDemuxBuffer) && dmx->pesFilter(satip::kFilterPid);
+	}
+	for (size_t i = 0; ok && i < plan.remove.size(); ++i)
+		satip::RemovePid<cDemux>::call(*dmx, plan.remove[i]);
 	for (size_t i = 0; ok && i < plan.add.size(); ++i)
-		if (plan.add[i] != anchor)
-			ok = dmx->addPid(plan.add[i]);
+		ok = dmx->addPid(plan.add[i]);
 	if (!ok) {
 		Ended(CStreamManager::LendFailed);
 		return false;
 	}
-	dmx->Start(true);
-	installed = wanted;
+	if (plan.open)
+		dmx->Start(true);
 	return true;
 }
 
@@ -227,10 +215,8 @@ void CSatipStream::run()
 	   on from. */
 	satip::RtpOut out(*this, ssrc, tuned, satip::wallMinusMonoMs(), count->reportEveryMs());
 
-	/* What the filter is set to, empty for no filter, and what the device
-	   was last told it gets. */
+	/* The pids the filter was brought to, empty for no filter. */
 	std::set<uint16_t> installed;
-	std::set<uint16_t> told;
 	bool alive = true;
 
 	while (running) {
@@ -247,20 +233,19 @@ void CSatipStream::run()
 		if (alive)
 			alive = Sourced();
 		if (alive && wanted != installed) {
-			const satip::PidPlan plan = satip::pidPlan(installed, wanted);
-			if (plan.reopen || !plan.add.empty()) {
+			const satip::PidPlan plan = satip::pidPlan(installed, wanted,
+								   satip::RemovePid<cDemux>::kThere);
+			if (!plan.empty()) {
 				/* The server sends for the session while the filter is
-				   built, which may take longer than an empty packet
-				   may wait. The RTP packet being filled holds what came
-				   through the old filter and is not sent on. */
-				out.drop();
+				   changed, which may take longer than an empty packet
+				   may wait. */
 				count->lendYield();
-				bool anew = false;
-				alive = Filter(installed, wanted, plan, anew);
-				// nor is the part of a packet the last read ended in
-				if (anew || !alive)
+				alive = Filter(plan);
+				// the last read may have ended in a packet of the demux that is gone
+				if (plan.open || plan.close)
 					grid = tsgrid::Collector();
 			}
+			installed = wanted;
 		}
 		/* A lend that cannot go on leaves the session to the server,
 		   sends nothing more and waits for its end. Its demux is closed
@@ -312,20 +297,15 @@ void CSatipStream::run()
 				out.resume(from, after_yield);
 			}
 			const int64_t now = satip::monoMs();
-			if (installed != told) {
-				told = installed;
-				out.setPids(told);
-			}
-			/* What was read came through the filter for wanted. Where
-			   the device has taken a pid of it away since, it is not
-			   sent on, and neither is the RTP packet being filled, which
-			   holds what came before; the next round builds the filter
-			   anew. */
-			const bool current = std::includes(want.begin(), want.end(), wanted.begin(), wanted.end());
-			if (!current)
-				out.drop();
-			else if (whole && play)
-				out.ts(buf, whole, now);
+			/* What goes out is of the pids the filter passes and the
+			   device wants by now: it may have taken one away since the
+			   round began. */
+			std::set<uint16_t> gets;
+			std::set_intersection(installed.begin(), installed.end(), want.begin(), want.end(),
+					      std::inserter(gets, gets.end()));
+			out.setPids(gets);
+			if (play)
+				out.ts(buf, satip::pickPids(buf, whole, gets), now);
 			out.tick(now, play);
 			// taken only while the lend has the turn
 			if (play)

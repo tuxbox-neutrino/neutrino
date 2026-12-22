@@ -1360,71 +1360,84 @@ TEST_CASE("a yield wakes the server", "[satiprtp]")
 		CHECK_FALSE(w.turn.get());
 }
 
-TEST_CASE("a filter opens with a PID a PES filter takes", "[satiprtp]")
+typedef std::vector<uint16_t> Pids;
+
+TEST_CASE("PIDs join a running filter and leave it", "[satiprtp]")
 {
-	CHECK(anchorPid(pidsOf(0, 17)) == 0);
-	CHECK(anchorPid(pidsOf(5, 200)) == 200);
-	CHECK(anchorPid(pidsOf(1, 2)) == 1);
-	CHECK(anchorPid(pidsOf(15, 16)) == 16);
-	CHECK(anchorPid(pidsOf(3)) == -1);
-	CHECK(anchorPid(pidsOf(0x1fff)) == -1);
-	CHECK(anchorPid(std::set<uint16_t>()) == -1);
+	PidPlan p = pidPlan(pidsOf(0, 17), pidsOf(0, 17), true);
+	CHECK(p.empty());
+
+	p = pidPlan(pidsOf(0, 17), pidsOf(0, 17, 100), true);
+	CHECK_FALSE(p.empty());
+	CHECK_FALSE(p.open);
+	CHECK_FALSE(p.close);
+	CHECK(p.add == Pids({ 100 }));
+	CHECK(p.remove.empty());
+
+	p = pidPlan(pidsOf(0, 17, 100), pidsOf(0, 100), true);
+	CHECK_FALSE(p.empty());
+	CHECK_FALSE(p.open);
+	CHECK_FALSE(p.close);
+	CHECK(p.add.empty());
+	CHECK(p.remove == Pids({ 17 }));
+
+	// Also where none of the old ones stays.
+	p = pidPlan(pidsOf(17, 18), pidsOf(100, 101), true);
+	CHECK_FALSE(p.open);
+	CHECK_FALSE(p.close);
+	CHECK(p.add == Pids({ 100, 101 }));
+	CHECK(p.remove == Pids({ 17, 18 }));
 }
 
-TEST_CASE("PIDs are added to a running filter, a removal builds it anew", "[satiprtp]")
+TEST_CASE("a filter is opened for the first PID and closed with the last", "[satiprtp]")
 {
 	const std::set<uint16_t> none;
 
-	PidPlan p = pidPlan(pidsOf(0, 17), pidsOf(0, 17));
-	CHECK_FALSE(p.reopen);
+	PidPlan p = pidPlan(none, pidsOf(17, 100), true);
+	CHECK_FALSE(p.empty());
+	CHECK(p.open);
+	CHECK_FALSE(p.close);
+	CHECK(p.add == Pids({ 17, 100 }));
+	CHECK(p.remove.empty());
+
+	p = pidPlan(pidsOf(17, 100), none, true);
+	CHECK_FALSE(p.empty());
+	CHECK_FALSE(p.open);
+	CHECK(p.close);
 	CHECK(p.add.empty());
+	CHECK(p.remove.empty());
 
-	p = pidPlan(pidsOf(0, 17), pidsOf(0, 17, 100));
-	CHECK_FALSE(p.reopen);
-	REQUIRE(p.add.size() == 1);
-	CHECK(p.add[0] == 100);
-
-	p = pidPlan(pidsOf(0, 17, 100), pidsOf(0, 100));
-	CHECK(p.reopen);
-	REQUIRE(p.add.size() == 2);
-	CHECK(p.add[0] == 0);
-	CHECK(p.add[1] == 100);
-
-	p = pidPlan(pidsOf(0, 17), pidsOf(100, 101));
-	CHECK(p.reopen);
-	CHECK(p.add.size() == 2);
-
-	p = pidPlan(pidsOf(0, 17), none);
-	CHECK(p.reopen);
-	CHECK(p.add.empty());
-
-	p = pidPlan(none, pidsOf(17, 0));
-	CHECK(p.reopen);
-	REQUIRE(p.add.size() == 2);
-	CHECK(p.add[0] == 0);
-
-	p = pidPlan(none, none);
-	CHECK_FALSE(p.reopen);
-	CHECK(p.add.empty());
+	CHECK(pidPlan(none, none, true).empty());
 }
 
-TEST_CASE("a set no filter can open with installs nothing until an anchor comes", "[satiprtp]")
+TEST_CASE("a filter passes PID 0 as long as it runs", "[satiprtp]")
 {
 	const std::set<uint16_t> none;
 
-	PidPlan p = pidPlan(none, pidsOf(3));
-	CHECK_FALSE(p.reopen);
+	PidPlan p = pidPlan(none, pidsOf(0, 17), true);
+	CHECK(p.open);
+	CHECK(p.add == Pids({ 17 }));
+	p = pidPlan(none, pidsOf(0), true);
+	CHECK(p.open);
 	CHECK(p.add.empty());
 
-	/* PID 3 was never installed: with the anchor the whole set is built */
-	p = pidPlan(none, pidsOf(3, 200));
-	CHECK(p.reopen);
-	REQUIRE(p.add.size() == 2);
-	CHECK(p.add[0] == 3);
-	CHECK(p.add[1] == 200);
+	// It neither joins nor leaves.
+	CHECK(pidPlan(pidsOf(0, 17), pidsOf(17), true).empty());
+	CHECK(pidPlan(pidsOf(17), pidsOf(0, 17), true).empty());
+	CHECK(pidPlan(pidsOf(0), none, true).close);
+}
 
-	/* the anchor goes: the filter is closed and stays closed */
-	p = pidPlan(pidsOf(3, 200), pidsOf(3));
-	CHECK(p.reopen);
-	CHECK(p.add.empty());
+TEST_CASE("a demux that takes no PID away is opened anew for one that goes", "[satiprtp]")
+{
+	PidPlan p = pidPlan(pidsOf(0, 17, 100), pidsOf(0, 100, 101), false);
+	CHECK(p.open);
+	CHECK_FALSE(p.close);
+	CHECK(p.add == Pids({ 100, 101 }));
+	CHECK(p.remove.empty());
+
+	p = pidPlan(pidsOf(0, 17), pidsOf(0, 17, 100), false);
+	CHECK_FALSE(p.open);
+	CHECK(p.add == Pids({ 100 }));
+	CHECK(pidPlan(pidsOf(0, 17), pidsOf(17), false).empty());
+	CHECK(pidPlan(pidsOf(0, 17), std::set<uint16_t>(), false).close);
 }
