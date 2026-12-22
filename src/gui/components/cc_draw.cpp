@@ -934,10 +934,12 @@ bool CCDraw::paintBlink(const int64_t& interval)
 	if (cc_draw_timer == NULL){
 		cc_draw_timer = new CComponentsTimer(interval);
 		cc_draw_timer->setThreadName(__func__);
+		// connect before the thread runs: it works on the slots of the signal while it fires
+		paintBlink(cc_draw_timer);
 		cc_draw_timer->startTimer();
 	}
 
-	return paintBlink(cc_draw_timer);
+	return cc_draw_timer->isRun();
 }
 
 bool CCDraw::cancelBlink(bool keep_on_screen)

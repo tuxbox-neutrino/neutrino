@@ -359,10 +359,12 @@ class CCDraw : public COSDFader, public CComponentsSignals, public CCTypes
 		/**paint item with blink effect
 		 * This should work with all cc item types.
 		 *
-		 * @return bool			returns true if effect is successful started
+		 * @return bool			returns true if the timer runs already, false before it is started
 		 *
 		 * @param[in] CComponentsTimer*	pointer to timer object, Note: This object must be created and distroy outside
 		 * 				of this methode.
+		 * 				Start the timer after this call: its thread works on the slots of the signal
+		 * 				each time it fires.
 		 * @see				overloaded version of paintBlink()
 		*/
 		bool paintBlink(CComponentsTimer* Timer);
