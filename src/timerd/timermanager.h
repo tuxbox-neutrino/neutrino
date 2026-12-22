@@ -263,7 +263,9 @@ public:
 	int rescheduleEvent(int eventID, time_t announceTime, time_t alarmTime, time_t stopTime);
 	int adjustEvent(int eventID, time_t announceTime, time_t alarmTime, time_t stopTime);
 	void saveEventsToConfig();
-	void loadEventsFromConfig();
+	/* Reads the saved timers. A single one whose time is over is dropped
+	   and a repeated one gets its next turn, by a clock that is right. */
+	void loadEventsFromConfig(bool clock_right = true);
 	bool shutdown();
 	void shutdownOnWakeup(int currEventId);
 	void getRecordingSafety(int &pre, int &post){pre=m_extraTimeStart;post=m_extraTimeEnd;}

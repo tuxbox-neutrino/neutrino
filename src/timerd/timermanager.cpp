@@ -531,7 +531,7 @@ int CTimerManager::adjustEvent(int peventID, time_t announceTime, time_t alarmTi
 	return res;
 }
 // ---------------------------------------------------------------------------------
-void CTimerManager::loadEventsFromConfig()
+void CTimerManager::loadEventsFromConfig(bool clock_right)
 {
 	// Until the clock is set a reader sees an empty list. Once for the file.
 	size_t before = events.size();
@@ -554,7 +554,8 @@ void CTimerManager::loadEventsFromConfig()
 			std::string id=ostr.str();
 			CTimerd::CTimerEventTypes type=(CTimerd::CTimerEventTypes)config.getInt32 ("EVENT_TYPE_"+id,0);
 			dprintf("loading timer %d, id %s, EVENT_TYPE %d\n",i,id.c_str(),type);
-			time_t now = time(NULL);
+			// By a clock that may be wrong none of them is too old.
+			time_t now = clock_right ? time(NULL) : 0;
 			switch(type)
 			{
 				case CTimerd::TIMER_SHUTDOWN :
@@ -813,6 +814,13 @@ bool CTimerManager::shutdown()
 	pthread_join(thrTimer, NULL);
 	dprintf("Timermanager thread terminated\n");
 
+	/* Until the clock was known to be right the saved timers stayed in the
+	   file. They are read now where a change would be written in their place,
+	   and where the clock is right after all, for the wakeup below. */
+	const bool clock_right = m_isTimeSet || timerclock::known(timeset, timerclock::kBroadcastOnlyS, timerclock::kernelState());
+	if (!m_isTimeSet && (m_saveEvents || clock_right))
+		loadEventsFromConfig(clock_right);
+
 	if (m_saveEvents)
 	{
 		dprintf("shutdown: saving config\n");
@@ -826,16 +834,21 @@ bool CTimerManager::shutdown()
 		return false;
 	}
 
+	const time_t now = time(NULL);
 	CTimerEventMap::iterator pos = events.begin();
 	for (; pos != events.end(); ++pos)
 	{
 		CTimerEvent *event = pos->second;
+		// One that was over when it was read: the thread that finds its next turn is gone.
+		if (event->eventState == CTimerd::TIMERSTATE_HASFINISHED &&
+		    event->eventRepeat != CTimerd::TIMERREPEAT_ONCE && event->repeatCount != 1)
+			event->Reschedule();
 		dprintf("shutdown: timer type %d state %d announceTime: %" PRId64 "\n", event->eventType, event->eventState, (int64_t)event->announceTime);
 		bool standby_on_timer = (event->eventType == CTimerd::TIMER_STANDBY && static_cast<CTimerEvent_Standby*>(event)->standby_on); // wakeup without CEC-on from deep standby
 
 		if ((event->eventType == CTimerd::TIMER_RECORD ||
 			event->eventType == CTimerd::TIMER_ZAPTO || standby_on_timer) &&
-			event->eventState < CTimerd::TIMERSTATE_ISRUNNING)
+			event->eventState < CTimerd::TIMERSTATE_ISRUNNING && (clock_right || event->alarmTime >= now))
 		{
 			// We wake up only for Records and Zaptos and Standby-ON
 			wake.add(event->eventType, event->announceTime, event->alarmTime,
