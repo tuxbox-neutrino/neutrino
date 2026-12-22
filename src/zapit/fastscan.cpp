@@ -33,6 +33,7 @@
 #include <dmx_hal.h>
 #include <math.h>
 #include <eitd/edvbstring.h>
+#include <driver/signalhold.h>
 
 #define SEC_SIZE 4096
 //#define SCAN_DEBUG
@@ -686,10 +687,18 @@ bool CServiceScan::ParseFnt(unsigned short pid, unsigned short operator_id)
 							process_satellite_delivery_system_descriptor(buffer + pos2, &feparams, &satellitePosition);
 							freq = feparams.frequency / 1000;
 							TsidOnid = CREATE_TRANSPONDER_ID64(freq, satellitePosition, original_network_id, transport_stream_id);
-							stI = transponders.find(TsidOnid);
-							if(stI == transponders.end()) {
-								transponder t(TsidOnid, feparams);
-								transponders.insert(transponder_pair_t(TsidOnid, t));
+							{
+								/* Under the channel lock, which a tune and the server
+								   for SAT>IP hold while they read this list. The handler
+								   of the shutdown signals waits for zapit, which takes
+								   that lock too. */
+								SignalHold hold;
+								CServiceManager::ChannelGuard guard;
+								stI = transponders.find(TsidOnid);
+								if(stI == transponders.end()) {
+									transponder t(TsidOnid, feparams);
+									transponders.insert(transponder_pair_t(TsidOnid, t));
+								}
 							}
 							found_transponders++;
 #if 0

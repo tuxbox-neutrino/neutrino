@@ -36,6 +36,7 @@
 #include "scannit.h"
 #include "scanbat.h"
 #include <xmlinterface.h>
+#include <driver/signalhold.h>
 #include <system/set_threadname.h>
 
 //#define USE_BAT
@@ -334,23 +335,30 @@ _repeat:
 			continue;
 		}
 		scanedtransponders.insert(transponder_pair_t(t.transponder_id, t));
-		/* partial compare with existent transponders, update params if found */
-		for (stiterator ttI = transponders.begin(); ttI != transponders.end(); ++ttI) {
-			if(t == ttI->second) {
-				ttI->second.dump("[scan] similar tp, old");
-				t.dump("[scan] similar tp, new");
-				ttI->second.feparams = t.feparams;
-				break;
-			}
-		}
 
 		transponder_id_t TsidOnid = CREATE_TRANSPONDER_ID64(freq, satellitePosition,
 				tI->second.original_network_id, tI->second.transport_stream_id);
+		{
+			/* Under the channel lock, which a tune and the server for
+			   SAT>IP hold while they read this list. The handler of the
+			   shutdown signals waits for zapit, which takes that lock too. */
+			SignalHold hold;
+			CServiceManager::ChannelGuard guard;
+			/* partial compare with existent transponders, update params if found */
+			for (stiterator ttI = transponders.begin(); ttI != transponders.end(); ++ttI) {
+				if(t == ttI->second) {
+					ttI->second.dump("[scan] similar tp, old");
+					t.dump("[scan] similar tp, new");
+					ttI->second.feparams = t.feparams;
+					break;
+				}
+			}
 
-		stiterator stI = transponders.find(TsidOnid);
-		if(stI == transponders.end()) {
-			transponder t2(TsidOnid, tI->second.feparams);
-			transponders.insert(transponder_pair_t(TsidOnid, t2));
+			stiterator stI = transponders.find(TsidOnid);
+			if(stI == transponders.end()) {
+				transponder t2(TsidOnid, tI->second.feparams);
+				transponders.insert(transponder_pair_t(TsidOnid, t2));
+			}
 		}
 		printf("[scan] tpid ready: %" PRIx64 "\n", TsidOnid);
 	}
