@@ -19,11 +19,11 @@
  */
 
 // helpers.cpp is linked whole for the cases that drive my_system(). The same
-// object carries the box's disk wakeup and its text shortening, which draw on
-// the screen and which nothing here calls, so what those two need is defined
-// rather than linked. Declared here rather than included, so that no screen
-// header reaches this binary: only the names have to match, and a signature
-// that changes breaks the link rather than a case.
+// object carries the box's disk wakeup, which draws on the screen and which
+// nothing here calls, and its text shortening, which asks a font for widths. So
+// what those two need is defined rather than linked. Declared here rather than
+// included, so that no screen header reaches this binary: only the names have
+// to match, and a signature that changes breaks the link rather than a case.
 
 #include <cstddef>
 #include <string>
@@ -50,8 +50,26 @@ class Font
 	public:
 		int getRenderWidth(const std::string &, bool);
 };
-int Font::getRenderWidth(const std::string &, bool) { return 0; }
-Font *g_Font[64];
+/* Ten pixels for each character, up to the first that is not whole, where the
+   font of the program stops too. */
+int Font::getRenderWidth(const std::string &text, bool)
+{
+	int width = 0;
+	for (size_t i = 0; i < text.size(); width += 10)
+	{
+		const unsigned char c = (unsigned char) text[i];
+		const size_t bytes = c < 0x80 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
+		for (size_t k = 1; k < bytes; ++k)
+		{
+			if (i + k >= text.size() || ((unsigned char) text[i + k] & 0xc0) != 0x80)
+				return width;
+		}
+		i += bytes;
+	}
+	return width;
+}
+static Font tenPixels;
+Font *g_Font[64] = { &tenPixels };
 
 class CCDraw
 {

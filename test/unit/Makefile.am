@@ -241,6 +241,7 @@ coreapi_tests_SOURCES = \
 	coreapi/test_endpoints_write.cpp \
 	coreapi/test_picturestart.cpp \
 	system/test_mysystem_local.cpp \
+	system/test_cutstring.cpp \
 	gui/test_yaftreap.cpp \
 	gui/test_camtext.cpp \
 	gui/test_cammmi.cpp \
