@@ -948,6 +948,8 @@ int CMenuWidget::exec(CMenuTarget* parent, const std::string &)
 						pos = selected;
 						break;
 				}
+				// the action may have taken longer than the timeout
+				timeoutEnd = CRCInput::calcTimeoutEnd(g_settings.timing[SNeutrinoSettings::TIMING_MENU]);
 				continue;
 			}
 			bool dk_swallow = false;
