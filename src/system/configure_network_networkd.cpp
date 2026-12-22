@@ -33,6 +33,7 @@
 #include <unistd.h>
 #include "configure_network.h"
 #include <lib/libnet/libnet.h>
+#include <algorithm>
 #include <fstream>
 #include <utility>
 #include <vector>
@@ -53,7 +54,7 @@ static std::string config_file(const std::string &ifname)
 	return std::string(NETWORKD_CONFIG_DIR "/" NETWORKD_CONFIG_PREFIX) + ifname + ".network";
 }
 
-static std::string trim(const std::string &s)
+static std::string trimmed(const std::string &s)
 {
 	std::string::size_type b = s.find_first_not_of(" \t\r");
 	if (b == std::string::npos)
@@ -102,7 +103,7 @@ static bool iwd_configures_network(void)
 	bool enabled = false;
 	while (getline(in, line))
 	{
-		line = trim(line);
+		line = trimmed(line);
 		if (line.empty() || line[0] == '#')
 			continue;
 		if (line[0] == '[')
@@ -111,8 +112,8 @@ static bool iwd_configures_network(void)
 			continue;
 		}
 		std::string::size_type eq = line.find('=');
-		if (section == "[General]" && eq != std::string::npos && trim(line.substr(0, eq)) == "EnableNetworkConfiguration")
-			enabled = (trim(line.substr(eq + 1)) == "true");
+		if (section == "[General]" && eq != std::string::npos && trimmed(line.substr(0, eq)) == "EnableNetworkConfiguration")
+			enabled = (trimmed(line.substr(eq + 1)) == "true");
 	}
 	return enabled;
 }
@@ -229,13 +230,30 @@ bool CNetworkConfig::hasAutomaticStart(void)
 	return false;
 }
 
+/* the first IPv4 address of a DNS line: it may name several servers, and
+ * networkd takes a port, an interface and a host name behind each */
+static std::string first_nameserver(const std::string &value)
+{
+	std::string::size_type b = 0;
+	while ((b = value.find_first_not_of(" \t", b)) != std::string::npos)
+	{
+		const std::string::size_type e = std::min(value.find_first_of(" \t", b), value.length());
+		std::string server = value.substr(b, e - b);
+		server = server.substr(0, server.find_first_of(":%#"));
+		if (CNetworkConfig::validAddress(server))
+			return server;
+		b = e;
+	}
+	return "";
+}
+
 static void read_iwd_profile(const std::string &file, std::string &address, std::string &netmask, std::string &gateway, std::string &nameserver)
 {
 	std::ifstream in(file.c_str());
 	std::string line, section;
 	while (getline(in, line))
 	{
-		line = trim(line);
+		line = trimmed(line);
 		if (line.empty() || line[0] == '#')
 			continue;
 		if (line[0] == '[')
@@ -247,8 +265,8 @@ static void read_iwd_profile(const std::string &file, std::string &address, std:
 		if (eq == std::string::npos || section != "[IPv4]")
 			continue;
 
-		std::string name = trim(line.substr(0, eq));
-		std::string value = trim(line.substr(eq + 1));
+		std::string name = trimmed(line.substr(0, eq));
+		std::string value = trimmed(line.substr(eq + 1));
 		if (name == "Address")
 			address = value;
 		else if (name == "Netmask")
@@ -256,8 +274,11 @@ static void read_iwd_profile(const std::string &file, std::string &address, std:
 		else if (name == "Gateway")
 			gateway = value;
 		else if (name == "DNS")
-			nameserver = value.substr(0, value.find(' '));
+			nameserver = first_nameserver(value);
 	}
+	/* what iwd takes when a profile names none */
+	if (netmask.empty())
+		netmask = "255.255.255.0";
 }
 
 /* the profile without the address settings, with new ones when static;
@@ -269,7 +290,7 @@ static std::string iwd_profile_content(const std::string &file, const std::strin
 	std::string line;
 	while (getline(in, line))
 	{
-		std::string t = trim(line);
+		std::string t = trimmed(line);
 		if (!t.empty() && t[0] == '[')
 		{
 			sections.push_back(std::make_pair(t, ""));
@@ -278,7 +299,7 @@ static std::string iwd_profile_content(const std::string &file, const std::strin
 		std::string::size_type eq = t.find('=');
 		if (sections.back().first == "[IPv4]" && eq != std::string::npos)
 		{
-			std::string name = trim(t.substr(0, eq));
+			std::string name = trimmed(t.substr(0, eq));
 			if (name == "Address" || name == "Netmask" || name == "Gateway" || name == "Broadcast" || name == "DNS")
 				continue;
 		}
@@ -328,7 +349,7 @@ void CNetworkConfig::backendRead(void)
 		address = _address;
 		netmask = _netmask;
 		gateway = validAddress(_gateway) ? _gateway : "";
-		nameserver = validAddress(_nameserver) ? _nameserver : "";
+		nameserver = _nameserver;
 		struct in_addr a, m;
 		inet_pton(AF_INET, address.c_str(), &a);
 		inet_pton(AF_INET, netmask.c_str(), &m);
@@ -348,23 +369,38 @@ void CNetworkConfig::backendRead(void)
 		return;
 
 	std::string line, section, _address, _netmask, _gateway, _nameserver;
+	/* gateway and destination of each [Route] section */
+	std::vector<std::pair<std::string, std::string> > routes;
 	bool dhcp = false;
 	while (getline(in, line))
 	{
-		line = trim(line);
+		line = trimmed(line);
 		if (line.empty() || line[0] == '#' || line[0] == ';')
 			continue;
 		if (line[0] == '[')
 		{
 			section = line;
+			if (section == "[Route]")
+				routes.push_back(std::make_pair(std::string(), std::string()));
 			continue;
 		}
 		std::string::size_type eq = line.find('=');
-		if (eq == std::string::npos || section != "[Network]")
+		if (eq == std::string::npos)
 			continue;
 
-		std::string name = trim(line.substr(0, eq));
-		std::string value = trim(line.substr(eq + 1));
+		std::string name = trimmed(line.substr(0, eq));
+		std::string value = trimmed(line.substr(eq + 1));
+		if (section == "[Route]")
+		{
+			if (name == "Gateway")
+				routes.back().first = value;
+			else if (name == "Destination")
+				routes.back().second = value;
+			continue;
+		}
+		if (section != "[Network]" && (section != "[Address]" || name != "Address"))
+			continue;
+
 		if (name == "DHCP")
 			dhcp = (value == "yes" || value == "ipv4" || value == "true");
 		else if (name == "Address" && _address.empty())
@@ -382,9 +418,13 @@ void CNetworkConfig::backendRead(void)
 		}
 		else if (name == "Gateway" && _gateway.empty() && validAddress(value))
 			_gateway = value;
-		else if (name == "DNS" && _nameserver.empty() && validAddress(value))
-			_nameserver = value;
+		else if (name == "DNS" && _nameserver.empty())
+			_nameserver = first_nameserver(value);
 	}
+	/* a route without a destination is the default one */
+	for (size_t i = 0; i < routes.size() && _gateway.empty(); i++)
+		if (validAddress(routes[i].first) && (routes[i].second.empty() || routes[i].second == "0.0.0.0/0"))
+			_gateway = routes[i].first;
 
 	if (dhcp || _address.empty())
 		return;
@@ -505,7 +545,8 @@ static void iwd_reconnect(const std::string &ifname)
 			continue;
 		std::string passphrase;
 		iwd->disconnect();
-		iwd->connect(networks[i], passphrase);
+		if (iwd->connect(networks[i], passphrase) != CWlanClient::CONNECT_OK)
+			printf("CNetworkConfig::startNetwork: %s is not connected again\n", ifname.c_str());
 		return;
 	}
 #else
