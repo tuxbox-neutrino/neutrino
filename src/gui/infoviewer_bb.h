@@ -142,7 +142,7 @@ class CInfoViewerBB
 		void showIcon_Tuner(void);
 		void showIcon_DD(void);
 		void showIcon_CA();
-		void showBBButtons(bool paintFooter = false);
+		void showBBButtons();
 		void paintshowButtonBar(bool noTimer = false);
 		void getBBButtonInfo(void);
 		void reset_allScala(void);

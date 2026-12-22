@@ -1140,7 +1140,7 @@ bool CInfoViewer::showLivestreamInfo(bool again)
 		/* These compare for themselves. The audio button gets the name of
 		   the track once the stream plays, with or without stream info. */
 		if (showButtonBar)
-			infoViewerBB->showBBButtons(true);
+			infoViewerBB->showBBButtons();
 		return true;
 	}
 	return false;
@@ -1610,7 +1610,7 @@ int CInfoViewer::handleMsg (const neutrino_msg_t msg, neutrino_msg_data_t data)
 		if (chid == current_channel_id && is_visible && showButtonBar) {
 			infoViewerBB->showIcon_DD();
 			showLivestreamInfo();
-			infoViewerBB->showBBButtons(true /*paintFooter*/); // in case button text has changed
+			infoViewerBB->showBBButtons(); // in case button text has changed
 		}
 		/* The radio text follows the channel that plays. current_channel_id
 		   is the channel this bar shows, which is the channel list's choice:
@@ -1626,7 +1626,7 @@ int CInfoViewer::handleMsg (const neutrino_msg_t msg, neutrino_msg_data_t data)
 	} else if (msg == NeutrinoMessages::EVT_ZAP_GOT_SUBSERVICES) {
 		if ((*(t_channel_id *) data) == current_channel_id) {
 			if (is_visible && showButtonBar)
-				infoViewerBB->showBBButtons(true /*paintFooter*/); // in case button text has changed
+				infoViewerBB->showBBButtons(); // in case button text has changed
 		}
 		return messages_return::handled;
 	} else if (msg == NeutrinoMessages::EVT_ZAP_SUB_COMPLETE) {
@@ -2116,7 +2116,7 @@ void CInfoViewer::show_Data (bool calledFromEvent)
 		last_next_id = 0;
 
 	if (showButtonBar) {
-		infoViewerBB->showBBButtons(calledFromEvent);
+		infoViewerBB->showBBButtons();
 	}
 
 	if ((info_CurrentNext.flags & CSectionsdClient::epgflags::not_broadcast) ||

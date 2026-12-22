@@ -360,21 +360,22 @@ void CInfoViewerBB::initVolscale()
 		g_InfoViewer->isVolscale = false;
 }
 
-void CInfoViewerBB::showBBButtons(bool paintFooter)
+void CInfoViewerBB::showBBButtons()
 {
 	if (!is_visible)
 		return;
 	int i;
 	bool paint = false;
+	bool painted = false; // names from before are there, to be cleared
 
 	initVolscale();
 
 	getBBButtonInfo();
 	for (i = 0; i < CInfoViewerBB::BUTTON_MAX; i++) {
-		if (tmp_bbButtonInfoText[i] != bbButtonInfo[i].text) {
+		if (tmp_bbButtonInfoText[i] != bbButtonInfo[i].text)
 			paint = true;
-			break;
-		}
+		if (!tmp_bbButtonInfoText[i].empty())
+			painted = true;
 	}
 
 	if (paint) {
@@ -383,7 +384,7 @@ void CInfoViewerBB::showBBButtons(bool paintFooter)
 		int buf_y = BBarY;
 		int buf_w = g_InfoViewer->BoxEndX-buf_x;
 		int buf_h = InfoHeightY_Info;
-		if (paintFooter) {
+		if (painted) {
 			pixbuf = new fb_pixel_t[buf_w * buf_h];
 //printf("\nbuf_x: %d, buf_y: %d, buf_w: %d, buf_h: %d, pixbuf: %p\n \n", buf_x, buf_y, buf_w, buf_h, pixbuf);
 			frameBuffer->SaveScreen(buf_x, buf_y, buf_w, buf_h, pixbuf);
