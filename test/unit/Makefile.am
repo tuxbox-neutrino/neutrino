@@ -217,6 +217,7 @@ coreapi_tests_SOURCES = \
 	coreapi/test_shellcontract.cpp \
 	system/test_mysystem.cpp \
 	timerd/test_timerwake.cpp \
+	timerd/test_timerclock.cpp \
 	timerd/test_timerepg.cpp \
 	lib/timerdclient/test_timerdannounce.cpp \
 	lib/timerdclient/test_timerdclient.cpp \
@@ -389,6 +390,7 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/eitd/edvbstring.o \
 	$(top_builddir)/src/eitd/SIutils.o \
 	$(top_builddir)/src/timerd/timerwake.o \
+	$(top_builddir)/src/timerd/timerclock.o \
 	$(top_builddir)/src/timerd/timerepg.o \
 	$(top_builddir)/src/system/debug.o \
 	$(top_builddir)/lib/jsoncpp/libjsoncpp.a \
@@ -572,6 +574,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-timerd-receive-checked.sh \
 	scan/check-bedit-leave.sh \
 	scan/check-erase-decrement.sh \
+	scan/check-timerd-clock.sh \
 	scan/check-timerd-config-copies.sh \
 	scan/check-timerd-response-zeroed.sh \
 	scan/check-button-label-defaults.sh \
@@ -806,6 +809,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-timerd-receive-checked.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-bedit-leave.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-erase-decrement.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-timerd-clock.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-timerd-config-copies.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-timerd-response-zeroed.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-button-label-defaults.sh $(top_srcdir)
