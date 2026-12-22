@@ -1668,7 +1668,6 @@ menu.hint_net_ntp Configure time sync
 menu.hint_net_ntpenable Enable time sync using NTP protocol.\nIf NTP sync not successful, DVB will be used
 menu.hint_net_ntprefresh Time sync interval
 menu.hint_net_ntpserver Enter NTP server name
-menu.hint_net_pass Enter passkey (WPA-PSK)
 menu.hint_net_proxy If you use proxy to access internet\nconfigure it here for online software update
 menu.hint_net_proxypass Proxy user password\nif authorization required
 menu.hint_net_proxyserver Proxy server name
@@ -1677,7 +1676,6 @@ menu.hint_net_services Configure network services:\nTelnet, ftp, uPnp
 menu.hint_net_setupnow Apply current settings
 menu.hint_net_setuponstartup Start network at boot time
 menu.hint_net_show Show current network settings
-menu.hint_net_ssid Enter SSID of wireless network\nyou want to connect to
 menu.hint_net_ssid_scan Scan for available WLAN networks
 menu.hint_net_telnet Enable telnet login to your box
 menu.hint_net_test Test network connection: ping gateway,\nname server and external IP

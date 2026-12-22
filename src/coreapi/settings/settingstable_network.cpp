@@ -34,11 +34,10 @@ namespace
    src/gui/proxyserver_setup.cpp.
 
    Most of the network screen is not here. The address, the netmask, the
-   broadcast, the gateway, the name server, the host name, the wireless name and
-   its key, the DHCP switch and the flag that brings the network up at start are
-   all members of CNetworkConfig, which keeps a file of its own, and the screen
-   copies them through members of its own besides,
-   src/gui/network_setup.cpp:167.
+   broadcast, the gateway, the name server, the host name, the DHCP switch and
+   the flag that brings the network up at start are all members of
+   CNetworkConfig, which keeps a file of its own, and the screen copies them
+   through members of its own besides, CNetworkSetup::readNetworkSettings().
 
    Two more screens the network menu opens declare nothing at all. The web
    server screen keeps every one of its values in CWebserverSetup and hands them

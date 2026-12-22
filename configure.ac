@@ -988,7 +988,6 @@ lib/libconfigfile/Makefile
 lib/liblcddisplay/Makefile
 lib/libdvbsub/Makefile
 lib/libeventserver/Makefile
-lib/libiw/Makefile
 lib/libmd5sum/Makefile
 lib/libnet/Makefile
 lib/libtuxtxt/Makefile

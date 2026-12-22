@@ -1113,7 +1113,6 @@ menu.hint_net_ntp Configureer tijd synchronisatie
 menu.hint_net_ntpenable Tijd synchronisatie inschakelen (NTP protocol) \nIndien NTP synchronisatie niet succesvol is zal DVB worden gebruikt.
 menu.hint_net_ntprefresh Tijd synchronisatie interval
 menu.hint_net_ntpserver NTP servernaam invoeren
-menu.hint_net_pass Wachtwoord invoeren (WPA-PSK)
 menu.hint_net_proxy Configureer hier uw proxy server indien u hier gebruik van maakt.
 menu.hint_net_proxypass Proxy wachtwoord\n(indien autorisatie vereist is)
 menu.hint_net_proxyserver Proxy servernaam
@@ -1122,7 +1121,6 @@ menu.hint_net_services Configureer netwerkdiensten\n(Telnet, FTP, uPNP)
 menu.hint_net_setupnow Netwerk herstarten
 menu.hint_net_setuponstartup Netwerk interface
 menu.hint_net_show Netwerk instellingen weergeven
-menu.hint_net_ssid SSID van draadloos netwerk waarmee u \nverbinding wilt maken invoeren
 menu.hint_net_ssid_scan Zoek beschikbare WLAN netwerken
 menu.hint_net_telnet Telnet login op uw ontvanger inschakelen
 menu.hint_net_test Test netwerk verbinding: Ping gateway,\nnaamserver en extern IP adres
