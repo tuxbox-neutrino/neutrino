@@ -16,6 +16,7 @@
 
 #include <neutrino.h>
 
+#include <driver/streamts.h>
 #include <system/debug.h>
 #include <system/setting_helpers.h>
 
@@ -128,6 +129,7 @@ const AppliedSetting kMiscRows[] =
 {
 	{ "fan_speed", LOCALE_FAN_SPEED },
 	{ "cpufreq", LOCALE_CPU_FREQ_NORMAL },
+	{ "streaming_port", LOCALE_STREAMING_PORT },
 };
 
 // src/gui/cam/cam_menu.cpp CCAMMenuHandler::changeNotify. Its clock, pincode and
@@ -273,7 +275,8 @@ bool CMiscSettingsApplier::applyOption(const char *key, neutrino_locale_t option
 	int value = 0;
 
 	// Two notifiers of their own rather than one screen's, and each reads the
-	// value it is handed.
+	// value it is handed. The stream server is told its port by the call that
+	// src/gui/miscsettings_menu.cpp CMiscMenue::changeNotify makes.
 	switch (option)
 	{
 		case LOCALE_FAN_SPEED:
@@ -294,6 +297,9 @@ bool CMiscSettingsApplier::applyOption(const char *key, neutrino_locale_t option
 			notifier.changeNotify(option, &value);
 			return true;
 		}
+		case LOCALE_STREAMING_PORT:
+			CStreamManager::getInstance()->SetPort(g_settings.streaming_port);
+			return true;
 		default:
 			return false;
 	}

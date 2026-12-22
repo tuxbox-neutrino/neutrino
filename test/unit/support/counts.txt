@@ -14,7 +14,7 @@
 # build that will not fit fails there whatever this says. Raised to the
 # measured figure rather than defended.
 # web bytes the pages may cost gzipped	786432
-acted options matched to a declared row	35
+acted options matched to a declared row	36
 acted options whose row writes another member	5
 answer members narrower than free text	63
 applier sections registered	8
@@ -36,7 +36,7 @@ fields the chooser scan read	208
 fields with a stated label	92
 flags compared against a screen	125
 key to field pairs read out of the program	428
-keys an applier lists	40
+keys an applier lists	41
 keys compared against what the program reads	364
 keys read anywhere in the tree	733
 keys whose default the scan can compare	291
@@ -45,16 +45,16 @@ labels compared against a number chooser	30
 labels compared against a stated field	82
 labels compared against the locale names	344
 labels stated beside a field	102
-listed keys compared against the table	30
+listed keys compared against the table	31
 locale names the program has	3270
 memory backed folders tried	1
-options an applier or its notifier branches on	59
+options an applier or its notifier branches on	60
 parameters the document describes	206
 refusals the document states against a route	1398
 refusals the routes declare of their own	311
 refusals the shipped routes were seen to give	414
 routes the document describes	141
-rows an applier acts on	30
+rows an applier acts on	31
 rows compared against the load and save pass	360
 rows in a section with an applier	239
 rows this build links	378
