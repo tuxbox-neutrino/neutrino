@@ -28,6 +28,7 @@
 
 #include <string>
 
+#include "acceptretry.h"
 #include "basicmessage.h"
 
 class CBasicServer
@@ -35,9 +36,10 @@ class CBasicServer
  private:
 	int sock_fd;
 	std::string name;
+	CAcceptRetry accept_retry;
 
 	// used by run
-	bool parse(bool (parse_command)(CBasicMessage::Header &rmsg, int connfd), const CBasicMessage::t_version version);
+	bool parse(bool (parse_command)(CBasicMessage::Header &rmsg, int connfd), const CBasicMessage::t_version version, bool non_blocking);
 
  public:
 	static bool   receive_data  (int fd, void * data, const size_t size);

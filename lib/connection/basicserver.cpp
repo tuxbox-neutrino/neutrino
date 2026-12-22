@@ -26,6 +26,7 @@
 #include "basicserver.h"
 #include "basicsocket.h"
 
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 
@@ -120,7 +121,7 @@ bool CBasicServer::prepare(const char* socketname)
 	return true;
 }
 
-bool CBasicServer::parse(bool (parse_command)(CBasicMessage::Header &rmsg, int connfd), const CBasicMessage::t_version version)
+bool CBasicServer::parse(bool (parse_command)(CBasicMessage::Header &rmsg, int connfd), const CBasicMessage::t_version version, bool non_blocking)
 {
 	int conn_fd;
 	struct sockaddr_un servaddr;
@@ -129,6 +130,14 @@ bool CBasicServer::parse(bool (parse_command)(CBasicMessage::Header &rmsg, int c
 
 	CBasicMessage::Header rmsg;
 	conn_fd = accept(sock_fd, (struct sockaddr*) &servaddr, (socklen_t*) &clilen);
+	if (conn_fd < 0)
+	{
+		// a caller that looks for commands between other work has a pace of its own
+		if (accept_retry.failed(errno, name.c_str()) && !non_blocking)
+			usleep(CAcceptRetry::pause_ms * 1000);
+		return true;
+	}
+	accept_retry.taken();
 	memset(&rmsg, 0, sizeof(rmsg));
 	ssize_t r = read(conn_fd, &rmsg, sizeof(rmsg));
 
@@ -151,12 +160,12 @@ bool CBasicServer::run(bool (parse_command)(CBasicMessage::Header &rmsg, int con
 		pfd.events = (POLLIN | POLLPRI);
 
 		if (poll(&pfd, 1, 0) > 0)
-			return parse(parse_command, version);
+			return parse(parse_command, version, true);
 		else
 			return true;
 	}
 	else {
-		while(parse(parse_command, version))
+		while(parse(parse_command, version, false))
 		{};
 
 		stop();
