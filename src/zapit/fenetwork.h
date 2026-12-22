@@ -31,6 +31,8 @@
 #include <string>
 #include <vector>
 
+#include "netdevice.h"
+
 namespace fenetwork
 {
 
@@ -76,15 +78,19 @@ struct Assigned
 };
 Assigned assign(const std::vector<Entry> &entries, size_t network_frontends);
 
-/* What is known about the box behind a network tuner. The frontend shares it
-   with whoever asks that box, so that neither has to outlive the other. */
+/* What is known about the box behind a network tuner, and the device of its
+   frontend. The frontend shares it with the thread that asks that box, so that
+   neither has to outlive the other. */
 struct NetState
 {
 	std::atomic<bool> reachable;
 	// a tune begins: ask the box soon, not only when it is due
 	std::atomic<bool> probe_wanted;
+	NetDevice         device;
 
-	NetState() : reachable(true), probe_wanted(false) {}
+	explicit NetState(NetDevice::Question q = NetDevice::taken) : reachable(true), probe_wanted(false), device(q) {}
+	// The box answers and the frontend is there: a tune is worth its wait.
+	bool usable() const { return reachable && !device.gone(); }
 };
 
 // One frontend as a search for a channel's tuner sees it.
@@ -152,6 +158,10 @@ class ZapAgain
 		void begins(uint64_t channel_id);
 		// It got no answer from that box, and no picture is left.
 		void failed();
+		/* The picture is lost that was there, as the tuner behind it has
+		   gone. The last zap is made again even if it was made again
+		   already, as that one or the one before it had brought a picture. */
+		void lost() { waiting = true; }
 		bool waits() const { return waiting; }
 		// It would find a tuner, and is made again by whoever asks for zaps.
 		void answered();

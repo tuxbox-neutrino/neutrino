@@ -76,10 +76,12 @@ bool ask(const std::string &address, int port, int whole_ms, int wake)
 	       (answer.compare(0, 13, "RTSP/1.0 200 ") == 0 || answer.compare(0, 13, "RTSP/1.0 200\r") == 0);
 }
 
+typedef std::vector<std::shared_ptr<fenetwork::NetState> > Tuners;
+
 class Watch
 {
 	public:
-		explicit Watch(const std::vector<Watched> &s) : servers(s), plan(s.size()), stopping(false)
+		Watch(const std::vector<Watched> &s, const Tuners &t) : servers(s), tuners(t), plan(s.size()), stopping(false)
 		{
 			wake_fd[0] = wake_fd[1] = -1;
 		}
@@ -121,6 +123,10 @@ class Watch
 			set_threadname("n:satipwatch");
 			while (!stopping)
 			{
+				// Before each question and each wait: zapit may be held up until it is done.
+				for (size_t i = 0; i < tuners.size(); ++i)
+					if (tuners[i]->device.closeIfGone())
+						printf("[satip] a network tuner is gone, satipclient has ended\n");
 				for (size_t i = 0; i < servers.size(); ++i)
 					if (servers[i].state->probe_wanted.exchange(false))
 						plan.want(i);
@@ -144,6 +150,7 @@ class Watch
 		}
 
 		std::vector<Watched> servers;
+		Tuners               tuners;
 		ProbePlan            plan;
 		std::atomic<bool>    stopping;
 		int                  wake_fd[2];
@@ -192,7 +199,7 @@ void ProbePlan::asked(size_t server, bool answered, int64_t now_ms)
 	due_ms[server] = now_ms + (now_ms - silent_ms[server] < kNewSilenceMs ? kNewSilentMs : kSilentMs);
 }
 
-bool startWatch(const std::vector<Watched> &servers)
+bool startWatch(const std::vector<Watched> &servers, const Tuners &tuners)
 {
 	if (watch != NULL)
 		return false;
@@ -203,9 +210,9 @@ bool startWatch(const std::vector<Watched> &servers)
 		if (servers[i].state && addressOf(servers[i].address, servers[i].port, addr))
 			asked.push_back(servers[i]);
 	}
-	if (asked.empty())
+	if (asked.empty() && tuners.empty())
 		return false;
-	watch = new Watch(asked);
+	watch = new Watch(asked, tuners);
 	if (watch->start())
 		return true;
 	delete watch;

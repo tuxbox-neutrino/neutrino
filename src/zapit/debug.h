@@ -83,9 +83,15 @@ extern int zapit_debug;
 
 #endif /* DEBUG */
 
+// What a file has done before each call of the two below: it defines this anew.
+#ifndef FOP_GUARD
+#define FOP_GUARD
+#endif
+
 #define fop(cmd, args...) ({					\
 	int _r;							\
 	if (fd >= 0) { 						\
+		FOP_GUARD;					\
 		if ((_r = ::cmd(fd, args)) < 0)			\
 			ERROR(#cmd"(fd, "#args")");		\
 		else if (zapit_debug)					\
@@ -97,7 +103,7 @@ extern int zapit_debug;
 
 #define quiet_fop(cmd, args...) ({				\
 	int _r;							\
-	if (fd >= 0) { _r = ::cmd(fd, args); }			\
+	if (fd >= 0) { FOP_GUARD; _r = ::cmd(fd, args); }	\
 	else { _r = fd; } 					\
 	_r;							\
 })

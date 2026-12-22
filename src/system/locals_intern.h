@@ -1164,6 +1164,7 @@ const char * locale_real_names[] =
 	"infoviewer.notavailable.needs_reception",
 	"infoviewer.notavailable.network_box",
 	"infoviewer.notavailable.reason_network_no_channel",
+	"infoviewer.notavailable.reason_network_no_device",
 	"infoviewer.notavailable.reason_network_no_signal",
 	"infoviewer.notavailable.reason_network_unreachable",
 	"infoviewer.notavailable.reason_no_active_tuner",

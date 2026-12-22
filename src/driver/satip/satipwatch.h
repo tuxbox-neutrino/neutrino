@@ -77,9 +77,11 @@ struct Watched
 };
 
 /* Starts the thread that asks the servers. Those the file names by a host
-   name are left out, and their tuners count as reachable. False when there
-   is nothing to ask, or the thread runs already or does not start. */
-bool startWatch(const std::vector<Watched> &servers);
+   name are left out, and their tuners count as reachable. tuners: all network
+   tuners there are, also those that belong to no server. The thread closes
+   the device of one whose client has ended (netdevice.h). False when there is
+   nothing to do, or the thread runs already or does not start. */
+bool startWatch(const std::vector<Watched> &servers, const std::vector<std::shared_ptr<fenetwork::NetState> > &tuners);
 /* Ends the thread and waits for it, also amid a question. Nothing where it
    does not run. Both are for the program's thread. */
 void stopWatch();

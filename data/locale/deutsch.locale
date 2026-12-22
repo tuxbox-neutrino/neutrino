@@ -1137,6 +1137,7 @@ infoviewer.notavailable.hint_check_tuner_setup Bitte prüfen Sie die Tuner-Konfi
 infoviewer.notavailable.needs_reception Dieser Sender braucht: %s
 infoviewer.notavailable.network_box Netz-Tuner von: %s
 infoviewer.notavailable.reason_network_no_channel Die Box, die den Tuner verleiht, hat ein Signal, aber der Sender kommt nicht an.
+infoviewer.notavailable.reason_network_no_device Der Netz-Tuner ist auf dieser Box zurzeit nicht da. Kommt er nicht von selbst zurück, hilft ein Neustart der Box.
 infoviewer.notavailable.reason_network_no_signal Die Box, die den Tuner verleiht, liefert kein Signal. Ihr Tuner ist belegt oder empfängt den Satelliten nicht.
 infoviewer.notavailable.reason_network_unreachable Die Box, die den Tuner verleiht, antwortet nicht.
 infoviewer.notavailable.reason_no_active_tuner Kein aktiver Tuner verfügbar.

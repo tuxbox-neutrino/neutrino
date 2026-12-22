@@ -195,6 +195,9 @@ std::string CZapFailureMessageBuilder::buildReasonText(const CZapFailureInfo &fa
 			reason += buildSourceText(failure_info);
 			return reason;
 		}
+		case CZapFailureInfo::REASON_NETWORK_NO_DEVICE:
+			return g_Locale->getText(LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_NETWORK_NO_DEVICE)
+				+ buildNetworkBoxText(failure_info);
 		case CZapFailureInfo::REASON_NETWORK_UNREACHABLE:
 			return g_Locale->getText(LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_NETWORK_UNREACHABLE)
 				+ buildNetworkBoxText(failure_info);

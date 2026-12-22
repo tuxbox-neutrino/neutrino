@@ -199,8 +199,9 @@ int CScanTs::exec(CMenuTarget* /*parent*/, const std::string & actionKey)
 	if (test && CFEManager::getInstance()->getScanFrontend(
 			CServiceManager::getInstance()->GetSatellitePosition(pname), &left_out) == NULL) {
 		ShowMsg(LOCALE_MESSAGEBOX_ERROR,
-			left_out ? LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_NETWORK_UNREACHABLE
-				 : LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_NO_SOURCE_CONFIG,
+			!left_out ? LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_NO_SOURCE_CONFIG :
+			left_out->deviceGone() ? LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_NETWORK_NO_DEVICE :
+						 LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_NETWORK_UNREACHABLE,
 			CMsgBox::mbrBack, CMsgBox::mbBack, NEUTRINO_ICON_ERROR);
 		return menu_return::RETURN_REPAINT;
 	}

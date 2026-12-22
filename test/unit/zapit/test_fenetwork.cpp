@@ -381,3 +381,24 @@ TEST_CASE("fenetwork: only the last zap is made again", "[zapit][fenetwork][agai
 	a.failed();
 	CHECK(a.waits());
 }
+
+TEST_CASE("fenetwork: a picture that is lost is waited for, whichever zap brought it", "[zapit][fenetwork][again]")
+{
+	ZapAgain a;
+	a.begins(7);
+	a.lost();
+	CHECK(a.waits());
+	a.answered();
+
+	// The zap made again brought it, and it is lost once more.
+	a.begins(7);
+	CHECK_FALSE(a.waits());
+	a.lost();
+	CHECK(a.waits());
+	a.answered();
+
+	// That one was made again as well: it still fails only once.
+	a.begins(7);
+	a.failed();
+	CHECK_FALSE(a.waits());
+}

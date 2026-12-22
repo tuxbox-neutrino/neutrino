@@ -148,6 +148,7 @@ coreapi_tests_SOURCES = \
 	zapit/test_zapitclient_bouquetwrite.cpp \
 	zapit/test_zapitclient_await.cpp \
 	zapit/test_fenetwork.cpp \
+	zapit/test_netdevice.cpp \
 	zapit/test_fesearch.cpp \
 	zapit/test_streamhold.cpp \
 	zapit/test_streamadmission.cpp \
@@ -355,7 +356,8 @@ coreapi_tests_SOURCES = \
 # through it call pugixml, which PUGIXML_LIBS then names after them.
 # fesearch.o is the frontend search a stream gets, plain code without a tuner,
 # linked so the cases drive the object the program runs; fenetwork.o, the
-# rules for a tuner another box lends, likewise; streamadmission.o,
+# rules for a tuner another box lends, and netdevice.o, the device of one,
+# likewise; streamadmission.o,
 # the rule a stream is admitted by, and streamholdcmd.o, the order zapit holds
 # a frontend for a stream in, and streamyield.o, the order zapit takes stream
 # holds back for a recording in, and waitslice.o, the slices zapit waits in,
@@ -396,6 +398,7 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/lib/jsoncpp/libjsoncpp.a \
 	$(top_builddir)/src/zapit/channel.o \
 	$(top_builddir)/src/zapit/fenetwork.o \
+	$(top_builddir)/src/zapit/netdevice.o \
 	$(top_builddir)/src/zapit/fesearch.o \
 	$(top_builddir)/src/zapit/streamadmission.o \
 	$(top_builddir)/src/zapit/streamholdcmd.o \
@@ -562,6 +565,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-stream-lend.sh \
 	scan/check-network-release.sh \
 	scan/check-network-tune.sh \
+	scan/check-network-device.sh \
 	scan/check-satip-access.sh \
 	scan/check-live-displaced.sh \
 	scan/check-timer-epgid.sh \
@@ -797,6 +801,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-stream-lend.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-network-release.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-network-tune.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-network-device.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-satip-access.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-live-displaced.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-timer-epgid.sh $(top_srcdir)

@@ -8012,7 +8012,6 @@ void stop_daemons(bool stopall, bool for_flash)
 	   moment: that one has left the stream server's table, so its thread
 	   is stopped by the SAT>IP server's own and not by the stop above. */
 	satip::stopServer();
-	satip::stopWatch();
 	printf("streaming shutdown done\n");
 	if(stopall || for_flash) {
 		printf("timerd shutdown\n");
@@ -8047,6 +8046,9 @@ void stop_daemons(bool stopall, bool for_flash)
 	delete &CMoviePlayerGui::getInstance();
 
 	CZapit::getInstance()->Stop();
+	/* Only now: a filter that sectionsd or zapit stops may wait for the device
+	   of a network tuner that this thread closes (netdevice.h). */
+	satip::stopWatch();
 	printf("zapit shutdown done\n");
 	if (!for_flash) {
 		CVFD::getInstance()->Clear();

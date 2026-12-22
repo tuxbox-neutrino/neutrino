@@ -1626,6 +1626,24 @@ void CFEManager::releaseIdleNetwork(const FrontendUsers &users, int64_t now_ms)
 	}
 }
 
+void CFEManager::followNetworkDevices(bool awake, const FrontendUsers &users, std::vector<CFrontend *> &went)
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
+	if (users.scanning || users.starting || recording_starts > 0)
+		return;
+	for (fe_map_iterator_t it = femap.begin(); it != femap.end(); it++) {
+		CFrontend * fe = it->second;
+		if (!fe->deviceGone())
+			continue;
+		if (!fe->standby) {
+			INFO("network fe%d/%d is gone, its client has ended", fe->getAdapter(), fe->fenumber);
+			fe->Close();
+			went.push_back(fe);
+		} else if (awake && fe->getMode() != CFrontend::FE_MODE_UNUSED && fe->Open(true) == CFrontend::FE_OPEN_OK)
+			INFO("network fe%d/%d is there again", fe->getAdapter(), fe->fenumber);
+	}
+}
+
 fesearch::StreamsToEnd CFEManager::streamsToEndFor(CZapitChannel * channel,
 						 const std::vector<CFrontend *> &stream_fes,
 						 CFrontend * live, const std::vector<CFrontend *> &pip_fes,

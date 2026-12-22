@@ -197,7 +197,15 @@ void watchTuners()
 		w.state = fe->networkState();
 		servers.push_back(w);
 	}
-	startWatch(servers);
+	std::vector<std::shared_ptr<fenetwork::NetState> > tuners;
+	CFEManager *manager = CFEManager::getInstance();
+	for (int i = 0; i < manager->getFrontendCount(); ++i)
+	{
+		CFrontend *fe = manager->getFE(i);
+		if (fe && fe->isNetwork())
+			tuners.push_back(fe->networkState());
+	}
+	startWatch(servers, tuners);
 }
 
 Standing standingOf(const NetTuner &t)

@@ -44,6 +44,7 @@
 #include <zapit/client/msgtypes.h>
 #include <driver/abstime.h>
 #include <driver/signalhold.h>
+#include <dmx_hal.h>
 #include <OpenThreads/ScopedLock>
 #include <linux/dvb/frontend.h>
 #include <linux/dvb/version.h>
@@ -52,6 +53,10 @@
 
 extern transponder_list_t transponders;
 extern int zapit_debug;
+
+// Whoever asks the driver of a network tuner waits for a turn (netdevice.h).
+#undef FOP_GUARD
+#define FOP_GUARD fenetwork::NetDevice::Turn turn(net ? &net->device : NULL)
 
 #define SOUTH	0
 #define NORTH	1
@@ -231,6 +236,8 @@ CFrontend::fe_open_result_t CFrontend::Open(bool init)
 	if (fd < 0) {
 		if ((fd = open(filename, O_RDWR | O_NONBLOCK | O_CLOEXEC)) < 0) {
 			const int saved_errno = errno;
+			if (net)
+				net->device.opened(-1);
 			if (saved_errno == EBUSY) {
 				WARN("[fe%d/%d] %s is busy", adapter, fenumber, filename);
 			} else if (saved_errno != ENOENT && saved_errno != ENODEV) {
@@ -243,7 +250,14 @@ CFrontend::fe_open_result_t CFrontend::Open(bool init)
 				return FE_OPEN_ABSENT;
 			return FE_OPEN_UNUSABLE;
 		}
-		getFEInfo();
+		/* What a network tuner can do is known from its first open. When it is
+		   opened anew, its client may not have told the driver all of it yet. */
+		if (!network)
+			getFEInfo();
+		if (net) {
+			net->device.opened(fd);
+			fenetwork::RenewSource<cDemux>::call(fenumber);
+		}
 	}
 
 	currentTransponder.setTransponderId(0);
@@ -426,19 +440,28 @@ void CFrontend::Close(void)
 
 	INFO("[fe%d/%d] close frontend fd %d", adapter, fenumber, fd);
 
-	if (!slave && config.diseqcType > MINI_DISEQC)
-		sendDiseqcStandby();
-	// Disable tone first as it's imposed on voltage
-	secSetTone(SEC_TONE_OFF, 20);
-	// Disable voltage immediately and wait 50ms to prevent
-	// a fast power-off -> power-on sequence where diseqc equipment
-	// might not reset properly.
-	secSetVoltage(SEC_VOLTAGE_OFF, 50);
+	if (deviceGone()) {
+		// Nothing is left to switch off, and the next one starts so.
+		currentToneMode = SEC_TONE_OFF;
+		currentVoltage = SEC_VOLTAGE_OFF;
+	} else {
+		if (!slave && config.diseqcType > MINI_DISEQC)
+			sendDiseqcStandby();
+		// Disable tone first as it's imposed on voltage
+		secSetTone(SEC_TONE_OFF, 20);
+		// Disable voltage immediately and wait 50ms to prevent
+		// a fast power-off -> power-on sequence where diseqc equipment
+		// might not reset properly.
+		secSetVoltage(SEC_VOLTAGE_OFF, 50);
+	}
 
 	tuned	= false;
 	setReceivedTp(0);
 	standby	= true;;
-	close(fd);
+	if (net)
+		net->device.close();
+	else
+		close(fd);
 	fd = -1;
 }
 
@@ -924,6 +947,10 @@ struct dvb_frontend_event CFrontend::getEvent(void)
 			INFO("[fe%d/%d] wait given up: stopping", adapter, fenumber);
 			break;
 		}
+		if (deviceGone()) {
+			INFO("[fe%d/%d] wait given up: its client has ended", adapter, fenumber);
+			break;
+		}
 		int ret = poll(&pfd, 1, waitslice::nextSliceMs(TIMEOUT_MAX_MS, timer_msec, waitslice::kSliceMs));
 		timer_msec = (uint32_t)(time_monotonic_ms() - timer_start);
 		if (ret < 0) {
@@ -941,7 +968,7 @@ struct dvb_frontend_event CFrontend::getEvent(void)
 			//FE_TIMER_STOP("poll has event after");
 			memset(&event, 0, sizeof(struct dvb_frontend_event));
 
-			ret = ioctl(fd, FE_GET_EVENT, &event);
+			ret = quiet_fop(ioctl, FE_GET_EVENT, &event);
 			if (ret < 0) {
 				ERROR("ioctl");
 				continue;
@@ -1504,7 +1531,7 @@ int CFrontend::setFrontend(const FrontendParameters *feparams, bool nowait)
 	{
 		// Erase previous events
 		while (1) {
-			if (ioctl(fd, FE_GET_EVENT, &ev) < 0)
+			if (quiet_fop(ioctl, FE_GET_EVENT, &ev) < 0)
 				break;
 			//printf("[fe%d/%d] DEMOD: event status %d\n", adapter, fenumber, ev.status);
 		}
@@ -1720,7 +1747,7 @@ int CFrontend::setFrontend(const FrontendParameters *feparams, bool nowait)
 	}
 	p[cmdseq.num].cmd = DTV_TUNE, cmdseq.num++;
 
-	if ((ioctl(fd, FE_SET_PROPERTY, &cmdseq)) < 0) {
+	if (quiet_fop(ioctl, FE_SET_PROPERTY, &cmdseq) < 0) {
 		ERROR("FE_SET_PROPERTY");
 		return 0;
 	}

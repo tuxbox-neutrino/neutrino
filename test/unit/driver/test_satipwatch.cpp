@@ -11,6 +11,8 @@
 #include <driver/satip/satiprtp.h>
 #include <driver/satip/satipwatch.h>
 
+#include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <string.h>
@@ -21,6 +23,7 @@
 #include <sys/socket.h>
 
 #include <atomic>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -160,6 +163,16 @@ Watched watched(int port, const std::string &address = "127.0.0.1")
 	w.port = port;
 	w.state = std::make_shared<NetState>();
 	return w;
+}
+
+typedef std::vector<std::shared_ptr<NetState> > Tuners;
+
+// What the driver says of the devices of the cases.
+std::atomic<bool> away(false);
+
+bool isAway(int)
+{
+	return away;
 }
 
 } // namespace
@@ -336,12 +349,12 @@ TEST_CASE("satipwatch: the thread tells the frontends which servers answer", "[d
 
 	sigset_t before, after;
 	pthread_sigmask(SIG_SETMASK, NULL, &before);
-	REQUIRE(startWatch(w));
+	REQUIRE(startWatch(w, Tuners()));
 	pthread_sigmask(SIG_SETMASK, NULL, &after);
 	for (int s = 1; s < 32; ++s)
 		CHECK(sigismember(&before, s) == sigismember(&after, s));
 
-	CHECK_FALSE(startWatch(w));
+	CHECK_FALSE(startWatch(w, Tuners()));
 	CHECK(within(2000, [&]() { return w[0].state->reachable && !w[1].state->reachable; }));
 	CHECK(w[2].state->reachable);
 
@@ -358,12 +371,12 @@ TEST_CASE("satipwatch: the thread tells the frontends which servers answer", "[d
 TEST_CASE("satipwatch: the thread ends amid a question, and starts again", "[driver][satipwatch]")
 {
 	stopWatch();
-	CHECK_FALSE(startWatch(std::vector<Watched>()));
-	CHECK_FALSE(startWatch(std::vector<Watched>(1, watched(554, "some.host"))));
+	CHECK_FALSE(startWatch(std::vector<Watched>(), Tuners()));
+	CHECK_FALSE(startWatch(std::vector<Watched>(1, watched(554, "some.host")), Tuners()));
 
 	Server mute(std::vector<std::string>(), true);
 	std::vector<Watched> w(1, watched(mute.port()));
-	REQUIRE(startWatch(w));
+	REQUIRE(startWatch(w, Tuners()));
 	CHECK(within(2000, [&]() { return mute.questions() == 1; }));
 	const int64_t t = monoMs();
 	stopWatch();
@@ -371,7 +384,44 @@ TEST_CASE("satipwatch: the thread ends amid a question, and starts again", "[dri
 	// A question that was cut off says nothing about the server.
 	CHECK(w[0].state->reachable);
 
-	REQUIRE(startWatch(w));
+	REQUIRE(startWatch(w, Tuners()));
 	stopWatch();
 	stopWatch();
+}
+
+// The thread that watches `w` closes the device of a tuner whose client has ended, and only that.
+static void closesTheDevice(const std::vector<Watched> &w)
+{
+	int p[2];
+	REQUIRE(pipe2(p, O_NONBLOCK | O_CLOEXEC) == 0);
+	const auto isClosed = [&]() {
+		char c;
+		return read(p[0], &c, 1) == 0;
+	};
+	Tuners tuners;
+	tuners.push_back(std::make_shared<NetState>(isAway));
+	tuners.push_back(std::make_shared<NetState>(isAway));
+	away = false;
+	// The first is one that is not open.
+	tuners[1]->device.opened(p[1]);
+	REQUIRE(startWatch(w, tuners));
+	usleep(100 * 1000);
+	CHECK_FALSE(isClosed());
+	away = true;
+	CHECK(within(2500, isClosed));
+	CHECK(within(100, [&]() { return tuners[1]->device.gone(); }));
+	CHECK_FALSE(tuners[0]->device.gone());
+	stopWatch();
+	tuners[1]->device.close();
+	close(p[0]);
+}
+
+TEST_CASE("satipwatch: the thread closes the frontend of a client that has ended", "[driver][satipwatch][netdevice]")
+{
+	SECTION("where no server can be asked") { closesTheDevice(std::vector<Watched>(1, watched(554, "some.host"))); }
+	SECTION("beside a server that takes its time")
+	{
+		Server mute(std::vector<std::string>(), true);
+		closesTheDevice(std::vector<Watched>(1, watched(mute.port())));
+	}
 }

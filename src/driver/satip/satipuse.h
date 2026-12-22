@@ -140,8 +140,9 @@ void proposeSats(NetTuner &t, const std::vector<NetTuner> &others);
 /* Reads what satipclient was started with, for zapit, which is to be started
    after that. Called once. */
 void readTuners();
-/* Asks the servers of the tuners zapit found from now on, see startWatch().
-   Called once, when zapit has started. */
+/* Asks the servers of the tuners zapit found from now on, and closes a tuner
+   whose client has ended, see startWatch(). Called once, when zapit has
+   started. */
 void watchTuners();
 
 // How the tuner of an entry of the file stands.

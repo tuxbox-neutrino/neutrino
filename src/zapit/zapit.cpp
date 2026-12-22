@@ -1748,8 +1748,12 @@ void CZapit::noteNetworkFailure(t_channel_id channel_id, NetworkFailure::Why why
 	NetworkFailure failure;
 	if (fe && fe->isNetwork()) {
 		/* From a box that is gone, a tune gets no signal and a channel no
-		   tables; that it does not answer is what is worth telling. */
-		failure.why = fe->reachable() ? why : NetworkFailure::Unreachable;
+		   tables; that it does not answer is what is worth telling. The
+		   same goes for a frontend that is gone from this box, which a
+		   tune may be the first to meet. */
+		fe->checkDevice();
+		failure.why = fe->deviceGone() ? NetworkFailure::NoDevice :
+			      fe->reachable() ? why : NetworkFailure::Unreachable;
 		failure.box = CFEManager::getInstance()->networkLabel(fe);
 	}
 	if (why == NetworkFailure::None)
@@ -1757,12 +1761,22 @@ void CZapit::noteNetworkFailure(t_channel_id channel_id, NetworkFailure::Why why
 	/* A zap that finds no tuner leaves the picture before it on, unless that
 	   one came from a box that is gone as well. */
 	CFrontend * shown = picture_fe;
-	if (failure.why == NetworkFailure::Unreachable && (!shown || !shown->reachable()))
+	if (failure.noTuner() && (!shown || !shown->reachable()))
 		zap_again.failed();
 
 	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(net_failure_mutex);
 	net_failure_channel = channel_id;
 	net_failure = failure;
+}
+
+void CZapit::pictureLost(CFrontend * fe)
+{
+	picture_fe = NULL;
+	/* A later zap may have failed for another reason and left the picture on.
+	   That one is made again then, not the one that had brought it. */
+	if (!net_failure.noTuner())
+		noteNetworkFailure(net_failure_channel, NetworkFailure::NoSignal, fe);
+	zap_again.lost();
 }
 
 NetworkFailure CZapit::GetNetworkFailure(t_channel_id channel_id)
@@ -3922,8 +3936,23 @@ void CZapit::giveNetworkBack()
 		if (pip_fe[i])
 			users.pips.push_back(pip_fe[i]);
 #endif
+	std::vector<CFrontend *> went;
+	fem->followNetworkDevices(!standby, users, went);
+#if ENABLE_PIP
+	std::vector<int> stuck; // the PiPs that came in over one that is gone
+	for (int i = 0; i < streamadmission::kMaxSlots; ++i)
+		if (std::find(went.begin(), went.end(), pip_fe[i]) != went.end())
+			stuck.push_back(i);
+#endif
 	fem->releaseIdleNetwork(users, now_ms);
 	fem->Unlock();
+
+#if ENABLE_PIP
+	for (size_t i = 0; i < stuck.size(); ++i)
+		StopPip(stuck[i]);
+#endif
+	if (std::find(went.begin(), went.end(), users.picture) != went.end())
+		pictureLost(users.picture);
 }
 
 void CZapit::run()

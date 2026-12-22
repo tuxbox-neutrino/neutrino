@@ -105,6 +105,9 @@ CZapFailureInfo CZapFailureAnalyzer::analyze(t_channel_id failed_channel_id, t_c
 	const NetworkFailure network = CZapit::getInstance()->GetNetworkFailure(channel->getChannelID());
 	switch (network.why)
 	{
+		case NetworkFailure::NoDevice:
+			info.reason = CZapFailureInfo::REASON_NETWORK_NO_DEVICE;
+			break;
 		case NetworkFailure::Unreachable:
 			info.reason = CZapFailureInfo::REASON_NETWORK_UNREACHABLE;
 			break;

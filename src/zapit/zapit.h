@@ -105,15 +105,17 @@ class CZapitSdtMonitor : public OpenThreads::Thread
 		void Wakeup();
 };
 
-/* Why a zap failed, where a tuner of another box is the reason: that box does
-   not answer, the tune got no signal, or it did and the channel did not come
-   in. */
+/* Why a zap failed, where a tuner of another box is the reason: its frontend
+   is gone from this box or cannot be opened, that box does not answer, the tune
+   got no signal, or it did and the channel did not come in. */
 struct NetworkFailure
 {
-	enum Why { None, Unreachable, NoSignal, NoChannel } why;
+	enum Why { None, NoDevice, Unreachable, NoSignal, NoChannel } why;
 	std::string box; // the name of that box, "" where it is not known
 
 	NetworkFailure() : why(None) {}
+	// There was nothing to tune with, which may come back.
+	bool noTuner() const { return why == NoDevice || why == Unreachable; }
 };
 
 class CZapit : public OpenThreads::Thread
@@ -238,12 +240,17 @@ class CZapit : public OpenThreads::Thread
 		//void ConfigFrontend();
 
 		/* Gives the tuners of other boxes back that nothing here uses any
-		   more. For zapit's loop: what tunes on another thread, a channel
-		   scan and a PiP of the quad PiP setup, counts as a use of them all
-		   from its start. */
+		   more, and follows those that go or come with satipclient. For
+		   zapit's loop: what tunes on another thread, a channel scan and a
+		   PiP of the quad PiP setup, counts as a use of them all from its
+		   start. */
 		void giveNetworkBack();
 		// Nothing is noted for a tuner of the box itself.
 		void noteNetworkFailure(t_channel_id channel_id, NetworkFailure::Why why, CFrontend * fe);
+		/* The picture stands still, as the client of the network tuner fe it
+		   came in over has ended. What was asked for last is made again: the
+		   zap of that picture, or one that failed since and left it on. */
+		void pictureLost(CFrontend * fe);
 		/* Tells the program that the last zap, which a box that did not answer
 		   failed, would find a tuner now, where nothing is shown since. For
 		   zapit's loop. */

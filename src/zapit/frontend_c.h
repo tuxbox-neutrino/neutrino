@@ -300,12 +300,18 @@ class CFrontend
 		int				getAdapter() const { return adapter; };
 		int				getNumber() const { return fenumber; };
 		bool				isNetwork() const { return network; }
-		// false for a network tuner whose box does not answer
-		bool				reachable() const { return !net || net->reachable.load(); }
+		// false for a network tuner whose box does not answer or whose client has ended
+		bool				reachable() const { return !net || net->usable(); }
+		/* A network tuner whose client has ended, or that was not there when it
+		   was to be opened. What it has open then is /dev/null (netdevice.h). */
+		bool				deviceGone() const { return net && net->device.gone(); }
 		// Shared with whoever asks that box; none for a tuner of this one.
 		std::shared_ptr<fenetwork::NetState>	networkState() const { return net; }
 		// Has the box of a network tuner asked soon whether it is there.
 		void				askReachable() { if (net) net->probe_wanted = true; }
+		/* Looks now whether the client of a network tuner has ended, which
+		   may be what a tune failed for. */
+		void				checkDevice() { if (net) net->device.closeIfGone(); }
 		static void			getDelSys(delivery_system_t delsys, int f, int m, const char * &fec, const char * &sys, const char * &mod);
 		fe_work_mode_t			getMode() { return femode; }
 		void				setMode(int mode) {femode = (fe_work_mode_t) mode; }

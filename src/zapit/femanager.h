@@ -283,6 +283,15 @@ class CFEManager
 		   that tunes, between two tunes: under the lock a recording takes
 		   its frontend under, so that none can take this one meanwhile. */
 		void		releaseIdleNetwork(const FrontendUsers &users, int64_t now_ms);
+		/* Closes what is left of the network tuners whose client has ended,
+		   names those in went, and opens one again when its client is back:
+		   in a later call, so that a caller finds those in went gone. awake:
+		   zapit keeps its frontends open. To be called as the one above. It
+		   does nothing while another thread may tune one of them, for a
+		   channel scan or for a PiP or a recording that starts: that one
+		   waits on the number of the device, which another file may get once
+		   it is closed. */
+		void		followNetworkDevices(bool awake, const FrontendUsers &users, std::vector<CFrontend *> &went);
 
 		/* The root an FBC link should tune from for a channel: a root of the
 		 * link's own set that is already tuning something the link can share

@@ -29,6 +29,7 @@ libzapit_a_SOURCES = \
 	frontend.cpp \
 	getservices.cpp \
 	livetp.cpp \
+	netdevice.cpp \
 	pat.cpp \
 	scanbat.cpp \
 	scan.cpp \

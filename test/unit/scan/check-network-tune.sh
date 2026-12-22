@@ -24,7 +24,8 @@
 #
 # zapit sorts and sets up its tuners once, when it starts, so what satipclient
 # was started with is read before. The thread that asks the boxes begins with
-# the tuners zapit found, and ends before zapit does.
+# the tuners zapit found, and ends after sectionsd and zapit do: a filter they
+# stop at their end may wait for a device that this thread is to close.
 #
 # zapit cannot be linked into the test binary, so it is checked as text.
 set -e
@@ -135,7 +136,7 @@ awk '/^\tif \(failed\) \{/ { on = 1 }
 for f in system/zap_failure_analyzer gui/zap_failure_message; do
 	awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/src/$f.cpp" > "$tmp/`basename $f`"
 done
-for w in 'Unreachable UNREACHABLE' 'NoSignal NO_SIGNAL' 'NoChannel NO_CHANNEL'; do
+for w in 'NoDevice NO_DEVICE' 'Unreachable UNREACHABLE' 'NoSignal NO_SIGNAL' 'NoChannel NO_CHANNEL'; do
 	set -- $w
 	awk -v why="case NetworkFailure::$1:" -v reason="info.reason = CZapFailureInfo::REASON_NETWORK_$2;" '
 		index($0, why) { c = NR } c && NR == c + 1 && index($0, reason) { r = NR }
@@ -149,11 +150,12 @@ own=`count "$tmp/zap" 'allocateFE\([^;]*&left_out\)'`
 every=`count "$tmp/zap" 'allocateFE\('`
 [ "$own" = 3 ] && [ "$every" = 3 ] && [ "$all" = 3 ] ||
 	bad "zapit.cpp asks $all searches for the tuner they left out, $own of the $every in CZapit::ZapIt"
-#    A box that does not answer goes before what the tune or the tables tell:
-#    where it went off since the last question, they only say no signal.
+#    A frontend that is gone on this box goes before a box that does not answer,
+#    and that before what the tune or the tables tell: where one of them went
+#    since the last question, they only say no signal.
 body 'void CZapit::noteNetworkFailure(' < "$tmp/zapit" > "$tmp/note"
-grep -q -E '^[[:space:]]*failure\.why = fe->reachable\(\) \? why : NetworkFailure::Unreachable;' "$tmp/note" ||
-	bad "CZapit::noteNetworkFailure does not take a box that does not answer for the reason before any other"
+tr -s ' \t\n' ' ' < "$tmp/note" | grep -q -F 'failure.why = fe->deviceGone() ? NetworkFailure::NoDevice : fe->reachable() ? why : NetworkFailure::Unreachable;' ||
+	bad "CZapit::noteNetworkFailure does not take a frontend that is gone here, or a box that does not answer, for the reason before any other"
 body 'NetworkFailure CZapit::GetNetworkFailure(' < "$tmp/zapit" > "$tmp/get"
 awk '/SignalHold/ { h = NR } /ScopedLock/ { ok = h && h < NR } END { exit !ok }' "$tmp/get" ||
 	bad "CZapit::GetNetworkFailure takes its lock without holding the signals back first"
@@ -183,16 +185,18 @@ awk '/if\(!SetFrontend\(position\)\)/ { c = NR } c && NR == c + 1 && /continue;/
 	bad "CServiceScan::ScanProviders ends at a satellite without a tuner"
 awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/src/gui/scan.cpp" > "$tmp/gscan"
 awk '/getScanFrontend\(/ { on = 1 } on && /, &left_out\) == NULL/ { l = 1 }
-     l && /left_out \? LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_NETWORK_UNREACHABLE/ { ok = 1 }
+     l && /!left_out \? LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_NO_SOURCE_CONFIG :/ { n = NR }
+     n && NR == n + 1 && /left_out->deviceGone\(\) \? LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_NETWORK_NO_DEVICE :/ { g = NR }
+     g && NR == g + 1 && /LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_NETWORK_UNREACHABLE,/ { ok = 1 }
      on && /return/ { exit } END { exit !ok }' "$tmp/gscan" ||
-	bad "the signal test does not say that the box of its network tuner does not answer"
+	bad "the signal test does not say that the box of its network tuner does not answer, or that the tuner is gone here"
 
 # 4. A zap that a silent box failed is made again. Every zap is told to
 #    ZapAgain where it begins, and its failure where it leaves nothing to see:
 #    no picture, or one from a box that is gone as well.
 awk '/if \(why == NetworkFailure::None\)/ { b = NR } b && NR == b + 1 && /zap_again\.begins\(channel_id\);/ { n = 1 }
      /shown = picture_fe;/ { p = 1 }
-     p && /if \(failure\.why == NetworkFailure::Unreachable && \(!shown \|\| !shown->reachable\(\)\)\)/ { f = NR }
+     p && /if \(failure\.noTuner\(\) && \(!shown \|\| !shown->reachable\(\)\)\)/ { f = NR }
      f && NR == f + 1 && /zap_again\.failed\(\);/ { m = 1 } END { exit !(n && m) }' "$tmp/note" ||
 	bad "CZapit::noteNetworkFailure does not have a zap without a picture made again"
 for f in begins failed answered; do
@@ -275,7 +279,8 @@ awk '/satip::readTuners\(\)/ { r = NR } /CZapit::getInstance\(\)->Start\(/ { z =
      /satip::watchTuners\(\)/ { ok = read && z } END { exit !ok }' "$tmp/neutrino" ||
 	bad "neutrino.cpp does not start zapit between satip::readTuners() and satip::watchTuners()"
 body 'void stop_daemons(bool stopall, bool for_flash)' < "$tmp/neutrino" > "$tmp/stop"
-awk '/satip::stopWatch\(\)/ { w = NR } /CZapit::getInstance\(\)->Stop\(\)/ { ok = w } END { exit !ok }' "$tmp/stop" ||
-	bad "stop_daemons ends zapit before satip::stopWatch()"
+awk '/CEitManager::getInstance\(\)->Stop\(\)/ { e = NR } /CZapit::getInstance\(\)->Stop\(\)/ { z = e }
+     /^\tsatip::stopWatch\(\)/ { ok = z } END { exit !ok }' "$tmp/stop" ||
+	bad "stop_daemons does not end sectionsd and zapit before satip::stopWatch()"
 
 exit $fail
