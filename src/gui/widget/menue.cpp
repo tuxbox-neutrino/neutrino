@@ -955,7 +955,8 @@ int CMenuWidget::exec(CMenuTarget* parent, const std::string &)
 				CMenuItem* titem = items[i];
 				if ((titem->directKey != CRCInput::RC_nokey) && (titem->directKey == msg)) {
 					if (titem->isSelectable()) {
-						items[selected]->paint( false );
+						if (selected >= 0 && selected < (int)items.size())
+							items[selected]->paint( false );
 						selected= i;
 						if (selected > page_start[current_page + 1] || selected < page_start[current_page]) {
 							/* different page */
@@ -1052,7 +1053,8 @@ int CMenuWidget::exec(CMenuTarget* parent, const std::string &)
 					if (item->isSelectable()) {
 						if (pos < page_start[current_page + 1] && pos >= page_start[current_page]) {
 							/* in current page */
-							items[selected]->paint(false);
+							if (selected >= 0 && selected < (int)items.size())
+								items[selected]->paint(false);
 							item->activateNotify();
 							item->paint(true);
 							paintHint(pos);
@@ -1364,6 +1366,9 @@ void CMenuWidget::calcSize()
 	}
 	maxItemHeight = std::max(heightCurrPage, maxItemHeight);
 	page_start.push_back(items.size());
+	// a list that was built anew may have fewer pages
+	if (current_page >= total_pages)
+		current_page = total_pages - 1;
 
 	iconOffset= 0;
 	for (unsigned int i= 0; i< items.size(); i++)
@@ -1465,6 +1470,14 @@ void CMenuWidget::paint()
 		CInfoClock::getInstance()->block();
 
 	calcSize();
+
+	// a list that was built anew may have lost the selected row
+	if (selected >= (int)items.size())
+	{
+		selected = (int)items.size() - 1;
+		while (selected >= 0 && !items[selected]->isSelectable())
+			selected--;
+	}
 
 	CVFD::getInstance()->setMode(CVFD::MODE_MENU_UTF8 /*, nameString.c_str()*/);
 
