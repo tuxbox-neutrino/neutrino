@@ -193,6 +193,15 @@ int CScanTs::exec(CMenuTarget* /*parent*/, const std::string & actionKey)
 	else
 		printf("CScanTs::exec:%d unknown delivery_system %d\n", __LINE__, delsys);
 
+	/* Before the picture is stopped: a test without a tuner for the satellite
+	   would show the values of whatever tuner zapit used last. */
+	if (test && CFEManager::getInstance()->getScanFrontend(
+			CServiceManager::getInstance()->GetSatellitePosition(pname)) == NULL) {
+		ShowMsg(LOCALE_MESSAGEBOX_ERROR, LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_NO_SOURCE_CONFIG,
+			CMsgBox::mbrBack, CMsgBox::mbBack, NEUTRINO_ICON_ERROR);
+		return menu_return::RETURN_REPAINT;
+	}
+
 	int scan_pids = CZapit::getInstance()->scanPids();
 
 	hheight     = g_Font[SNeutrinoSettings::FONT_TYPE_MENU_TITLE]->getHeight();

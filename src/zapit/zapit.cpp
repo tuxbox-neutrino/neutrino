@@ -2538,9 +2538,10 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
 			printf("[zapit] adding to scan %s (position %d)\n", sat.satName, sat.position);
 			scanProviders[sat.position] = sat.satName;
 			if(setfe) {
-				/* for test signal */
-				CServiceScan::getInstance()->SetFrontend(sat.position);
-				live_fe = CServiceScan::getInstance()->GetFrontend();
+				/* for test signal; without a tuner for the satellite the
+				   scan still holds the one of the scan before */
+				if (CServiceScan::getInstance()->SetFrontend(sat.position))
+					live_fe = CServiceScan::getInstance()->GetFrontend();
 				setfe = false;
 			}
 		}
