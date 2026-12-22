@@ -105,7 +105,11 @@ printf("send_data: errno %d data %X\n", errno, buf[0]);
 			FD_ZERO(&writefds);
 			FD_SET(fd, &writefds);
 			
-			rc = select(fd + 1, NULL, &writefds, NULL, &tv);
+			/* A signal handler that ran does not end the wait, and tv
+			   has what is left of it. */
+			do
+				rc = select(fd + 1, NULL, &writefds, NULL, &tv);
+			while (rc == -1 && errno == EINTR);
 			
 			if (rc == 0)
 			{
@@ -146,7 +150,10 @@ bool receive_data(int fd, void * data, const size_t size, const timeval timeout,
 		FD_ZERO(&readfds);
 		FD_SET(fd, &readfds);
 		
-		rc = select(fd + 1, &readfds, NULL, NULL, &tv);
+		// goes on after a signal handler, as above
+		do
+			rc = select(fd + 1, &readfds, NULL, NULL, &tv);
+		while (rc == -1 && errno == EINTR);
 			
 		if (rc == 0)
 		{
