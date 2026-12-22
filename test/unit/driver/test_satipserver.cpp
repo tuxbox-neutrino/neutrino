@@ -5141,6 +5141,8 @@ TEST_CASE("a SETUP that itself lets the last session of its connection expire is
 	Client a(s.port());
 	REQUIRE(a.setup(kTune) == 200);
 	const std::string first = a.session;
+	// A session that ends before its tuner is asked for has no lend to give back.
+	REQUIRE(s.backend.waitCount("ask", 1, 1000));
 	REQUIRE(stage.holdRound());
 	a.sendText(a.text("SETUP", a.base() + kOther, a.transport()));
 	stage.release(kT0 + 60000, { a.localPort() });
