@@ -8750,6 +8750,8 @@ bool CNeutrinoApp::adjustToChannelID(const t_channel_id channel_id, bool *mirror
 	bool found_in_old_mode = false;
 	first_mode_found = -1;
 
+	if (!channelList) /* can be not yet ready during startup */
+		return false;
 	if (!channelList->adjustToChannelID(channel_id))
 		return false;
 
