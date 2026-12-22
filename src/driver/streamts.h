@@ -34,6 +34,7 @@
 #include <map>
 #include <atomic>
 
+#include <driver/listenport.h>
 #include <driver/satip/satiprtp.h>
 #include <driver/streamsetup.h>
 #include <driver/tsgrid.h>
@@ -154,10 +155,10 @@ typedef streammap_t::iterator streammap_iterator_t;
 class CStreamManager : public OpenThreads::Thread
 {
 	private:
-		bool	enabled;
+		bool	enabled; // until Stop()
 		std::atomic<bool> running;
-		int	listenfd;
 		int	port;
+		CListenPort listener;
 
 		OpenThreads::Mutex mutex;
 		static	CStreamManager * sm;
@@ -191,7 +192,6 @@ class CStreamManager : public OpenThreads::Thread
 		/* Asks the GUI to switch the picture for a stream of the channel
 		   and waits for its answer: whether the picture shows it. */
 		int	RequestSwitch(t_channel_id channel_id, uint64_t since);
-		bool	Listen();
 		streamsetup::Ops::Read Parse(int fd, streamsetup::Target &target);
 		void	PreparePids(CZapitChannel * channel, stream_pids_t &pids, bool is_e2);
 		void	CheckStandby(bool enter);

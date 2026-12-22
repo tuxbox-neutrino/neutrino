@@ -40,6 +40,7 @@ libneutrino_driver_a_SOURCES = \
 	file.cpp \
 	fontrenderer.cpp \
 	genpsi.cpp \
+	listenport.cpp \
 	moviecut.cpp \
 	movieinfo.cpp \
 	neutrinofonts.cpp \

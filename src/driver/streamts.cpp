@@ -59,9 +59,9 @@
 #include <zapit/streamhold.h>
 #include <zapit/streamholdcmd.h>
 #include <zapit/client/msgtypes.h>
+#include <connection/acceptretry.h>
 #include <driver/streamts.h>
 #include <driver/abstime.h>
-#include <driver/acceptcloexec.h>
 #include <driver/record.h>
 #include <driver/satip/satipstream.h>
 #include <driver/lendask.h>
@@ -326,7 +326,6 @@ CStreamManager::CStreamManager()
 	: running(false), gate(mutex, running), lend_serial(0)
 {
 	enabled = true;
-	listenfd = -1;
 	port = g_settings.streaming_port;
 }
 
@@ -349,7 +348,7 @@ bool CStreamManager::Start(int _port)
 
 	if (_port)
 		port = _port;
-	if (!Listen())
+	if (!listener.open(port))
 		return false;
 
 	running = true;
@@ -357,13 +356,13 @@ bool CStreamManager::Start(int _port)
 		return true;
 	// Without its thread the server does not run.
 	running = false;
-	close(listenfd);
-	listenfd = -1;
+	listener.close();
 	return false;
 }
 
 bool CStreamManager::Stop()
 {
+	enabled = false;
 	if (!running)
 		return false;
 	running = false;
@@ -379,23 +378,14 @@ bool CStreamManager::Stop()
 
 bool CStreamManager::SetPort(int newport)
 {
-	bool ret = false;
-	if (port != newport) {
-		port = newport;
-#if 0
-		Stop();
-		ret = Start(newport);
-#endif
-		mutex.lock();
-		if (listenfd >= 0)
-		{
-			close(listenfd);
-			listenfd = -1;
-		}
-		ret = Listen();
-		mutex.unlock();
-	}
-	return ret;
+	/* A port that was taken has kept the server from starting. One that
+	   was stopped stays so: the daemons may be down as well. */
+	if (!running)
+		return enabled && Start(newport);
+	if (port == newport && listener.listening())
+		return true;
+	port = newport;
+	return listener.open(port);
 }
 
 /* The request line names the channel: by id, in the service reference form,
@@ -1174,23 +1164,18 @@ void CStreamManager::RemoveLend(const Lend &l)
 
 void CStreamManager::run()
 {
-	struct sockaddr_in servaddr;
-	int clilen = sizeof(servaddr);
-
 	struct pollfd pfd[128];
 	int poll_cnt;
 	int poll_timeout = -1;
-	int accept_error = 0; // why the last connection could not be taken; 0: it was
+	CAcceptRetry retry;
 
 	printf("Starting STREAM thread keeper, tid %ld\n", syscall(__NR_gettid));
 	set_threadname("n:streammanager");
 
 	while (running) {
+		listener.watch(pfd);
+		poll_cnt = CListenPort::slots;
 		mutex.lock();
-		pfd[0].fd = listenfd;
-		pfd[0].events = (POLLIN | POLLPRI);
-		pfd[0].revents = 0;
-		poll_cnt = 1;
 		for (streammap_iterator_t it = streams.begin(); it != streams.end(); ++it) {
 			stream_fds_t fds;
 			it->second->GetFdsCopy(fds);
@@ -1213,43 +1198,30 @@ void CStreamManager::run()
 				perror("CStreamManager::run(): poll");
 			continue;
 		}
-		for (int i = poll_cnt - 1; i >= 0; i--) {
-			if (pfd[i].revents & (POLLIN | POLLPRI | POLLHUP | POLLRDHUP)) {
-				if (pfd[i].fd != listenfd || !accept_error)
-					printf("fd %d has events %x\n", pfd[i].fd, pfd[i].revents);
-				if (pfd[i].fd == listenfd) {
-					int connfd = acceptCloexec(listenfd, (struct sockaddr *) &servaddr, (socklen_t *) & clilen);
-					if (connfd < 0) {
-						/* The connection stays in the queue, and poll() reports it
-						   again at once: a cause that lasts, such as no free
-						   descriptor, is logged once and tried again after a pause. */
-						if (errno != accept_error) {
-							accept_error = errno;
-							perror("CStreamManager::run(): accept");
-						}
-						usleep(100 * 1000);
-						continue;
-					}
-					accept_error = 0;
-					printf("CStreamManager::run(): connection, fd %d\n", connfd);
-
-					const streamsetup::Outcome added = AddClient(connfd);
-					if (added.result == streamsetup::Refused)
-						close(connfd);
-					poll_timeout = 1000;
-				} else {
-					if (pfd[i].revents & (POLLHUP | POLLRDHUP)) {
-						printf("CStreamManager::run(): POLLHUP, fd %d\n", pfd[i].fd);
-						if (RemoveClient(pfd[i].fd))
-							poll_timeout = 2000;
-					}
-				}
+		for (int i = poll_cnt - 1; i >= CListenPort::slots; i--) {
+			if (pfd[i].revents & (POLLHUP | POLLRDHUP)) {
+				printf("CStreamManager::run(): POLLHUP, fd %d has events %x\n", pfd[i].fd, pfd[i].revents);
+				if (RemoveClient(pfd[i].fd))
+					poll_timeout = 2000;
 			}
 		}
+
+		const int connfd = listener.accept(pfd);
+		if (connfd < 0) {
+			if (retry.failed(errno, "CStreamManager"))
+				usleep(CAcceptRetry::pause_ms * 1000);
+			continue;
+		}
+		retry.taken();
+		printf("CStreamManager::run(): connection, fd %d\n", connfd);
+
+		const streamsetup::Outcome added = AddClient(connfd);
+		if (added.result == streamsetup::Refused)
+			close(connfd);
+		poll_timeout = 1000;
 	}
 	printf("CStreamManager::run: stopping...\n");
-	close(listenfd);
-	listenfd = -1;
+	listener.close();
 	StopAll();
 }
 
@@ -1356,48 +1328,6 @@ bool CStreamManager::StreamStatus(t_channel_id channel_id)
 		ret = !streams.empty() || gate.pendingLocked() > 0;
 	mutex.unlock();
 	return ret;
-}
-
-bool CStreamManager::Listen()
-{
-	struct sockaddr_in socketAddr;
-	int socketOptActive = 1;
-
-	/* Closed on exec, as the connections it takes are: a program a script
-	   starts would keep the port bound past a restart of this one. */
-	if ((listenfd = socket (AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)) < 0) {
-		fprintf (stderr, "network port %u open: ", port);
-		perror ("socket");
-		return false;
-	}
-
-	if (setsockopt (listenfd, SOL_SOCKET, SO_REUSEADDR, (const void *)&socketOptActive, sizeof (int)) < 0) {
-		fprintf (stderr, "network port %u open: error setsockopt\n", port);
-		perror ("setsockopt");
-		goto _error;
-	}
-
-	socketAddr.sin_family = AF_INET;
-	socketAddr.sin_port = htons (port);
-	socketAddr.sin_addr.s_addr = htonl (INADDR_ANY);
-
-	if (bind (listenfd, (struct sockaddr *) &socketAddr, sizeof (socketAddr)) < 0) {
-		fprintf (stderr, "network port %u open: ", port);
-		perror ("bind");
-		goto _error;
-	}
-
-	if (listen (listenfd, 5) < 0) {
-		fprintf (stderr, "network port %u open: ", port);
-		perror ("listen");
-		goto _error;
-	}
-
-	printf("CStreamManager::Listen: on %d, fd %d\n", port, listenfd);
-	return true;
-_error:
-	close (listenfd);
-	return false;
 }
 
 CStreamStream::CStreamStream(int clientfd, t_channel_id chid, stream_pids_t &_pids)
