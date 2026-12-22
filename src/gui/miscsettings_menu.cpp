@@ -82,6 +82,7 @@ CMiscMenue::CMiscMenue()
 	epg_read_frequently = NULL;
 	epg_dir = NULL;
 	epg_scan = NULL;
+	epg_scan_mode = CEpgScan::MODE_OFF;
 }
 
 CMiscMenue::~CMiscMenue()
@@ -245,6 +246,7 @@ const CMenuOptionChooser::keyval EPG_SCAN_OPTIONS[] =
 };
 #define EPG_SCAN_OPTION_COUNT (sizeof(EPG_SCAN_OPTIONS)/sizeof(CMenuOptionChooser::keyval))
 
+// fenetwork::epgScanModes() says how many of them there are, counted from the first
 const CMenuOptionChooser::keyval EPG_SCAN_MODE_OPTIONS[] =
 {
 	{ CEpgScan::MODE_OFF, LOCALE_OPTIONS_OFF },
@@ -252,7 +254,6 @@ const CMenuOptionChooser::keyval EPG_SCAN_MODE_OPTIONS[] =
 	{ CEpgScan::MODE_LIVE, LOCALE_MISCSETTINGS_EPG_SCAN_LIVE },
 	{ CEpgScan::MODE_ALWAYS, LOCALE_MISCSETTINGS_EPG_SCAN_ALWAYS }
 };
-#define EPG_SCAN_MODE_OPTION_COUNT (sizeof(EPG_SCAN_MODE_OPTIONS)/sizeof(CMenuOptionChooser::keyval))
 
 const CMenuOptionChooser::keyval_ext SLEEPTIMER_MIN_OPTIONS[] =
 {
@@ -593,11 +594,19 @@ void CMiscMenue::showMiscSettingsMenuEpg(CMenuWidget *ms_epg)
 	CMenuForwarder *mf3 = new CMenuDForwarder(LOCALE_MISCSETTINGS_EPG_MAX_EVENTS, true, epg_max_events, miscSettings_epg_max_events);
 	mf3->setHint("", LOCALE_MENU_HINT_EPG_MAX_EVENTS);
 
-	epg_scan = new CMenuOptionChooser(LOCALE_MISCSETTINGS_EPG_SCAN_BOUQUETS, &g_settings.epg_scan, EPG_SCAN_OPTIONS, EPG_SCAN_OPTION_COUNT, true);
+	/* A value of its own: a chooser writes its first option over one it does
+	   not offer as soon as it is painted, and the stored mode is to stay for
+	   the day the tuners allow it again. */
+	const int own_tuners = CFEManager::getInstance()->getOwnEnabledCount();
+	const int scan_modes = fenetwork::epgScanModes(own_tuners, CFEManager::getInstance()->getEnabledCount() > own_tuners);
+	epg_scan_mode = fenetwork::epgScanShown(g_settings.epg_scan_mode, scan_modes, CEpgScan::MODE_STANDBY);
+
+	epg_scan = new CMenuOptionChooser(LOCALE_MISCSETTINGS_EPG_SCAN_BOUQUETS, &g_settings.epg_scan, EPG_SCAN_OPTIONS, EPG_SCAN_OPTION_COUNT,
+		epg_scan_mode != CEpgScan::MODE_OFF);
 	epg_scan->setHint("", LOCALE_MENU_HINT_EPG_SCAN);
 
-	CMenuOptionChooser *mc3 = new CMenuOptionChooser(LOCALE_MISCSETTINGS_EPG_SCAN, &g_settings.epg_scan_mode, EPG_SCAN_MODE_OPTIONS,
-		CFEManager::getInstance()->getEnabledCount() > 1 ? EPG_SCAN_MODE_OPTION_COUNT : 2, true, this);
+	CMenuOptionChooser *mc3 = new CMenuOptionChooser(LOCALE_MISCSETTINGS_EPG_SCAN, &epg_scan_mode, EPG_SCAN_MODE_OPTIONS,
+		scan_modes, scan_modes > 1, this);
 	mc3->setHint("", LOCALE_MENU_HINT_EPG_SCAN_MODE);
 
 	CMenuOptionChooser *mc4 = new CMenuOptionChooser(LOCALE_MISCSETTINGS_EPG_SAVE_MODE, &g_settings.epg_save_mode, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT,
@@ -928,7 +937,8 @@ bool CMiscMenue::changeNotify(const neutrino_locale_t OptionName, void */*data*/
 	}
 	else if (ARE_LOCALES_EQUAL(OptionName, LOCALE_MISCSETTINGS_EPG_SCAN))
 	{
-		epg_scan->setActive(g_settings.epg_scan_mode != CEpgScan::MODE_OFF /*&& g_settings.epg_save_mode == 0*/);
+		g_settings.epg_scan_mode = epg_scan_mode;
+		epg_scan->setActive(epg_scan_mode != CEpgScan::MODE_OFF /*&& g_settings.epg_save_mode == 0*/);
 	}
 #if !HAVE_CST_HARDWARE
 	else if (ARE_LOCALES_EQUAL(OptionName, LOCALE_MISCSETTINGS_HAL_DEBUG_AUDIO) ||

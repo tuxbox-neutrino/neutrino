@@ -18,7 +18,9 @@
 #include "coreapi/settings/settings.h"
 #include "coreapi/settings/settingstable.h"
 #include "support/fakes.h"
+#include "zapit/fenetwork.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <set>
 #include <string>
@@ -347,7 +349,7 @@ void refusedAsUnlisted(FakeSettingsSource &store, const char *key, const char *v
 /* Entries only some boxes have. Each is offered where the box has what it needs
    and turned down on a write where it does not, as the screen leaves it out; the
    rest of the choice stays as it is. */
-TEST_CASE("the EPG scan modes that scan live need a second tuner switched on", "[available]")
+TEST_CASE("the EPG scan needs a tuner of the box, and its live modes a second tuner", "[available]")
 {
 	FakeSettingsSource store;
 	setSettingsSource(&store);
@@ -356,7 +358,7 @@ TEST_CASE("the EPG scan modes that scan live need a second tuner switched on", "
 	struct Restore { ~Restore() { setSettingsSource(NULL); } } restore;
 	REQUIRE(settings::describe("epg_scan_mode").ok());
 
-	// No tuner source at all is a box that cannot say, which offers no second tuner.
+	// No tuner source at all is a box that cannot say: a tuner, but no second one.
 	CHECK(offeredValues("epg_scan_mode") == "0=options.off,2=miscsettings.epg_scan_standby");
 
 	FakeTunerSource tuners;
@@ -375,7 +377,35 @@ TEST_CASE("the EPG scan modes that scan live need a second tuner switched on", "
 	REQUIRE(settings::set("epg_scan_mode", "3").ok());
 	CHECK(store.ints["epg_scan_mode"] == 3);
 
+	// The picture can come over the network while the box's own tuner scans.
+	tuners.enabled = 1;
+	tuners.enabled_network = 1;
+	CHECK(offeredValues("epg_scan_mode") ==
+	      "0=options.off,2=miscsettings.epg_scan_standby,"
+	      "1=miscsettings.epg_scan_live,3=miscsettings.epg_scan_always");
+
+	// The tuners of other boxes are not scanned on, however many there are.
+	tuners.enabled = 0;
+	tuners.enabled_network = 2;
+	REQUIRE(settings::set("epg_scan_mode", "0").ok());
+	CHECK(offeredValues("epg_scan_mode") == "0=options.off");
+	refusedAsUnlisted(store, "epg_scan_mode", "1");
+	refusedAsUnlisted(store, "epg_scan_mode", "3");
+
+	// As many as the screen, whatever is switched on.
+	for (unsigned own = 0; own < 4; ++own)
+		for (unsigned network = 0; network < 3; ++network)
+		{
+			INFO(own << " of the box, " << network << " over the network");
+			tuners.enabled = own;
+			tuners.enabled_network = network;
+			const std::string offered = offeredValues("epg_scan_mode");
+			CHECK(std::count(offered.begin(), offered.end(), '=') ==
+			      fenetwork::epgScanModes((int) own, network > 0));
+		}
+
 	// A count the tuners could not give is a box that cannot say, whatever it wrote.
+	tuners.enabled = 2;
 	tuners.enabled_status = Status::Internal;
 	CHECK(offeredValues("epg_scan_mode") == "0=options.off,2=miscsettings.epg_scan_standby");
 }

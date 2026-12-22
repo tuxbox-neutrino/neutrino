@@ -97,8 +97,7 @@ constexpr Condition kShutdownRealOff[] =
 };
 
 /* The scan has bouquets to walk only while it is switched on; 0 is off. As the
-   screen's notifier has it, src/gui/miscsettings_menu.cpp:856; the item itself
-   opens active, :533, until the mode beside it is changed. */
+   screen's notifier has it, src/gui/miscsettings_menu.cpp:856. */
 constexpr Condition kEpgScanOn[] =
 {
 	when("epg_scan_mode").isNot(0)
@@ -190,13 +189,13 @@ constexpr EnumValue kSleeptimerMin[] =
 	option(150).text("150 min")
 };
 
-// The two modes that scan live are offered only with more than one tuner switched on.
+// As the screen offers them, by fenetwork::epgScanModes(): what the tuners allow that are switched on.
 constexpr EnumValue kEpgScanMode[] =
 {
 	option(0).label("options.off"),
-	option(2).label("miscsettings.epg_scan_standby"),
-	option(1).label("miscsettings.epg_scan_live").availableIf(severalTunersEnabled),
-	option(3).label("miscsettings.epg_scan_always").availableIf(severalTunersEnabled)
+	option(2).label("miscsettings.epg_scan_standby").availableIf(canScanGuide),
+	option(1).label("miscsettings.epg_scan_live").availableIf(canScanGuideLive),
+	option(3).label("miscsettings.epg_scan_always").availableIf(canScanGuideLive)
 };
 
 constexpr Descriptor kMisc[] =

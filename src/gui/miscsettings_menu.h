@@ -71,6 +71,8 @@ class CMiscMenue : public CMenuTarget, CChangeObserver
 		std::string epg_extendedcache;
 		std::string epg_old_events;
 		std::string epg_max_events;
+		// the mode of the scan as the menu shows it (fenetwork::epgScanShown)
+		int epg_scan_mode;
 
 		int showMiscSettingsMenu();
 		void showMiscSettingsMenuGeneral(CMenuWidget *ms_general);

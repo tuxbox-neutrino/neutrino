@@ -1796,8 +1796,9 @@ struct FakeTunerSource : public coreapi::TunerSource
 	coreapi::Status reset_status;
 	unsigned resets;
 
-	// What the count of switched on frontends answers.
+	// What the count of switched on frontends answers: the box's own, and those over the network.
 	unsigned enabled;
+	unsigned enabled_network;
 	coreapi::Status enabled_status;
 
 	// Counted, because a read refused before it got here and one that got here
@@ -1809,7 +1810,7 @@ struct FakeTunerSource : public coreapi::TunerSource
 		: list_status(coreapi::Status::Ok),
 		  live_status(coreapi::Status::NotSupported),
 		  reset_status(coreapi::Status::Ok), resets(0),
-		  enabled(1), enabled_status(coreapi::Status::Ok),
+		  enabled(1), enabled_network(0), enabled_status(coreapi::Status::Ok),
 		  list_reads(0), live_reads(0), signal_reads(0) {}
 
 	coreapi::Status frontends(coreapi::FrontendList &out) const
@@ -1854,9 +1855,10 @@ struct FakeTunerSource : public coreapi::TunerSource
 	}
 
 	// Written whatever the status, so a caller reading it after a refusal is caught.
-	coreapi::Status enabledCount(unsigned &out) const
+	coreapi::Status enabledCount(unsigned &own, unsigned &network) const
 	{
-		out = enabled;
+		own = enabled;
+		network = enabled_network;
 		return enabled_status;
 	}
 };

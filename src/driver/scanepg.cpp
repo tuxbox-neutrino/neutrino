@@ -263,15 +263,16 @@ void CEpgScan::AddTransponders()
 
 bool CEpgScan::CheckMode()
 {
-	bool webchan = IS_WEBCHAN(CZapit::getInstance()->GetCurrentChannelID());
 	if ((g_settings.epg_scan_mode == CEpgScan::MODE_OFF)
 			|| (standby && !(g_settings.epg_scan_mode & MODE_STANDBY))
-			|| (!standby && !(g_settings.epg_scan_mode & MODE_LIVE))
-			|| (!standby && !webchan && (CFEManager::getInstance()->getEnabledCount() <= 1))) {
+			|| (!standby && !(g_settings.epg_scan_mode & MODE_LIVE))) {
 		return false;
 	}
-	return true;
-			
+	// The scan tunes the box's own tuners only. In standby there is no picture on any of them.
+	const bool webchan = IS_WEBCHAN(CZapit::getInstance()->GetCurrentChannelID());
+	CFrontend *live = standby ? NULL : CZapit::getInstance()->GetLiveFrontend();
+	return fenetwork::epgScanFits(CFEManager::getInstance()->getOwnEnabledCount(), standby, webchan,
+				      live && live->isNetwork());
 }
 
 void CEpgScan::Start(bool instandby)
@@ -597,7 +598,7 @@ _repeat:
 				scanmap.erase(it++);
 				continue;
 			}
-			if (CFEManager::getInstance()->canTune(newchan)) {
+			if (CFEManager::getInstance()->canTune(newchan, fenetwork::OwnUnlessReceived)) {
 				INFO("try to tune [%s]", newchan->getName().c_str());
 				next_chid = newchan->getChannelID();
 				break;

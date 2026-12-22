@@ -126,6 +126,10 @@ bool epgScanFits(int own_enabled, bool standby, bool web, bool live_on_network);
    tuner the first two. */
 int epgScanModes(int own_enabled, bool network_enabled);
 
+/* The mode the menu shows of these: the stored one, or what is left of it
+   where the menu offers less. standby_mode is the mode's bit for standby. */
+int epgScanShown(int stored, int modes, int standby_mode);
+
 } // namespace fenetwork
 
 #endif

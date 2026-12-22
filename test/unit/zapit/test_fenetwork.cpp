@@ -221,3 +221,17 @@ TEST_CASE("fenetwork: the menu offers the scans the tuners allow", "[zapit][fene
 	CHECK(epgScanModes(2, false) == 4);
 	CHECK(epgScanModes(2, true) == 4);
 }
+
+TEST_CASE("fenetwork: the menu shows the mode that works now", "[zapit][fenetwork][epgscan]")
+{
+	const int kOff = 0, kLive = 1, kStandby = 2, kAlways = 3;
+
+	for (int stored = kOff; stored <= kAlways; ++stored) {
+		CHECK(epgScanShown(stored, 4, kStandby) == stored);
+		CHECK(epgScanShown(stored, 1, kStandby) == kOff);
+	}
+	CHECK(epgScanShown(kOff, 2, kStandby) == kOff);
+	CHECK(epgScanShown(kLive, 2, kStandby) == kOff);
+	CHECK(epgScanShown(kStandby, 2, kStandby) == kStandby);
+	CHECK(epgScanShown(kAlways, 2, kStandby) == kStandby);
+}

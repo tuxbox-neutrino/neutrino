@@ -92,4 +92,11 @@ int epgScanModes(int own_enabled, bool network_enabled)
 	return own_enabled + (network_enabled ? 1 : 0) > 1 ? 4 : 2;
 }
 
+int epgScanShown(int stored, int modes, int standby_mode)
+{
+	if (modes >= 4)
+		return stored;
+	return modes > 1 ? stored & standby_mode : 0;
+}
+
 } // namespace fenetwork

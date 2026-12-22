@@ -106,10 +106,13 @@ class RealTunerSource : public TunerSource
 			return Status::NotSupported;
 		}
 
-		Status enabledCount(unsigned &out) const
+		Status enabledCount(unsigned &own, unsigned &network) const
 		{
-			const int n = CFEManager::getInstance()->getEnabledCount();
-			out = n > 0 ? (unsigned) n : 0;
+			CFEManager *m = CFEManager::getInstance();
+			const int n = m->getOwnEnabledCount();
+			own = n > 0 ? (unsigned) n : 0;
+			const int others = m->getEnabledCount() - n;
+			network = others > 0 ? (unsigned) others : 0;
 			return Status::Ok;
 		}
 

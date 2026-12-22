@@ -1725,7 +1725,9 @@ bool CZapit::ZapForEpg(const t_channel_id channel_id, bool instandby)
 			CFEManager::getInstance()->lockFrontend(pip_fe[0]);
 #endif
 	}
-	CFrontend * frontend = CFEManager::getInstance()->allocateFE(newchannel);
+	/* The guide is read off the box's own tuners: a scan would keep the
+	   tuner of another box busy for as long as it runs. */
+	CFrontend * frontend = CFEManager::getInstance()->allocateFE(newchannel, false, fenetwork::OwnUnlessReceived);
 
 	if (!instandby) {
 		if (!IS_WEBCHAN(live_channel_id))
@@ -3473,11 +3475,14 @@ void CZapit::leaveStandby(void)
 	}
 	standby = false;
 	if (current_channel) {
-		/* tune channel, with stopped playback to not bypass the parental PIN check */
-		ZapIt(live_channel_id, false, false);
+		/* tune channel, with stopped playback to not bypass the parental PIN
+		   check. The box wakes for its picture, or, still in standby, for the
+		   scan of the guide or a timer: nobody watches then, and the tuner of
+		   another box is left alone. */
+		ZapIt(live_channel_id, false, false, box_standby ? fenetwork::OwnUnlessReceived : fenetwork::AllTuners);
 		if (IS_WEBCHAN(live_channel_id)) {
 			CZapitChannel* newchannel = CServiceManager::getInstance()->FindChannel(last_channel_id);
-			CFrontend * fe = newchannel ? CFEManager::getInstance()->allocateFE(newchannel) : NULL;
+			CFrontend * fe = newchannel ? CFEManager::getInstance()->allocateFE(newchannel, false, fenetwork::OwnUnlessReceived) : NULL;
 			bool transponder_change;
 			if (fe)
 				TuneChannel(fe, newchannel, transponder_change, false);

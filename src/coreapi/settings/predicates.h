@@ -81,8 +81,10 @@ bool canSelectRemote();
 bool ciSlotFitted(unsigned slot);
 // More than one tuner in the box, whether switched on or not.
 bool severalTunersFitted();
-// More than one tuner switched on in the tuner setup.
-bool severalTunersEnabled();
+// A tuner of the box is switched on: the scan of the guide takes no other. True where the box cannot say.
+bool canScanGuide();
+// And beside it a second one, here or in another box, for the picture.
+bool canScanGuideLive();
 // The kernel knows the file system and a mkfs for it is there.
 bool formatsExt4();
 bool formatsExt3();

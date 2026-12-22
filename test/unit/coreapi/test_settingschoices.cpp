@@ -212,8 +212,6 @@ struct Unreadable
 
 const Unreadable kUnreadable[] =
 {
-	{ "epg_scan_mode", "src/gui/miscsettings_menu.cpp:245 states one value as CEpgScan::MODE_STANDBY, "
-	                   "a name four headers give different values" },
 	{ "hdd_fs", "src/gui/hdd_menu.cpp:628 fills its table from the tools the box has" },
 	{ "hdmi_cec_volume", "src/gui/cec_setup.cpp:88 states its values as VIDEO_HDMI_CEC_VOL_*, "
 	                     "which only the hardware libraries declare" },

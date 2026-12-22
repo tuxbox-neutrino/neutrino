@@ -52,6 +52,12 @@ BoxCapabilities capabilities(bool *ok = NULL)
 	return caps;
 }
 
+// The tuners switched on, those of the box and those over the network. False when the box cannot say.
+bool enabledTuners(unsigned &own, unsigned &network)
+{
+	return tunerSourceInstalled() && tunerSource().enabledCount(own, network) == Status::Ok;
+}
+
 // False when the box cannot say which file systems it can write.
 bool formats(const char *fs)
 {
@@ -231,10 +237,16 @@ bool severalTunersFitted()
 	return capabilities().frontend_count > 1;
 }
 
-bool severalTunersEnabled()
+bool canScanGuide()
 {
-	unsigned n = 0;
-	return tunerSourceInstalled() && tunerSource().enabledCount(n) == Status::Ok && n > 1;
+	unsigned own = 0, network = 0;
+	return !enabledTuners(own, network) || own > 0;
+}
+
+bool canScanGuideLive()
+{
+	unsigned own = 0, network = 0;
+	return enabledTuners(own, network) && own > 0 && own + network > 1;
 }
 
 bool formatsExt4() { return formats("ext4"); }

@@ -864,10 +864,11 @@ struct TunerSource
 	   and is answered for by the reading beside this. */
 	virtual Status reset() = 0;
 
-	/* How many frontends the tuner setup has switched on, which is what a
-	   choice that needs a second tuner is offered by. Anything but Ok says
-	   the frontends could not be reached. */
-	virtual Status enabledCount(unsigned &out) const = 0;
+	/* How many frontends are switched on, those of the box and those other
+	   boxes lend it over the network, which is what a choice that needs one or
+	   a second one is offered by. Anything but Ok says the frontends could not
+	   be reached. */
+	virtual Status enabledCount(unsigned &own, unsigned &network) const = 0;
 };
 
 TunerSource &tunerSource();
