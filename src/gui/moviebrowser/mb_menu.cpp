@@ -654,11 +654,11 @@ CDirMenu::CDirMenu(std::vector<MB_DIR>* dir_list)
 	changed = false;
 	dirList = dir_list;
 
-	if (dirList->empty())
-		return;
-
 	for (i = 0; i < MB_MAX_DIRS; i++)
 		dirNfsMountNr[i] = -1;
+
+	if (dirList->empty())
+		return;
 
 	for (i = 0; i < dirList->size() && i < MB_MAX_DIRS; i++)
 	{
