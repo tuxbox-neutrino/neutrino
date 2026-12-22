@@ -4263,7 +4263,9 @@ void CNeutrinoApp::quickZap(int msg)
 	else
 		ret = channelList->quickZap(msg);
 	if (!ret) {
+		InfoClock->enableInfoClock(false);
 		res = channelList->showLiveBouquet(g_settings.key_zaphistory);
+		InfoClock->enableInfoClock(true);
 		StartSubtitles(res < 0);
 	}
 }
@@ -4734,8 +4736,10 @@ void CNeutrinoApp::RealRun()
 			}
 			else if (msg == CRCInput::RC_timer || msg == CRCInput::RC_program)
 			{
+				InfoClock->enableInfoClock(false);
 				CTimerList Timerlist;
 				Timerlist.exec(NULL, "");
+				InfoClock->enableInfoClock(true);
 			}
 			else if (msg == CRCInput::RC_aux)
 				AVInputMode(true);
