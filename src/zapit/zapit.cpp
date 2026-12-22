@@ -183,6 +183,8 @@ CZapit::CZapit()
 	volume_percent_pcm = 0;
 	diseqcType = NO_DISEQC;
 	live_channel_id = 0;
+	live_lent = false;
+	live_home = 0;
 	last_channel_id = 0;
 	lastChannelRadio = 0;
 	lastChannelTV = 0;
@@ -222,6 +224,33 @@ void CZapit::SendEvent(const unsigned int eventID, const void* eventbody, const 
 		eventServer->sendEvent(eventID, CEventServer::INITID_ZAPIT, eventbody, eventbodysize);
 }
 
+void CZapit::LendLiveChannel(const t_channel_id home)
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(live_lent_mutex);
+	live_home = home;
+	live_lent = true;
+}
+
+void CZapit::SetCurrentChannelID(const t_channel_id channel_id)
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(live_lent_mutex);
+	live_channel_id = channel_id;
+	live_lent = false;
+}
+
+bool CZapit::LiveChannelLent()
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(live_lent_mutex);
+	return live_lent;
+}
+
+// The live channel, or the one the box returns to while that is lent.
+t_channel_id CZapit::HomeChannelID()
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(live_lent_mutex);
+	return live_lent ? live_home : live_channel_id;
+}
+
 void CZapit::SaveSettings(bool write)
 {
 	// settings put back from an archive wait for the restart that reads them
@@ -258,7 +287,7 @@ void CZapit::SaveSettings(bool write)
 			configfile.setInt32("lastChannelMode", (currentMode & RADIO_MODE) ? 1 : 0);
 			configfile.setInt64("lastChannelRadio", lastChannelRadio);
 			configfile.setInt64("lastChannelTV", lastChannelTV);
-			configfile.setInt64("lastChannel", live_channel_id);
+			configfile.setInt64("lastChannel", HomeChannelID());
 			configfile.setInt64("lastOTAChannel", last_channel_id);
 		}
 
@@ -625,7 +654,10 @@ void CZapit::SaveChannelPids(CZapitChannel* channel)
 		return;
 
 	printf("[zapit] saving channel, apid %x sub pid %x mode %d volume %d\n", channel->getAudioPid(), dvbsub_getpid(), audio_mode, current_volume);
-	audio_map[channel->getChannelID()].apid = channel->getAudioPid();
+	/* A channel read again in standby has no tracks, as its transponder is not
+	   tuned: the one chosen before stays. */
+	if (channel->getAudioChannelCount() > 0)
+		audio_map[channel->getChannelID()].apid = channel->getAudioPid();
 	audio_map[channel->getChannelID()].mode = audio_mode;
 	audio_map[channel->getChannelID()].volume = current_volume;
 	audio_map[channel->getChannelID()].subpid = dvbsub_getpid();
@@ -764,7 +796,7 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
 
 		if (current_channel && current_channel->getChannelID() == newchannel->getChannelID() && !newchannel->getScriptName().empty()){
 			INFO("[zapit] stop rezap to channel %s id %" PRIx64 ")", newchannel->getName().c_str(), newchannel->getChannelID());
-			live_channel_id = newchannel->getChannelID();
+			SetCurrentChannelID(newchannel->getChannelID());
 			SendEvent(CZapitClient::EVT_WEBTV_ZAP_COMPLETE, &live_channel_id, sizeof(t_channel_id));
 			return true;
 		}
@@ -772,7 +804,7 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
 		if (!IS_WEBCHAN(live_channel_id))
 			CCamManager::getInstance()->Stop(live_channel_id, CCamManager::PLAY);
 
-		live_channel_id = newchannel->getChannelID();
+		SetCurrentChannelID(newchannel->getChannelID());
 		lock_channel_id = live_channel_id;
 
 		current_channel = newchannel;
@@ -837,7 +869,7 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
 
 	current_channel = newchannel;
 
-	live_channel_id = current_channel->getChannelID();
+	SetCurrentChannelID(current_channel->getChannelID());
 	lock_channel_id = live_channel_id;
 	last_channel_id = live_channel_id;
 	SaveSettings(false);
@@ -1087,7 +1119,7 @@ bool CZapit::StartPip(const t_channel_id channel_id, int pip)
 	StopPip(pip);
 
 	if (!need_lock && !SAME_TRANSPONDER(newchannel->getChannelID(), live_channel_id))
-		live_channel_id = newchannel->getChannelID();
+		SetCurrentChannelID(newchannel->getChannelID());
 
 	if(!TuneChannel(frontend, newchannel, transponder_change))
 		return false;
@@ -1879,8 +1911,11 @@ bool CZapit::ZapForEpg(const t_channel_id channel_id, bool instandby)
 	}
 	/* sort of hack. epg scan in standby can use any frontend,
 	   and break check in record code ie */
-	if (instandby)
-		live_channel_id = newchannel->getChannelID();
+	if (instandby) {
+		OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(live_lent_mutex);
+		if (live_lent)
+			live_channel_id = newchannel->getChannelID();
+	}
 
 	if(!TuneChannel(frontend, newchannel, transponder_change, false))
 		return false;
@@ -2068,7 +2103,9 @@ void CZapit::SetAudioStreamType(CZapitAudioChannel::ZapitAudioChannelType audioC
 
 bool CZapit::ChangeAudioPid(uint8_t index)
 {
-	CZapitChannel *channel = GetCurrentChannel();
+	// not one the EPG scan has zapit on: the track was chosen for another channel
+	const t_channel_id home = HomeChannelID();
+	CZapitChannel *channel = home ? CServiceManager::getInstance()->FindChannel(home) : NULL;
 	if (!channel)
 		return false;
 
@@ -2546,7 +2583,9 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
 
 	case CZapitMessages::CMD_REINIT_CHANNELS: {
 		// Houdini: save actual channel to restore it later, old version's channel was set to scans.conf initial channel
-		t_channel_id cid = live_channel_id ? live_channel_id : (current_channel ? current_channel->getChannelID() : 0);
+		t_channel_id cid = HomeChannelID();
+		if (!cid && current_channel)
+			cid = current_channel->getChannelID();
 		PrepareChannels();
 
 		current_channel = CServiceManager::getInstance()->FindChannel(cid);
@@ -3626,8 +3665,9 @@ void CZapit::leaveStandby(void)
 		/* tune channel, with stopped playback to not bypass the parental PIN
 		   check. The box wakes for its picture, or, still in standby, for the
 		   scan of the guide or a timer: nobody watches then, and the tuner of
-		   another box is left alone. */
-		ZapIt(live_channel_id, false, false, box_standby ? fenetwork::OwnUnlessReceived : fenetwork::AllTuners);
+		   another box is left alone. It goes to the channel from before the
+		   scan, also where that one ended without giving the live one back. */
+		ZapIt(HomeChannelID(), false, false, box_standby ? fenetwork::OwnUnlessReceived : fenetwork::AllTuners);
 		if (IS_WEBCHAN(live_channel_id)) {
 			CZapitChannel* newchannel = CServiceManager::getInstance()->FindChannel(last_channel_id);
 			CFrontend * fe = newchannel ? CFEManager::getInstance()->allocateFE(newchannel, false, fenetwork::OwnUnlessReceived) : NULL;

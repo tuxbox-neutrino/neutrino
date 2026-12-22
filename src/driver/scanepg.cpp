@@ -278,7 +278,10 @@ bool CEpgScan::CheckMode()
 void CEpgScan::Start(bool instandby)
 {
 	standby = instandby;
-	live_channel_id = CZapit::getInstance()->GetCurrentChannelID();
+	/* The channel the box returns to. A scan that starts again in the middle
+	   keeps the one it has, as zapit's is one of the scan then. */
+	if (!CZapit::getInstance()->LiveChannelLent())
+		live_channel_id = CZapit::getInstance()->GetCurrentChannelID();
 	AddTransponders();
 	INFO("starting %s scan, scanning %d, scan map size: %zd", standby ? "standby" : "live", scan_in_progress, scanmap.size());
 	if (standby || !scan_in_progress)
@@ -287,7 +290,8 @@ void CEpgScan::Start(bool instandby)
 
 void CEpgScan::Stop()
 {
-	if (g_settings.epg_scan_mode == CEpgScan::MODE_OFF)
+	// switched off in the settings, but with zapit still on its channel
+	if (g_settings.epg_scan_mode == CEpgScan::MODE_OFF && !CZapit::getInstance()->LiveChannelLent())
 		return;
 
 	INFO("stopping %s scan...", standby ? "standby" : "live");
@@ -620,8 +624,11 @@ _repeat:
 #endif
 
 	CFEManager::getInstance()->Unlock();
-	if (next_chid)
+	if (next_chid) {
+		if (standby)
+			CZapit::getInstance()->LendLiveChannel(live_channel_id);
 		g_Zapit->zapTo_epg(next_chid, standby);
+	}
 	else {
 		/* Nothing of what is left can be tuned, and in standby only the
 		   rescan changes that. Kept, the list would count as a scan that

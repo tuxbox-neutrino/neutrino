@@ -169,6 +169,13 @@ class CZapit : public OpenThreads::Thread
 
 		CZapitChannel * current_channel;
 		t_channel_id live_channel_id;
+		/* While the live channel is lent to the EPG scan, whose zaps in
+		   standby make its own channels the live one: the channel the box
+		   returns to, and which is stored as the last one. Under
+		   live_lent_mutex. */
+		bool live_lent;
+		t_channel_id live_home;
+		OpenThreads::Mutex live_lent_mutex;
 #ifdef ENABLE_PIP
 		t_channel_id pip_channel_id[3];
 #endif
@@ -234,6 +241,7 @@ class CZapit : public OpenThreads::Thread
 		//void LoadAudioMap();
 		void SaveAudioMap();
 		void SaveVolumeMap();
+		t_channel_id HomeChannelID();
 		void SaveSettings(bool write_conf);
 		//void SaveChannelPids(CZapitChannel* channel);
 		void RestoreChannelPids(CZapitChannel* channel);
@@ -394,7 +402,13 @@ class CZapit : public OpenThreads::Thread
 #endif
 		t_channel_id GetLastTVChannel() { return lastChannelTV; }
 		t_channel_id GetLastRADIOChannel() { return lastChannelRadio; }
-		void SetCurrentChannelID(const t_channel_id channel_id) { live_channel_id = channel_id; };
+		/* Before each zap of the EPG scan in standby, with the channel to
+		   return to. */
+		void LendLiveChannel(const t_channel_id home);
+		bool LiveChannelLent();
+		/* Ends a loan. zapit makes the scan's zaps later, on its own thread:
+		   one that is still to come leaves the live channel alone then. */
+		void SetCurrentChannelID(const t_channel_id channel_id);
 		void SetLiveFrontend(CFrontend * fe)
 		{
 			if (fe) {
