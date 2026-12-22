@@ -3781,6 +3781,8 @@ void CMoviePlayerGui::PlayFileLoop(void)
 			clearSubtitle();
 		} else if (msg == (neutrino_msg_t) g_settings.mpkey_time) {
 			FileTimeOSD->switchMode(position, duration);
+			// the mode chosen now replaces one still waiting to come back
+			FileTimeOSD->setRestore(false);
 			time_forced = false;
 			FileTimeOSD->setMpTimeForced(false);
 		} else if (msg == (neutrino_msg_t) g_settings.mbkey_cover) {
@@ -3894,7 +3896,8 @@ void CMoviePlayerGui::PlayFileLoop(void)
 			clearSubtitle();
 #endif
 		} else if (timeshift != TSHIFT_MODE_OFF && (msg == CRCInput::RC_text || msg == CRCInput::RC_epg || msg == NeutrinoMessages::SHOW_EPG)) {
-			bool restore = FileTimeOSD->IsVisible();
+			// kill() switches the playing time off, so its mode is kept
+			const CTimeOSD::mode time_mode = FileTimeOSD->getMode();
 			FileTimeOSD->kill();
 			disableOsdElements(NO_MUTE);
 
@@ -3911,8 +3914,10 @@ void CMoviePlayerGui::PlayFileLoop(void)
 				frameBuffer->paintBackground();
 			}
 			enableOsdElements(NO_MUTE);
-			if (restore)
-				FileTimeOSD->show(position);
+			if (time_mode != CTimeOSD::MODE_HIDE) {
+				FileTimeOSD->setMode(time_mode);
+				FileTimeOSD->update(position, duration);
+			}
 #if 0
 		} else if (msg == CRCInput::RC_red) {
 			bool restore = FileTimeOSD->IsVisible();
@@ -3958,12 +3963,15 @@ void CMoviePlayerGui::PlayFileLoop(void)
 			update_lcd = true;
 		} else if (msg == CRCInput::RC_red || msg == CRCInput::RC_green || msg == CRCInput::RC_yellow || msg == CRCInput::RC_blue ) {
 			//maybe move FileTimeOSD->kill to Usermenu to simplify this call
-			bool restore = FileTimeOSD->IsVisible();
+			const CTimeOSD::mode time_mode = FileTimeOSD->getMode();
 			FileTimeOSD->kill();
 			dropInfoViewer();
 			CNeutrinoApp::getInstance()->usermenu.showUserMenu(msg);
-			if (restore)
-				FileTimeOSD->show(position);
+			// a standing infobar has hidden the time itself and brings it back
+			if (time_mode != CTimeOSD::MODE_HIDE) {
+				FileTimeOSD->setMode(time_mode);
+				FileTimeOSD->update(position, duration);
+			}
 			update_lcd = true;
 		} else {
 			if (CNeutrinoApp::getInstance()->handleMsg(msg, data) & messages_return::cancel_all) {
@@ -4022,8 +4030,11 @@ void CMoviePlayerGui::PlayFileEnd(bool restore)
 		coreapi::archive::notePlaying(std::string());
 		coreapi::playback::end();
 	}
-	if (filelist_it == filelist.end())
+	if (filelist_it == filelist.end()) {
 		FileTimeOSD->kill();
+		// hidden by the infobar or a menu it would come back later, over live TV
+		FileTimeOSD->setRestore(false);
+	}
 	clearSubtitle();
 	if (audio_view) {
 		audio_view = false;
