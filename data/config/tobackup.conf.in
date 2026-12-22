@@ -51,5 +51,6 @@
 /etc/profile.local
 /etc/rc.local
 /etc/samba/smb.conf
+/etc/vtuner.conf
 
 ## additional personal backups below this line
