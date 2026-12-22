@@ -45,6 +45,8 @@ class CWpaClient : public CWlanClient
 		bool disconnect();
 		bool forget(const wireless_network &network);
 
+		static void stopDhcp(const std::string &ifname);
+
 	private:
 		std::string ifname;
 		std::string ctrl_path;

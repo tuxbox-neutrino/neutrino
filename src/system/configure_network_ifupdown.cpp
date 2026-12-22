@@ -181,4 +181,10 @@ void CNetworkConfig::stopNetwork(void)
 		return;
 
 	my_system(2, ifdown.c_str(), ifname.c_str());
+#ifndef ENABLE_IWD
+	/* ifdown does nothing for an interface that ifup could not start. That is
+	 * how a wireless one without a network ends up, and the wireless menu has
+	 * started the DHCP client on its own then */
+	CWpaClient::stopDhcp(ifname);
+#endif
 }

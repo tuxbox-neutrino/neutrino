@@ -4,8 +4,8 @@
  * wpa_supplicant keeps the networks and the credentials in its config file
  * and is started for the interface by ifupdown, as boxes without iwd do it.
  * Requests go over its control socket, so neither D-Bus nor libwpa_client
- * is needed. The address comes from the DHCP client of ifupdown, which is
- * nudged once a network is connected.
+ * is needed. The address comes from the DHCP client ifupdown uses, which is
+ * started anew once a network is connected.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -48,6 +48,7 @@
 #define REPLY_SIZE		65536
 /* far more than the config file takes */
 #define CONFIG_ROOM		(64 * 1024)
+#define DHCP_STOP_TIMEOUT_MS	3000
 
 static const char *const ctrl_dirs[] = { "/var/run/wpa_supplicant", "/run/wpa_supplicant" };
 
@@ -552,8 +553,36 @@ bool CWpaClient::saveConfig()
 	return true;
 }
 
-/* the DHCP client of ifupdown gave up while there was no network; busybox
- * ifupdown runs udhcpc with this pid file and stops it by it */
+/* ifupdown runs udhcpc with this pid file and ends it by it */
+static std::string dhcp_pidfile(const std::string &ifname)
+{
+	return "/var/run/udhcpc." + ifname + ".pid";
+}
+
+/* the DHCP client of an interface, 0 when none runs. A pid file that was left
+ * behind may name any process by now */
+static pid_t dhcp_client(const std::string &ifname)
+{
+	int pid = 0;
+	FILE *f = fopen(dhcp_pidfile(ifname).c_str(), "r");
+	if (!f)
+		return 0;
+	if (fscanf(f, "%d", &pid) != 1 || pid < 0)
+		pid = 0;
+	fclose(f);
+
+	char buf[256];
+	snprintf(buf, sizeof(buf), "/proc/%d/cmdline", pid);
+	f = fopen(buf, "r");
+	if (!f)
+		return 0;
+	const size_t len = fread(buf, 1, sizeof(buf), f);
+	fclose(f);
+	return std::string(buf, len).find("udhcpc." + ifname + ".pid") != std::string::npos ? pid : 0;
+}
+
+/* The DHCP client of ifupdown gave up while there was no network, and one that
+ * got an address in another network would go on asking for that one */
 void CWpaClient::startDhcp()
 {
 	bool automatic_start;
@@ -561,18 +590,7 @@ void CWpaClient::startDhcp()
 	if (getInetAttributes(ifname, automatic_start, address, netmask, broadcast, gateway))
 		return;
 
-	std::string pidfile = "/var/run/udhcpc." + ifname + ".pid";
-	FILE *f = fopen(pidfile.c_str(), "r");
-	if (f)
-	{
-		int pid = 0;
-		if (fscanf(f, "%d", &pid) == 1 && pid > 0 && kill(pid, SIGUSR1) == 0)
-		{
-			fclose(f);
-			return;
-		}
-		fclose(f);
-	}
+	stopDhcp(ifname);
 
 	std::string udhcpc = find_executable("udhcpc");
 	if (udhcpc.empty())
@@ -580,7 +598,19 @@ void CWpaClient::startDhcp()
 		printf("CWpaClient::startDhcp: udhcpc not found\n");
 		return;
 	}
-	my_system(8, udhcpc.c_str(), "-R", "-b", "-p", pidfile.c_str(), "-i", ifname.c_str(), "-S");
+	my_system(8, udhcpc.c_str(), "-R", "-b", "-p", dhcp_pidfile(ifname).c_str(), "-i", ifname.c_str(), "-S");
+}
+
+/* the client takes its address and its routes back when it ends, so nothing
+ * may be set up before it is gone */
+void CWpaClient::stopDhcp(const std::string &ifname)
+{
+	const pid_t pid = dhcp_client(ifname);
+	if (pid == 0 || kill(pid, SIGUSR2) < 0 || kill(pid, SIGTERM) < 0)
+		return;
+	const long long end = now_ms() + DHCP_STOP_TIMEOUT_MS;
+	while (dhcp_client(ifname) == pid && now_ms() < end)
+		usleep(50 * 1000);
 }
 
 int CWpaClient::connect(const wireless_network &network, std::string &passphrase)
@@ -651,13 +681,20 @@ int CWpaClient::connectHidden(const std::string &ssid, std::string &passphrase)
 
 bool CWpaClient::disconnect()
 {
-	return available() && requestOk("DISCONNECT");
+	if (!available() || !requestOk("DISCONNECT"))
+		return false;
+	stopDhcp(ifname);
+	return true;
 }
 
 bool CWpaClient::forget(const wireless_network &network)
 {
 	if (network.known_id.empty() || !available())
 		return false;
+	/* else wpa_supplicant goes on to another stored network by itself, and
+	 * nobody asks for an address there */
+	if (network.connected)
+		disconnect();
 	if (!requestOk("REMOVE_NETWORK " + network.known_id))
 		return false;
 	removeNetworks(network.name, "");
