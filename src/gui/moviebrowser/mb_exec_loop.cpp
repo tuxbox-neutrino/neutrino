@@ -70,6 +70,9 @@ int CMovieBrowser::exec(const char* path)
 	CVFD::getInstance()->setMode(CVFD::MODE_MENU_UTF8, g_Locale->getText(LOCALE_MOVIEBROWSER_HEAD));
 
 	loadSettings(&m_settings);
+	// the settings can be changed outside the movie browser, too
+	if (scanDirsChanged())
+		m_file_info_stale = true;
 	initFrames();
 
 	// Clear all, to avoid 'jump' in screen

@@ -401,6 +401,8 @@ void CMovieBrowser::loadMovies(bool doRefresh)
 	loadBox.enableShadow();
 	loadBox.paint();
 
+	m_scannedStore = m_settings.store;
+	m_scannedRecDir = g_settings.network_nfs_recordingdir;
 	loadAllTsFileNamesFromStorage(); // P1
 	m_seriename_stale = true; // we reloded the movie info, so make sure the other list are updated later on as well
 	updateSerienames();
@@ -425,6 +427,28 @@ void CMovieBrowser::loadMovies(bool doRefresh)
 	}
 
 	m_doLoadMovies = false;
+}
+
+// true when the directory settings differ from those of the last scan
+bool CMovieBrowser::scanDirsChanged(void) const
+{
+	const MBStorageSettings &now = m_settings.store;
+	const MBStorageSettings &last = m_scannedStore;
+
+	const std::string rec_now = now.storageDirRecUsed ? g_settings.network_nfs_recordingdir : "";
+	const std::string rec_last = last.storageDirRecUsed ? m_scannedRecDir : "";
+	if (rec_now != rec_last)
+		return true;
+
+	for (int i = 0; i < MB_MAX_DIRS; i++)
+	{
+		const std::string dir_now = now.storageDirUsed[i] ? now.storageDir[i] : "";
+		const std::string dir_last = last.storageDirUsed[i] ? last.storageDir[i] : "";
+		if (dir_now != dir_last)
+			return true;
+	}
+
+	return false;
 }
 
 void CMovieBrowser::loadAllMovieInfo(void)

@@ -450,7 +450,7 @@ bool CMovieBrowser::showMenu(bool calledExternally)
 	}
 
 	if (!calledExternally) {
-		if (ts_only != m_settings.ts_only || dirMenu.isChanged())
+		if (ts_only != m_settings.ts_only || dirMenu.isChanged() || scanDirsChanged())
 			loadMovies(false);
 
 		bool reInitFrames = (

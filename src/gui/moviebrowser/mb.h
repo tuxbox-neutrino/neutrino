@@ -78,9 +78,9 @@
 struct MBStorageSettings
 {
 	std::string storageDir[MB_MAX_DIRS];
-	int storageDirUsed[MB_MAX_DIRS];
-	int storageDirRecUsed;
-	int storageDirMovieUsed;
+	int storageDirUsed[MB_MAX_DIRS] = {};
+	int storageDirRecUsed = 0;
+	int storageDirMovieUsed = 0;
 };
 
 typedef struct
@@ -215,6 +215,8 @@ class CMovieBrowser : public CMenuTarget, public CProgressSignals
 		CConfigFile	configfile;
 		CMovieInfo m_movieInfo;
 		MB_SETTINGS m_settings;
+		MBStorageSettings m_scannedStore; // the directory settings of the last scan
+		std::string m_scannedRecDir; // the recording directory of the last scan
 		std::vector<MB_DIR> m_dir;
 
 		CFileList filelist;
@@ -313,6 +315,7 @@ class CMovieBrowser : public CMenuTarget, public CProgressSignals
 		///// parse Storage Directories /////////////
 		bool addDir(std::string& dirname, int* used);
 		void updateDir(void);
+		bool scanDirsChanged(void) const;
 		void loadAllTsFileNamesFromStorage(void); // P1
 		bool loadTsFileNamesFromDir(const std::string & dirname); // P1
 		void getStorageInfo(void); // P3
