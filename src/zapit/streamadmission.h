@@ -97,6 +97,11 @@ struct Facts
 	   it was never tuned), and the one the channel asked for lies on. */
 	uint64_t live_tp;
 	uint64_t channel_tp;
+	/* The stream is a lend: it hands the transponder on to another box.
+	   on_network: that transponder comes from another box itself, as a
+	   network tuner receives it. */
+	bool     lend;
+	bool     on_network;
 	/* A busy frontend is shared only with the service it carries. */
 	bool     no_same_fe;
 	/* A channel scan may tune the live frontend, which keeps its transponder

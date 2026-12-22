@@ -198,8 +198,9 @@ bool television(CZapitChannel &c)
 	return c.getServiceType(true) == ST_DIGITAL_TELEVISION_SERVICE || c.isHD() || c.isUHD();
 }
 
-/* The satellites set up at the frontends. A linked frontend takes its
-   satellites from its master. Returns how many frontends have one. */
+/* The satellites set up at the frontends of the box: what another box lends
+   it is not lent on. A linked frontend takes its satellites from its master.
+   Returns how many frontends have one. */
 unsigned buildSats(std::vector<satipmatch::Sat> &out)
 {
 	out.clear();
@@ -207,7 +208,8 @@ unsigned buildSats(std::vector<satipmatch::Sat> &out)
 	CFEManager *manager = CFEManager::getInstance();
 	for (int i = 0; i < manager->getFrontendCount(); ++i) {
 		CFrontend *fe = manager->getFE(i);
-		if (!fe || !fe->hasSat() || fe->getMode() == CFrontend::FE_MODE_UNUSED || CFrontend::linked(fe->getMode()))
+		if (!fe || fe->isNetwork() || !fe->hasSat() || fe->getMode() == CFrontend::FE_MODE_UNUSED ||
+		    CFrontend::linked(fe->getMode()))
 			continue;
 		const size_t before = out.size();
 		satellite_map_t &satellites = fe->getSatellites();

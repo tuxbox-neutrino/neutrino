@@ -1260,3 +1260,61 @@ TEST_CASE("after a switch a stream of the channel runs from the frontend the zap
 	dyn.slot[0].active = false;
 	REQUIRE(afterSwitch(dyn, kOther, 0) == Live);
 }
+
+TEST_CASE("what comes over the network is not lent on", "[zapit][admission][lend]")
+{
+	// The picture on frontend 0, a tuner of another box, a lend asked for.
+	Facts f = sharingOn(0, kLiveTp);
+	f.lend = true;
+	f.on_network = true;
+	CHECK(decide(f, kLive) == Refuse);
+	CHECK(decide(f, kOther) == Refuse);
+
+	SECTION("nor where the live frontend is one of the box")
+	{
+		f = sharingOn(1, kLiveTp);
+		f.lend = true;
+		f.on_network = true;
+		CHECK(decide(f, kLive) == Refuse);
+		CHECK(decide(f, kOther) == Refuse);
+	}
+	SECTION("nor while the channel is to be tuned again")
+	{
+		f.live_tp = 0;
+		CHECK(decide(f, kLive) == Refuse);
+		CHECK(decide(f, kOther) == Refuse);
+	}
+	SECTION("nor without a picture, for a recording there")
+	{
+		f.live_dvb = false;
+		CHECK(decide(f, kOther) == Refuse);
+		f = Facts();
+		f.box_standby = true;
+		f.channel_tp = kOtherTp;
+		f.lend = true;
+		f.on_network = true;
+		CHECK(decide(f, kOther) == Refuse);
+	}
+}
+
+TEST_CASE("a lend of a transponder that comes over a tuner of the box is let in as any stream", "[zapit][admission][lend]")
+{
+	Facts f = sharingOn(0, kLiveTp);
+	f.lend = true;
+	CHECK(decide(f, kLive) == Live);
+	CHECK(decide(f, kOther) == Shared);
+	f = sharingOn(0, kOtherTp);
+	f.lend = true;
+	CHECK(decide(f, kOther) == Idle);
+}
+
+TEST_CASE("a stream of the box itself may come from a network tuner", "[zapit][admission][lend]")
+{
+	Facts f = sharingOn(0, kLiveTp);
+	f.on_network = true;
+	CHECK(decide(f, kLive) == Live);
+	CHECK(decide(f, kOther) == Shared);
+	f = sharingOn(0, kOtherTp);
+	f.on_network = true;
+	CHECK(decide(f, kOther) == Idle);
+}

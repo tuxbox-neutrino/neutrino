@@ -24,7 +24,8 @@ namespace streamadmission
 Facts::Facts()
 	: variant(Plain), standby(false), live_dvb(false), live_tuned(false),
 	  live_channel(0), live_fe(-1), slots(0), avinput_pip(false), recording_starting(false),
-	  box_standby(false), live_tp(0), channel_tp(0), no_same_fe(false), scanning(false),
+	  box_standby(false), live_tp(0), channel_tp(0), lend(false), on_network(false),
+	  no_same_fe(false), scanning(false),
 	  live_ci(false), channel_ci(false), ci_mode(0), ci_tuner(-1), stream_fe(-1), ci_count(0),
 	  ci_more(false)
 {
@@ -182,6 +183,11 @@ bool liveRuns(const Facts &f)
 
 Way decide(const Facts &f, uint64_t channel)
 {
+	/* A box does not lend on what another box lends it, and its own tuner is
+	   not tied to a transponder it receives already. */
+	if (f.lend && f.on_network)
+		return Refuse;
+
 	if (f.variant == QuadPip || f.recording_starting)
 		return Refuse;
 

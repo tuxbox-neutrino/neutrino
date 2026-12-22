@@ -1316,9 +1316,11 @@ class CZapit::StreamHoldOps : public streamholdcmd::Ops
 		   needs_pids: the stream is of the channel, so the hold stands only
 		   with the channel's PAT and PMT read; without, the frontend on the
 		   channel's transponder is all of it (commandStreamHold::no_pids),
-		   and such a stream has no service to descramble. */
+		   and such a stream has no service to descramble. It is a lend:
+		   the transponder goes to another box as it is. */
 		StreamHoldOps(CZapit &z, int fd, bool uses_ca = true, bool needs_pids = true)
-			: zapit(z), connfd(fd), channel_obj(NULL), ca(uses_ca && needs_pids), pids(needs_pids) {}
+			: zapit(z), connfd(fd), channel_obj(NULL), ca(uses_ca && needs_pids), pids(needs_pids),
+			  lend(!needs_pids) {}
 
 		void collect() { collectStreamHolds(); }
 		bool serving() { return zapit.started && !zapit.stopping; }
@@ -1343,6 +1345,13 @@ class CZapit::StreamHoldOps : public streamholdcmd::Ops
 		{
 			zapit.StreamFacts(f);
 			f.channel_tp = channel_obj ? channel_obj->getTransponderId() : 0;
+			f.lend = lend;
+			/* The live tuner beside it: after a channel scan it can be a
+			   network one that is tuned and still carries the number of a
+			   transponder it no longer receives. */
+			f.on_network = channel_obj != NULL &&
+				       (CFEManager::getInstance()->networkReceives(channel_obj) ||
+					(f.live_tuned && zapit.live_fe->isNetwork() && f.live_tp == f.channel_tp));
 			// As from the tuner the module is bound to; decide() weighs it per way.
 			f.channel_ci = ciService(-1) != 0;
 		}
@@ -1366,7 +1375,7 @@ class CZapit::StreamHoldOps : public streamholdcmd::Ops
 		void *pickIdle(const std::vector<int> &held, bool bind, bool lock)
 		{
 			return CFEManager::getInstance()->pickIdleForStream(channel_obj, held, bind, lock,
-									     zapit.config.noSameFE);
+									     zapit.config.noSameFE, lend);
 		}
 
 		int zapFrontend(std::vector<void *> &keep, bool &turns_dish)
@@ -1460,6 +1469,7 @@ class CZapit::StreamHoldOps : public streamholdcmd::Ops
 		CZapitChannel *channel_obj;
 		bool ca;
 		bool pids;
+		bool lend;
 
 		bool onTransponder(CFrontend *fe)
 		{

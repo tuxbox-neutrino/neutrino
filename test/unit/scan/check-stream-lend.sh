@@ -36,6 +36,12 @@
 # queue of asks, and the asks that wait are settled in the same hold of it:
 # the lend thread takes none for tune data a client has replaced.
 #
+# zapit does not lend on what another box lends it: a hold without the
+# channel's PIDs is a lend, the facts of its admission say whether a network
+# tuner receives the transponder, and the frontend it may take instead is one
+# of the box. The list of what the box lends counts only the satellites its
+# own tuners receive.
+#
 # The SAT>IP server lends through the stream server: it starts after it and
 # stops after it. The stream server's stop ends every lend and lets no new
 # one in; the SAT>IP server's stop then waits for the one setup or the one
@@ -436,5 +442,26 @@ order() {
 }
 order starts 'CStreamManager::getInstance()->Start()' 'satip::startServer('
 order stops 'CStreamManager::getInstance()->Stop()' 'satip::stopServer('
+
+# 6. A lend takes a tuner of the box, and none of what a network tuner
+#    receives. streamadmission decides on the facts; here they are filled.
+strip "$SRC/src/zapit/zapit.cpp" | body 'class CZapit::StreamHoldOps' > "$tmp/fn"
+[ -s "$tmp/fn" ] || { echo "check-stream-lend.sh: no class CZapit::StreamHoldOps in src/zapit/zapit.cpp" >&2; exit 1; }
+for what in 'lend(!needs_pids)' 'f.lend = lend;' 'networkReceives(channel_obj)' 'zapit.config.noSameFE, lend);'; do
+	grep -q -F -- "$what" "$tmp/fn" || {
+		echo "src/zapit/zapit.cpp: StreamHoldOps does not hold $what: a lend could take or hand on a network tuner" >&2
+		fail=1
+	}
+done
+strip "$SRC/src/zapit/femanager.cpp" | body 'CFrontend * CFEManager::pickIdleForStream(' > "$tmp/fn"
+tr -d ' \t\n' < "$tmp/fn" | grep -q -F 'if(own_only&&fes[i]->isNetwork())views[i].usable=false;' || {
+	echo "src/zapit/femanager.cpp: pickIdleForStream offers a network tuner to a stream that asks for one of the box" >&2
+	fail=1
+}
+strip "$SRC/src/driver/satip/satipsource.cpp" | body 'unsigned buildSats(' > "$tmp/fn"
+grep -q -F 'fe->isNetwork()' "$tmp/fn" || {
+	echo "src/driver/satip/satipsource.cpp: buildSats lists the satellites of network tuners as the box's own" >&2
+	fail=1
+}
 
 exit $fail

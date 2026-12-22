@@ -1004,3 +1004,31 @@ TEST_CASE("a frontend that came free since the refusal is taken without a switch
 	REQUIRE(box.zaps == 0);
 	REQUIRE(box.pip_stops == 0);
 }
+
+TEST_CASE("a lend of what comes over the network is refused as probe and as hold and touches nothing", "[zapit][streamholdcmd][lend]")
+{
+	const uint64_t channels[] = { kLive, kShared, kOther };
+	for (size_t i = 0; i < sizeof(channels) / sizeof(channels[0]); ++i)
+	{
+		for (int probe = 0; probe < 2; ++probe)
+		{
+			Box box;
+			box.f.lend = true;
+			box.f.on_network = true;
+			INFO("channel " << channels[i] << " probe " << probe);
+			const Reply r = run(box, channels[i], 5000, probe != 0, true);
+			CHECK(r.verdict == Busy);
+			CHECK(r.hold_id == 0);
+			CHECK(r.fenumber == -1);
+			CHECK(box.facts_locked);
+			CHECK(box.live_holds == 0);
+			CHECK(box.picks == 0);
+			CHECK(box.binds == 0);
+			CHECK(box.opens == 0);
+			CHECK(box.tunes == 0);
+			CHECK(box.uses() == 0);
+			CHECK(box.offers == 0);
+			CHECK(box.lock_depth == 0);
+		}
+	}
+}

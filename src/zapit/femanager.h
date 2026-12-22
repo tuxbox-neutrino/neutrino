@@ -183,10 +183,13 @@ class CFEManager
 		   channel's record and stream demux become the frontend's and the
 		   demux reads from it; with no_same_fe the frontend carries the
 		   channel, and with lock it is locked, an automatic FBC link tied
-		   to its root first as allocateFE ties it. For fixed demux numbers
+		   to its root first as allocateFE ties it. own_only: a tuner of the
+		   box only, for a stream that lends it. For fixed demux numbers
 		   only. */
 		CFrontend *	pickIdleForStream(CZapitChannel * channel, const std::vector<int> &held,
-					  bool bind, bool lock, bool no_same_fe);
+					  bool bind, bool lock, bool no_same_fe, bool own_only);
+		// Whether a network tuner receives the channel's transponder now.
+		bool		networkReceives(CZapitChannel * channel);
 		/* The picture's frontend for a stream of the live channel or of
 		   another channel on its transponder: the channel's record and
 		   stream demux become the frontend's and the demux reads from it

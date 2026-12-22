@@ -1526,16 +1526,19 @@ void CFEManager::streamViews(CZapitChannel * channel, std::vector<CFrontend *> &
 }
 
 CFrontend * CFEManager::pickIdleForStream(CZapitChannel * channel, const std::vector<int> &held,
-					  bool bind, bool lock, bool no_same_fe)
+					  bool bind, bool lock, bool no_same_fe, bool own_only)
 {
 	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
 
 	std::vector<CFrontend *> fes;
 	std::vector<fesearch::FeView> views;
 	streamViews(channel, fes, views);
-	for (size_t i = 0; i < fes.size(); i++)
+	for (size_t i = 0; i < fes.size(); i++) {
 		if (std::find(held.begin(), held.end(), fes[i]->fenumber) != held.end())
 			views[i].locked = true;
+		if (own_only && fes[i]->isNetwork())
+			views[i].usable = false;
+	}
 
 	const int got = fesearch::pickIdle(views);
 	if (got < 0)
@@ -1564,6 +1567,15 @@ CFrontend * CFEManager::pickIdleForStream(CZapitChannel * channel, const std::ve
 		lockFrontend(frontend);
 	}
 	return frontend;
+}
+
+bool CFEManager::networkReceives(CZapitChannel * channel)
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
+	for (fe_map_iterator_t it = femap.begin(); it != femap.end(); it++)
+		if (it->second->isNetwork() && it->second->receives(channel->getTransponderId()))
+			return true;
+	return false;
 }
 
 fesearch::StreamsToEnd CFEManager::streamsToEndFor(CZapitChannel * channel,
