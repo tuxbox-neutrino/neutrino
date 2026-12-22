@@ -28,8 +28,8 @@ class CMenuOptionChooser;
 
 /* The page under the tuner setup: the server on and off, whether it makes
    itself known in the home network, its port, how many tuners it lends at
-   a time, who may borrow, the devices that asked, and the satellites as a
-   client names them. */
+   a time, who may borrow, the devices that asked, the tuners this box
+   borrows itself, and the satellites as a client names them. */
 class CSatipSetup : public CMenuTarget, CChangeObserver
 {
 	public:

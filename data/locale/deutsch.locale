@@ -1767,8 +1767,17 @@ menu.hint_satip_devices Geräte, die bei dieser Box einen Tuner angefragt haben:
 menu.hint_satip_server Andere Geräte im Heimnetz dürfen freie Tuner dieser Box nutzen, wie bei einem Stream. Bild und Aufnahmen gehen vor. Ohne Anmeldung, nur aus dem Heimnetz
 menu.hint_satip_server_access Nur erlaubte: Ein neues Gerät löst einmal eine Frage am Fernseher aus. Gesperrte Geräte bekommen nie einen Tuner. Schützt vor Versehen, nicht vor gefälschten Adressen im eigenen Netz
 menu.hint_satip_server_announce Clients finden diese Box von selbst. Ist das aus, muss ihre Adresse dort von Hand eingetragen werden
+menu.hint_satip_server_head Freie Tuner dieser Box verleihen und Tuner anderer Boxen mitbenutzen
 menu.hint_satip_server_port Clients erwarten Port 554, solange bei ihnen kein anderer eingetragen ist
 menu.hint_satip_server_sessions So viele Geräte bekommen zur gleichen Zeit einen Tuner
+menu.hint_satip_use Tuner anderer Boxen im Heimnetz mitbenutzen. Eigene Tuner gehen vor
+menu.hint_satip_use_address IP-Adresse der Box, die ihren Tuner verleiht
+menu.hint_satip_use_entry Eigene Tuner gehen vor. Einen eigenen ohne Antenne in den Tuner Einstellungen abschalten
+menu.hint_satip_use_input Die Satelliten müssen in derselben Reihenfolge stehen wie an der verleihenden Box, dort unter Tuner im Heimnetz
+menu.hint_satip_use_manual Für eine Box, die sich im Heimnetz nicht bekannt gibt
+menu.hint_satip_use_name Frei wählbar. Meldungen nennen die andere Box bei diesem Namen
+menu.hint_satip_use_port Meist 554. Die verleihende Box zeigt ihn unter Tuner im Heimnetz
+menu.hint_satip_use_search Findet Boxen und andere SAT>IP-Server, die sich im Heimnetz bekannt geben
 menu.hint_save_settings Speichert ihre Einstellungen
 menu.hint_saveas Speichern der Einstellungen in einer Datei namens neutrino.conf
 menu.hint_sc_module Öffnet das Menü der Karte. Was es zeigt, bestimmt die Karte
@@ -2710,6 +2719,28 @@ satip.server_port SAT>IP-Port
 satip.server_port_failed Mit diesem Port startet der SAT>IP-Server nicht. Er bleibt auf dem bisherigen Port.
 satip.server_sessions Gleichzeitig höchstens
 satip.server_sources Satelliten für die Clients
+satip.use Netz-Tuner
+satip.use_found Gefundene SAT>IP-Server
+satip.use_full Kein Platz für weitere Netz-Tuner
+satip.use_incomplete Ein Netz-Tuner braucht eine Adresse im Heimnetz und mindestens einen Satelliten.\nEingaben verwerfen?
+satip.use_input Satellit an Eingang
+satip.use_manual Adresse von Hand eingeben
+satip.use_new Neuer Netz-Tuner
+satip.use_no_sat keiner
+satip.use_none Noch kein Netz-Tuner eingerichtet
+satip.use_not_found Kein SAT>IP-Server gefunden.\nIst die andere Box eingeschaltet und gibt sie sich im Heimnetz bekannt?\nSonst ihre Adresse von Hand eingeben.
+satip.use_not_read Die Datei /etc/vtuner.conf ist nicht lesbar. Netz-Tuner lassen sich so nicht einrichten.
+satip.use_not_sat kein Satelliten-Tuner
+satip.use_not_stored Die Netz-Tuner sind nicht gespeichert worden. Die Liste zeigt, was in der Datei steht.
+satip.use_reachable erreichbar
+satip.use_remove_ask Diesen Netz-Tuner löschen?
+satip.use_restart nach Neustart
+satip.use_search SAT>IP-Server suchen
+satip.use_searching SAT>IP-Server im Heimnetz werden gesucht. Abbrechen mit EXIT.
+satip.use_tuners Tuner: %d
+satip.use_unassigned nicht zugeordnet
+satip.use_unreachable nicht erreichbar
+satip.use_unused nicht verfügbar
 satsetup.auto_scan Automatische Suche (%s)
 satsetup.auto_scan_all Automatische Suche (alle Satelliten)
 satsetup.cable Kabel-Suchlauf

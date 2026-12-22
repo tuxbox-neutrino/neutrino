@@ -64,6 +64,7 @@
 #include "gui/pluginlist.h"
 #include "gui/plugins.h"
 #include "gui/record_setup.h"
+#include "gui/satip_use.h"
 #include "gui/scan_setup.h"
 #include "gui/settings_manager.h"
 #include "gui/sleeptimer.h"
@@ -447,6 +448,13 @@ void CNeutrinoApp::InitMenuService()
 	{
 		mf = new CMenuForwarder(LOCALE_SATSETUP_FE_SETUP, true, NULL, CScanSetup::getInstance(), "setup_frontend", CRCInput::RC_red);
 		mf->setHint(NEUTRINO_ICON_HINT_SETTINGS, LOCALE_MENU_HINT_SCAN_FESETUP);
+		personalize.addItem(MENU_SERVICE, mf, &g_settings.personalize[SNeutrinoSettings::P_MSER_TUNER]);
+	}
+	else if (satip::canUseTuners())
+	{
+		// the first satellite tuner of this box may be one of another
+		mf = new CMenuForwarder(LOCALE_SATIP_USE, true, NULL, new CSatipUse(), NULL, CRCInput::RC_red);
+		mf->setHint(NEUTRINO_ICON_HINT_SETTINGS, LOCALE_MENU_HINT_SATIP_USE);
 		personalize.addItem(MENU_SERVICE, mf, &g_settings.personalize[SNeutrinoSettings::P_MSER_TUNER]);
 	}
 

@@ -119,6 +119,7 @@ libneutrino_gui_a_SOURCES = \
 	scan.cpp \
 	satip_devices.cpp \
 	satip_setup.cpp \
+	satip_use.cpp \
 	scan_setup.cpp \
 	screensaver.cpp \
 	screensetup.cpp \

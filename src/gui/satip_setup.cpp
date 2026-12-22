@@ -26,12 +26,14 @@
 
 #include <gui/satip_devices.h>
 #include <gui/satip_setup.h>
+#include <gui/satip_use.h>
 #include <gui/widget/icons.h>
 #include <gui/widget/menue_options.h>
 #include <gui/widget/msgbox.h>
 #include <gui/widget/stringinput_ext.h>
 
 #include <driver/satip/satipsource.h>
+#include <driver/satip/satipuse.h>
 #include <system/helpers.h>
 
 #include <vector>
@@ -113,6 +115,16 @@ int CSatipSetup::exec(CMenuTarget *parent, const std::string & /*actionKey*/)
 		menu.addItem(new CMenuSeparator(CMenuSeparator::LINE | CMenuSeparator::STRING, LOCALE_SATIP_SERVER_SOURCES));
 	for (size_t i = 0; i < sources.size(); ++i)
 		menu.addItem(new CMenuForwarder("src=" + to_string((int) i + 1), false, sources[i]));
+
+	// The other way round: the tuners this box borrows.
+	CSatipUse use;
+	if (satip::canUseTuners())
+	{
+		menu.addItem(GenericMenuSeparatorLine);
+		mf = new CMenuForwarder(LOCALE_SATIP_USE, true, NULL, &use);
+		mf->setHint("", LOCALE_MENU_HINT_SATIP_USE);
+		menu.addItem(mf);
+	}
 
 	const int res = menu.exec(NULL, "");
 	// the menu has deleted them

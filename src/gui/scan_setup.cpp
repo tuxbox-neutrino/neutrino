@@ -43,6 +43,7 @@
 #include <gui/scan.h>
 #include <gui/scan_setup.h>
 #include <gui/satip_setup.h>
+#include <gui/satip_use.h>
 #include <gui/frontend_label.h>
 #include <gui/motorcontrol.h>
 #include <gui/bedit/bouqueteditor_bouquets.h>
@@ -58,6 +59,7 @@
 #include <driver/fontrenderer.h>
 #include <driver/record.h>
 #include <driver/satip/satipsource.h>
+#include <driver/satip/satipuse.h>
 #include <system/debug.h>
 #include <system/helpers.h>
 
@@ -886,6 +888,7 @@ int CScanSetup::showScanMenuFrontendSetup()
 
 #ifndef DYNAMIC_DEMUX
 	CSatipSetup satip_setup;
+	CSatipUse satip_use;
 #endif
 	std::string zapit_lat_str;
 	std::string zapit_long_str;
@@ -936,15 +939,23 @@ int CScanSetup::showScanMenuFrontendSetup()
 		mf = new CMenuDForwarder(LOCALE_SATSETUP_EXTENDED_MOTOR, true, NULL, rotorMenu);
 		mf->setHint("", LOCALE_MENU_HINT_SCAN_USALS);
 		setupMenu->addItem(mf);
+	}
 
 #ifndef DYNAMIC_DEMUX
-		// lending satellite tuners to other devices of the home network; not with dynamic demux (satip::startServer)
+	// lending satellite tuners to other devices of the home network; not with dynamic demux (satip::startServer)
+	if (CFEManager::getInstance()->haveOwnSat()) {
 		setupMenu->addItem(GenericMenuSeparatorLine);
 		mf = new CMenuForwarder(LOCALE_SATIP_SERVER_HEAD, true, NULL, &satip_setup);
-		mf->setHint("", LOCALE_MENU_HINT_SATIP_SERVER);
+		mf->setHint("", satip::canUseTuners() ? LOCALE_MENU_HINT_SATIP_SERVER_HEAD : LOCALE_MENU_HINT_SATIP_SERVER);
 		setupMenu->addItem(mf);
-#endif
+	} else if (satip::canUseTuners()) {
+		// nothing to lend, but to borrow
+		setupMenu->addItem(GenericMenuSeparatorLine);
+		mf = new CMenuForwarder(LOCALE_SATIP_USE, true, NULL, &satip_use);
+		mf->setHint("", LOCALE_MENU_HINT_SATIP_USE);
+		setupMenu->addItem(mf);
 	}
+#endif
 
 	int res = setupMenu->exec(NULL, "");
 
@@ -1079,9 +1090,10 @@ int CScanSetup::showFrontendSetup(int number)
 	   and hence linked in undefined state */
 	if (fe->hasLinks())
 		enable = false;
-	/* the only tuner stays on, and can be switched on again if it is off, as when
-	   the network tuner that was there beside it is gone */
-	if (fecount == 1 && femode != CFrontend::FE_MODE_UNUSED)
+	/* the only tuner stays on, unless another box is set up to lend one after the
+	   restart, and can be switched on again if it is off, as when the network
+	   tuner that was there beside it is gone */
+	if (fecount == 1 && femode != CFrontend::FE_MODE_UNUSED && !satip::tunersNamed())
 		enable = false;
 
 	if (CFrontend::linked(femode))

@@ -87,6 +87,8 @@ static void queueNeutrinoChannelReload(const std::function<bool()> &job);
 #include <driver/volume.h>
 #include <driver/streamts.h>
 #include <driver/satip/satipsource.h>
+#include <driver/satip/satipuse.h>
+#include <driver/satip/satipwatch.h>
 #include <driver/display.h>
 #include <driver/radiotext.h>
 #include <driver/scanepg.h>
@@ -3857,8 +3859,11 @@ TIMER_START();
 	ZapStart_arg.osd_resolution = g_settings.osd_resolution;
 
 	CCamManager::getInstance()->SetCITuner(g_settings.ci_tuner);
+	// before zapit looks for its tuners, which it sets up with it
+	satip::readTuners();
 	/* create decoders, read channels */
 	bool zapit_init = CZapit::getInstance()->Start(&ZapStart_arg);
+	satip::watchTuners();
 	//get zapit config for writeChannelsNames
 	CZapit::getInstance()->GetConfig(zapitCfg);
 
@@ -7987,6 +7992,7 @@ void stop_daemons(bool stopall, bool for_flash)
 	   moment: that one has left the stream server's table, so its thread
 	   is stopped by the SAT>IP server's own and not by the stop above. */
 	satip::stopServer();
+	satip::stopWatch();
 	printf("streaming shutdown done\n");
 	if(stopall || for_flash) {
 		printf("timerd shutdown\n");

@@ -15,6 +15,10 @@
 # did not come in. The program's thread reads the reason with the shutdown
 # signals held back, as their handler waits for zapit's thread.
 #
+# zapit sorts and sets up its tuners once, when it starts, so what satipclient
+# was started with is read before. The thread that asks the boxes begins with
+# the tuners zapit found, and ends before zapit does.
+#
 # zapit cannot be linked into the test binary, so it is checked as text.
 set -e
 LC_ALL=C
@@ -26,7 +30,7 @@ SRC="$1"
 	exit 2
 }
 HERE=`dirname "$0"`
-for f in src/zapit/zapit.cpp src/zapit/femanager.cpp src/zapit/frontend.cpp src/zapit/scan.cpp src/zapit/fastscan.cpp src/gui/scan.cpp \
+for f in src/zapit/zapit.cpp src/zapit/femanager.cpp src/zapit/frontend.cpp src/zapit/scan.cpp src/zapit/fastscan.cpp src/neutrino.cpp src/gui/scan.cpp \
 	src/system/zap_failure_analyzer.cpp src/gui/zap_failure_message.cpp; do
 	[ -r "$SRC/$f" ] || { echo "check-network-tune.sh: cannot read $SRC/$f" >&2; exit 1; }
 done
@@ -175,5 +179,21 @@ awk '/getScanFrontend\(/ { on = 1 } on && /, &left_out\) == NULL/ { l = 1 }
      l && /left_out \? LOCALE_INFOVIEWER_NOTAVAILABLE_REASON_NETWORK_UNREACHABLE/ { ok = 1 }
      on && /return/ { exit } END { exit !ok }' "$tmp/gscan" ||
 	bad "the signal test does not say that the box of its network tuner does not answer"
+
+# 4. The order in which the program starts and ends what is behind them.
+awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/src/neutrino.cpp" > "$tmp/neutrino"
+for f in readTuners watchTuners stopWatch; do
+	[ "`count "$tmp/neutrino" "satip::$f\(\)"`" = 1 ] || bad "neutrino.cpp does not call satip::$f() once"
+done
+for f in 'Start\(' 'Stop\(\)'; do
+	[ "`count "$tmp/neutrino" "CZapit::getInstance\(\)->$f"`" = 1 ] ||
+		bad "neutrino.cpp starts or ends zapit at more than the one place this looks at"
+done
+awk '/satip::readTuners\(\)/ { r = NR } /CZapit::getInstance\(\)->Start\(/ { z = NR; read = r }
+     /satip::watchTuners\(\)/ { ok = read && z } END { exit !ok }' "$tmp/neutrino" ||
+	bad "neutrino.cpp does not start zapit between satip::readTuners() and satip::watchTuners()"
+body 'void stop_daemons(bool stopall, bool for_flash)' < "$tmp/neutrino" > "$tmp/stop"
+awk '/satip::stopWatch\(\)/ { w = NR } /CZapit::getInstance\(\)->Stop\(\)/ { ok = w } END { exit !ok }' "$tmp/stop" ||
+	bad "stop_daemons ends zapit before satip::stopWatch()"
 
 exit $fail
