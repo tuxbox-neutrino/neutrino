@@ -5964,6 +5964,7 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 			if (rec_mode == CRecordManager::RECMODE_OFF || rec_mode == CRecordManager::RECMODE_TSHIFT)
 				CRecordManager::getInstance()->Record(live_channel_id);
 			delete[] (unsigned char*) data;
+			standbyToStandby();
 			return messages_return::handled;
 		}
 		if(mode == NeutrinoModes::mode_standby){
@@ -6001,6 +6002,9 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		}
 
 		delete[] (unsigned char*) data;
+		/* Zapit was woken for the recording. One that did not start has no
+		   end that would put it back to sleep. */
+		standbyToStandby();
 		return messages_return::handled;
 	}
 	else if( msg == NeutrinoMessages::RECORD_STOP) {
@@ -6010,6 +6014,9 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		autoshift = CRecordManager::getInstance()->TimeshiftOnly();
 
 		delete[] (unsigned char*) data;
+		/* The end of one tries the next that waits for a tuner, and wakes
+		   zapit for it, as RECORD_START does. */
+		standbyToStandby();
 		return messages_return::handled;
 	}
 	else if (msg == NeutrinoMessages::EVT_START_TIMESHIFT) {
