@@ -45,7 +45,7 @@
  *  - Wanted: to be asked for, see nextAsk().
  *  - Held: a tuner serves it.
  *  - Waiting: none was free, or the box took it back; asked again after
- *    Config::retry_ms.
+ *    Config::retry_ms, or at once when a session with a tuner runs out.
  *  - NoSignal: the transponder is unknown or did not lock; asked again only
  *    when the client sends tune data.
  *
@@ -243,6 +243,9 @@ class Sessions
 			Tuner              tuner;
 			Tuned              granted;
 			bool               in_flight;
+			/* A tuner came back while it is being asked for: that
+			   there is none may be older than this. */
+			bool               freed;
 			int64_t            retry_ms;
 		};
 		typedef std::map<int, Session> Table;
@@ -250,7 +253,9 @@ class Sessions
 		/* The session with this id that the address set up. */
 		Table::iterator find(const std::string &id, uint32_t addr);
 		/* Ends the sessions whose time has run out, each with the
-		   connections that manage none after them. */
+		   connections that manage none after them. Where one of them
+		   had a tuner, those that wait for one are asked for next, and
+		   one that is being asked for is once more if there was none. */
 		void expire(int64_t now_ms, std::vector<Step> &out);
 		/* The end of a session that leaves the table. */
 		static Step ended(int stream, const Session &s, bool timed_out);

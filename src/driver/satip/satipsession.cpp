@@ -177,6 +177,7 @@ Step Sessions::ended(int stream, const Session &s, bool timed_out)
 void Sessions::expire(int64_t now_ms, std::vector<Step> &out)
 {
 	const size_t first = out.size();
+	bool tuner = false;
 	for (Table::iterator it = sessions.begin(); it != sessions.end();)
 	{
 		if (now_ms < it->second.deadline_ms)
@@ -185,8 +186,18 @@ void Sessions::expire(int64_t now_ms, std::vector<Step> &out)
 			continue;
 		}
 		out.push_back(ended(it->first, it->second, true));
+		tuner = tuner || it->second.tuner == Held;
 		sessions.erase(it++);
 	}
+	/* A tuner is free and its client will not ask for the next one, as one
+	   that ends its session to set up another does. */
+	if (tuner)
+		for (Table::iterator it = sessions.begin(); it != sessions.end(); ++it)
+		{
+			if (it->second.tuner == Waiting)
+				it->second.retry_ms = now_ms;
+			it->second.freed = it->second.in_flight;
+		}
 	// Once all of them have ended: a connection that manages one of the rest is not left.
 	for (size_t i = first; i < out.size(); ++i)
 		for (size_t c = 0; c < out[i].conns.size(); ++c)
@@ -448,6 +459,7 @@ void Sessions::request(const Request &rq, const Query &q, QueryResult qr, const 
 		s.tuner = NoTuner;
 		s.granted = Tuned();
 		s.in_flight = false;
+		s.freed = false;
 		s.retry_ms = 0;
 
 		const int stream = next_stream;
@@ -535,6 +547,7 @@ int Sessions::nextAsk(int64_t now_ms)
 	if (pick == sessions.end())
 		return -1;
 	pick->second.in_flight = true;
+	pick->second.freed = false;
 	last_asked = pick->first;
 	return pick->first;
 }
@@ -557,7 +570,7 @@ bool Sessions::asked(int stream, unsigned gen, int verdict, const Tuned &granted
 	else if (verdict == AskBusy)
 	{
 		s.tuner = Waiting;
-		s.retry_ms = now_ms + config.retry_ms;
+		s.retry_ms = s.freed ? now_ms : now_ms + config.retry_ms;
 	}
 	else
 		s.tuner = NoSignal;
