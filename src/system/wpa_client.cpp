@@ -43,6 +43,8 @@
 
 /* wpa_supplicant gives up on a network after a few failed attempts long before this */
 #define CONNECT_TIMEOUT_MS	30000
+/* so many scans in a row without the network, and it is not there */
+#define SCANS_WITHOUT_NETWORK	3
 #define REPLY_SIZE		65536
 /* far more than the config file takes */
 #define CONFIG_ROOM		(64 * 1024)
@@ -458,6 +460,33 @@ int CWpaClient::addNetwork(const std::string &ssid, std::string &passphrase, con
 	return id;
 }
 
+/* waits until the selected network is connected or turns out not to work */
+bool CWpaClient::waitConnected(int fd, const std::string &id)
+{
+	/* selecting the network in use changes nothing, so no event comes */
+	std::map<std::string, std::string> s = status();
+	if (s["wpa_state"] == "COMPLETED" && s["id"] == id)
+		return true;
+
+	std::vector<std::string> events(1, "CTRL-EVENT-CONNECTED");
+	events.push_back("CTRL-EVENT-SSID-TEMP-DISABLED");
+	events.push_back("CTRL-EVENT-NETWORK-NOT-FOUND");
+	std::string event;
+	int not_found = 0;
+	const long long end = now_ms() + CONNECT_TIMEOUT_MS;
+	while (waitEvent(fd, events, event, (int)(end - now_ms())))
+	{
+		if (event.compare(0, events[0].length(), events[0]) == 0)
+			return true;
+		/* a scan may miss an access point, and a driver that scans for
+		 * one SSID at a time looks for a hidden network only in every
+		 * other scan; wpa_supplicant goes on scanning */
+		if (event.compare(0, events[2].length(), events[2]) != 0 || ++not_found == SCANS_WITHOUT_NETWORK)
+			return false;
+	}
+	return false;
+}
+
 /* connects to a network over an attached socket and keeps it when it works */
 int CWpaClient::select(int fd, const std::string &id, bool added)
 {
@@ -465,12 +494,7 @@ int CWpaClient::select(int fd, const std::string &id, bool added)
 	if (!request(fd, "SELECT_NETWORK " + id, reply) || reply.compare(0, 2, "OK") != 0)
 		return CONNECT_FAILED;
 
-	std::vector<std::string> events(1, "CTRL-EVENT-CONNECTED");
-	events.push_back("CTRL-EVENT-SSID-TEMP-DISABLED");
-	events.push_back("CTRL-EVENT-NETWORK-NOT-FOUND");
-	std::string event;
-	bool connected = waitEvent(fd, events, event, CONNECT_TIMEOUT_MS)
-		&& event.compare(0, 20, "CTRL-EVENT-CONNECTED") == 0;
+	const bool connected = waitConnected(fd, id);
 
 	/* SELECT_NETWORK disables every other network, they are to stay usable */
 	if (!connected && added)

@@ -62,6 +62,7 @@ class CWpaClient : public CWlanClient
 		bool waitEvent(int fd, const std::vector<std::string> &events, std::string &event, int timeout_ms);
 		std::map<std::string, std::string> status();
 		int addNetwork(const std::string &ssid, std::string &passphrase, const std::string &type, bool hidden);
+		bool waitConnected(int fd, const std::string &id);
 		int select(int fd, const std::string &id, bool added);
 		void removeNameless();
 		bool saveConfig();
