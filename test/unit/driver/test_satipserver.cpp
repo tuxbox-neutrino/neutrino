@@ -2508,6 +2508,29 @@ TEST_CASE("the server's reports pause once one found the RTCP port closed", "[dr
 	CHECK_FALSE(c.serverReport(1000).empty());
 }
 
+TEST_CASE("the tuner of a client that is gone goes to the session that waits for one", "[driver][satipserver]")
+{
+	satip::ServerConfig config = quick();
+	config.sessions.retry_ms = 30000;
+	Staged s(config);
+	s.backend.verdicts.push_back(satip::AskGranted);
+	s.backend.verdicts.push_back(satip::AskBusy);
+	s.backend.fallback = satip::AskGranted;
+	Client gone(s.port()), waits(s.port());
+	REQUIRE(gone.setup(kTune) == 200);
+	REQUIRE(gone.play() == 200);
+	REQUIRE(s.backend.waitCount("update 1 play=1", 1, 1000));
+	REQUIRE(waits.setup(kOther) == 200);
+	REQUIRE(waits.play() == 200);
+	REQUIRE(s.backend.waitCount("asked 1", 1, 1000));
+
+	gone.shutPort(gone.rtp);
+	REQUIRE(stepUntil(s.backend, "end 1", kT0 + 10000));
+	// Once the tuner is back, not once the pause is over.
+	CHECK(s.backend.waitCount("ask 12188000", 2, 1000));
+	CHECK(s.backend.waitLast("update 2", "update 2 play=1 pids=0,18", 1000) == "update 2 play=1 pids=0,18");
+}
+
 TEST_CASE("a keep-alive keeps the session", "[driver][satipserver]")
 {
 	satip::ServerConfig config = quick();

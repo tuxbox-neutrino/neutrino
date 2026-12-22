@@ -605,6 +605,98 @@ TEST_CASE("a busy tuner is asked for again after the wait", "[satipsession]")
 	CHECK(list[0] == stream);
 }
 
+/* A table where the first session holds a tuner, the second waits for one
+   since now and the third has no transponder. */
+struct Waited
+{
+	Table t;
+	int held, waits, none;
+
+	Waited() : t(4)
+	{
+		held = t.playing(1);
+		t.grant(held);
+		waits = t.playing(2);
+		REQUIRE(t.sessions.nextAsk(t.now) == waits);
+		REQUIRE(t.sessions.asked(waits, t.view(waits).gen, AskBusy, anyTuned(), t.now));
+		none = t.playing(3);
+		REQUIRE(t.sessions.nextAsk(t.now) == none);
+		REQUIRE(t.sessions.asked(none, t.view(none).gen, AskNotFound, anyTuned(), t.now));
+		t.now += 1000;
+		REQUIRE(t.sessions.nextAsk(t.now) == -1);
+	}
+
+	/* What is asked for when the session has run out. */
+	int askedAfter(int gone)
+	{
+		std::vector<Step> out;
+		t.sessions.gone(gone, t.now);
+		t.sessions.tick(t.now, out);
+		REQUIRE(out.size() == 1);
+		return t.sessions.nextAsk(t.now);
+	}
+};
+
+TEST_CASE("a session that waits for a tuner is asked for at once when one with a tuner runs out", "[satipsession]")
+{
+	{
+		Waited w;
+		CHECK(w.askedAfter(w.held) == w.waits);
+		CHECK(w.t.sessions.nextAsk(w.t.now) == -1);
+		// Still busy: it waits as long as ever.
+		REQUIRE(w.t.sessions.asked(w.waits, w.t.view(w.waits).gen, AskBusy, anyTuned(), w.t.now));
+		CHECK(w.t.sessions.nextAsk(w.t.now + 4999) == -1);
+		CHECK(w.t.sessions.nextAsk(w.t.now + 5000) == w.waits);
+	}
+	{
+		// No tuner came back.
+		Waited w;
+		CHECK(w.askedAfter(w.none) == -1);
+	}
+	{
+		/* It is being asked for as the tuner comes back: what that says may
+		   be older, and it is asked for once more. */
+		Waited w;
+		w.t.now += 4000;
+		REQUIRE(w.t.sessions.nextAsk(w.t.now) == w.waits);
+		REQUIRE(w.askedAfter(w.held) == -1);
+		REQUIRE(w.t.sessions.asked(w.waits, w.t.view(w.waits).gen, AskBusy, anyTuned(), w.t.now));
+		CHECK(w.t.sessions.nextAsk(w.t.now) == w.waits);
+		REQUIRE(w.t.sessions.asked(w.waits, w.t.view(w.waits).gen, AskBusy, anyTuned(), w.t.now));
+		CHECK(w.t.sessions.nextAsk(w.t.now + 4999) == -1);
+		CHECK(w.t.sessions.nextAsk(w.t.now + 5000) == w.waits);
+	}
+	{
+		// So is one that is asked for the first time.
+		Waited w;
+		const int fresh = w.t.playing(4, kOther);
+		REQUIRE(w.t.sessions.nextAsk(w.t.now) == fresh);
+		REQUIRE(w.askedAfter(w.held) == w.waits);
+		REQUIRE(w.t.sessions.asked(fresh, w.t.view(fresh).gen, AskBusy, anyTuned(), w.t.now));
+		CHECK(w.t.sessions.nextAsk(w.t.now) == fresh);
+	}
+}
+
+TEST_CASE("a tuner a client gives back is not offered at once to a session that waits", "[satipsession]")
+{
+	/* A client that changes the channel may end its session and set up
+	   another right after it. */
+	{
+		Waited w;
+		REQUIRE(w.t.teardown(1, w.held) == 200);
+		CHECK(w.t.sessions.nextAsk(w.t.now) == -1);
+		const int next = w.t.playing(1, kOther);
+		CHECK(w.t.sessions.nextAsk(w.t.now) == next);
+	}
+	{
+		Waited w;
+		REQUIRE(w.t.play(1, w.held, kOther) == 200);
+		REQUIRE(w.t.has(Step::Drop, w.held));
+		CHECK(w.t.sessions.nextAsk(w.t.now) == w.held);
+		CHECK(w.t.sessions.nextAsk(w.t.now) == -1);
+	}
+}
+
 TEST_CASE("no signal, no transponder and no answer wait for the client", "[satipsession]")
 {
 	const int verdicts[] = { AskNotFound, AskFailed, AskNoAnswer };
