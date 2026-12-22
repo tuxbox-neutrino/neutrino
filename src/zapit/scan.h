@@ -109,7 +109,8 @@ class CServiceScan : public OpenThreads::Thread
 		unsigned char fst_version;
 #if ENABLE_FASTSCAN
 		bool quiet_fastscan;
-		void InitFastscanLnb(int id);
+		// False: the box has no satellite tuner of its own that is switched on.
+		bool InitFastscanLnb(int id);
 		bool FastscanTune(int id);
 		bool ReadFst(unsigned short pid, unsigned short operator_id, bool one_section = false);
 		bool ParseFst(unsigned short pid, fast_scan_operator_t * op);

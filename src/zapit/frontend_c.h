@@ -104,6 +104,8 @@ class CFrontend
 		bool locked;
 		/* information about the used frontend type */
 		struct dvb_frontend_info info;
+		/* the tuner of another box, reached over the network (fenetwork.h) */
+		bool network;
 		/* current 22kHz tone mode */
 		fe_sec_tone_mode_t currentToneMode;
 		fe_sec_voltage_t currentVoltage;
@@ -274,6 +276,7 @@ class CFrontend
 		void				setSatellites(satellite_map_t satmap) { satellites = satmap; }
 		int				getAdapter() const { return adapter; };
 		int				getNumber() const { return fenumber; };
+		bool				isNetwork() const { return network; }
 		static void			getDelSys(delivery_system_t delsys, int f, int m, const char * &fec, const char * &sys, const char * &mod);
 		fe_work_mode_t			getMode() { return femode; }
 		void				setMode(int mode) {femode = (fe_work_mode_t) mode; }

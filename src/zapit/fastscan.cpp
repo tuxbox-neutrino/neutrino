@@ -83,7 +83,8 @@ bool CServiceScan::TestDiseqcConfig(int num)
 	}
 	fast_scan_operator_t *op = &fast_scan_operators[num];
 	printf("[fast scan] testing diseqc config for operator %d [%s], pid 0x%x\n", op->id, op->name, op->pid);
-	InitFastscanLnb(op->id);
+	if (!InitFastscanLnb(op->id))
+		return false;
 
 	std::set<int> scanned;
 	satellite_map_t &satmap = frontend->getSatellites();
@@ -122,8 +123,12 @@ bool CServiceScan::TestDiseqcConfig(int num)
 	return true;
 }
 
-void CServiceScan::InitFastscanLnb(int id)
+bool CServiceScan::InitFastscanLnb(int id)
 {
+	CFrontend * own = CFEManager::getInstance()->getOwnSat(true);
+	if (own == NULL)
+		return false;
+
 	CServiceManager::getInstance()->InitSatPosition(192, NULL, true);
 	CServiceManager::getInstance()->InitSatPosition(235, NULL, true);
 	CServiceManager::getInstance()->InitSatPosition(130, NULL, true);
@@ -134,7 +139,7 @@ void CServiceScan::InitFastscanLnb(int id)
 
 	satellite_map_t & satmap = CServiceManager::getInstance()->SatelliteList();
 
-	frontend = CFEManager::getInstance()->getFE(0);
+	frontend = own;
 
 	satmap[130].configured = 1;
 	satmap[192].configured = 1;
@@ -147,7 +152,8 @@ void CServiceScan::InitFastscanLnb(int id)
 	frontend->setSatellites(satmap);
 	frontend->setDiseqcType(DISEQC_1_0);
 	CFEManager::getInstance()->saveSettings();
-	SetFrontend(192);
+	CFEManager::getInstance()->setLiveFE(frontend);
+	return true;
 }
 
 void CServiceScan::ReportFastScan(FrontendParameters &feparams,  t_satellite_position satellitePosition)

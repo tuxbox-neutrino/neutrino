@@ -825,9 +825,13 @@ int CScanSetup::showScanMenuFrontendSetup()
 	setupMenu->setWizardMode(is_wizard);
 
 	int count = CFEManager::getInstance()->getFrontendCount();
+	int own = 0;
 
 	for(int i = 0; i < count; i++) {
 		CFrontend * fe = CFEManager::getInstance()->getFE(i);
+		// a network tuner has nothing to be set up here, its entry says it all
+		if (fe->isNetwork())
+			continue;
 
 		char tmp[32];
 		snprintf(tmp, sizeof(tmp), "config_frontend%d", i);
@@ -835,13 +839,13 @@ int CScanSetup::showScanMenuFrontendSetup()
 		const std::string name = getFrontendLabel(i);
 
 		neutrino_msg_t key = CRCInput::RC_nokey;
-		if (i == 0)
+		if (own == 0)
 			key = CRCInput::RC_red;
-		else if (i == 1)
+		else if (own == 1)
 			key = CRCInput::RC_green;
-		else if (i == 2)
+		else if (own == 2)
 			key = CRCInput::RC_yellow;
-		else if (i == 3)
+		else if (own == 3)
 			key = CRCInput::RC_blue;
 
 		modestr[i] = g_Locale->getText(getModeLocale(fe->getMode()));
@@ -849,8 +853,9 @@ int CScanSetup::showScanMenuFrontendSetup()
 		mf = new CMenuForwarder(name, allow_start, modestr[i], this, tmp, key);
 		mf->setHint("", LOCALE_MENU_HINT_SCAN_SETUP_FE);
 		setupMenu->addItem(mf);
-		if(i != 0)
+		if (own != 0)
 			frontendSetup = mf;
+		own++;
 	}
 
 	for (int adapter = 0; adapter < MAX_ADAPTERS; adapter++) {
@@ -885,7 +890,8 @@ int CScanSetup::showScanMenuFrontendSetup()
 	std::string zapit_lat_str;
 	std::string zapit_long_str;
 
-	if (CFEManager::getInstance()->haveSat()) {
+	// a network tuner has no dish to turn
+	if (CFEManager::getInstance()->haveOwnSat()) {
 		/* zapit_lat is char[21]; %02.6f of an unchecked double can need 300+
 		 * characters. snprintf bounds it, and a value that does not fit is
 		 * shown as 0 rather than truncated into a plausible wrong number. */
@@ -947,7 +953,7 @@ int CScanSetup::showScanMenuFrontendSetup()
 	 * would make saveScanSetup() run strtod("") and zero both coordinates.
 	 * strncpy does not terminate a full-length copy, and saveScanSetup()
 	 * runs strtod over these buffers -- terminate explicitly. */
-	if (CFEManager::getInstance()->haveSat()) {
+	if (CFEManager::getInstance()->haveOwnSat()) {
 		strncpy(zapit_lat, zapit_lat_str.c_str(), sizeof(zapit_lat)-1);
 		zapit_lat[sizeof(zapit_lat)-1] = '\0';
 		strncpy(zapit_long, zapit_long_str.c_str(), sizeof(zapit_long)-1);
@@ -1027,6 +1033,8 @@ int CScanSetup::showFrontendSetup(int number)
 	setupMenu->addIntroItems();
 
 	int fecount = CFEManager::getInstance()->getFrontendCount();
+	// a network tuner is no partner for a link, so it does not count for one
+	const int own_count = CFEManager::getInstance()->getOwnFrontendCount();
 
 	femode = fe->getMode();
 
@@ -1069,7 +1077,11 @@ int CScanSetup::showFrontendSetup(int number)
 	bool enable = true;
 	/* disable mode option, if fe is master and there are links - prevent master mode change
 	   and hence linked in undefined state */
-	if (fe->hasLinks() || fecount == 1)
+	if (fe->hasLinks())
+		enable = false;
+	/* the only tuner stays on, and can be switched on again if it is off, as when
+	   the network tuner that was there beside it is gone */
+	if (fecount == 1 && femode != CFrontend::FE_MODE_UNUSED)
 		enable = false;
 
 	if (CFrontend::linked(femode))
@@ -1104,7 +1116,7 @@ int CScanSetup::showFrontendSetup(int number)
 		/* disable all but mode option for linked frontends */
 		bool allow_moptions = !CFrontend::linked(femode) && femode != CFrontend::FE_MODE_UNUSED;
 
-		if (fecount > 1) {
+		if (own_count > 1) {
 			/* link to master select */
 			linkfe = new CMenuOptionChooser(LOCALE_SATSETUP_FE_MODE_MASTER, &femaster, feselect, select_count, CFrontend::linked(femode), this, CRCInput::RC_green, NULL, true);
 			linkfe->setHint("", LOCALE_MENU_HINT_SCAN_FELINK);
@@ -1117,7 +1129,7 @@ int CScanSetup::showFrontendSetup(int number)
 		dtype->setHint("", LOCALE_MENU_HINT_SCAN_DISEQCTYPE);
 		setupMenu->addItem(dtype);
 
-		if (fecount > 1)
+		if (own_count > 1)
 			setDiseqcOptions(fenumber);
 
 		/* diseqc repeats */
@@ -1739,7 +1751,7 @@ void CScanSetup::addScanMenuFastScan(CMenuWidget *fast_ScanMenu)
 	fast_ScanMenu->addItem(fastUp);
 	fast_ScanMenu->addItem(GenericMenuSeparatorLine);
 
-	CMenuForwarder * mf = new CMenuForwarder(LOCALE_SATSETUP_FASTSCAN_AUTO_DISEQC, allow_start, NULL, this, "fastdiseqc", CRCInput::RC_yellow);
+	CMenuForwarder * mf = new CMenuForwarder(LOCALE_SATSETUP_FASTSCAN_AUTO_DISEQC, allow_start && CFEManager::getInstance()->haveOwnSat(true), NULL, this, "fastdiseqc", CRCInput::RC_yellow);
 	mf->setHint("", LOCALE_MENU_HINT_SCAN_FASTDISEQC);
 	fast_ScanMenu->addItem(mf);
 
@@ -1750,6 +1762,10 @@ void CScanSetup::addScanMenuFastScan(CMenuWidget *fast_ScanMenu)
 
 int CScanSetup::showFastscanDiseqcSetup()
 {
+	CFrontend * fe = CFEManager::getInstance()->getOwnSat(true);
+	if (fe == NULL)
+		return menu_return::RETURN_REPAINT;
+
 	CHintBox hintbox(LOCALE_MESSAGEBOX_INFO, g_Locale->getText(LOCALE_SATSETUP_FASTSCAN_AUTO_DISEQC_WAIT));
 	hintbox.paint();
 
@@ -1759,7 +1775,6 @@ int CScanSetup::showFastscanDiseqcSetup()
 	CMenuWidget * sat_setup = new CMenuWidget(LOCALE_SATSETUP_DISEQC_INPUT, NEUTRINO_ICON_SETTINGS, width);
 	sat_setup->addIntroItems();
 
-	CFrontend * fe = CFEManager::getInstance()->getFE(0);
 	satellite_map_t & satmap = fe->getSatellites();
 	INFO("satmap size = %d", (int)satmap.size());
 	for (sat_iterator_t sit = satmap.begin(); sit != satmap.end(); ++sit)

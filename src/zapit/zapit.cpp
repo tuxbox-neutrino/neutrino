@@ -585,6 +585,9 @@ void CZapit::ConfigFrontend()
 			continue;
 
 		fe->setTimeout(config.feTimeout);
+		// all the rest of a network tuner is set by its entry
+		if (fe->isNetwork())
+			continue;
 		fe->configUsals(config.gotoXXLatitude, config.gotoXXLongitude,
 				config.gotoXXLaDirection, config.gotoXXLoDirection, config.repeatUsals);
 

@@ -28,7 +28,9 @@
 #include "getservices.h"
 #include "frontend_c.h"
 #include "fesearch.h"
+#include "fenetwork.h"
 #include <map>
+#include <set>
 
 #include <OpenThreads/ReentrantMutex>
 
@@ -112,6 +114,14 @@ class CFEManager
 		CFrontend *		livefe;
 		int			recording_starts;
 
+		std::vector<fenetwork::Entry>	network_entries;
+		// the entry of a network tuner, for those of which it is known
+		std::map<CFrontend *, int>	network_entry;
+		// network tuners whose demux the HAL does not know by a fixed number
+		std::set<CFrontend *>		network_no_demux;
+
+		void		loadNetworkFrontends();
+		void		loadNetworkSettings(CFrontend * fe, const fenetwork::Entry * entry);
 		uint32_t	getConfigValue(CFrontend * fe, const char * name, uint32_t defval);
 		void		setConfigValue(CFrontend * fe, const char * name, uint32_t val);
 		void		setSatelliteConfig(CFrontend * fe, sat_config_t &satconfig);
@@ -204,6 +214,18 @@ class CFEManager
 		CFrontend *	getFrontend(CZapitChannel * channel);
 		int		getFrontendCount() { return femap.size(); };
 		int		getEnabledCount();
+		// The tuners in the box itself, without those other boxes lend it.
+		int		getOwnFrontendCount();
+		/* The first satellite tuner in the box itself, NULL where it has none.
+		   with_input: that is switched on and has an input of its own. */
+		CFrontend *	getOwnSat(bool with_input = false);
+		bool		haveOwnSat(bool with_input = false) { return getOwnSat(with_input) != NULL; }
+		/* What the client's file says about the tuners it reaches over the
+		   network, one entry for each it starts a session for. To be set
+		   before Init(); loadSettings() sets the network tuners up from it. */
+		void		setNetworkEntries(const std::vector<fenetwork::Entry> &entries);
+		// The place in those entries a network tuner belongs to, -1 where that is not known.
+		int		networkEntry(CFrontend * fe);
 
 		/* The root an FBC link should tune from for a channel: a root of the
 		 * link's own set that is already tuning something the link can share

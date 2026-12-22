@@ -39,6 +39,7 @@
 #include "frontend_c.h"
 #include "satconfig.h"
 #include "waitslice.h"
+#include "fenetwork.h"
 #include <connection/basicserver.h>
 #include <zapit/client/msgtypes.h>
 #include <driver/abstime.h>
@@ -190,6 +191,7 @@ CFrontend::CFrontend(int Number, int Adapter)
 	if (getenv("UNICABLE_BROKEN_FRONTEND") != NULL)
 		unicable_lowvolt = SEC_VOLTAGE_OFF;
 	memset(&info, 0, sizeof(info));
+	network			= false;
 
 	deliverySystemMask = UNKNOWN_DS;
 	fe_can_multistream = false;
@@ -216,7 +218,9 @@ CFrontend::fe_open_result_t CFrontend::Open(bool init)
 		deliverySystemMask |= DVB_S2;
 		deliverySystemMask |= DVB_S2X;
 		info.type = FE_QPSK;
-		strcpy(info.name, "dummy fe for testing DVB-S/S2/S2X");
+		// the second dummy is there to be a network tuner (SIMULATE_FE=net)
+		strcpy(info.name, fenumber > 0 ? "SAT>IP DVB-S2 VTUNER" : "dummy fe for testing DVB-S/S2/S2X");
+		network = fenetwork::isNetworkName(info.name);
 		return FE_OPEN_OK;
 	}
 
@@ -253,6 +257,8 @@ CFrontend::fe_open_result_t CFrontend::Open(bool init)
 void CFrontend::getFEInfo(void)
 {
 	fop(ioctl, FE_GET_INFO, &info);
+	// before /proc/bus/nim_sockets below adds to the name or replaces it
+	network = fenetwork::isNetworkName(info.name);
 
 	//FIXME if (fenumber > 1) info.type = FE_QAM;
 

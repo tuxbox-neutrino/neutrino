@@ -66,6 +66,19 @@ static bool simulate_fe_enabled()
 	return simulate_fe && simulate_fe[0] != '\0' && strcmp(simulate_fe, "0") != 0;
 }
 
+static bool simulate_network_fe()
+{
+	const char *simulate_fe = getenv("SIMULATE_FE");
+
+	return simulate_fe && strcmp(simulate_fe, "net") == 0;
+}
+
+// The dummy frontends are on adapter -1, which no key of the file can name.
+static int get_config_adapter(const CFrontend *fe)
+{
+	return fe->getAdapter() < 0 ? 0 : fe->getAdapter();
+}
+
 static bool get_frontend_key_id(const std::string &key, int &frontend_id)
 {
 	if (key.size() < 4 || key[0] != 'f' || key[1] != 'e')
@@ -82,7 +95,7 @@ static bool get_frontend_key_id(const std::string &key, int &frontend_id)
 
 static unsigned short get_frontend_runtime_key(const CFrontend *fe)
 {
-	return MAKE_FE_KEY(fe->getAdapter(), fe->getNumber());
+	return MAKE_FE_KEY(get_config_adapter(fe), fe->getNumber());
 }
 
 static std::string get_frontend_config_key(const int adapter, const int number,
@@ -242,6 +255,47 @@ static size_t count_preserved_frontends(const std::set<unsigned short> &frontend
 	return count;
 }
 
+/* Recordings, streams and PiP of a frontend read from the demux whose number
+ * is the frontend's plus one. A HAL that keeps the sources in a table may have
+ * room in it for the tuners of the box only. The dummy has no demux to ask for. */
+static bool has_fixed_demux(const CFrontend *fe)
+{
+#ifdef DYNAMIC_DEMUX
+	(void) fe;
+	return false;
+#else
+	const int unit = fe->getNumber() + 1;
+
+	if (fe->getAdapter() < 0)
+		return true;
+	return unit < (int) MAX_DMX_UNITS &&
+	       cDemux::SetSource(unit, fe->getNumber()) &&
+	       cDemux::GetSource(unit) == fe->getNumber();
+#endif
+}
+
+static sat_config_t default_sat_config(const t_satellite_position position)
+{
+	sat_config_t satconfig;
+	/* defaults, to replace CServiceManager::InitSatPosition/LoadMotorPositions
+	 * in the future */
+	satconfig.position = position;
+	satconfig.diseqc = -1;
+	satconfig.commited = -1;
+	satconfig.uncommited = -1;
+	satconfig.motor_position = 0;
+	satconfig.diseqc_order = 0;
+	satconfig.lnbOffsetLow = 9750;
+	satconfig.lnbOffsetHigh = 10600;
+	satconfig.lnbSwitch = 11700;
+	satconfig.use_in_scan = 0;
+	satconfig.use_usals = 0;
+	satconfig.input = 0;
+	satconfig.configured = 0;
+	satconfig.delsys = UNKNOWN_DS;
+	return satconfig;
+}
+
 CFeDmx::CFeDmx(int i)
 {
 	num = i;
@@ -295,7 +349,11 @@ bool CFEManager::Init()
 			fe_open_state[fekey] = open_state;
 			if(open_state == CFrontend::FE_OPEN_OK) {
 				femap.insert(std::pair <unsigned short, CFrontend*> (fekey, fe));
-				INFO("add fe %d", fe->fenumber);
+				INFO("add fe %d%s", fe->fenumber, fe->isNetwork() ? " (network)" : "");
+				if (fe->isNetwork() && !has_fixed_demux(fe)) {
+					WARN("network fe%d/%d has no demux of its own, not used", i, j);
+					network_no_demux.insert(fe);
+				}
 				if(livefe == NULL)
 					livefe = fe;
 				if (fe->hasSat())
@@ -318,7 +376,8 @@ bool CFEManager::Init()
 
 	INFO("found %d frontends, %d demuxes (%u busy, %u unusable)",
 	     (int)femap.size(), (int)dmap.size(), busy_count, unusable_count);
-	/* for testing without a frontend, export SIMULATE_FE=1 */
+	/* for testing without a frontend, export SIMULATE_FE=1; SIMULATE_FE=net
+	 * adds a network tuner to it */
 	if (femap.empty() && simulate_fe_enabled()) {
 		INFO("SIMULATE_FE is set, adding dummy frontend for testing");
 		fe = new CFrontend(0, -1);
@@ -328,6 +387,13 @@ bool CFEManager::Init()
 		fe->Open();
 		livefe = fe;
 		have_sat = true;
+		if (simulate_network_fe()) {
+			fe = new CFrontend(1, -1);
+			fekey = MAKE_FE_KEY(0, 1);
+			femap.insert(std::pair <unsigned short, CFrontend*> (fekey, fe));
+			fe_open_state[fekey] = CFrontend::FE_OPEN_OK;
+			fe->Open();
+		}
 	}
 	if (femap.empty())
 		return false;
@@ -351,7 +417,7 @@ CFEManager * CFEManager::getInstance()
 
 uint32_t CFEManager::getConfigValue(CFrontend * fe, const char * name, uint32_t defval)
 {
-	const std::string cfg_key = get_frontend_config_key(fe->getAdapter(),
+	const std::string cfg_key = get_frontend_config_key(get_config_adapter(fe),
 							    fe->getNumber(),
 							    name);
 	if (has_config_key(configfile, cfg_key))
@@ -364,7 +430,7 @@ uint32_t CFEManager::getConfigValue(CFrontend * fe, const char * name, uint32_t 
 
 void CFEManager::setConfigValue(CFrontend * fe, const char * name, uint32_t val)
 {
-	configfile.setInt32(get_frontend_config_key(fe->getAdapter(),
+	configfile.setInt32(get_frontend_config_key(get_config_adapter(fe),
 						    fe->getNumber(), name),
 			    val);
 	configfile.setInt32(get_frontend_legacy_config_key(fe->getNumber(), name),
@@ -389,7 +455,7 @@ void CFEManager::setSatelliteConfig(CFrontend * fe, sat_config_t &satconfig)
 	satConfig.push_back(satconfig.use_usals);
 	satConfig.push_back(satconfig.configured);
 
-	configfile.setInt32Vector(get_frontend_position_key(fe->getAdapter(),
+	configfile.setInt32Vector(get_frontend_position_key(get_config_adapter(fe),
 							    fe->getNumber(),
 							    satconfig.position),
 				  satConfig);
@@ -402,7 +468,7 @@ bool CFEManager::getSatelliteConfig(CFrontend * fe, sat_config_t &satconfig)
 {
 	int i = 1;
 
-	const std::string cfg_key = get_frontend_position_key(fe->getAdapter(),
+	const std::string cfg_key = get_frontend_position_key(get_config_adapter(fe),
 							      fe->getNumber(),
 							      satconfig.position);
 	std::vector<int> satConfig;
@@ -430,6 +496,115 @@ bool CFEManager::getSatelliteConfig(CFrontend * fe, sat_config_t &satconfig)
 	return false;
 }
 
+int CFEManager::getOwnFrontendCount()
+{
+	int count = 0;
+	for (fe_map_iterator_t it = femap.begin(); it != femap.end(); it++)
+		if (!it->second->isNetwork())
+			count++;
+	return count;
+}
+
+CFrontend * CFEManager::getOwnSat(bool with_input)
+{
+	CFBCTunerManager *fbc = CFBCTunerManager::getInstance();
+	for (fe_map_iterator_t it = femap.begin(); it != femap.end(); it++) {
+		CFrontend * fe = it->second;
+		if (fe->isNetwork() || !fe->hasSat())
+			continue;
+		if (with_input && (fe->getMode() == CFrontend::FE_MODE_UNUSED || CFrontend::linked(fe->getMode()) ||
+				   (fbc->IsFBCTuner(fe->fenumber) && !fbc->IsRoot(fe->fenumber))))
+			continue;
+		return fe;
+	}
+	return NULL;
+}
+
+void CFEManager::setNetworkEntries(const std::vector<fenetwork::Entry> &entries)
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
+	network_entries = entries;
+}
+
+int CFEManager::networkEntry(CFrontend * fe)
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
+	std::map<CFrontend *, int>::const_iterator it = network_entry.find(fe);
+	return it == network_entry.end() ? -1 : it->second;
+}
+
+/* A network tuner is set up by its entry and by nothing in frontend.conf: the
+ * dish is at the other end, the client sends the DiSEqC input as the source of
+ * its request, and it takes the frequency for that of a universal LNB. Without
+ * an entry that names a satellite the tuner stays unused. */
+void CFEManager::loadNetworkSettings(CFrontend * fe, const fenetwork::Entry * entry)
+{
+	frontend_config_t & fe_config = fe->getConfig();
+	fe_config.diseqcType		= NO_DISEQC;
+	fe_config.diseqcRepeats		= 0;
+	fe_config.motorRotationSpeed	= 0;
+	fe_config.highVoltage		= 0;
+	fe_config.uni_scr		= 0;
+	fe_config.uni_freq		= 0;
+	fe_config.uni_pin		= 0;
+	fe_config.diseqc_order		= UNCOMMITED_FIRST;
+	fe_config.use_usals		= 0;
+	fe_config.rotor_swap		= 0;
+	fe_config.force_mode		= 0;
+	fe_config.powered		= 0;
+	fe->setRotorSatellitePosition(0);
+	fe->setMaster(0);
+
+	const bool usable = entry && fenetwork::receives(*entry) && fe->hasSat() &&
+			    network_no_demux.find(fe) == network_no_demux.end();
+	bool configured = false;
+	satellite_map_t & satmap = fe->getSatellites();
+	satmap.clear();
+
+	satellite_map_t &satlist = CServiceManager::getInstance()->SatelliteList();
+	for (sat_iterator_t sit = satlist.begin(); usable && sit != satlist.end(); ++sit) {
+		if (!fe->supportsDelivery(sit->second.delsys))
+			continue;
+
+		sat_config_t satconfig = default_sat_config(sit->first);
+		for (int i = 0; i < fenetwork::kInputs && !satconfig.configured; i++) {
+			if (entry->sats[i] != fenetwork::kNoSat && entry->sats[i] == sit->first) {
+				satconfig.diseqc = i;
+				satconfig.configured = 1;
+				configured = true;
+			}
+		}
+		satmap.insert(satellite_pair_t(sit->first, satconfig));
+	}
+	if (configured)
+		fe_config.diseqcType = DISEQC_1_0;
+	fe->setMode(configured ? CFrontend::FE_MODE_INDEPENDENT : CFrontend::FE_MODE_UNUSED);
+	INFO("network fe%d/%d: %s", fe->getAdapter(), fe->fenumber,
+	     configured ? "set up from its entry" : "not used");
+}
+
+// Sets up every network tuner, each from the entry it belongs to.
+void CFEManager::loadNetworkFrontends()
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
+	std::vector<CFrontend *> fes;
+	for (fe_map_iterator_t it = femap.begin(); it != femap.end(); it++)
+		if (it->second->isNetwork())
+			fes.push_back(it->second);
+
+	network_entry.clear();
+	const fenetwork::Assigned assigned = fenetwork::assign(network_entries, fes.size());
+	if (!assigned.known)
+		WARN("%zu network tuners for %zu entries, which belongs to which is not known",
+		     fes.size(), network_entries.size());
+	for (size_t i = 0; i < fes.size(); i++) {
+		const int e = assigned.entry[i];
+		if (assigned.known)
+			network_entry[fes[i]] = e;
+		loadNetworkSettings(fes[i], e < 0 ? NULL : &network_entries[e]);
+	}
+}
+
 bool CFEManager::loadSettings()
 {
 	config_exist = true;
@@ -439,8 +614,12 @@ bool CFEManager::loadSettings()
 		config_exist = false;
 	}
 
+	loadNetworkFrontends();
 	for(fe_map_iterator_t it = femap.begin(); it != femap.end(); it++) {
 		CFrontend * fe = it->second;
+		if (fe->isNetwork())
+			continue;
+
 		frontend_config_t & fe_config = fe->getConfig();
 		INFO("load config for fe%d/%d", fe->getAdapter(), fe->fenumber);
 
@@ -478,23 +657,7 @@ bool CFEManager::loadSettings()
 				continue;
 
 			t_satellite_position position = sit->first;
-			sat_config_t satconfig;
-			/* defaults, to replace CServiceManager::InitSatPosition/LoadMotorPositions
-			 * in the future */
-			satconfig.position = position;
-			satconfig.diseqc = -1;
-			satconfig.commited = -1;
-			satconfig.uncommited = -1;
-			satconfig.motor_position = 0;
-			satconfig.diseqc_order = 0;
-			satconfig.lnbOffsetLow = 9750;
-			satconfig.lnbOffsetHigh = 10600;
-			satconfig.lnbSwitch = 11700;
-			satconfig.use_in_scan = 0;
-			satconfig.use_usals = 0;
-			satconfig.input = 0;
-			satconfig.configured = 0;
-			satconfig.delsys = UNKNOWN_DS;
+			sat_config_t satconfig = default_sat_config(position);
 
 			satmap.insert(satellite_pair_t(position, satconfig));
 
@@ -520,6 +683,10 @@ void CFEManager::saveSettings(bool write)
 	}
 	if (femap.empty()) {
 		WARN("frontend map is empty, skipping save of %s", FECONFIGFILE);
+		return;
+	}
+	if (getOwnFrontendCount() == 0) {
+		INFO("only network tuners, nothing to save in %s", FECONFIGFILE);
 		return;
 	}
 
@@ -571,6 +738,14 @@ void CFEManager::saveSettings(bool write)
 	satellite_map_t &satlist = CServiceManager::getInstance()->SatelliteList();
 	for(fe_map_iterator_t it = femap.begin(); it != femap.end(); it++) {
 		CFrontend * fe = it->second;
+		if (fe->isNetwork()) {
+			/* Nothing of it goes into the file. What stands there under its
+			 * number is of a tuner of the box that is away, or was made by
+			 * hand, and is kept like the setup of a busy one. */
+			busy_frontend_keys.insert(get_frontend_runtime_key(fe));
+			busy_frontend_ids.insert(fe->fenumber);
+			continue;
+		}
 		frontend_config_t & fe_config = fe->getConfig();
 		current_frontend_keys.insert(get_frontend_runtime_key(fe));
 		current_frontend_ids.insert(fe->fenumber);
@@ -605,7 +780,7 @@ void CFEManager::saveSettings(bool write)
 				setSatelliteConfig(fe, sit->second);
 			}
 		}
-		configfile.setInt32Vector(get_frontend_satellites_key(fe->getAdapter(),
+		configfile.setInt32Vector(get_frontend_satellites_key(get_config_adapter(fe),
 								     fe->getNumber()),
 					  satList);
 		configfile.setInt32Vector(
@@ -642,7 +817,7 @@ void CFEManager::saveSettings(bool write)
 
 	if (!preserved_busy_frontend_keys.empty() ||
 	    !preserved_busy_frontend_ids.empty()) {
-		INFO("preserving config for %zu busy frontends",
+		INFO("preserving config for %zu busy or network frontends",
 		     count_preserved_frontends(preserved_busy_frontend_keys,
 						 preserved_busy_frontend_ids));
 		preserve_frontend_config(configfile, existing_config,
@@ -692,7 +867,8 @@ void CFEManager::copySettings(CFrontend * fe)
 {
 	if (CFrontend::linked(fe->getMode())) {
 		for(fe_map_iterator_t it = femap.begin(); it != femap.end(); it++) {
-			if (it->second->fenumber == fe->getMaster()) {
+			// a network tuner may have the number of a master that is away
+			if (!it->second->isNetwork() && it->second->fenumber == fe->getMaster()) {
 				copySettings(it->second, fe);
 				break;
 			}
@@ -726,7 +902,7 @@ void CFEManager::linkFrontends(bool init)
 		fbc->Clear();
 		for(fe_map_iterator_t it = femap.begin(); it != femap.end(); it++) {
 			CFrontend * fe = it->second;
-			fbc->Init(fe->fenumber, fe->hasSat());
+			fbc->Init(fe->fenumber, fe->hasSat() && !fe->isNetwork());
 		}
 	}
 	/* before a loop link is made a slave below, and on every round, not
