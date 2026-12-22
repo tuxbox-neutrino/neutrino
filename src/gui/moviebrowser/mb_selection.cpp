@@ -263,6 +263,10 @@ bool CMovieBrowser::infoInterrupted(void)
 
 void CMovieBrowser::updateInfoSelection(void)
 {
+	// the filter list stands in the place of the info pane
+	if (!m_showMovieInfo)
+		return;
+
 	int col_frame;
 	int thickness = MB_INFO1_FRAME_THICKNESS;
 	int radius = RADIUS_LARGE;

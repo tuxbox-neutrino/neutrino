@@ -356,7 +356,8 @@ void CMovieBrowser::initMovieCover(void)
 
 	if (m_movieCover)
 	{
-		if (m_movieCover->getPictureName() != cover_file || !got_cover)
+		// no cover in the filter view, not even the one shown before
+		if (m_movieCover->getPictureName() != cover_file || !got_cover || m_settings.gui == MB_GUI_FILTER)
 		{
 			delete m_movieCover;
 			m_movieCover = NULL;
