@@ -129,6 +129,8 @@ static std::string type_of(const std::string &flags)
 	return "open";
 }
 
+static pid_t dhcp_client(const std::string &ifname);
+
 CWpaClient *CWpaClient::getInstance()
 {
 	static CWpaClient *client = NULL;
@@ -461,16 +463,21 @@ int CWpaClient::addNetwork(const std::string &ssid, std::string &passphrase, con
 	return id;
 }
 
-/* waits until the selected network is connected or turns out not to work */
-bool CWpaClient::waitConnected(int fd, const std::string &id)
+/* selects a network and waits until it is connected or turns out not to work */
+bool CWpaClient::activate(int fd, const std::string &id)
 {
+	std::string reply;
+	if (!request(fd, "SELECT_NETWORK " + id, reply) || reply.compare(0, 2, "OK") != 0)
+		return false;
+
 	/* selecting the network in use changes nothing, so no event comes */
 	std::map<std::string, std::string> s = status();
 	if (s["wpa_state"] == "COMPLETED" && s["id"] == id)
 		return true;
 
+	/* the network tried before may still be reported as given up */
 	std::vector<std::string> events(1, "CTRL-EVENT-CONNECTED");
-	events.push_back("CTRL-EVENT-SSID-TEMP-DISABLED");
+	events.push_back("CTRL-EVENT-SSID-TEMP-DISABLED id=" + id + " ");
 	events.push_back("CTRL-EVENT-NETWORK-NOT-FOUND");
 	std::string event;
 	int not_found = 0;
@@ -491,23 +498,35 @@ bool CWpaClient::waitConnected(int fd, const std::string &id)
 /* connects to a network over an attached socket and keeps it when it works */
 int CWpaClient::select(int fd, const std::string &id, const std::string &name, bool added)
 {
+	std::map<std::string, std::string> before = status();
 	std::string reply;
-	if (!request(fd, "SELECT_NETWORK " + id, reply) || reply.compare(0, 2, "OK") != 0)
-		return CONNECT_FAILED;
 
-	const bool connected = waitConnected(fd, id);
-
-	/* SELECT_NETWORK disables every other network, they are to stay usable */
+	const bool connected = activate(fd, id);
 	if (!connected && added)
 		request(fd, "REMOVE_NETWORK " + id, reply);
 	/* what was entered anew replaces what was stored under that name */
 	removeNetworks(connected && added ? name : "", id);
+
+	/* Left to itself, wpa_supplicant now joins any stored network in reach,
+	 * and nobody asks for an address there. So go back to the network that
+	 * was in use, and stay disconnected when there was none. A box that was
+	 * searching goes on with that: between two searches it is disconnected
+	 * too, but its DHCP client still runs */
+	bool back = false;
+	if (!connected && before["wpa_state"] == "COMPLETED" && before["id"] != id)
+		back = activate(fd, before["id"]);
+	else if (!connected && dhcp_client(ifname) == 0 &&
+		 (before["wpa_state"] == "DISCONNECTED" || before["wpa_state"] == "INACTIVE"))
+		request(fd, "DISCONNECT", reply);
+
+	/* SELECT_NETWORK disables every other network, they are to stay usable */
 	request(fd, "ENABLE_NETWORK all", reply);
+
+	const bool saved = connected && saveConfig();
+	if (connected || back)
+		startDhcp();
 	if (!connected)
 		return CONNECT_FAILED;
-
-	bool saved = saveConfig();
-	startDhcp();
 	return saved ? CONNECT_OK : CONNECT_NOT_SAVED;
 }
 
