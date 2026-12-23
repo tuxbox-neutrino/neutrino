@@ -193,6 +193,7 @@ static int cache_size = 196608;	/* default cache size; can be overridden at */
 STATIC STREAM_CACHE cache[CACHEENTMAX];
 STATIC STREAM_TYPE stream_type[CACHEENTMAX];
 
+static bool waitReady(struct pollfd *pfd, int timeout_ms);
 static int  ConnectToServer(char *hostname, int port);
 static int  parse_response(URL *url, void *, CSTATE*);
 static int  request_file(URL *url);
@@ -264,12 +265,38 @@ void getOpts()
 /***************************************/
 /* networking functions                */
 
+/* wait until there is something to do on a connection, for timeout_ms or, if */
+/* that is negative, for as long as it takes. A stop of the player ends the   */
+/* wait, because whoever stops it waits for the thread that is in here        */
+
+bool waitReady(struct pollfd *pfd, int timeout_ms)
+{
+	const int step = 100;
+
+	while(CAudioPlayer::getInstance()->getState() != CBaseDec::STOP_REQ)
+	{
+		pfd->revents = 0;
+		int ret = poll(pfd, 1, step);
+		if(ret > 0)
+			return true;
+		if(ret < 0 && errno != EINTR)
+			return false;
+		if(timeout_ms >= 0 && (timeout_ms -= step) <= 0)
+			return false;
+	}
+	return false;
+}
+
 int ConnectToServer(char *hostname, int port)
 {
 	struct hostent *host;
 	struct sockaddr_in sock;
 	int fd, addr;
 	struct pollfd pfd;
+
+	/* a stop of the player cannot end the lookup, so look for one before it */
+	if(CAudioPlayer::getInstance()->getState() == CBaseDec::STOP_REQ)
+		return -1;
 
 	dprintf(stderr, "looking up hostname: %s\n", hostname);
 
@@ -319,10 +346,8 @@ int ConnectToServer(char *hostname, int port)
 	pfd.fd = fd;
 	//pfd.events = POLLIN | POLLPRI;
 	pfd.events = POLLOUT | POLLERR | POLLHUP;
-	pfd.revents = 0;
 
-	int ret = poll(&pfd, 1, 5000);
-	if(ret != 1) {
+	if(!waitReady(&pfd, 5000)) {
 		STRCPY(err_txt, strerror(errno));
 		dprintf(stderr, "error connecting to %s: %s\n", hostname, err_txt);
 		close(fd);
@@ -566,7 +591,7 @@ int request_file(URL *url)
   if(_ptr) \
   { \
     _ptr = strchr(_ptr, ':'); \
-    for(; !isalnum(*_ptr); _ptr++) {}; \
+    for(; *_ptr && !isalnum(*_ptr); _ptr++) {}; \
     b = atoi(_ptr); \
   } else b = -1; }
 
@@ -574,9 +599,10 @@ int request_file(URL *url)
   char *_ptr; \
   _ptr = strcasestr(header, a); \
   if(_ptr) \
+    _ptr = strchr(_ptr, ':'); \
+  if(_ptr) \
   { \
     unsigned int i; \
-    _ptr = strchr(_ptr, ':'); \
     for(_ptr++; isspace(*_ptr); _ptr++) {}; \
     for (i=0; (_ptr[i]!='\n') && (_ptr[i]!='\r') && (_ptr[i]!='\0') && (i<sizeof(b)); i++) b[i] = _ptr[i]; \
     b[i] = 0; \
@@ -598,16 +624,25 @@ int parse_response(URL *url, void * /*opt*/, CSTATE *state)
 	int hlen = 0, response;
 	int rval;
 	int fd = url->fd;
+	struct pollfd pfd;
 	meta_interval = 0;
 	chunked = false;
 
 	memset(header, 0, 2049);
 	ptr = header;
 
+	pfd.fd = fd;
+	pfd.events = POLLIN;
+
 	/* extract the http header from the stream */
 	do
 	{
-		recv(fd, ptr, 1, 0);
+		if(!waitReady(&pfd, -1))
+			return -1;
+
+		/* a server may hang up without the empty line behind its header */
+		if(recv(fd, ptr, 1, 0) != 1)
+			break;
 
 		/* skip all 'CR' symbols */
 		if(*ptr != 13)
@@ -631,7 +666,7 @@ int parse_response(URL *url, void * /*opt*/, CSTATE *state)
 		ptr = strstr(header, "ICY");
 
 	/* no valid HTTP/1.1 or SHOUTCAST response */
-	if(!ptr)
+	if(!ptr || !strchr(ptr, ' '))
 		return -1;
 
 	response = atoi(strchr(ptr, ' ') + 1);
@@ -969,7 +1004,7 @@ FILE *f_open(const char *filename, const char *acctype)
 							fd = NULL;
 						}
 						follow_url = 0;
-						if (is_redirect(-1*request_res)) {
+						if (is_redirect(-1*request_res) && *redirect_url) {
 							redirects++;
 							dprintf(stderr,"redirected to %s\n",redirect_url);
 							strcpy(url.url,redirect_url);
@@ -1189,6 +1224,10 @@ int f_close(FILE *stream)
 		dprintf(stderr, "f_close: removing stream %p from cache[%d]\n", stream, i);
 
 		cache[i].closed = 1;		/* indicate that the cache is closed */
+
+		/* have the fill thread come back from a read() that waits for a */
+		/* station which has gone silent */
+		shutdown(fileno(cache[i].fd), SHUT_RDWR);
 
 		/* remove the cache looks */
 		pthread_mutex_unlock( &cache[i].writeable );
