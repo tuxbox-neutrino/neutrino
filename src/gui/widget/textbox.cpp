@@ -421,16 +421,17 @@ void CTextBox::refreshTextLineArray(void)
 
 				if( (aktWidth + aktWordWidth) > lineBreakWidth && !(m_nMode & NO_AUTO_LINEBREAK))
 				{
-					/* we need a new line before we can continue */
-					if (!auto_break || !aktLine.empty())
+					/* We need a new line before we can continue. A word too wide for an
+					 * empty line stays on it, the next one would not hold it either. */
+					if (!aktLine.empty())
 					{
 						m_cLineArray.push_back(aktLine);
 						//TRACE_1("  end line: %s\r\n", aktLine.c_str());
 						m_nNrOfLines++;
+						auto_break = true;
 					}
 					aktLine = "";
 					aktWidth = 0;
-					auto_break = true;
 
 					if(pos_prev >= TextChars)
 						loop = false;
