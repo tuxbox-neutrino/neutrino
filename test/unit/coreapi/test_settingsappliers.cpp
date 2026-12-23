@@ -40,8 +40,8 @@
    notifier and the notifier to the options it branches on.
 
    The number that matters is rows and not sections. A section with an applier is a
-   section where some settings are acted on, which reads as coverage and is not: eight of
-   the sixteen carry an applier and the rows those eight declare outnumber the rows
+   section where some settings are acted on, which reads as coverage and is not: nine of
+   the sixteen carry an applier and the rows those nine declare outnumber the rows
    anything acts on by an order of magnitude. */
 
 using namespace coreapi;
@@ -290,7 +290,7 @@ TEST_CASE("every option a notifier acts on is one its applier lists", "[settings
 }
 
 /* The figure the build states about this seam. Sections are the wrong unit:
-   the eight that carry an applier declare the great majority of the table
+   the nine that carry an applier declare the great majority of the table
    between them and what any applier acts on is a small part of that. Counted
    here rather than printed by a scan, so that a fall in either of them is a
    failure and not a line scrolling past. */

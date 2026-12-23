@@ -18,6 +18,7 @@
 
 #include <driver/streamts.h>
 #include <system/debug.h>
+#include <system/helpers.h>
 #include <system/setting_helpers.h>
 
 #include <gui/cam/cam_menu.h>
@@ -146,6 +147,18 @@ const AppliedSetting kCamRows[] =
 #endif
 };
 
+/* The proxy. Neutrino's own requests read these settings each time; the
+   programs it starts find the proxy in http_proxy, which its screen sets when
+   it closes. The time server rows of the section are not here, because their
+   notifier ends in the same request to the section daemon as the cache options
+   above. */
+const AppliedSetting kNetworkRows[] =
+{
+	{ "softupdate_proxyserver", LOCALE_FLASHUPDATE_PROXYSERVER },
+	{ "softupdate_proxyusername", LOCALE_FLASHUPDATE_PROXYUSERNAME },
+	{ "softupdate_proxypassword", LOCALE_FLASHUPDATE_PROXYPASSWORD },
+};
+
 // src/gui/keybind_setup.cpp CKeybindSetup::changeNotify, which is the whole of
 // what that screen applies: every other key of the section is read where it is
 // used.
@@ -196,6 +209,9 @@ CMiscSettingsApplier::CMiscSettingsApplier()
 
 CCamSettingsApplier::CCamSettingsApplier()
 	: CSectionSettingsApplier(COREAPI_APPLIED(kCamRows)) {}
+
+CNetworkSettingsApplier::CNetworkSettingsApplier()
+	: CSectionSettingsApplier(COREAPI_APPLIED(kNetworkRows)) {}
 
 CKeybindingsSettingsApplier::CKeybindingsSettingsApplier()
 	: CSectionSettingsApplier(COREAPI_APPLIED(kKeybindingsRows)) {}
@@ -320,6 +336,21 @@ bool CCamSettingsApplier::applyOption(const char *key, neutrino_locale_t option)
 	return true;
 }
 
+// One address is made of the three settings, so each of them makes it anew.
+bool CNetworkSettingsApplier::applyOption(const char *, neutrino_locale_t option)
+{
+	switch (option)
+	{
+		case LOCALE_FLASHUPDATE_PROXYSERVER:
+		case LOCALE_FLASHUPDATE_PROXYUSERNAME:
+		case LOCALE_FLASHUPDATE_PROXYPASSWORD:
+			exportProxySettings();
+			return true;
+		default:
+			return false;
+	}
+}
+
 /* The four below are the setup screens' own notifiers. Each reads the program's
    settings rather than the items it would have drawn, so one standing outside
    its menu applies what it is asked to. Built on the first call rather than at
@@ -363,6 +394,7 @@ static CAudioSettingsApplier audio_settings_applier;
 static CVideoSettingsApplier video_settings_applier;
 static CMiscSettingsApplier misc_settings_applier;
 static CCamSettingsApplier cam_settings_applier;
+static CNetworkSettingsApplier network_settings_applier;
 static CKeybindingsSettingsApplier keybindings_settings_applier;
 static CRecordingSettingsApplier recording_settings_applier;
 static CUpdateSettingsApplier update_settings_applier;
@@ -382,6 +414,7 @@ const Registration kAppliers[] =
 	{ "video",       &video_settings_applier },
 	{ "misc",        &misc_settings_applier },
 	{ "cam",         &cam_settings_applier },
+	{ "network",     &network_settings_applier },
 	{ "keybindings", &keybindings_settings_applier },
 	{ "recording",   &recording_settings_applier },
 	{ "update",      &update_settings_applier },

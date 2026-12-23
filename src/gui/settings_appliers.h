@@ -103,6 +103,15 @@ class CCamSettingsApplier : public CSectionSettingsApplier
 		bool applyOption(const char *key, neutrino_locale_t option);
 };
 
+class CNetworkSettingsApplier : public CSectionSettingsApplier
+{
+	public:
+		CNetworkSettingsApplier();
+
+	protected:
+		bool applyOption(const char *key, neutrino_locale_t option);
+};
+
 class CKeybindingsSettingsApplier : public CSectionSettingsApplier
 {
 	public:

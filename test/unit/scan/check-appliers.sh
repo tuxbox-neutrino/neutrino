@@ -36,7 +36,6 @@ done
 WITHOUT='general	the language notifier is private to its screen and the timezone one only ever runs at a restart
 channel	the scan screen is the only notifier there and it names none of the keys the section declares
 player	neither the audio player nor the picture viewer setup screen has a notifier
-network	the one notifier its rows have ends in a request the shared client answers by ending the process
 parental	the screen has no notifier
 weather	the screen notifier writes through a menu item pointer of its own page
 hdd	the one notifier there is bound to a local of the screen and to no setting
