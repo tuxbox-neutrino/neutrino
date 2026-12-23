@@ -175,9 +175,9 @@ void CThemes::initThemesMenu(CMenuWidget &themes)
 	//on first paint exec this methode to set marker to item
 	markSelectedTheme(&themes);
 
-	//for all next menu paints markers are setted with this slot inside exec()
-	if (OnAfterSelectTheme.empty())
-		OnAfterSelectTheme.connect(sigc::bind(sigc::mem_fun(this, &CThemes::markSelectedTheme), &themes));
+	//for all next menu paints markers are setted with this slot inside exec(),
+	//it holds the address of this menu and is dropped when the menu closes
+	OnAfterSelectTheme.connect(sigc::bind(sigc::mem_fun(this, &CThemes::markSelectedTheme), &themes));
 }
 
 int CThemes::Show()
@@ -216,6 +216,7 @@ int CThemes::Show()
 	}
 
 	int res = themes.exec(NULL, "");
+	OnAfterSelectTheme.clear();
 
 	const std::string clean_name = typedFileName(file_name, FILE_SUFFIX);
 	if (!clean_name.empty()) {
