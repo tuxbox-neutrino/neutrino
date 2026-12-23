@@ -486,8 +486,11 @@ int CEventList::exec(const t_channel_id channel_id, const std::string& channelna
 				CTimerd::CTimerEventTypes etype = isScheduled(evtlist[selected].channelID, &evtlist[selected], &tID);
 				if(etype == CTimerd::TIMER_RECORD) //remove timer event 
 				{
-					g_Timerd->removeTimerEvent(tID);
-					UpdateTimerList();
+					if (askUserOnTimerRemoval(tID, evtlist[selected].channelID, evtlist[selected].eventID, evtlist[selected].startTime))
+					{
+						g_Timerd->removeTimerEvent(tID);
+						UpdateTimerList();
+					}
 					paint(evtlist[selected].channelID);
 					paintFoot(evtlist[selected].channelID);
 					continue;

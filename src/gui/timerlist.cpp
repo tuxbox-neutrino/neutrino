@@ -1058,34 +1058,10 @@ int CTimerList::show()
 			}
 			else
 			{
-				bool killTimer = true;
-				if (CRecordManager::getInstance()->RecordingStatus(timerlist[selected].channel_id))
-				{
-					CTimerd::RecordingStopInfo recinfo;
-					recinfo.channel_id = timerlist[selected].channel_id;
-					recinfo.eventID = timerlist[selected].eventID;
-					if (CRecordManager::getInstance()->IsRecording(&recinfo))
-					{
-						std::string title = "";
-						char buf1[1024];
-						CEPGData epgdata;
-						CEitManager::getInstance()->getEPGid(timerlist[selected].epg_id, timerlist[selected].epg_starttime, &epgdata);
-						memset(buf1, '\0', sizeof(buf1));
-						if (!epgdata.title.empty())
-							title = "(" + epgdata.title + ")\n";
-						snprintf(buf1, sizeof(buf1) - 1, g_Locale->getText(LOCALE_TIMERLIST_ASK_TO_DELETE), title.c_str());
-						if (ShowMsg(LOCALE_RECORDINGMENU_RECORD_IS_RUNNING, buf1, CMsgBox::mbrNo, CMsgBox::mbYesNo, NULL, 450) & CMsgBox::mbrNo)
-						{
-							killTimer = false;
-							update = false;
-						}
-					}
-				}
-				if (killTimer)
-				{
+				update = askUserOnTimerRemoval(timerlist[selected].eventID, timerlist[selected].channel_id,
+							       timerlist[selected].epg_id, timerlist[selected].epg_starttime);
+				if (update)
 					Timer->removeTimerEvent(timerlist[selected].eventID);
-					update = true;
-				}
 			}
 		}
 		else if (msg == CRCInput::RC_green)
@@ -2047,4 +2023,22 @@ bool askUserOnTimerConflict(time_t announceTime, time_t stopTime, t_channel_id c
 	}
 	else
 		return true;
+}
+
+bool askUserOnTimerRemoval(int timer_id, t_channel_id channel_id, uint64_t epg_id, time_t epg_starttime)
+{
+	CTimerd::RecordingStopInfo recinfo;
+	recinfo.channel_id = channel_id;
+	recinfo.eventID = timer_id;
+	if (!CRecordManager::getInstance()->IsRecording(&recinfo))
+		return true;
+
+	std::string title;
+	CEPGData epgdata;
+	if (CEitManager::getInstance()->getEPGid(epg_id, epg_starttime, &epgdata) && !epgdata.title.empty())
+		title = "(" + epgdata.title + ")\n";
+
+	char text[1024];
+	snprintf(text, sizeof(text), g_Locale->getText(LOCALE_TIMERLIST_ASK_TO_DELETE), title.c_str());
+	return (ShowMsg(LOCALE_RECORDINGMENU_RECORD_IS_RUNNING, text, CMsgBox::mbrNo, CMsgBox::mbYesNo, NULL, 450) == CMsgBox::mbrYes);
 }
