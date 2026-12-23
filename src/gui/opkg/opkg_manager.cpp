@@ -1380,6 +1380,7 @@ void COPKGManager::pullPkgData()
 
 	// Iterate lines and generate package map with required details
 	std::string name;
+	bool skip = false;
 	for (const auto &line : v_lines)
 	{
 		if (line.empty())
@@ -1392,11 +1393,17 @@ void COPKGManager::pullPkgData()
 		if (field("Package: "))
 		{
 			name = line.substr(9);
-			/* A package installed in another version than the feeds have
-			   comes twice, the installed one last. Its record from the
-			   status file has neither Section nor Description, so it
-			   starts with those of the first one. */
 			map<string, struct pkg>::const_iterator known = pkg_map.find(name);
+			/* opkg lists each version of a package that it knows. The
+			   one on the box comes last, or in the place of a feed's
+			   if that is the same version. It is the one to show, so
+			   those of other feeds behind it are left out. */
+			skip = known != pkg_map.end() && known->second.status.find(" not-installed") == npos;
+			if (skip)
+				continue;
+			/* If no feed has the installed version, its record has
+			   neither Section nor Description, so it starts with those
+			   of the one before. */
 			const std::string section = known != pkg_map.end() ? known->second.section : std::string();
 			const std::string desc = known != pkg_map.end() ? known->second.desc : std::string();
 			// Add a new package to the map
@@ -1406,6 +1413,8 @@ void COPKGManager::pullPkgData()
 			pkg_map[name].section = section;
 			pkg_map[name].desc = desc;
 		}
+		else if (skip)
+			continue;
 		// Add details to pkg_map
 		else if (field("Version: "))
 		{
