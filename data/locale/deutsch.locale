@@ -2518,6 +2518,7 @@ opkg.failure.update Update fehlgeschlagen
 opkg.failure.upgrade Upgrade fehlgeschlagen
 opkg.feed.addresses Feed-Adressen
 opkg.install.local.package Installiere lokales Paket
+opkg.messagebox.install.incomplete %s ist installiert, bei einem anderen Paket ist aber ein Fehler aufgetreten.
 opkg.messagebox.install.missing %s lässt sich nicht installieren, es hängt von Paketen ab, die nicht verfügbar sind:\n%s
 opkg.messagebox.please.wait Bitte warten...!
 opkg.messagebox.reinstall %s erneut installieren?
@@ -2538,7 +2539,7 @@ opkg.separator.packages.available.plugins verfügbare Plugins
 opkg.separator.packages.installed installiert
 opkg.separator.packages.installed.plugins installierte Plugins
 opkg.separator.upgrades.available Aktualisierungen
-opkg.success.install Installation erfolgreich!\nNeustart von Neutrino kann erforderlich sein. Jetzt neu starten?
+opkg.success.install Neustart von Neutrino kann erforderlich sein. Jetzt neu starten?
 opkg.title Paketverwaltung
 opkg.title.expert.mode Paketverwaltung - Experten-Modus
 opkg.update.check Prüfe auf Aktualisierungen...

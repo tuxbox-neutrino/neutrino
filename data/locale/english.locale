@@ -2518,6 +2518,7 @@ opkg.failure.update Update failed
 opkg.failure.upgrade Upgrade failed
 opkg.feed.addresses Feed addresses
 opkg.install.local.package Install local package
+opkg.messagebox.install.incomplete %s is installed, but there was an error with another package.
 opkg.messagebox.install.missing %s can not be installed, it depends on packages that are not available:\n%s
 opkg.messagebox.please.wait Please wait...!
 opkg.messagebox.reinstall Re-install %s?
@@ -2538,7 +2539,7 @@ opkg.separator.packages.available.plugins Available plugins
 opkg.separator.packages.installed Installed
 opkg.separator.packages.installed.plugins Installed plugins
 opkg.separator.upgrades.available Updates
-opkg.success.install Install successful!\n Restart of Neutrino might be required. Restart now?
+opkg.success.install Restart of Neutrino might be required. Restart now?
 opkg.title Package Management
 opkg.title.expert.mode Package Management - Expert mode
 opkg.update.check Checking for updates...

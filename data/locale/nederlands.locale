@@ -1759,7 +1759,7 @@ opkg.messagebox.reinstall Herinstalleer %s?
 opkg.messagebox.remove Wissen%s?
 opkg.messagebox.size.error Onvoldoende geheugen beschikbaar voor dit pakket!
 opkg.messagebox.updates.available Updates beschikbare!
-opkg.success.install installatie succesvol!\n herstart van Neutrino mogelijk vereist. Nu opnieuw opstarten?
+opkg.success.install Herstart van Neutrino mogelijk vereist. Nu opnieuw opstarten?
 opkg.title Pakket management
 opkg.upgrade Upgrade geïnstalleerd pakketten
 opkg.warning_3rdparty_packages 3rd party pakketten kan uw systeem beschadigen! Bent u zeker dat dit pakket te installeren?

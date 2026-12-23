@@ -35,6 +35,7 @@
 #include "gui/widget/hintbox.h"
 #include "gui/widget/menue.h"
 
+#include <ctime>
 #include <map>
 #include <mutex>
 #include <string>
@@ -130,7 +131,7 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 
 		CMenuWidget *menu;
 		bool menu_used;
-		bool installed;
+		bool install_ran; // an install or a system update ran since the menu was opened
 		bool expert_mode;
 		std::string *local_dir;
 
@@ -154,7 +155,6 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 			return execCmd(cmdstr.c_str(), verbose_mode);
 		};
 		void pullPkgData();
-		std::string getBlankPkgName(const std::string &line);
 
 		void handleUpdateFlagFile();
 		void initUpdateMessage(bool enable_message = true);
@@ -241,6 +241,19 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		*/
 		bool showUnsatisfiedDeps(const std::string &quoted_names, const std::string &opts);
 		/*!
+		* After an install that ended with an error: tells the user if the package, given by its name or by
+		* the path of its file, was installed all the same. 'start' is when the install began. Returns
+		* whether the package was installed.
+		*/
+		bool showInstalledAnyway(const std::string &package, time_t start);
+		/*!
+		* Installs a package from the feeds by its name, or from a package file by its path, and tells the
+		* user if something went wrong. Called from the open menu only, which makes 'loadBox'. The packages in
+		* 'along' are installed by the same command and count as requested like the package itself.
+		*/
+		void installPackage(const std::string &pkg_name, std::string options = std::string(),
+			const opkgcompanions::Companions &along = opkgcompanions::Companions());
+		/*!
 		* What removing a package takes along, after the dependents opkg names for it and for each plugin
 		* taken along.
 		*/
@@ -269,13 +282,6 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		bool checkUpdates(bool show_progress = false);
 		int getNumUpdates();
 		void setUpdateCheckResult(bool enable_message = true);
-		/*!
-		* Installs a package from the feeds by its name, or from a package file by its path, and shows
-		* itself why it failed. Returns false if the install failed. The packages in 'along' are installed
-		* by the same command and count as requested like the package itself.
-		*/
-		bool installPackage(const std::string &pkg_name, std::string options = std::string(), bool force_configure = false,
-			const opkgcompanions::Companions &along = opkgcompanions::Companions());
 
 		/*!
 		* Sorts the packages that keep opkg from removing a package:

@@ -2342,7 +2342,7 @@ opkg.separator.packages.available.plugins Dostupné doplnky
 opkg.separator.packages.installed Nainštalované
 opkg.separator.packages.installed.plugins Nainštalované doplnky
 opkg.separator.upgrades.available Aktualizácie
-opkg.success.install Inštalácia dokončená!\n Je vyžadovaný reštart Neutrina. Reštartovať teraz?
+opkg.success.install Je vyžadovaný reštart Neutrina. Reštartovať teraz?
 opkg.title Správa balíčkov
 opkg.title.expert.mode Správa balíčkov - Expertný režim
 opkg.update.check Kontrola aktualizácií...

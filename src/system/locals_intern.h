@@ -2545,6 +2545,7 @@ const char * locale_real_names[] =
 	"opkg.failure.upgrade",
 	"opkg.feed.addresses",
 	"opkg.install.local.package",
+	"opkg.messagebox.install.incomplete",
 	"opkg.messagebox.install.missing",
 	"opkg.messagebox.please.wait",
 	"opkg.messagebox.reinstall",
