@@ -63,6 +63,7 @@
 #include <fcntl.h>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <poll.h>
 #include <sstream>
 #include <strings.h>
@@ -233,8 +234,6 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 		return ret;
 	}
 
-	removeInfoBarTxt();
-
 	/* No item under the cursor (an empty menu, or nothing selected yet)
 	   leaves the name empty; the colour keys work without one, and an
 	   empty name matches no package below. */
@@ -298,16 +297,7 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 			   write of a text setting. */
 			setSettingsText(*local_dir, fileBrowser.getCurrentDir());
 
-			// Show message while reloading package list
-			loadBox->setMsgText(LOCALE_OPKG_UPDATE_READING_LISTS);
-			loadBox->paint();
-
-			pullPkgData();
-			updateMenu();
-			setCursor(pkg_name, selected);
-
-			// Close message
-			loadBox->hide();
+			reloadPackages(pkg_name, selected);
 		}
 		return res;
 	}
@@ -323,18 +313,7 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 		if (opkgfailure::failed(r, terminal_str))
 			showError(LOCALE_OPKG_FAILURE_UPGRADE, getFailureInfo(pm_cmd[CMD_UPGRADE]));
 
-		// Show message while reloading package list
-		loadBox->setMsgText(LOCALE_OPKG_UPDATE_READING_LISTS);
-		loadBox->paint();
-
-		// Reloading package lists
-		pullPkgData();
-		updateMenu();
-		setCursor(pkg_name, selected);
-
-		// Close message
-		loadBox->hide();
-
+		reloadPackages(pkg_name, selected);
 		return res;
 	}
 
@@ -510,16 +489,7 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 
 		}
 
-		// Show message while reloading package list
-		loadBox->setMsgText(LOCALE_OPKG_UPDATE_READING_LISTS);
-		loadBox->paint();
-
-		pullPkgData();
-		updateMenu();
-		setCursor(pkg_name, selected);
-
-		// Close message
-		loadBox->hide();
+		reloadPackages(pkg_name, selected);
 		return res;
 	}
 
@@ -531,17 +501,7 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 
 		doUpdate(true);
 
-		// Show message while reloading package list
-		loadBox->setMsgText(LOCALE_OPKG_UPDATE_READING_LISTS);
-		loadBox->paint();
-
-		pullPkgData();
-		updateMenu();
-		setCursor(pkg_name, selected);
-
-		// Close message
-		loadBox->hide();
-
+		reloadPackages(pkg_name, selected);
 		return res;
 	}
 
@@ -704,16 +664,13 @@ bool COPKGManager::removeInfoBarTxt()
 	return false;
 }
 
-void COPKGManager::initUpdateMessage(bool enable_message)
+void COPKGManager::initUpdateMessage()
 {
 	std::string update_count = to_string(num_updates) + " ";
 	std::string update_text = g_Locale->getText(LOCALE_OPKG_MESSAGEBOX_UPDATES_AVAILABLE);
 	std::string update_msg = update_count + update_text;
 
 	dprintf(DEBUG_NORMAL,"\033[32m[COPKGManager] [%s - %d] %s...\033[0m\n", __func__, __LINE__, update_msg.c_str());
-
-	if (enable_message && !removeInfoBarTxt())
-		DisplayInfoMessage(update_msg.c_str());
 
 	fstream f;
 	f.open(INFOBAR_TXT_FILE, ios::out);
@@ -722,18 +679,27 @@ void COPKGManager::initUpdateMessage(bool enable_message)
 }
 
 
-void COPKGManager::setUpdateCheckResult(bool enable_message)
+void COPKGManager::setUpdateCheckResult()
 {
-	std::lock_guard<std::mutex> g(opk_mutex);
+	/* Without a check, or with half an answer from opkg, it is not known
+	   whether there are updates: the notice stays as it is. */
+	if (checkUpdates())
+		setUpdateNotice();
+}
 
-	/* A check that did not take place or was cut short does not know whether
-	   there are updates: what the last one found stays. */
-	if (!checkUpdates(enable_message))
-		return;
+void COPKGManager::setUpdateNotice()
+{
+	/* One lock for all objects: the update check has its own, in a thread of
+	   its own, and the file and the line are to come from the same count. No
+	   window under it: that could run the end of the program, which waits for
+	   the update check. */
+	static std::mutex notice_mutex;
+	std::lock_guard<std::mutex> g(notice_mutex);
+
 	handleUpdateFlagFile();
 
 	if (num_updates)
-		initUpdateMessage(enable_message);
+		initUpdateMessage();
 	else
 		removeInfoBarTxt();
 }
@@ -780,18 +746,29 @@ static bool opkgLockHeld()
 	return held;
 }
 
-bool COPKGManager::checkUpdates(bool show_progress)
+bool COPKGManager::checkUpdates()
 {
 	if (!hasOpkgSupport() || opkgLockHeld())
 		return false;
 
 	// Updating available package lists from configured feeds
-	doUpdate(show_progress);
+	doUpdate(false); // without message
 
 	// Grab package list data into pkg_map
-	pullPkgData();
+	return pullPkgData();
+}
 
-	return !stopsignal::ending();
+void COPKGManager::reloadPackages(const std::string &pkg_name, int selected)
+{
+	loadBox->setMsgText(LOCALE_OPKG_UPDATE_READING_LISTS);
+	loadBox->paint();
+
+	if (pullPkgData())
+		setUpdateNotice();
+	updateMenu();
+	setCursor(pkg_name, selected);
+
+	loadBox->hide();
 }
 
 void COPKGManager::doUpdate(bool show_error)
@@ -1260,7 +1237,7 @@ int COPKGManager::initMenu()
 		loadBox->setDelay(0); // it is hidden before it is deleted
 	}
 	loadBox->paint();
-	setUpdateCheckResult(false); // without message
+	setUpdateCheckResult();
 	/* There is no check while another opkg holds its lock, the one of the
 	   update check for example. The lists can be read all the same. */
 	if (pkg_map.empty())
@@ -1358,7 +1335,7 @@ bool COPKGManager::hasOpkgSupport()
 	return true;
 }
 
-void COPKGManager::pullPkgData()
+bool COPKGManager::pullPkgData()
 {
 	dprintf(DEBUG_NORMAL, "[COPKGManager] [%s - %d] current package entries = [%zu]\n", __func__, __LINE__, pkg_map.size());
 
@@ -1373,11 +1350,15 @@ void COPKGManager::pullPkgData()
 	// for better readability, we "mask" std::string::npos here
 	static const size_t npos = -1;
 
+	// Another opkg that holds its lock may be writing what is read here
+	bool complete = !opkgLockHeld();
+
 	// STEP 1: Create a pkg map with all permitted package names
-	execCmd(pm_cmd[CMD_INFO], CShellWindow::QUIET);
+	if (execCmd(pm_cmd[CMD_INFO], CShellWindow::QUIET) != 0)
+		complete = false;
 	// once the program ends, the output may break off anywhere
 	if (stopsignal::ending())
-		return;
+		return false;
 	std::istringstream ss1(terminal_str);
 	std::vector<std::string> v_lines;
 	std::string l;
@@ -1482,7 +1463,8 @@ void COPKGManager::pullPkgData()
 	v_lines.clear();
 
 	// STEP 2: Mark all upgradable packages, opkg names one in each line
-	execCmd(pm_cmd[CMD_LIST_UPGRADEABLE], CShellWindow::QUIET);
+	if (execCmd(pm_cmd[CMD_LIST_UPGRADEABLE], CShellWindow::QUIET) != 0 || opkgLockHeld())
+		complete = false;
 	std::istringstream ss2(terminal_str);
 
 	// reset num_updates
@@ -1535,6 +1517,8 @@ void COPKGManager::pullPkgData()
 		// Count up num_updates
 		num_updates++;
 	}
+
+	return complete;
 }
 
 string COPKGManager::getPkgInfo(const string &pkg_name, const std::string &pkg_key)

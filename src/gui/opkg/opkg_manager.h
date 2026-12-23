@@ -37,7 +37,6 @@
 
 #include <ctime>
 #include <map>
-#include <mutex>
 #include <string>
 #include <vector>
 
@@ -145,12 +144,17 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		int execCmd(std::string cmdstr, int verbose_mode = 0) {
 			return execCmd(cmdstr.c_str(), verbose_mode);
 		};
-		void pullPkgData();
+		//!Reads what opkg tells of the packages. Returns whether both of its commands ended with status 0 and no
+		//!other opkg held its lock before or after them; if not, packages or updates may be missing.
+		bool pullPkgData();
+		//!Reads the packages again after they or the lists may have changed, and shows them
+		void reloadPackages(const std::string &pkg_name, int selected);
 
+		//!The flag file and the line in the info bar, always both, for the updates counted last
+		void setUpdateNotice();
 		void handleUpdateFlagFile();
-		void initUpdateMessage(bool enable_message = true);
+		void initUpdateMessage();
 		bool removeInfoBarTxt();
-		std::mutex opk_mutex;
 
 		/*!
 		* Gets an info from from a package via keywords as std::string
@@ -270,12 +274,12 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		int exec(CMenuTarget* parent, const std::string &actionKey);
 		static bool hasOpkgSupport();
 		/*!
-		* Reads the package lists anew. Returns whether that took place and came to its end: it does not
-		* while another opkg holds its lock, nor once the program ends.
+		* Lets opkg fetch the package lists and reads them. Returns false without opkg, while another opkg
+		* holds its lock, and if pullPkgData() does; a list that could not be fetched makes no difference.
 		*/
-		bool checkUpdates(bool show_progress = false);
+		bool checkUpdates();
 		int getNumUpdates();
-		void setUpdateCheckResult(bool enable_message = true);
+		void setUpdateCheckResult();
 
 		/*!
 		* Sorts the packages that keep opkg from removing a package:

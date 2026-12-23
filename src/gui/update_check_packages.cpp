@@ -81,7 +81,7 @@ void CUpdateCheckPackages::check4PackageUpdates()
 		return;
 	}
 
-	man.setUpdateCheckResult(false);
+	man.setUpdateCheckResult();
 
 	check_done = true;
 }
