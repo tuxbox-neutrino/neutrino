@@ -1390,9 +1390,11 @@ bool CRecordManager::Record(const CTimerd::RecordingInfo * const eventinfo, cons
 	   from the announcement, and with a recording started they go on from
 	   its record mode instead, which comes after this returns. */
 	bool streams_ended = false;
-	/* for now, empty eventinfo.recordingDir means this is direct record, FIXME better way ?
-	 * neutrino check if this channel_id already recording, may be not needed */
-	bool direct_record = timeshift || strlen(eventinfo->recordingDir) == 0;
+	/* A timer brings the number of its event, a recording started by hand
+	   has none, and only a timer waits for a tuner. The folder does not tell
+	   the two apart: it is empty for a timer that records to the default
+	   folder. */
+	bool direct_record = timeshift || eventinfo->eventID == 0;
 
 	printf("%s channel_id %" PRIx64 " epg: %" PRIx64 ", apidmode 0x%X\n", __func__,
 	       eventinfo->channel_id, eventinfo->epg_id, eventinfo->apids);
