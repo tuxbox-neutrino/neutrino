@@ -360,17 +360,18 @@ void CTextBox::refreshTextLineArray(void)
 	m_cLineArray.clear();
 	m_nNrOfLines = 0;
 
-	int MaxWidth = m_nMaxWidth - m_cFrameScrollRel.iWidth - 2*text_Hborder_width;
 	if( m_nMode & AUTO_WIDTH){
 		/* In case of autowidth, we calculate the max allowed width of the textbox */
-		lineBreakWidth = MaxWidth;
+		lineBreakWidth = m_nMaxWidth - m_cFrameScrollRel.iWidth - 2*text_Hborder_width;
 	}else{
 		/* If not autowidth, we just take the actuall textframe width */
-		lineBreakWidth = std::max(MaxWidth, m_cFrameTextRel.iWidth - 2*text_Hborder_width);
+		lineBreakWidth = m_cFrameTextRel.iWidth - 2*text_Hborder_width;
 	}
 
+	/* The width handed over with the text is mostly that of the whole box, the
+	 * scroll bar included, so it may only make the lines shorter. */
 	if(m_nTextWidthLimit)
-		lineBreakWidth = m_nTextWidthLimit - 2*text_Hborder_width;
+		lineBreakWidth = std::min(lineBreakWidth, m_nTextWidthLimit - 2*text_Hborder_width);
 
 	//TRACE("[CTextBox] line %d: lineBreakWidth %d\n", __LINE__, lineBreakWidth);
 
