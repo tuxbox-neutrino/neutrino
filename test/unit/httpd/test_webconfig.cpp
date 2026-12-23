@@ -3207,6 +3207,100 @@ TEST_CASE("a save is refused on a name that is a link", "[webconf]")
 	::unlink(link.c_str());
 }
 
+namespace
+{
+
+/* A socket that listens on 127.0.0.<host> until it is gone, at that port or, for
+   0, at one the kernel chooses; port stays 0 where it could not. shared: as the
+   server opens its own (ysocket.cpp), not as another program does. */
+struct Listener
+{
+	int fd;
+	int port;
+
+	Listener(unsigned host, int wanted, bool shared) : fd(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)), port(0)
+	{
+		struct sockaddr_in at;
+		std::memset(&at, 0, sizeof(at));
+		at.sin_family = AF_INET;
+		at.sin_addr.s_addr = htonl((INADDR_LOOPBACK & 0xffffff00u) | host);
+		at.sin_port = htons(wanted);
+		socklen_t size = sizeof(at);
+		const int on = 1;
+		if (fd >= 0 && shared)
+			::setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &on, sizeof(on));
+		if (fd >= 0 && ::bind(fd, reinterpret_cast<struct sockaddr *>(&at), sizeof(at)) == 0 &&
+		    ::listen(fd, 1) == 0 && ::getsockname(fd, reinterpret_cast<struct sockaddr *>(&at), &size) == 0)
+			port = ntohs(at.sin_port);
+	}
+
+	~Listener()
+	{
+		if (fd >= 0)
+			::close(fd);
+	}
+
+	private:
+		Listener(const Listener &);
+		Listener &operator=(const Listener &);
+};
+
+// The port the server says it is bound to, and none again when the case ends.
+struct Bound
+{
+	explicit Bound(int port) { httpd::setBoundPortFromBridge(port); }
+	~Bound() { httpd::setBoundPortFromBridge(0); }
+};
+
+} // namespace
+
+TEST_CASE("the server can listen where nothing else does and the box has the address", "[webconf]")
+{
+	int port = 0;
+	{
+		Listener other(1, 0, false);
+		port = other.port;
+		REQUIRE(port > 0);
+
+		CHECK_FALSE(httpd::canListenAt(port, "127.0.0.1"));
+		// every interface is that one too, however it is written
+		CHECK_FALSE(httpd::canListenAt(port, "0.0.0.0"));
+		CHECK_FALSE(httpd::canListenAt(port, "*"));
+		CHECK_FALSE(httpd::canListenAt(port, ""));
+	}
+
+	CHECK(httpd::canListenAt(port, "127.0.0.1"));
+	CHECK(httpd::canListenAt(port, "0.0.0.0"));
+	CHECK(httpd::canListenAt(port, "*"));
+	CHECK(httpd::canListenAt(port, ""));
+	// an address set aside for documentation, which no box has
+	CHECK_FALSE(httpd::canListenAt(port, "192.0.2.1"));
+	// none of the family the server speaks, which it would take for every interface
+	CHECK_FALSE(httpd::canListenAt(port, "::1"));
+	// numbers no port can have, 0 being what is bound while nothing is
+	CHECK_FALSE(httpd::canListenAt(0, "127.0.0.1"));
+	CHECK_FALSE(httpd::canListenAt(65536 + port, "127.0.0.1"));
+}
+
+TEST_CASE("the port the server holds itself is not in its way and another program is", "[webconf]")
+{
+	Listener server(1, 0, true);
+	const int port = server.port;
+	REQUIRE(port > 0);
+	Bound own(port);
+
+	CHECK(httpd::canListenAt(port, "127.0.0.1"));
+	CHECK(httpd::canListenAt(port, "0.0.0.0"));
+	CHECK_FALSE(httpd::canListenAt(port, "192.0.2.1"));
+
+	// another program at the same number, on an address the server does not have yet
+	Listener other(2, port, false);
+	REQUIRE(other.port == port);
+	CHECK(httpd::canListenAt(port, "127.0.0.3"));
+	CHECK_FALSE(httpd::canListenAt(port, "127.0.0.2"));
+	CHECK_FALSE(httpd::canListenAt(port, "0.0.0.0"));
+}
+
 TEST_CASE("the server comes back up on the port nhttpd.conf now names", "[webconf]")
 {
 	/* The property the screen at the box exists for. A save that reached the
