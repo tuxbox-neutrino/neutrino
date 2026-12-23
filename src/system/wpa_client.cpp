@@ -50,8 +50,9 @@
 #define SCANS_WITHOUT_NETWORK	3
 /* while connected, a scan goes back to the channel in use time and again */
 #define SCAN_TIMEOUT_MS		30000
-/* so long a service that hangs may hold up the menu; while connecting it is
- * asked this often whether it is still there */
+/* a service that does not answer the first question of an operation is given up
+ * after this time; while it scans or connects it is asked this often whether it
+ * is still there */
 #define STATUS_TIMEOUT_MS	3000
 /* In the middle of something it may be waiting for a slow driver. It gets this
  * long then, for all requests together, and this long for each one after that */
@@ -407,27 +408,46 @@ bool CWpaClient::scanFor(const std::string &ssid, int timeout_ms)
 	if (fd < 0)
 		return false;
 
-	/* after a usual scan wpa_supplicant joins the stored network it likes
-	 * best, and leaves the one in use for it */
-	std::string cmd = "SCAN";
-	if (status()["wpa_state"] == "COMPLETED")
-		cmd += " TYPE=ONLY";
-	if (!ssid.empty())
-		cmd += " ssid " + hex(ssid);
-
-	/* "FAIL-BUSY" means a scan is running already. Waiting for it is just as
-	 * good, unless it is a name that is looked for */
-	std::string reply;
-	const bool answers = request(fd, cmd, reply);
 	std::vector<std::string> events(1, "CTRL-EVENT-SCAN-RESULTS");
 	events.push_back("CTRL-EVENT-SCAN-FAILED");
 	events.push_back("CTRL-EVENT-TERMINATING");
-	std::string event;
-	if (answers && waitEvent(fd, events, event, timeout_ms) && !ssid.empty() &&
-	    reply.compare(0, 9, "FAIL-BUSY") == 0 && request(fd, cmd, reply))
-		waitEvent(fd, events, event, timeout_ms);
+	std::string reply, event;
+	bool accepted = false, there;
+	long long end = now_ms() + timeout_ms;
+	for (;;)
+	{
+		/* nobody may be left who could report the end of a scan */
+		std::map<std::string, std::string> s = status();
+		there = !is_gone(ifname, s);
+		if (there && !accepted)
+		{
+			/* after a usual scan wpa_supplicant joins the stored network it
+			 * likes best, and leaves the one in use for it */
+			std::string cmd = "SCAN";
+			if (s["wpa_state"] == "COMPLETED")
+				cmd += " TYPE=ONLY";
+			if (!ssid.empty())
+				cmd += " ssid " + hex(ssid);
+			/* "FAIL-BUSY" means that it scans already, or that it is joining
+			 * a network: then nothing but a new request brings a scan */
+			there = request(fd, cmd, reply);
+			accepted = reply.compare(0, 9, "FAIL-BUSY") != 0;
+			if (accepted)
+				end = now_ms() + timeout_ms;
+		}
+		const int left = (int)(end - now_ms());
+		if (!there || left <= 0)
+			break;
+		if (!waitEvent(fd, events, event, std::min(left, STATUS_TIMEOUT_MS)))
+			continue;
+		there = event.compare(0, events[2].length(), events[2]) != 0;
+		/* the scan that was running is just as good, unless it is a name that
+		 * is looked for */
+		if (!there || accepted || ssid.empty())
+			break;
+	}
 	detach(fd);
-	return answers;
+	return there;
 }
 
 bool CWpaClient::getNetworks(std::vector<wireless_network> &networks)
