@@ -2500,7 +2500,7 @@ networkmenu.wlan_forget_ask Dieses Netzwerk und sein Passwort vergessen?
 networkmenu.wlan_hidden Verstecktes Netzwerk
 networkmenu.wlan_known gespeichert
 networkmenu.wlan_passphrase_invalid Das Passwort muss 8 bis 63 Zeichen lang sein.
-networkmenu.wlan_unavailable Der WLAN-Dienst antwortet nicht.
+networkmenu.wlan_unavailable Der WLAN-Dienst oder der WLAN-Adapter ist nicht bereit.
 networkmenu.wlan_unsupported Diese Art von Netzwerk wird nicht unterstützt.
 neutrino_starting %s %s wird gestartet ...
 nfs.active_shares Aktive Freigaben
