@@ -402,8 +402,17 @@ async function doRename(fullpath, origName, newName) {
 
 // ===== Create Folder =====
 
+let firstOpened = false;	// whether the folder the address names was looked up
+
+// The top level lists the permitted folders only and takes nothing itself
+function inFolder() {
+	if (currentPath) return true;
+	if (firstOpened) webuiShowToast(webuiL('fm.open_first', 'Open a folder first'), 'note');
+	return false;
+}
+
 function showNewFolderInput() {
-	if (!currentPath) return;	// the top level holds the roots only
+	if (!inFolder()) return;
 	const row = document.getElementById('newFolderRow');
 	row.classList.add('active');
 	const input = document.getElementById('newFolderName');
@@ -423,7 +432,7 @@ function handleNewFolderKey(e) {
 async function createFolder() {
 	const input = document.getElementById('newFolderName');
 	const name = input.value.trim();
-	if (!name || !currentPath) return;
+	if (!name || !inFolder()) return;
 	if (name.indexOf('/') >= 0) {
 		webuiShowToast(webuiL('msg.error', 'Error') + ': ' + webuiL('fm.bad_name', 'a name must not contain /'), true);
 		return;
@@ -441,7 +450,7 @@ async function createFolder() {
 // ===== Upload =====
 
 function toggleUpload() {
-	if (!currentPath) return;
+	if (!inFolder()) return;
 	const area = document.getElementById('uploadArea');
 	area.classList.toggle('active');
 }
@@ -458,7 +467,7 @@ let uploadSeq = 0;
 let uploadHide = null;
 
 async function uploadFile(file) {
-	if (!file || !currentPath) return;
+	if (!file || !inFolder()) return;
 	const mine = ++uploadSeq;
 	const shown = () => mine === uploadSeq;
 	clearTimeout(uploadHide);
@@ -578,6 +587,7 @@ webuiExtTexts('files').then(async function() {
 	await loadQuickDirs();
 	let asked = '';
 	try { asked = decodeURIComponent(location.hash.replace(/^#/, '')); } catch (e) { /* not an address */ }
+	firstOpened = true;
 	loadDir(asked && rootOf(normPath(asked)) ? asked : '');
 });
 

@@ -20,6 +20,7 @@
 	"fm.folder_name_label": "Ordnername",
 	"fm.usage": "{pct} belegt: {used} · frei: {free} · gesamt: {total}",
 	"fm.new_folder": "Neuer Ordner",
+	"fm.open_first": "Öffne zuerst einen Ordner",
 	"fm.not_replaced": "Nicht hochgeladen, die vorhandene Datei bleibt",
 	"fm.rename": "Umbenennen",
 	"fm.renamed": "Umbenannt",

@@ -20,6 +20,7 @@
 	"fm.folder_name_label": "Folder name",
 	"fm.usage": "{pct} used: {used} · free: {free} · total: {total}",
 	"fm.new_folder": "New folder",
+	"fm.open_first": "Open a folder first",
 	"fm.not_replaced": "Not uploaded, the existing file stays",
 	"fm.rename": "Rename",
 	"fm.renamed": "Renamed",
