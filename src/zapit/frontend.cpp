@@ -158,6 +158,21 @@ static inline bool is_dtv_stats_errno_ignored(int err)
 }
 #endif
 
+/* What FE_READ_SIGNAL_STRENGTH and FE_READ_SNR answer where there is nothing
+   to read: the driver lacks the call, or nothing is tuned. */
+static inline bool is_fe_read_errno_ignored(int err)
+{
+	switch (err) {
+	case ENOTTY:
+	case EOPNOTSUPP:
+	case 524:     /* ENOTSUPP, the answer of newer kernels to a call the driver lacks; no header has it */
+	case EAGAIN:  /* nothing is tuned */
+		return true;
+	default:
+		return false;
+	}
+}
+
 CFrontend::CFrontend(int Number, int Adapter)
 {
 	DBG("[fe%d/%d] New frontend on adapter %d\n", Adapter, Number, Adapter);
@@ -848,6 +863,10 @@ uint16_t CFrontend::getSignalStrength(void) const
 {
 	uint16_t strength = 0;
 
+	// Nothing is asked of a closed frontend, and errno is that of another call.
+	if (fd < 0)
+		return 0;
+
 #if _HAVE_DVB510
 	dtv_property prop[1];
 	memset(prop, 0, sizeof(prop));
@@ -876,8 +895,8 @@ uint16_t CFrontend::getSignalStrength(void) const
 	}
 #endif
 	// fallback to old DVB API
-	if (!strength)
-		fop(ioctl, FE_READ_SIGNAL_STRENGTH, &strength);
+	if (!strength && quiet_fop(ioctl, FE_READ_SIGNAL_STRENGTH, &strength) < 0 && !is_fe_read_errno_ignored(errno))
+		ERROR("ioctl(fd, FE_READ_SIGNAL_STRENGTH, &strength)");
 
 	return strength;
 }
@@ -885,6 +904,9 @@ uint16_t CFrontend::getSignalStrength(void) const
 uint16_t CFrontend::getSignalNoiseRatio(void) const
 {
 	uint16_t snr = 0;
+
+	if (fd < 0)
+		return 0;
 
 #if _HAVE_DVB510
 	dtv_property prop[1];
@@ -919,8 +941,8 @@ uint16_t CFrontend::getSignalNoiseRatio(void) const
 	}
 #endif
 	// fallback to old DVB API
-	if (!snr)
-		fop(ioctl, FE_READ_SNR, &snr);
+	if (!snr && quiet_fop(ioctl, FE_READ_SNR, &snr) < 0 && !is_fe_read_errno_ignored(errno))
+		ERROR("ioctl(fd, FE_READ_SNR, &snr)");
 
 	return snr;
 }
