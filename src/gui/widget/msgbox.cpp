@@ -233,7 +233,8 @@ void CMsgBox::initButtons()
 		v_buttons.push_back(btn);
 	}
 
-	ccw_footer->setButtonLabels(v_buttons, 0, 125);
+	// the button font grows with the OSD resolution, so the width has to as well
+	ccw_footer->setButtonLabels(v_buttons, 0, frameBuffer->scale2Res(125));
 
 	//show buttons with background and shadow
 	ccw_footer->enableButtonBg(btn_enable_bg);
