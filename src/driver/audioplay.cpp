@@ -39,7 +39,10 @@
 #include <fcntl.h>
 #include <sched.h>
 
+#include <algorithm>
+
 #include <neutrino.h>
+#include <driver/abstime.h>
 #include <driver/audioplay.h>
 #include <driver/netfile.h>
 #include <eitd/edvbstring.h> // UTF8
@@ -52,6 +55,23 @@ void CAudioPlayer::stop()
 		pthread_join(thrPlay,NULL);
 	thrPlay = 0;
 	state = CBaseDec::STOP;
+}
+bool CAudioPlayer::shutdown(int timeout_ms)
+{
+	const int64_t end = time_monotonic_ms() + timeout_ms;
+	m_shut = true;
+	while (m_decoding > 0)
+	{
+		// each time, as a decoder that is done with a jump sets it to PLAY
+		state = CBaseDec::STOP_REQ;
+		const int64_t left = end - time_monotonic_ms();
+		if (left <= 0)
+			return false;
+		usleep(std::min<int64_t>(left, 10) * 1000);
+	}
+	// the last request can have come when the decoder was done already
+	state = CBaseDec::STOP;
+	return true;
 }
 void CAudioPlayer::pause()
 {
@@ -106,12 +126,17 @@ void* CAudioPlayer::PlayThread( void* /*dummy*/ )
 	}
 
 	getInstance()->state = CBaseDec::STOP;
+	getInstance()->m_decoding--;
 	pthread_exit(0);
 	return NULL;
 }
 
 bool CAudioPlayer::play(const CAudiofile* file, const bool highPrio)
 {
+	// the decoder that held up a shutdown() would hold up the stop() as well
+	if (m_shut)
+		return false;
+
 	if (state != CBaseDec::STOP)
 		stop();
 	getInstance()->clearFileData();
@@ -124,7 +149,18 @@ bool CAudioPlayer::play(const CAudiofile* file, const bool highPrio)
 	*/
 	m_Audiofile = *file;
 
+	/* Counted and set to PLAY before the check, so that either this sees the
+	   shutdown() or shutdown() sees this decoder, and its request to stop is
+	   not written over. After the stop(), which can take longer than shutdown()
+	   waits. */
+	m_decoding++;
 	state = CBaseDec::PLAY;
+	if (m_shut)
+	{
+		state = CBaseDec::STOP;
+		m_decoding--;
+		return false;
+	}
 	pthread_attr_t attr;
 	pthread_attr_init(&attr);
 	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_JOINABLE);
@@ -143,6 +179,7 @@ bool CAudioPlayer::play(const CAudiofile* file, const bool highPrio)
 	if (pthread_create (&thrPlay, &attr, PlayThread, (void*)&ret) != 0 )
 	{
 		perror("audioplay: pthread_create(PlayThread)");
+		m_decoding--;
 		ret = false;
 	}
 
@@ -150,7 +187,7 @@ bool CAudioPlayer::play(const CAudiofile* file, const bool highPrio)
 	return ret;
 }
 
-CAudioPlayer::CAudioPlayer()
+CAudioPlayer::CAudioPlayer() : m_decoding(0), m_shut(false)
 {
 	init();
 }

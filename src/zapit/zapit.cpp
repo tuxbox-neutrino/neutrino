@@ -77,6 +77,7 @@
 #include <video_hal.h>
 
 #include <driver/abstime.h>
+#include <driver/audioplay.h>
 #include <driver/signalhold.h>
 #include <system/set_threadname.h>
 #include <libdvbsub/dvbsub.h>
@@ -4100,6 +4101,12 @@ void CZapit::run()
 #endif
 	delete pcrDemux;
 	delete pmtDemux;
+	/* The audio player writes to the decoder on a thread of its own, which runs
+	   on when the program ends without leaving the player first, as on SIGTERM.
+	   That thread ends here, ahead of the decoder. If it does not end in time,
+	   as its stream stalls or the output blocks, the decoder stays: a write to
+	   it may be under way, and the program is about to end. */
+	const bool player_done = CAudioPlayer::getInstance()->shutdown(1000);
 	/* Cleared as well as freed, so that a reader which checks it after the
 	   teardown finds it gone. None does here yet: nothing stops the web
 	   server at the teardown - the REST layer stops it only to put a
@@ -4108,8 +4115,11 @@ void CZapit::run()
 	   reads the decoder without a check. The pointers around it are global in
 	   the same way and are left as they are, because none of them has a
 	   reader that outlives this. */
-	delete audioDecoder;
-	audioDecoder = NULL;
+	if (player_done)
+	{
+		delete audioDecoder;
+		audioDecoder = NULL;
+	}
 	delete audioDemux;
 #if ENABLE_PIP
 	for (unsigned i=0; i < (unsigned int) g_info.hw_caps->pip_devs; i++)

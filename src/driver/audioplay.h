@@ -26,6 +26,7 @@
 #ifndef __AUDIO_PLAY__
 #define __AUDIO_PLAY__
 
+#include <atomic>
 #include <pthread.h>
 #include <driver/audiodec/basedec.h>
 #include <driver/audiofile.h>
@@ -39,6 +40,8 @@ private:
 	int  m_sc_buffered;
 	pthread_t	thrPlay;
 	CBaseDec::SharedState state;
+	std::atomic<int> m_decoding;	// calls of play() about to start one, and decoders not done
+	std::atomic<bool> m_shut;	// shutdown() was called
 	static void* PlayThread(void*);
 	void clearFileData();
 	unsigned int m_SecondsToSkip;
@@ -50,6 +53,12 @@ public:
 	static CAudioPlayer* getInstance();
 	bool play(const CAudiofile*, const bool highPrio=false);
 	void stop();
+	/* For the end of the program, before the audio output is freed: ends what
+	   plays, lets no play() start another and waits until the decoder, which
+	   writes there, is done. A stream that stalls or an output that blocks can
+	   hold it up, so the wait ends after timeout_ms: false then, and the output
+	   has to stay. Joins no thread, so any thread may call it. */
+	bool shutdown(int timeout_ms);
 	void pause();
 	void init();
 	void ff(unsigned int seconds=0);
