@@ -248,7 +248,7 @@ int CCamPinWindow::sizeOf(const cammmi::Enquiry &e)
    counts the lines to find its height, so they are broken here. */
 std::string CCamPinWindow::hintOf(const cammmi::Enquiry &e)
 {
-	const int w = getInputDialogWidth() - 2 * getInputDialogPad() - 2 * HINTBOX_DEFAULT_FRAME_WIDTH - 2 * OFFSET_INNER_MID;
+	const int w = getInputDialogWidth() - 2 * getInputDialogPad() - 2 * OFFSET_INNER_MID;
 	std::vector<std::string> lines = CCamWindow::wrap(split(e.text), g_Font[SNeutrinoSettings::FONT_TYPE_MENU_INFO], w);
 	if (lines.size() > kPinHintLines)
 		lines.resize(kPinHintLines);

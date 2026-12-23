@@ -628,7 +628,7 @@ void CCamContent::paint(const bool &do_save_bg)
 
 CCamWindow::CCamWindow(int wanted_width)
 	: CComponentsWindow(CC_CENTERED, CC_CENTERED, wanted_width, CFrameBuffer::getInstance()->scale2Res(200), "", "", NULL,
-		CC_SHADOW_ON, COL_FRAME_PLUS_0, COL_MENUCONTENT_PLUS_0, COL_SHADOW_PLUS_0, HINTBOX_DEFAULT_FRAME_WIDTH)
+		CC_SHADOW_ON, COL_FRAME_PLUS_0, COL_MENUCONTENT_PLUS_0, COL_SHADOW_PLUS_0)
 {
 	cc_item_type.name = "cam_window";
 	corner_rad = RADIUS_LARGE;

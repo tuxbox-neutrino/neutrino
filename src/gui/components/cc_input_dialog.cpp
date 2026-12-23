@@ -158,8 +158,7 @@ CCInputDialogBase::CCInputDialogBase(const int &w,
 		  CC_SHADOW_ON,
 		  COL_FRAME_PLUS_0,
 		  COL_MENUCONTENT_PLUS_0,
-		  COL_SHADOW_PLUS_0,
-		  HINTBOX_DEFAULT_FRAME_WIDTH)
+		  COL_SHADOW_PLUS_0)
 {
 	cc_item_type.id = CC_ITEMTYPE_FRM_INPUT_DIALOG;
 	idb_title_locale = NONEXISTANT_LOCALE;
