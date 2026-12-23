@@ -92,12 +92,13 @@ uint32_t rtpClock(int64_t ms)
 	return (uint32_t) ((uint64_t) ms * 90);
 }
 
-std::string sesLine(const Tuned &t, bool lock, const std::set<uint16_t> &pids)
+std::string sesLine(const Tuned &t, const Signal &s, const std::set<uint16_t> &pids)
 {
 	static const char pol[] = { 'h', 'v', 'l', 'r' };
 	char head[160];
-	snprintf(head, sizeof(head), "ver=1.0;src=%d;tuner=%d,0,%d,0,%s,%c,%s,,,,%u,;pids=", t.src, t.fe,
-		 lock ? 1 : 0, megahertz(t.freq_khz).c_str(), pol[t.pol & 3], t.s2 ? "dvbs2" : "dvbs", t.sr_ksym);
+	snprintf(head, sizeof(head), "ver=1.0;src=%d;tuner=%d,%u,%d,%u,%s,%c,%s,,,,%u,;pids=", t.src, t.fe,
+		 (unsigned) s.level, s.lock ? 1 : 0, (unsigned) s.quality, megahertz(t.freq_khz).c_str(),
+		 pol[t.pol & 3], t.s2 ? "dvbs2" : "dvbs", t.sr_ksym);
 	std::string line(head);
 	for (std::set<uint16_t>::const_iterator it = pids.begin(); it != pids.end(); ++it)
 	{
@@ -400,7 +401,7 @@ int64_t SenderCount::dueOf(int64_t now_ms) const
 RtpOut::RtpOut(Datagrams &_out, uint32_t _ssrc, const Tuned &_tuned, int64_t _wall_minus_mono_ms,
 	       int64_t _report_every_ms, const RtpCount &start)
 	: out(_out), ssrc(_ssrc), tuned(_tuned), wall_minus_mono_ms(_wall_minus_mono_ms),
-	  report_every_ms(_report_every_ms), fill(0), started_ms(0), sent(start)
+	  report_every_ms(_report_every_ms), signal(true), fill(0), started_ms(0), sent(start)
 {
 }
 
@@ -410,6 +411,11 @@ void RtpOut::setPids(const std::set<uint16_t> &_pids)
 		return;
 	pids = _pids;
 	fill = pickPids(buf + kRtpHeader, fill * kTsPacket, pids) / kTsPacket;
+}
+
+void RtpOut::setSignal(const Signal &s)
+{
+	signal = s;
 }
 
 void RtpOut::flush(int64_t now_ms)
@@ -448,7 +454,7 @@ void RtpOut::tick(int64_t now_ms, bool play)
 		(void) sendRtp(out, sent, head, 0, ssrc, now_ms);
 	}
 	if (now_ms >= reportDue(sent, report_every_ms, now_ms))
-		sendReport(out, sent, ssrc, now_ms, wall_minus_mono_ms, sesLine(tuned, true, pids));
+		sendReport(out, sent, ssrc, now_ms, wall_minus_mono_ms, sesLine(tuned, signal, pids));
 }
 
 void RtpOut::drop()

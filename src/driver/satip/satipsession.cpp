@@ -344,7 +344,7 @@ Step Sessions::describe(const Request &rq, const Query &q, int conn, Table::cons
 		const Session &s = it->second;
 		r.body += "m=video 0 RTP/AVP 33\r\nc=IN IP4 0.0.0.0\r\na=control:stream=" + decimal(it->first) + "\r\n";
 		if (s.tuner != NoTuner)
-			r.body += "a=fmtp:33 " + sesLine(tunedOf(s), s.tuner == Held, s.pids) + "\r\n";
+			r.body += "a=fmtp:33 " + sesLine(tunedOf(s), Signal(s.tuner == Held), s.pids) + "\r\n";
 		r.body += s.play ? "a=sendonly\r\n" : "a=inactive\r\n";
 	}
 	return r;

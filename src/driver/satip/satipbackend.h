@@ -31,6 +31,7 @@
 
 #include <driver/satip/satipmatch.h>
 #include <driver/satip/satipserver.h>
+#include <driver/satip/satipsignal.h>
 
 namespace satip
 {
@@ -43,7 +44,8 @@ class ZapitBackend : public Backend
 		   this, but its next request finds the lend thread free again. */
 		static const unsigned kLendBudgetMs = 3500;
 
-		ZapitBackend();
+		/* read reads the frontend a lend holds, on a thread of that lend. */
+		explicit ZapitBackend(ReadFrontend read);
 
 		// From the GUI thread, whenever the channel list or the tuner setup changed.
 		void setCatalog(const satipmatch::Catalog &c);
@@ -55,6 +57,7 @@ class ZapitBackend : public Backend
 		void channels(std::vector<satipmatch::ListEntry> &out);
 
 	private:
+		const ReadFrontend read;
 		OpenThreads::Mutex mutex;
 		satipmatch::Catalog catalog;
 };

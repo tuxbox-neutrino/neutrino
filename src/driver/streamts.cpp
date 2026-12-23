@@ -832,7 +832,7 @@ class CStreamManager::LendOps : public streamsetup::Ops
 			satip::Tuned tuned = ask.tuned;
 			tuned.fe = fenumber + 1;
 			CSatipStream *stream = new CSatipStream(t.channel, serial_no, demux, ask.rtp_fd, ask.rtcp_fd,
-								ask.ssrc, tuned, ask.count);
+								ask.ssrc, tuned, ask.count, ask.read);
 			stream->frontend = static_cast<CFrontend *>(fe);
 			stream->hold_id = hold_id;
 			built = true;

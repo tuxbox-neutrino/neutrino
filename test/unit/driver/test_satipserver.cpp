@@ -2717,10 +2717,10 @@ TEST_CASE("DESCRIBE over a connection tells what each session is tuned to", "[dr
 	REQUIRE(started <= time(NULL));
 	REQUIRE(sdp.find(" 1 IN IP4 127.0.0.1\r\ns=SatIPServer:1 3\r\nt=0 0\r\n") != std::string::npos);
 	REQUIRE(sdp.find("m=video 0 RTP/AVP 33\r\nc=IN IP4 0.0.0.0\r\na=control:stream=1\r\na=fmtp:33 " +
-			 satip::sesLine(asked, false, pids) + "\r\na=sendonly\r\n") != std::string::npos);
+			 satip::sesLine(asked, satip::Signal(), pids) + "\r\na=sendonly\r\n") != std::string::npos);
 	// Its RTCP says the same of it.
 	c.drain(c.rtcp);
-	REQUIRE(Client::datagram(c.rtcp, 1000).find(satip::sesLine(asked, false, pids)) != std::string::npos);
+	REQUIRE(Client::datagram(c.rtcp, 1000).find(satip::sesLine(asked, satip::Signal(), pids)) != std::string::npos);
 
 	// The tuner comes: the second frontend, 1 MHz beside what was asked for.
 	r.backend.letGo();
@@ -2732,7 +2732,7 @@ TEST_CASE("DESCRIBE over a connection tells what each session is tuned to", "[dr
 	REQUIRE(Client::status(a) == 200);
 	sdp = Client::body(a);
 	REQUIRE(Client::header(a, "Content-Length") == std::to_string(sdp.size()));
-	REQUIRE(sdp.find("a=fmtp:33 " + satip::sesLine(got, true, pids) + "\r\n") != std::string::npos);
+	REQUIRE(sdp.find("a=fmtp:33 " + satip::sesLine(got, satip::Signal(true), pids) + "\r\n") != std::string::npos);
 	REQUIRE(sdp.find("tuner=2,0,1,0,11955,h,dvbs,") != std::string::npos);
 
 	// The answers after one with a body are read from where it ends.
@@ -5849,7 +5849,7 @@ TEST_CASE("a playing session without tune data gets RTCP without lock", "[driver
 	REQUIRE(c.play() == 200);
 
 	// On the first frontend, of no frequency and without lock, and so on the beat.
-	const std::string line = satip::sesLine(untuned(), false, std::set<uint16_t>());
+	const std::string line = satip::sesLine(untuned(), satip::Signal(), std::set<uint16_t>());
 	for (int i = 0; i < 3; ++i)
 	{
 		const std::string report = Client::datagram(c.rtcp, 1000);

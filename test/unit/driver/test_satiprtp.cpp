@@ -223,16 +223,20 @@ TEST_CASE("the RTP clock runs at 90 kHz and wraps", "[satiprtp]")
 	CHECK(rtpClock(47721859) == (uint32_t) (47721859ULL * 90));
 }
 
-TEST_CASE("the line tells source, tuner, lock, transponder and PIDs", "[satiprtp]")
+TEST_CASE("the line tells source, tuner, signal, transponder and PIDs", "[satiprtp]")
 {
-	CHECK(sesLine(tuned(), true, pidsOf(0, 17, 100)) ==
+	CHECK(sesLine(tuned(), Signal(true, 183, 14), pidsOf(0, 17, 100)) ==
+	      "ver=1.0;src=1;tuner=2,183,1,14,11494,h,dvbs2,,,,22000,;pids=0,17,100");
+	CHECK(sesLine(tuned(), Signal(true, 255, 15), pidsOf(0)) ==
+	      "ver=1.0;src=1;tuner=2,255,1,15,11494,h,dvbs2,,,,22000,;pids=0");
+	CHECK(sesLine(tuned(), Signal(true), pidsOf(0, 17, 100)) ==
 	      "ver=1.0;src=1;tuner=2,0,1,0,11494,h,dvbs2,,,,22000,;pids=0,17,100");
 
 	Tuned t = { 3, 1, false, 11493750, 27500, 1 };
-	CHECK(sesLine(t, false, std::set<uint16_t>()) == "ver=1.0;src=3;tuner=1,0,0,0,11493.75,v,dvbs,,,,27500,;pids=");
+	CHECK(sesLine(t, Signal(), std::set<uint16_t>()) == "ver=1.0;src=3;tuner=1,0,0,0,11493.75,v,dvbs,,,,27500,;pids=");
 	t.freq_khz = 12187500;
 	t.pol = 3;
-	CHECK(sesLine(t, false, pidsOf(8191)) == "ver=1.0;src=3;tuner=1,0,0,0,12187.5,r,dvbs,,,,27500,;pids=8191");
+	CHECK(sesLine(t, Signal(), pidsOf(8191)) == "ver=1.0;src=3;tuner=1,0,0,0,12187.5,r,dvbs,,,,27500,;pids=8191");
 }
 
 TEST_CASE("an RTCP packet is a sender report, a description and the application part", "[satiprtp]")
@@ -268,16 +272,18 @@ TEST_CASE("an RTCP packet is a sender report, a description and the application 
 TEST_CASE("a client reads level, lock and quality from the packet", "[satiprtp]")
 {
 	unsigned char p[kRtcpMax];
-	size_t n = rtcp(p, sizeof(p), 1, 0, 0, 0, 0, sesLine(tuned(), true, pidsOf(0, 17)));
+	size_t n = rtcp(p, sizeof(p), 1, 0, 0, 0, 0, sesLine(tuned(), Signal(true, 183, 14), pidsOf(0, 17)));
 	Seen seen = readAsClient(p, n);
 	REQUIRE(seen.app);
-	CHECK(seen.level == 0);
+	CHECK(seen.level == 183);
 	CHECK(seen.lock == 1);
-	CHECK(seen.quality == 0);
+	CHECK(seen.quality == 14);
 
-	n = rtcp(p, sizeof(p), 1, 0, 0, 0, 0, sesLine(tuned(), false, pidsOf(0, 17)));
+	n = rtcp(p, sizeof(p), 1, 0, 0, 0, 0, sesLine(tuned(), Signal(), pidsOf(0, 17)));
 	seen = readAsClient(p, n);
+	CHECK(seen.level == 0);
 	CHECK(seen.lock == 0);
+	CHECK(seen.quality == 0);
 }
 
 TEST_CASE("a line of any length ends on a word boundary and is read back whole", "[satiprtp]")
@@ -299,7 +305,7 @@ TEST_CASE("a line too long for the packet loses PIDs from its end", "[satiprtp]"
 	std::set<uint16_t> pids;
 	for (uint16_t pid = 1000; pid < 1400; ++pid)
 		pids.insert(pid);
-	const std::string line = sesLine(tuned(), true, pids);
+	const std::string line = sesLine(tuned(), Signal(true), pids);
 	REQUIRE(line.size() > kRtcpMax);
 
 	unsigned char p[kRtcpMax];
@@ -394,6 +400,30 @@ TEST_CASE("RTCP goes out every 200 ms while playing, with the counts so far", "[
 	const Seen seen = readAsClient(r.data(), r.size());
 	CHECK(seen.lock == 1);
 	CHECK(seen.line == "ver=1.0;src=1;tuner=2,0,1,0,11494,h,dvbs2,,,,22000,;pids=0,17");
+}
+
+TEST_CASE("the reports of a lend tell the signal set last, and a lock before the first", "[satiprtp]")
+{
+	Sink s;
+	RtpOut out(s, 7, tuned(), 0, kRtcpEveryMs);
+	out.tick(1000, true);
+	out.setSignal(Signal(true, 183, 14));
+	out.tick(1200, true);
+	out.setSignal(Signal(true, 1, 0));
+	out.setSignal(Signal(true, 218, 12));
+	out.tick(1400, true);
+	out.tick(1600, true);
+
+	const int want[4][2] = { { 0, 0 }, { 183, 14 }, { 218, 12 }, { 218, 12 } };
+	REQUIRE(s.rtcps.size() == 4);
+	for (size_t i = 0; i < 4; ++i)
+	{
+		INFO("report " << i);
+		const Seen seen = readAsClient(&s.rtcps[i][0], s.rtcps[i].size());
+		CHECK(seen.level == want[i][0]);
+		CHECK(seen.lock == 1);
+		CHECK(seen.quality == want[i][1]);
+	}
 }
 
 TEST_CASE("a sender counts on from where the one before it stood", "[satiprtp]")
@@ -1004,7 +1034,7 @@ TEST_CASE("the server sends no empty packet while the lend has the turn, and a l
 {
 	Sink server, lend;
 	SenderCount sc(kRtcpEveryMs);
-	const std::string line = sesLine(tuned(), false, pidsOf(0));
+	const std::string line = sesLine(tuned(), Signal(), pidsOf(0));
 	CHECK(sc.dueOf(1000) == 1000);
 	CHECK(sc.serverEmpty(server, 7, 1000));
 	CHECK(sc.serverReport(server, 7, 1000, line));
@@ -1178,7 +1208,7 @@ TEST_CASE("the server reports only while it has the turn; the lend reports at on
 	Sink server, lend;
 	SenderCount sc(40);
 	REQUIRE(sc.reportEveryMs() == 40);
-	const std::string line = sesLine(tuned(), false, pidsOf(0));
+	const std::string line = sesLine(tuned(), Signal(), pidsOf(0));
 
 	CHECK(sc.serverEmpty(server, 7, 1000));
 	CHECK(sc.serverReport(server, 7, 1000, line));
@@ -1241,7 +1271,7 @@ TEST_CASE("the server reports only while it has the turn; the lend reports at on
 TEST_CASE("a report is stamped no earlier than the session's last report and last packet, whoever sent them",
 	  "[satiprtp]")
 {
-	const std::string line = sesLine(tuned(), false, pidsOf(0));
+	const std::string line = sesLine(tuned(), Signal(), pidsOf(0));
 	bool after_yield = true;
 
 	/* The lend reports at 1040, after its packet at 1000; the server's
@@ -1291,7 +1321,7 @@ TEST_CASE("a beat of reports of 0 ms or less is the default beat", "[satiprtp]")
 	SenderCount sc(beat);
 	CHECK(sc.reportEveryMs() == kRtcpEveryMs);
 	Sink server;
-	const std::string line = sesLine(tuned(), false, pidsOf(0));
+	const std::string line = sesLine(tuned(), Signal(), pidsOf(0));
 	CHECK(sc.serverReport(server, 7, 1000, line));
 	CHECK_FALSE(sc.serverReport(server, 7, 1000, line));
 	CHECK_FALSE(sc.serverReport(server, 7, 1000 + kRtcpEveryMs - 1, line));

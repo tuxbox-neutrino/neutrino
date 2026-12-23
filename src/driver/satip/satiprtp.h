@@ -149,9 +149,21 @@ struct Tuned
 	uint8_t  pol;
 };
 
-/* ver=1.0;src=<src>;tuner=<fe>,<level>,<lock>,<quality>,<MHz>,<pol>,<msys>,,,,<sr>,;pids=<list>
-   Level and quality are not measured and always 0. */
-std::string sesLine(const Tuned &t, bool lock, const std::set<uint16_t> &pids);
+/* What the client is told of the signal: whether the tuner is locked, the
+   level up to 255 and the quality up to 15. */
+struct Signal
+{
+	bool    lock;
+	uint8_t level;
+	uint8_t quality;
+	explicit Signal(bool _lock = false, uint8_t _level = 0, uint8_t _quality = 0)
+		: lock(_lock), level(_level), quality(_quality)
+	{
+	}
+};
+
+/* ver=1.0;src=<src>;tuner=<fe>,<level>,<lock>,<quality>,<MHz>,<pol>,<msys>,,,,<sr>,;pids=<list> */
+std::string sesLine(const Tuned &t, const Signal &s, const std::set<uint16_t> &pids);
 
 /* A sender report, a source description and the application packet "SES1"
    with ses. wall_ms: milliseconds since 1970 for the report. A line too long
@@ -293,6 +305,9 @@ class RtpOut
 		   packet of another one is taken out of the packet being
 		   filled. */
 		void setPids(const std::set<uint16_t> &pids);
+		/* The signal the reports tell from now on; before the first call,
+		   a lock and no more. */
+		void setSignal(const Signal &s);
 		/* n is a multiple of kTsPacket */
 		void ts(const unsigned char *p, size_t n, int64_t now_ms);
 		/* Sends what is due: a waiting packet once it waited kRtpLingerMs
@@ -323,6 +338,7 @@ class RtpOut
 		int64_t wall_minus_mono_ms;
 		int64_t report_every_ms;
 		std::set<uint16_t> pids;
+		Signal signal;
 		unsigned char buf[kRtpMax];
 		size_t fill;            // transport stream packets in buf
 		int64_t started_ms;     // when the first of them came

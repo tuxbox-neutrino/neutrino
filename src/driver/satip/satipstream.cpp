@@ -66,11 +66,11 @@ class LendsLock
 
 CSatipStream::CSatipStream(t_channel_id stand_in, uint32_t _serial, int _demux, int _rtp_fd, int _rtcp_fd,
 			   uint32_t _ssrc, const satip::Tuned &_tuned,
-			   const std::shared_ptr<satip::SenderCount> &_count)
+			   const std::shared_ptr<satip::SenderCount> &_count, satip::ReadFrontend _read)
 	: CStreamInstance(stand_in), serial(_serial), demux(_demux), source(-1), rtp_fd(_rtp_fd),
 	  rtcp_fd(_rtcp_fd), ssrc(_ssrc), tuned(_tuned),
-	  count(_count ? _count : std::make_shared<satip::SenderCount>(satip::kRtcpEveryMs)), play(false),
-	  state(CStreamManager::LendRuns)
+	  count(_count ? _count : std::make_shared<satip::SenderCount>(satip::kRtcpEveryMs)), read(_read),
+	  play(false), state(CStreamManager::LendRuns)
 {
 	printf("CSatipStream:: new lend %u on channel %" PRIx64 ", demux %d\n", serial, stand_in, demux);
 	uses_ca = false;
@@ -215,6 +215,10 @@ void CSatipStream::run()
 	   on from. */
 	satip::RtpOut out(*this, ssrc, tuned, satip::wallMinusMonoMs(), count->reportEveryMs());
 
+	/* Its thread ends with this one: once the lend is stopped, nothing
+	   reads the frontend for it. */
+	const satip::SignalGauge gauge(read, frontend);
+
 	/* The pids the filter was brought to, empty for no filter. */
 	std::set<uint16_t> installed;
 	bool alive = true;
@@ -304,6 +308,7 @@ void CSatipStream::run()
 			std::set_intersection(installed.begin(), installed.end(), want.begin(), want.end(),
 					      std::inserter(gets, gets.end()));
 			out.setPids(gets);
+			out.setSignal(gauge.last());
 			if (play)
 				out.ts(buf, satip::pickPids(buf, whole, gets), now);
 			out.tick(now, play);

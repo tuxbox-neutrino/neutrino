@@ -198,6 +198,7 @@ coreapi_tests_SOURCES = \
 	driver/test_satipquery.cpp \
 	driver/test_satiprtp.cpp \
 	driver/test_satipsession.cpp \
+	driver/test_satipsignal.cpp \
 	driver/test_satipserver.cpp \
 	driver/test_satipssdp.cpp \
 	driver/test_satipdesc.cpp \
@@ -323,7 +324,8 @@ coreapi_tests_SOURCES = \
 # server offers, and satipconf.o and satipuse.o, the tuners the box borrows
 # itself as the file of its client names them and what the box makes of them.
 # satipserver.o is the server with its sockets
-# and threads over a seam for the tuner, which the cases fill in. satipwatch.o
+# and threads over a seam for the tuner, which the cases fill in, and
+# satipsignal.o the thread that reads a lent tuner over another. satipwatch.o
 # asks the servers the box borrows from whether they are there, and
 # satipfind.o searches the home network for them, both by satipask.o; the
 # cases answer on the loopback interface.
@@ -435,6 +437,7 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/driver/satip/satipquery.o \
 	$(top_builddir)/src/driver/satip/satiprtp.o \
 	$(top_builddir)/src/driver/satip/satipsession.o \
+	$(top_builddir)/src/driver/satip/satipsignal.o \
 	$(top_builddir)/src/driver/satip/satipserver.o \
 	$(top_builddir)/src/driver/satip/satipssdp.o \
 	$(top_builddir)/src/driver/satip/satipdesc.o \

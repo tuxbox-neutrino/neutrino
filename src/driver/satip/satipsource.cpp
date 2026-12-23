@@ -42,6 +42,7 @@
 #include <driver/satip/satipbackend.h>
 #include <driver/satip/satipfiles.h>
 #include <driver/satip/satipserver.h>
+#include <driver/satip/satipsignal.h>
 #include <driver/satip/satipsource.h>
 #include <driver/signalhold.h>
 #include <driver/streamts.h>
@@ -224,6 +225,15 @@ unsigned buildSats(std::vector<satipmatch::Sat> &out)
 		with += out.size() > before;
 	}
 	return with;
+}
+
+/* What the frontend of a lend receives. Called on a thread of the lend and
+   not on the GUI thread; the frontend is only read, as for the signal
+   bars. */
+Reading readFrontend(void *frontend)
+{
+	const CFrontend *fe = static_cast<const CFrontend *>(frontend);
+	return Reading(fe->getSignalStrength(), fe->getSignalNoiseRatio());
 }
 
 /* A scan rewrites the channel list while it runs; its end comes here
@@ -438,7 +448,7 @@ bool startServer(std::string &reason)
 		return false;
 	}
 	if (!backend)
-		backend = new ZapitBackend();
+		backend = new ZapitBackend(readFrontend);
 	const int sessions = g_settings.satip_server_sessions;
 	limit = sessions < 1 ? 1 : sessions > 4 ? 4 : (unsigned) sessions;
 	// Before the first request can ask for it.

@@ -965,12 +965,12 @@ TEST_CASE("DESCRIBE lists every session of the server in the order of their numb
 	want.push_back("m=video 0 RTP/AVP 33");
 	want.push_back("c=IN IP4 0.0.0.0");
 	want.push_back("a=control:stream=1");
-	want.push_back("a=fmtp:33 " + sesLine(t.requested(a), false, pidsOf(0, 17)));
+	want.push_back("a=fmtp:33 " + sesLine(t.requested(a), Signal(), pidsOf(0, 17)));
 	want.push_back("a=sendonly");
 	want.push_back("m=video 0 RTP/AVP 33");
 	want.push_back("c=IN IP4 0.0.0.0");
 	want.push_back("a=control:stream=2");
-	want.push_back("a=fmtp:33 " + sesLine(t.requested(b), false, pidsOf(18)));
+	want.push_back("a=fmtp:33 " + sesLine(t.requested(b), Signal(), pidsOf(18)));
 	want.push_back("a=inactive");
 	CHECK(t.lines() == want);
 
@@ -1032,14 +1032,14 @@ TEST_CASE("a session with a tuner is described as that tuner is tuned", "[satips
 	CHECK(t.view(stream).tuned.freq_khz == got.freq_khz);
 
 	REQUIRE(t.send(2, "DESCRIBE", "") == 200);
-	CHECK(count(t.lines(), "a=fmtp:33 " + sesLine(got, true, pidsOf(0, 17))) == 1);
+	CHECK(count(t.lines(), "a=fmtp:33 " + sesLine(got, Signal(true), pidsOf(0, 17))) == 1);
 	CHECK(count(t.lines(), "a=sendonly") == 1);
 
 	// The box took the tuner: as before it came.
 	t.sessions.lost(stream, true, t.now);
 	CHECK(t.view(stream).tuned.fe == 1);
 	REQUIRE(t.send(2, "DESCRIBE", "") == 200);
-	CHECK(count(t.lines(), "a=fmtp:33 " + sesLine(t.requested(stream), false, pidsOf(0, 17))) == 1);
+	CHECK(count(t.lines(), "a=fmtp:33 " + sesLine(t.requested(stream), Signal(), pidsOf(0, 17))) == 1);
 	CHECK(count(t.lines(), "a=sendonly") == 1);
 }
 

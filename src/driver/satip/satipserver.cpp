@@ -1522,7 +1522,7 @@ void CSatipServer::sendIdle(int64_t now)
 		(void) m->second.count->serverEmpty(out, m->second.ssrc, now);
 		(void) m->second.count->serverReport(out, m->second.ssrc, now,
 						     satip::sesLine(v.tuner == satip::NoTuner ? untuned() : v.tuned,
-								    false, v.pids));
+								    satip::Signal(), v.pids));
 	}
 }
 

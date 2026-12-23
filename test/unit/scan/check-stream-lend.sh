@@ -28,12 +28,13 @@
 # runs the setup.
 #
 # A lend's thread reads its demux and sends; it does not touch a frontend,
-# the frontend manager, the channel list or the GUI's queue. It gives its
-# session's turn to the server before it closes its demux, so that the
-# server sends while the demux is gone. A change of its pids costs no packet
-# of a pid that stays. What its socket tells of a packet goes into the
-# session's count, where the server reads that the client has closed its
-# port.
+# the frontend manager, the channel list or the GUI's queue. The signal it
+# tells is read off the frontend by a thread of its own, which ends with the
+# lend's and asks the frontend for nothing else. A lend gives its session's
+# turn to the server before it closes its demux, so that the server sends
+# while the demux is gone. A change of its pids costs no packet of a pid that
+# stays. What its socket tells of a packet goes into the session's count,
+# where the server reads that the client has closed its port.
 #
 # In the SAT>IP server the table of sessions changes under the lock of the
 # queue of asks, and the asks that wait are settled in the same hold of it:
@@ -62,8 +63,8 @@ SRC="$1"
 	exit 2
 }
 HERE=`dirname "$0"`
-THREADS="src/driver/satip/satipstream.cpp src/driver/satip/satipserver.cpp src/driver/satip/satipbackend.cpp"
-for f in src/driver/streamts.cpp src/driver/record.cpp src/neutrino.cpp $THREADS; do
+THREADS="src/driver/satip/satipstream.cpp src/driver/satip/satipserver.cpp src/driver/satip/satipbackend.cpp src/driver/satip/satipsignal.cpp"
+for f in src/driver/streamts.cpp src/driver/record.cpp src/neutrino.cpp src/driver/satip/satipsource.cpp $THREADS; do
 	[ -r "$SRC/$f" ] || { echo "check-stream-lend.sh: cannot read $SRC/$f" >&2; exit 1; }
 done
 [ -r "$HERE/strip-comments.awk" ] || { echo "check-stream-lend.sh: cannot read $HERE/strip-comments.awk" >&2; exit 1; }
@@ -426,6 +427,68 @@ if [ "$5" != 1 ] || [ "$6" != 1 ] || [ "$7" != 1 ]; then
 	echo "src/driver/satip/satipstream.cpp: CSatipStream::run does not pick what it sends by the pids the filter passes and the client wants" >&2
 	fail=1
 fi
+
+# 3d. The signal a lend tells comes from the gauge its thread holds from
+#     before its first round to its end, and is taken once a round, with the
+#     pids. Beyond the gauge the thread uses neither the frontend nor what
+#     reads it.
+body 'void CSatipStream::run(' < "$tmp/stream" > "$tmp/fn"
+set -- `awk '
+	!/^[ \t]*$/ { l[++k] = $0 }
+	END {
+		for (i = 1; i <= k; i++) {
+			if (l[i] ~ /(^|[^[:alnum:]_])(read|frontend)([^[:alnum:]_]|$)/)
+				uses++
+			if (l[i] ~ /^\tconst satip::SignalGauge gauge\(read, frontend\);[ \t]*$/ && !loop)
+				gauges++
+			if (l[i] ~ /(^|[^[:alnum:]_])while[ \t]*\(running\)/)
+				loop = 1
+			if (l[i] ~ /(^|[^[:alnum:]_])setSignal[ \t]*\(/) {
+				told++
+				if (i > 1 && l[i] ~ /^[ \t]*out[.]setSignal\(gauge[.]last\(\)\);[ \t]*$/ &&
+				    l[i - 1] ~ /^[ \t]*out[.]setPids\(gets\);[ \t]*$/)
+					last++
+			}
+		}
+		print uses + 0, gauges + 0, told + 0, last + 0
+	}' "$tmp/fn"`
+if [ "$1" != 1 ] || [ "$2" != 1 ]; then
+	echo "src/driver/satip/satipstream.cpp: CSatipStream::run uses its frontend or what reads it in $1 statements, $2 of them a gauge it holds from before its loop to its end; one, so" >&2
+	fail=1
+fi
+if [ "$3" != 1 ] || [ "$4" != 1 ]; then
+	echo "src/driver/satip/satipstream.cpp: CSatipStream::run sets the signal it tells in $3 places, $4 of them to the last reading of the gauge, with the pids; one, so" >&2
+	fail=1
+fi
+# What reads the frontend asks it for its signal alone, and gets to the lend.
+strip "$SRC/src/driver/satip/satipsource.cpp" > "$tmp/source"
+body 'Reading readFrontend(' < "$tmp/source" > "$tmp/fn"
+[ -s "$tmp/fn" ] || { echo "check-stream-lend.sh: no readFrontend in src/driver/satip/satipsource.cpp" >&2; exit 1; }
+sed 1d "$tmp/fn" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -v -E '^[{}]?$' > "$tmp/got" || true
+cat > "$tmp/want" <<'WANT'
+const CFrontend *fe = static_cast<const CFrontend *>(frontend);
+return Reading(fe->getSignalStrength(), fe->getSignalNoiseRatio());
+WANT
+cmp -s "$tmp/got" "$tmp/want" || {
+	echo "src/driver/satip/satipsource.cpp: readFrontend, which runs on a thread of a lend, does not ask the frontend for its strength and ratio and nothing else:" >&2
+	sed 's/^/  /' "$tmp/got" >&2
+	fail=1
+}
+strip "$SRC/src/driver/satip/satipbackend.cpp" > "$tmp/backend"
+for pair in 'source|src/driver/satip/satipsource.cpp|backend = new ZapitBackend(readFrontend);' \
+	    'backend|src/driver/satip/satipbackend.cpp|ZapitBackend::ZapitBackend(ReadFrontend _read) : read(_read)' \
+	    'backend|src/driver/satip/satipbackend.cpp|la.read = read;' \
+	    'streamts|src/driver/streamts.cpp|ask.ssrc, tuned, ask.count, ask.read);' \
+	    'stream|src/driver/satip/satipstream.cpp|const std::shared_ptr<satip::SenderCount> &_count, satip::ReadFrontend _read)' \
+	    'stream|src/driver/satip/satipstream.cpp|satip::kRtcpEveryMs)), read(_read),'; do
+	t=${pair%%|*}
+	pair=${pair#*|}
+	n=`grep -c -F -- "${pair#*|}" "$tmp/$t" || true`
+	[ "$n" -eq 1 ] || {
+		echo "${pair%%|*}: \"${pair#*|}\" stands there $n times; once, or a lend tells no signal" >&2
+		fail=1
+	}
+done
 
 # 4. Each change of the table of sessions that can renew or end an ask is
 #    made under the lock of the queue, and the queue is settled right after

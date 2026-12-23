@@ -30,8 +30,8 @@
  * read.
  *
  * Its RTCP says "lock" for as long as it runs: the frontend locked when the
- * lend was set up, and the thread reads no frontend, so a signal lost since
- * is not seen. Level and quality are 0.
+ * lend was set up. A signal lost since shows in level and quality, which a
+ * thread of its own reads off the frontend (satipsignal.h).
  *
  * The thread touches its demux, its two sockets and the instance's lock, and
  * nothing else of the box.
@@ -45,6 +45,7 @@
 #include <stdint.h>
 
 #include <driver/satip/satiprtp.h>
+#include <driver/satip/satipsignal.h>
 #include <driver/streamts.h>
 
 class CSatipStream : public CStreamInstance, private satip::Datagrams
@@ -55,10 +56,11 @@ class CSatipStream : public CStreamInstance, private satip::Datagrams
 		   held frontend. The sockets are closed when the lend is deleted.
 		   count: where the sender of the session stands and whose turn
 		   it is; the lend counts on from it while it has the turn and
-		   keeps it up to date. */
+		   keeps it up to date. read: reads the held frontend for its
+		   signal, NULL for none. */
 		CSatipStream(t_channel_id stand_in, uint32_t serial, int demux, int rtp_fd, int rtcp_fd,
 			     uint32_t ssrc, const satip::Tuned &tuned,
-			     const std::shared_ptr<satip::SenderCount> &count);
+			     const std::shared_ptr<satip::SenderCount> &count, satip::ReadFrontend read);
 		~CSatipStream();
 
 		bool IsLend() const { return true; }
@@ -101,6 +103,7 @@ class CSatipStream : public CStreamInstance, private satip::Datagrams
 		uint32_t ssrc;
 		satip::Tuned tuned;
 		std::shared_ptr<satip::SenderCount> count;
+		const satip::ReadFrontend read;
 		/* Under mutex. */
 		std::set<uint16_t> want;
 		bool play;

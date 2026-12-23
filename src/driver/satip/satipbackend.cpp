@@ -42,7 +42,7 @@ CStreamManager::Lend lendOf(const Backend::Lend &l)
 
 }
 
-ZapitBackend::ZapitBackend()
+ZapitBackend::ZapitBackend(ReadFrontend _read) : read(_read)
 {
 }
 
@@ -73,6 +73,7 @@ int ZapitBackend::ask(const satipmatch::Ask &ask, const Sender &to, Lend &out)
 	la.rtcp_fd = to.rtcp_fd;
 	la.ssrc = to.ssrc;
 	la.count = to.count;
+	la.read = read;
 	int found;
 	bool no_sat;
 	{

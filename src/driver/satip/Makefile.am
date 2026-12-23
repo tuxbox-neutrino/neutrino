@@ -35,6 +35,7 @@ libneutrino_driver_satip_a_SOURCES = \
 	satiprtsp.cpp \
 	satipserver.cpp \
 	satipsession.cpp \
+	satipsignal.cpp \
 	satipsource.cpp \
 	satipssdp.cpp \
 	satipstream.cpp \

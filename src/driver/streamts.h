@@ -36,6 +36,7 @@
 
 #include <driver/listenport.h>
 #include <driver/satip/satiprtp.h>
+#include <driver/satip/satipsignal.h>
 #include <driver/streamsetup.h>
 #include <driver/tsgrid.h>
 
@@ -243,7 +244,11 @@ class CStreamManager : public OpenThreads::Thread
 			std::shared_ptr<satip::SenderCount> count;
 			/* As the device is told; fe is set here. */
 			satip::Tuned tuned;
-			LendAsk() : rtp_fd(-1), rtcp_fd(-1), ssrc(0), tuned() {}
+			/* Reads the frontend the lend holds, for the signal the
+			   device is told of; NULL: of none. Called on a thread of
+			   the lend, until the lend is stopped. */
+			satip::ReadFrontend read;
+			LendAsk() : rtp_fd(-1), rtcp_fd(-1), ssrc(0), tuned(), read(NULL) {}
 		};
 		struct Lend
 		{
