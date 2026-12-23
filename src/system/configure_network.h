@@ -79,10 +79,8 @@ class CNetworkConfig
 	 * network belongs to that system and is not set up from here */
 	static bool systemManaged(void);
 	/* false when the settings of the interface are not ours to change:
-	 * the system manages the network, no backend is running, a networkd
-	 * file of the system comes before ours, or it is a wireless interface
-	 * that iwd configures on its own and that is not connected to a
-	 * network iwd knows */
+	 * the system manages the network, or the backend has a reason of its
+	 * own, which stands where it implements this */
 	bool canConfigure(void);
 	/* the backend knows an interface that is configured but not started at boot */
 	bool hasAutomaticStart(void);

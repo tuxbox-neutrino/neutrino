@@ -217,8 +217,10 @@ bool CNetworkConfig::canConfigure(void)
 {
 	if (systemManaged())
 		return false;
+	/* networkd does not run */
 	if (access(NETWORKD_RUNTIME_DIR, F_OK) != 0)
 		return false;
+	/* the settings go into the profile of the network iwd is connected to */
 	if (is_wireless(ifname) && iwd_configures_network())
 		return !iwd_profile(ifname).empty();
 	/* a file of the system that comes first would keep ours from being used */
