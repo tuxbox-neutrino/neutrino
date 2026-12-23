@@ -1773,7 +1773,7 @@ function initDashboardOrder() {
 		changed = false;
 		end();
 		if (saved && storageFailed)
-			status.textContent = webuiL('dash.arrange_not_saved', 'Order could not be saved in this browser');
+			webuiShowToast(webuiL('dash.arrange_not_saved', 'Order could not be saved in this browser'), 'error');
 		else
 			announce(saved ? webuiL('dash.arrange_saved', 'Order saved') : webuiL('dash.arrange_unchanged', 'Order unchanged'));
 	});
