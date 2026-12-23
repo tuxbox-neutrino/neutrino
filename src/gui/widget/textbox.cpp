@@ -348,6 +348,7 @@ void CTextBox::refreshTextLineArray(void)
 	int aktWidth 		= 0;
 	int aktWordWidth 	= 0;
 	int lineBreakWidth 	= 0;
+	bool auto_break 	= false;
 
 	m_nNrOfNewLine 		= 0;
 
@@ -419,14 +420,26 @@ void CTextBox::refreshTextLineArray(void)
 				if( (aktWidth + aktWordWidth) > lineBreakWidth && !(m_nMode & NO_AUTO_LINEBREAK))
 				{
 					/* we need a new line before we can continue */
-					m_cLineArray.push_back(aktLine);
-					//TRACE_1("  end line: %s\r\n", aktLine.c_str());
-					m_nNrOfLines++;
+					if (!auto_break || !aktLine.empty())
+					{
+						m_cLineArray.push_back(aktLine);
+						//TRACE_1("  end line: %s\r\n", aktLine.c_str());
+						m_nNrOfLines++;
+					}
 					aktLine = "";
 					aktWidth = 0;
+					auto_break = true;
 
 					if(pos_prev >= TextChars)
 						loop = false;
+				}
+
+				/* blanks behind an automatic line break would indent the new line, and
+				 * without anything else it is not needed at all */
+				if (auto_break && aktLine.empty() && aktWord == " ")
+				{
+					aktWord.clear();
+					aktWordWidth = 0;
 				}
 
 				//add current word to current line
@@ -446,10 +459,14 @@ void CTextBox::refreshTextLineArray(void)
 					// current line ends with an carriage return, make new line
 					if ((pos < TextChars) && (m_cText[pos] == '\n'))
 						aktLine.erase(aktLine.size() - 1,1);
-					m_cLineArray.push_back(aktLine);
-					m_nNrOfLines++;
+					if (!auto_break || !aktLine.empty())
+					{
+						m_cLineArray.push_back(aktLine);
+						m_nNrOfLines++;
+					}
 					aktLine = "";
 					aktWidth = 0;
+					auto_break = false;
 					m_nNrOfNewLine++;
 					
 					if(pos_prev >= TextChars)
