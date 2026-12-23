@@ -369,7 +369,7 @@ void CMP3Dec::CreateInfo(CAudioMetaData* m, int FrameNumber)
 #define OUTPUT_BUFFER_SIZE      8192
 #define SPECTRUM_CNT 4
 CBaseDec::RetCode CMP3Dec::Decoder(FILE *InputFp, const int /*OutputFd*/,
-								   State* const state,
+								   SharedState* const state,
 								   CAudioMetaData* meta_data,
 								   time_t* const time_played,
 								   unsigned int* const secondsToSkip)

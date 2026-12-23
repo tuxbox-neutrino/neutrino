@@ -252,7 +252,7 @@ static void get_packet_defaults(AVPacket *pkt)
 }
 #endif
 
-CBaseDec::RetCode CFfmpegDec::Decoder(FILE *_in, int /*OutputFd*/, State* state, CAudioMetaData* _meta_data, time_t* time_played, unsigned int* secondsToSkip)
+CBaseDec::RetCode CFfmpegDec::Decoder(FILE *_in, int /*OutputFd*/, SharedState* state, CAudioMetaData* _meta_data, time_t* time_played, unsigned int* secondsToSkip)
 {
 	in = _in;
 	RetCode Status=OK;

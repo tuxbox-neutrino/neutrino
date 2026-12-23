@@ -415,7 +415,7 @@ void flac_error(const FLAC__StreamDecoder *, FLAC__StreamDecoderErrorStatus, voi
 {
 }
 
-CBaseDec::RetCode CFlacDec::Decoder(FILE *in, const int /*OutputFd*/, State* const state, CAudioMetaData* meta_data, time_t* const time_played, unsigned int* const secondsToSkip)
+CBaseDec::RetCode CFlacDec::Decoder(FILE *in, const int /*OutputFd*/, SharedState* const state, CAudioMetaData* meta_data, time_t* const time_played, unsigned int* const secondsToSkip)
 {
 	int rval;
 //	FLAC__uint64 jumptime=0;
@@ -512,7 +512,7 @@ CBaseDec::RetCode CFlacDec::Decoder(FILE *in, const int /*OutputFd*/, State* con
 	printf("let buffer run dry\n");
 	while (rval == true && *state != STOP_REQ && Status == OK /* && mReadSlot != mWriteSlot*/)
 	{
-		printf("...drying - *state=%x, Status=%x\n", *state, Status);
+		printf("...drying - *state=%x, Status=%x\n", state->load(), Status);
 		usleep(100000);
 	}
 

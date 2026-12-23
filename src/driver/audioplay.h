@@ -38,7 +38,7 @@ private:
 	time_t m_played_time;
 	int  m_sc_buffered;
 	pthread_t	thrPlay;
-	CBaseDec::State state;
+	CBaseDec::SharedState state;
 	static void* PlayThread(void*);
 	void clearFileData();
 	unsigned int m_SecondsToSkip;

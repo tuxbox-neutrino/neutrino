@@ -65,7 +65,7 @@ void ShoutcastCallback(void *arg)
 }
 
 CBaseDec::RetCode CBaseDec::DecoderBase(CAudiofile* const in,
-										const int OutputFd, State* const state,
+										const int OutputFd, SharedState* const state,
 										time_t* const t,
 										unsigned int* const secondsToSkip)
 {

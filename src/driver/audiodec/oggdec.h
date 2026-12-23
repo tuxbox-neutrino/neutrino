@@ -53,7 +53,7 @@ class COggDec : public CBaseDec
 
 public:
 	static COggDec* getInstance();
-	virtual RetCode Decoder(FILE *, const int, State* const, CAudioMetaData*, time_t* const, unsigned int* const);
+	virtual RetCode Decoder(FILE *, const int, SharedState* const, CAudioMetaData*, time_t* const, unsigned int* const);
 	bool GetMetaData(FILE *in, const bool nice, CAudioMetaData* m);
 	COggDec(){};
 private:
@@ -67,7 +67,7 @@ private:
 	int mReadSlot;
 	int mSlotSize;
 	int mOutputFd;
-	State* mState;
+	SharedState* mState;
 	bool mSeekable;
 	time_t* mTimePlayed;
 	static void* OutputDsp(void *);

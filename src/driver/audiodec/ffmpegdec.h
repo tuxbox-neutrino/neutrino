@@ -80,7 +80,7 @@ private:
 
 public:
 	static CFfmpegDec* getInstance();
-	virtual RetCode Decoder(FILE *, int, State*, CAudioMetaData* m, time_t* t, unsigned int* secondsToSkip);
+	virtual RetCode Decoder(FILE *, int, SharedState*, CAudioMetaData* m, time_t* t, unsigned int* secondsToSkip);
 	bool GetMetaData(FILE *in, const bool nice, CAudioMetaData* m);
 	CFfmpegDec();
 	~CFfmpegDec();

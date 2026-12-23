@@ -78,11 +78,8 @@ void CAudioPlayer::rev(unsigned int seconds)
 }
 CAudioPlayer* CAudioPlayer::getInstance()
 {
-	static CAudioPlayer* AudioPlayer = NULL;
-	if(AudioPlayer == NULL)
-	{
-		AudioPlayer = new CAudioPlayer();
-	}
+	// made by the first caller, whichever thread that is on
+	static CAudioPlayer* const AudioPlayer = new CAudioPlayer();
 	return AudioPlayer;
 }
 

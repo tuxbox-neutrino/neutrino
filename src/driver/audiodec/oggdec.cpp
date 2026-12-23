@@ -75,7 +75,7 @@ long ogg_tell(void *data)
 #define PCMBUFFER 4096 //4096 max for libtremor
 #define MAX_OUTPUT_SAMPLES 2048 /* AVIA_GT_PCM_MAX_SAMPLES-1 */
 
-CBaseDec::RetCode COggDec::Decoder(FILE *in, const int OutputFd, State* const state, CAudioMetaData* meta_data, time_t* const time_played, unsigned int* const secondsToSkip)
+CBaseDec::RetCode COggDec::Decoder(FILE *in, const int OutputFd, SharedState* const state, CAudioMetaData* meta_data, time_t* const time_played, unsigned int* const secondsToSkip)
 {
   OggVorbis_File vf;
   int bitstream, rval;
