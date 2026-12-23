@@ -486,8 +486,11 @@ void CDBoxInfoWidget::paint()
 	if (diff < 0) {
 		width += diff;
 		offsetw += diff;
-		nameWidth += diff;
-		satWidth += diff;
+		// The names of the tuners give way first, those of the file systems
+		// fit. However wide the sizes are, room is left for the marker of a
+		// recording, which ends where the column of the file systems does.
+		satWidth = std::max(satWidth + diff, icon_w);
+		nameWidth = std::min(nameWidth, satWidth);
 	}
 	height = h_max(height, 0);
 	y = getScreenStartY(height);
