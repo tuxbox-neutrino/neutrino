@@ -968,14 +968,16 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 		{
 			struct event buf;
 
-			read(fd_pipe_high_priority[0], &buf, sizeof(buf));
+			// another thread that waits as well may have taken it
+			if (read(fd_pipe_high_priority[0], &buf, sizeof(buf)) == (ssize_t) sizeof(buf))
+			{
+				*msg  = buf.msg;
+				*data = buf.data;
 
-			*msg  = buf.msg;
-			*data = buf.data;
+				// printf("got event from high-pri pipe %x %x\n", *msg, *data );
 
-			// printf("got event from high-pri pipe %x %x\n", *msg, *data );
-
-			return;
+				return;
+			}
 		}
 
 
@@ -1816,14 +1818,16 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 		{
 			struct event buf;
 
-			read(fd_pipe_low_priority[0], &buf, sizeof(buf));
+			// as with the pipe above
+			if (read(fd_pipe_low_priority[0], &buf, sizeof(buf)) == (ssize_t) sizeof(buf))
+			{
+				*msg  = buf.msg;
+				*data = buf.data;
 
-			*msg  = buf.msg;
-			*data = buf.data;
+				// printf("got event from low-pri pipe %x %x\n", *msg, *data );
 
-			// printf("got event from low-pri pipe %x %x\n", *msg, *data );
-
-			return;
+				return;
+			}
 		}
 
 		if ( InitialTimeout == 0 )
