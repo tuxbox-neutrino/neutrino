@@ -5176,6 +5176,15 @@ TEST_CASE("the box's own shares are read without the password and written whole"
 	REQUIRE(fake.slots[2].password.empty());
 	REQUIRE(fake.slots[2].host.empty());
 
+	// A number sign is a character like any other to the settings file and the mount.
+	REQUIRE(authedPut("/api/v1/storage/shares/3",
+			  "{\"automount\":false,\"type\":\"cifs\",\"local_dir\":\"/mnt/nas#1\",\"host\":\"nas.lan\","
+			  "\"remote_dir\":\"films#2\",\"user\":\"a#b\",\"password\":\"c#d\"}").code == 200);
+	REQUIRE(fake.slots[3].local_dir == "/mnt/nas#1");
+	REQUIRE(fake.slots[3].remote_dir == "films#2");
+	REQUIRE(fake.slots[3].username == "a#b");
+	REQUIRE(fake.slots[3].password == "c#d");
+
 	// What the box could not keep or mount is refused, and nothing is written.
 	const char *const refused[] = {
 		"{\"automount\":false,\"type\":\"nfs\",\"local_dir\":\"mnt/rel\"}",
@@ -6263,6 +6272,11 @@ TEST_CASE("the lists the box reads web channels and guides from are read and rep
 	REQUIRE(now["webtv"].size() == 1);
 	REQUIRE(now["xmltv"].size() == 1);
 	REQUIRE(sources.fake.reload_asked);
+
+	// A number sign is a character of a path like any other.
+	REQUIRE(putWebSources("webtv", "[\"/media/News#1.m3u\"]").code == 200);
+	REQUIRE(sources.fake.lists.webtv.size() == 1);
+	REQUIRE(sources.fake.lists.webtv[0] == "/media/News#1.m3u");
 
 	// [] empties one, and without reload nothing is reread.
 	REQUIRE(putWebSources("xmltv", "[]").code == 200);
@@ -8240,6 +8254,17 @@ TEST_CASE("a write of the web interface's settings keeps the number signs its fi
 	REQUIRE(coreapi::webui::change(one).ok());
 	CHECK(coreapi::webui::read()["news_token"] == "one#two");
 	CHECK(webui.file() == "#style=light # by day\nnews_token=one\\#two\nstart_page=epg.html\n");
+}
+
+TEST_CASE("a setting of the web interface may hold a number sign", "[write][webui]")
+{
+	ShippedRoutes shipped;
+	WebuiFixture webui;
+
+	const Reply wrote = authedPatch("/api/v1/webui/settings", "{\"yweb_box_name\":\"NAS #1\"}");
+	REQUIRE(wrote.code == 200);
+	CHECK(wrote.body.find("{\"key\":\"yweb_box_name\",\"value\":\"NAS #1\"}") != std::string::npos);
+	CHECK(authedGet("/api/v1/webui/settings").body.find("\"value\":\"NAS #1\"") != std::string::npos);
 }
 
 TEST_CASE("the web interface's own settings are read and written whole, held to their shape", "[write][webui]")

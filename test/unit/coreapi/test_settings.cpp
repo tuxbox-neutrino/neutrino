@@ -1534,7 +1534,9 @@ TEST_CASE("what a text setting takes is what one line of the file gives back", "
 			continue;
 		}
 
-		ConfigDataMap m = throughTheFile("weather_city", value);
+		// what the box holds now is what goes into the file
+		CHECK(f.strings["weather_city"] == value);
+		ConfigDataMap m = throughTheFile("weather_city", f.strings["weather_city"]);
 		CHECK(m.size() == 1);
 		CHECK(m["weather_city"] == value);
 	}

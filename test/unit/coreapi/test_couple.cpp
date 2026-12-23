@@ -249,6 +249,20 @@ TEST_CASE("an id that is no identifier is the row's own refusal and brings nothi
 	CHECK(refused[0].error.code == ErrorCode::BadString);
 }
 
+TEST_CASE("a channel with a number sign in its name is taken as the start channel", "[couple]")
+{
+	Box box;
+	std::vector<BatchMember> batch;
+	std::vector<BatchRefusal> refused;
+	add(batch, "startchanneltv_id", hex(kHashed));
+
+	keepTogether(batch, refused);
+	CHECK(refused.empty());
+	const BatchMember *name = member(batch, "startchanneltv");
+	REQUIRE(name != NULL);
+	CHECK(name->value == "Channel #3 Television");
+}
+
 TEST_CASE("a name its row cannot hold refuses the id that brought it", "[couple]")
 {
 	Box box;
