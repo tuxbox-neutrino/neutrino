@@ -29,6 +29,7 @@
 #include "types.h"
 #include "zapit.h"
 #include "scan.h"
+#include "waitslice.h"
 #include <dmx_hal.h>
 
 #include <dvbsi++/descriptor_tag.h>
@@ -107,6 +108,31 @@ bool CSdt::PMTPing(unsigned short pid, unsigned short sid)
 	return ret;
 }
 
+/* What the sdt monitor reads is of no use any more: the live frontend went to
+   another transponder, or the program stops and waits for the monitor. */
+bool CSdt::Obsolete()
+{
+	return current && (CFrontend::abortWaits ||
+			current_tp_id != CFEManager::getInstance()->getLiveFE()->getTsidOnid());
+}
+
+/* The next section. The monitor waits for it in slices, which add up to a
+   minute, and gives up once it is obsolete. Not with libcoolstream: repeated
+   reads break its demux while that is not running, see CTimeThread in
+   sectionsd.cpp. */
+bool CSdt::ReadSection(cDemux * dmx, unsigned char * buffer)
+{
+#if !HAVE_CST_HARDWARE
+	if (current) {
+		int len = 0;
+		for (int ms = 0; len == 0 && ms < 60000 && !Obsolete(); ms += waitslice::kSliceMs)
+			len = dmx->Read(buffer, SDT_SECTION_SIZE, waitslice::kSliceMs);
+		return len > 0;
+	}
+#endif
+	return !Obsolete() && dmx->Read(buffer, SDT_SECTION_SIZE) >= 0;
+}
+
 /* read all sdt sections */
 bool CSdt::Read()
 {
@@ -147,10 +173,7 @@ bool CSdt::Read()
 	}
 	do {
 _repeat:
-		if(current && current_tp_id != CFEManager::getInstance()->getLiveFE()->getTsidOnid())
-			break;
-
-		if (dmx->Read(buffer, SDT_SECTION_SIZE) < 0) {
+		if (!ReadSection(dmx, buffer)) {
 			delete dmx;
 			return false;
 		}
@@ -186,9 +209,7 @@ _repeat:
 		goto _repeat;
 	}
 	delete dmx;
-	if(current && current_tp_id != CFEManager::getInstance()->getLiveFE()->getTsidOnid())
-		return false;
-	return true;
+	return !Obsolete();
 }
 
 /* parse sdt sections */
@@ -203,9 +224,13 @@ bool CSdt::Parse(t_transport_stream_id &tsid, t_original_network_id &onid)
 	}
 	current_tp_id = CFEManager::getInstance()->getLiveFE()->getTsidOnid();
 	bool sdt_read = Read();
+	if (Obsolete())
+		return false;
 	if(!sdt_read)
 		pat.Reset();
 	pat.Parse();
+	if (Obsolete())
+		return false;
 	pat_tsid = pat.GetPatTransportStreamId();
 
 	if(!sdt_read && pat_tsid==0){
@@ -232,7 +257,7 @@ bool CSdt::Parse(t_transport_stream_id &tsid, t_original_network_id &onid)
 					ParseServiceDescriptor(NULL, NULL, patit->first);
 					ret = true;
 				}
-				if(current && current_tp_id != CFEManager::getInstance()->getLiveFE()->getTsidOnid()){
+				if (Obsolete()) {
 					ret = false;
 					break;
 				}
@@ -247,7 +272,7 @@ bool CSdt::Parse(t_transport_stream_id &tsid, t_original_network_id &onid)
 
 	bool failed = false;
 	bool updated = false;
-	for (it = sections.begin(); it != sections.end(); ++it) {
+	for (it = sections.begin(); it != sections.end() && !failed; ++it) {
 		ServiceDescriptionSection * sdt = *it;
 
 		transport_stream_id = sdt->getTransportStreamId();
@@ -315,7 +340,7 @@ bool CSdt::Parse(t_transport_stream_id &tsid, t_original_network_id &onid)
 					break;
 				}
 			}
-			if(current && current_tp_id != CFEManager::getInstance()->getLiveFE()->getTsidOnid()){
+			if (Obsolete()) {
 				failed = true;
 				break;
 			}
@@ -323,7 +348,7 @@ bool CSdt::Parse(t_transport_stream_id &tsid, t_original_network_id &onid)
 	}
 	if(ScanSDT == 2 && pat_tsid == transport_stream_id){
 		for (std::map<int,int>::iterator patit=sidpmt.begin(); patit!=sidpmt.end(); ++patit){
-			if(current && current_tp_id != CFEManager::getInstance()->getLiveFE()->getTsidOnid()){
+			if (Obsolete()) {
 				failed = true;
 				break;
 			}
@@ -338,13 +363,7 @@ bool CSdt::Parse(t_transport_stream_id &tsid, t_original_network_id &onid)
 
 	tsid = transport_stream_id;
 	onid = original_network_id;
-	if(failed)
-		return false;
-
-	if(current && current_tp_id != CFEManager::getInstance()->getLiveFE()->getTsidOnid())
-		return false;
-
-	return true;
+	return !failed && !Obsolete();
 }
 
 uint8_t CSdt::FixServiceType(uint8_t type)
@@ -413,7 +432,8 @@ bool CSdt::ParseServiceDescriptor(ServiceDescription * service, ServiceDescripto
 		CServiceManager::getInstance()->AddCurrentChannel(channel);
 
 		channel->scrambled = free_ca;
-		if(pat.Parse(channel)) {
+		/* a PAT that was not read to its end is read again here */
+		if (!Obsolete() && pat.Parse(channel) && !Obsolete()) {
 			CPmt pmt;
 			if(pmt.haveCaSys(channel->getPmtPid(), channel->getServiceId()))
 				channel->scrambled = true;

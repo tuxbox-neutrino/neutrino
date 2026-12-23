@@ -4234,7 +4234,9 @@ void CZapitSdtMonitor::run()
 	sdt_tp.clear();
 	printf("[zapit] sdt monitor started\n");
 	while(started) {
-		sleep(1);
+		/* a second, in slices, for Stop() waits until this thread ends */
+		for (int ms = 0; ms < 1000 && started; ms += waitslice::kSliceMs)
+			usleep(waitslice::kSliceMs * 1000);
 		if(sdt_wakeup) {
 			sdt_wakeup = 0;
 			CZapitChannel * channel = CZapit::getInstance()->GetCurrentChannel();

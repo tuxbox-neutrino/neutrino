@@ -293,7 +293,8 @@ class CFrontend
 		void setLnbOffsets(int32_t _lnbOffsetLow, int32_t _lnbOffsetHigh, int32_t _lnbSwitch);
 		struct dvb_frontend_event getEvent(void);
 		/* Set when the program stops: a wait for a tuner's event ends
-		   within a slice instead of running to its timeout. */
+		   within a slice instead of running to its timeout, and the sdt
+		   monitor gives up the tables it reads. */
 		static std::atomic<bool>	abortWaits;
 		bool				Locked() { return usecount; };
 		satellite_map_t &		getSatellites() { return satellites; }

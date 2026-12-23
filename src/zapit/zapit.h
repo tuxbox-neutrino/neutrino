@@ -90,8 +90,8 @@ typedef struct Zapit_config {
 class CZapitSdtMonitor : public OpenThreads::Thread
 {
 	private:
-		bool started;
-		bool sdt_wakeup;
+		std::atomic<bool> started;
+		std::atomic<bool> sdt_wakeup;
 
 		sdt_tp_map_t sdt_tp;
 
@@ -384,8 +384,9 @@ class CZapit : public OpenThreads::Thread
 				picture_fe = NULL;
 		}
 		/* The program stops: a stream hold that is tuning ends without a
-		   hold, a motor wait and a wait for a tuner end within a slice. Safe
-		   to call more than once and from any thread. */
+		   hold, a motor wait and a wait for a tuner end within a slice, the
+		   sdt monitor gives up the tables it reads. Safe to call more than
+		   once and from any thread. */
 		void RequestStop();
 		bool Recording() { return currentMode & RECORD_MODE; };
 		int GetScanSDT() { return config.scanSDT; };

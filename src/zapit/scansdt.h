@@ -55,6 +55,8 @@ class CSdt
 		void FixWhiteSpaces(std::string &str);
 		bool AddToBouquet(std::string &providerName, CZapitChannel *channel);
 
+		bool Obsolete();
+		bool ReadSection(cDemux * dmx, unsigned char * buffer);
 		bool Read();
 		bool ParseServiceDescriptor(ServiceDescription * service, ServiceDescriptor * sd, t_service_id SID = 0);
 		bool ParseServiceDescriptorPAT(t_service_id service_id);
