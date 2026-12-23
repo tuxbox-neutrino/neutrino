@@ -31,7 +31,7 @@ class CTermWindow : public sigc::trackable
 	enum shellwindow_modes
 	{
 		/*SYSTEM		= 0, */
-		QUIET			= 1, // no window
+		QUIET			= 1, // no window; the command gets SIGTERM when the program ends
 		VERBOSE 		= 2, // show window
 		ACKNOWLEDGE 		= 4, // show result button inside window after execution, no message box NOTE: only in VERBOSE mode
 		ACKNOWLEDGE_EVENT	= 8  // same like ACKNOWLEDGE but shows a default error message box or a slot handled action instead default error message box

@@ -30,6 +30,7 @@
 #include <driver/framebuffer.h>
 #include <driver/abstime.h>
 #include <system/helpers.h>
+#include <system/stopsignal.h>
 
 const char *term_name = "linux";
 
@@ -143,6 +144,12 @@ int YaFT::run(void)
 	   for its end, nor collected here. A turn lasts at most the 100 ms the
 	   select waits. */
 	while (child_alive) {
+		/* Once the program ends, nobody needs a command without a window
+		   any more, but the teardown would wait for it. The signal goes to
+		   its whole process group, not only to the shell. */
+		if (!paint && stopsignal::ending())
+			kill(-childpid, SIGTERM);
+
 		if (need_redraw) {
 			need_redraw = false;
 			term->refresh();
