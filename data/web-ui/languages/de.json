@@ -490,7 +490,7 @@
 	"play.unplayable": "Diese Box kann %s nicht für den Browser umwandeln.",
 	"play.the_channel": "den Sender",
 	"play.unplayable_hint": "Öffne den Sender stattdessen in einem Player (M3U).",
-	"play.no_tuner_hint": "Fernsehbild oder Aufnahme belegen den Tuner. Ein Sender auf demselben Transponder geht trotzdem, im Standby der Box jeder Sender außer einem, der gerade aufgenommen wird.",
+	"play.no_tuner_hint": "Einen Tuner belegen zum Beispiel das Fernsehbild, eine Aufnahme oder ein anderer Stream. Ein Sender auf demselben Transponder geht meist trotzdem, außer einem, der gerade aufgenommen wird. Im Standby der Box braucht das Fernsehbild keinen Tuner.",
 	"play.no_tuner_switch": "Das TV-Bild müsste dafür umschalten; das lässt sich unter Einstellungen → %s erlauben.",
 	"play.to_setting": "Zur Einstellung",
 	"play.guess_mpeg2": "Laut Senderliste sendet %s MPEG-2; Browser spielen das meist nicht. Im Player öffnen (M3U).",

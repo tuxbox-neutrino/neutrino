@@ -346,7 +346,7 @@ function _webuiPlayerFail(p, err) {
 			return;
 		}
 		_webuiPlayerSay(p, webuiErrText(err), 'retry-only', true,
-			webuiL('play.no_tuner_hint', 'The TV picture or a recording holds the tuner. A channel on the same transponder still plays, and in standby any channel does, except one being recorded.'));
+			webuiL('play.no_tuner_hint', 'A tuner is in use by the TV picture, a recording or another stream, for example. A channel on the same transponder usually still plays, except one being recorded. In standby the TV picture needs no tuner.'));
 		return;
 	}
 	_webuiPlayerSay(p, err ? webuiErrText(err) : webuiL('play.no_codec', 'This browser cannot play this stream'),

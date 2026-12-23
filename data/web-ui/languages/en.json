@@ -490,7 +490,7 @@
 	"play.unplayable": "This box cannot convert %s for the browser.",
 	"play.the_channel": "the channel",
 	"play.unplayable_hint": "Open the channel in a player instead (M3U).",
-	"play.no_tuner_hint": "The TV picture or a recording holds the tuner. A channel on the same transponder still plays, and in standby any channel does, except one being recorded.",
+	"play.no_tuner_hint": "A tuner is in use by the TV picture, a recording or another stream, for example. A channel on the same transponder usually still plays, except one being recorded. In standby the TV picture needs no tuner.",
 	"play.no_tuner_switch": "The TV picture would have to switch for this; you can allow that under Settings → %s.",
 	"play.to_setting": "Open the setting",
 	"play.guess_mpeg2": "The channel list says %s sends MPEG-2; browsers usually cannot play it. Open it in a player (M3U).",
