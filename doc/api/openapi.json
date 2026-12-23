@@ -5430,7 +5430,7 @@
 					"type": "/errors/bad-string",
 					"title": "Bad request",
 					"status": 400,
-					"detail": "entry 1 of the webtv list is not an http or https address or an absolute path of up to 1024 bytes without control characters or a number sign"
+					"detail": "entry 1 of the webtv list is not an http or https address or an absolute path of up to 1024 bytes without control characters"
 				}
 			},
 			"value-has-zero-byte-8": {
@@ -6142,7 +6142,7 @@
 					"type": "/errors/bad-string",
 					"title": "Bad request",
 					"status": 400,
-					"detail": "a value carries a control byte, {= or =}, one of < > \" ' ` or a backslash, which the old pages would carry into their markup, or #, which the file reads as a comment"
+					"detail": "a value carries a control byte, {= or =}, or one of < > \" ' ` or a backslash, which the old pages would carry into their markup"
 				}
 			},
 			"duplicate-parameter-18": {
@@ -13127,7 +13127,7 @@
 					"channels"
 				],
 				"summary": "replaces one of the lists the box reads web channels or XMLTV guides from, and reads them in again on request",
-				"description": "Replaces the list `kind` names with the entries of the body, a JSON array of addresses and absolute paths in the order the box is to read them; `[]` empties it, and the other 2 lists stay as they are. The box takes the list over on its own loop and saves its settings with it; the answer carries all 3 lists as the box will read them. With `reload=true` the box then reads its channel lists again, and the guides as well when the XMLTV list was written.\n\n**Side effects:** the box's settings are saved; with `reload=true` the channel lists are read again, which every client sees as a `bouquets-changed` event on `GET /api/v1/events`.\n\n**Refusals:**\n- `409 bouquets-edited-at-box`: with `reload=true` while the box edits or reloads its bouquets; nothing was changed.\n- `400 bad-string`: the body is not 1 array of strings, holds more than 32 entries, or an entry is not an http or https address or an absolute path of up to 1024 bytes (100 for a guide) without control characters or `#`; the detail names the entry, and nothing is written.\n\n**Related:** `GET /api/v1/channels/sources`.",
+				"description": "Replaces the list `kind` names with the entries of the body, a JSON array of addresses and absolute paths in the order the box is to read them; `[]` empties it, and the other 2 lists stay as they are. The box takes the list over on its own loop and saves its settings with it; the answer carries all 3 lists as the box will read them. With `reload=true` the box then reads its channel lists again, and the guides as well when the XMLTV list was written.\n\n**Side effects:** the box's settings are saved; with `reload=true` the channel lists are read again, which every client sees as a `bouquets-changed` event on `GET /api/v1/events`.\n\n**Refusals:**\n- `409 bouquets-edited-at-box`: with `reload=true` while the box edits or reloads its bouquets; nothing was changed.\n- `400 bad-string`: the body is not 1 array of strings, holds more than 32 entries, or an entry is not an http or https address or an absolute path of up to 1024 bytes (100 for a guide) without control characters; the detail names the entry, and nothing is written.\n\n**Related:** `GET /api/v1/channels/sources`.",
 				"x-auth-level": "write",
 				"security": [
 					{
@@ -13180,7 +13180,7 @@
 				],
 				"requestBody": {
 					"required": true,
-					"description": "a JSON array of the entries in the order the box is to read them, each an http or https address or an absolute path on the box of up to 1024 bytes, 100 for a guide, which is the longest the guide daemon takes, and without a `#`, which the settings file cannot keep; `[]` empties the list",
+					"description": "a JSON array of the entries in the order the box is to read them, each an http or https address or an absolute path on the box of up to 1024 bytes, 100 for a guide, which is the longest the guide daemon takes; `[]` empties the list",
 					"content": {
 						"application/json": {
 							"schema": {
@@ -15127,7 +15127,7 @@
 					"webui"
 				],
 				"summary": "writes keys of the web interface's own settings, answering the file as it then reads",
-				"description": "Writes the keys the body names into the web interface's own settings file, in one write of the whole file, and answers it as `GET` does. A key left out keeps its value; an empty value takes the key out, which the pages read the same as a key that is not there. Every key and value is checked before anything is written, so a refused request leaves the file as it was.\n\n**Refusals:**\n- `400 bad-name`: a key is not a letter followed by up to 299 letters, digits, underscores, dots and dashes.\n- `400 bad-string`: the body is not one flat object, or a value carries a control byte; `{=` or `=}`; one of `< > \" ' `` ` `` or a backslash; or `#`, which the file reads as the start of a comment.\n- `400 duplicate-parameter`: the body names one key twice.\n- `400 missing-parameter`: the body names no key.\n- `400 value-too-long`: a value is longer than 512 bytes.\n- `409 too-many-settings`: the file would hold more than 256 keys.\n- `500 setting-not-written`: the file could not be saved whole; the one there before is left in place.\n\n**Related:** `GET /api/v1/webui/settings`.",
+				"description": "Writes the keys the body names into the web interface's own settings file, in one write of the whole file, and answers it as `GET` does. A key left out keeps its value; an empty value takes the key out, which the pages read the same as a key that is not there. Every key and value is checked before anything is written, so a refused request leaves the file as it was.\n\n**Refusals:**\n- `400 bad-name`: a key is not a letter followed by up to 299 letters, digits, underscores, dots and dashes.\n- `400 bad-string`: the body is not one flat object, or a value carries a control byte; `{=` or `=}`; or one of `< > \" ' `` ` `` or a backslash.\n- `400 duplicate-parameter`: the body names one key twice.\n- `400 missing-parameter`: the body names no key.\n- `400 value-too-long`: a value is longer than 512 bytes.\n- `409 too-many-settings`: the file would hold more than 256 keys.\n- `500 setting-not-written`: the file could not be saved whole; the one there before is left in place.\n\n**Related:** `GET /api/v1/webui/settings`.",
 				"x-auth-level": "system",
 				"security": [
 					{

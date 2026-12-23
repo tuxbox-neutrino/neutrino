@@ -45,10 +45,9 @@ bool startsWith(const std::string &s, const char *head)
 
 /* What the reader of such a list takes: an address it fetches or a file it
    opens. A control byte is refused because the settings file holds one entry to
-   a line and the old route split its text at line ends; a number sign because
-   that file's reader cuts a value off there, so the entry would come back
-   shorter after the next start; a relative path because what it is relative to
-   is whatever directory the program happens to stand in. */
+   a line and the old route split its text at line ends; a relative path because
+   what it is relative to is whatever directory the program happens to stand
+   in. */
 bool usable(const std::string &entry, Kind kind)
 {
 	const size_t most = (kind == XmlTv) ? kMaxGuideBytes : kMaxSourceBytes;
@@ -57,7 +56,7 @@ bool usable(const std::string &entry, Kind kind)
 	for (size_t i = 0; i < entry.size(); ++i)
 	{
 		const unsigned char c = static_cast<unsigned char>(entry[i]);
-		if (c < 0x20 || c == 0x7f || c == '#')
+		if (c < 0x20 || c == 0x7f)
 			return false;
 	}
 	return startsWith(entry, "http://") || startsWith(entry, "https://") || entry[0] == '/';
@@ -98,7 +97,7 @@ Result<void> check(Kind kind, const std::vector<std::string> &entries)
 		return fail(Status::InvalidArgument, ErrorCode::BadString,
 			    std::string("entry ") + at + " of the " + nameOf(kind) + " list is not an http or "
 			    "https address or an absolute path of up to " + most + " bytes without control "
-			    "characters or a number sign");
+			    "characters");
 	}
 
 	return ok();

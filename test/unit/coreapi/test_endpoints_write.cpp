@@ -2952,7 +2952,7 @@ TEST_CASE("a refused start channel name leaves the id to write its channel's nam
 	box.channels.channels.push_back(tv);
 
 	const Reply r = authedPatch("/api/v1/settings/channel",
-	                            "{\"startchanneltv_id\":\"1e2404020001a001\",\"startchanneltv\":\"Name #3\"}");
+	                            "{\"startchanneltv_id\":\"1e2404020001a001\",\"startchanneltv\":\"Name\\t3\"}");
 	REQUIRE(r.code == 207);
 	const ::Json::Value results = parsed(r.body)["results"];
 	CHECK(results["startchanneltv_id"]["status"].asInt() == 200);
@@ -5186,7 +5186,7 @@ TEST_CASE("the box's own shares are read without the password and written whole"
 		// a host the mount would read as an option of its own
 		"{\"automount\":false,\"type\":\"nfs\",\"local_dir\":\"/mnt/x\",\"host\":\"-oro\"}",
 		"{\"automount\":false,\"type\":\"cifs\",\"local_dir\":\"/mnt/x\",\"password\":\"a,b\"}",
-		"{\"automount\":false,\"type\":\"cifs\",\"local_dir\":\"/mnt/x\",\"user\":\"a#b\"}",
+		"{\"automount\":false,\"type\":\"cifs\",\"local_dir\":\"/mnt/x\",\"user\":\"a\\tb\"}",
 		"{\"automount\":false,\"type\":\"nfs\",\"local_dir\":\"/mnt/x\",\"options1\":\"rw soft\"}",
 		"{\"automount\":false,\"type\":\"nfs\",\"local_dir\":\"/mnt/x\",\"mac\":\"00:11:22\"}",
 		"{\"automount\":false,\"type\":\"cifs\",\"local_dir\":\"/mnt/x\",\"options1\":\"rw,password=s\"}",
@@ -6284,7 +6284,6 @@ TEST_CASE("a list with an entry the box cannot read is turned down whole", "[wri
 		"[\"relative/list.xml\"]",
 		"[\"http://example.com/a\\nb.xml\"]",
 		"[\"\"]",
-		"[\"/media/News#1.m3u\"]",
 		"{\"webtv\":[]}",
 		"[1,2]",
 	};
@@ -8288,7 +8287,6 @@ TEST_CASE("the web interface's own settings are read and written whole, held to 
 		{ "{\"page\":\"x\\\" onclick=\\\"y\"}",  400, "bad-string" },
 		{ "{\"page\":\"it's\"}",                  400, "bad-string" },
 		{ "{\"page\":\"a\\\\b\"}",            400, "bad-string" },
-		{ "{\"page\":\"NAS #1\"}",                400, "bad-string" },
 		{ "{\"page\":\"one\\ntwo\"}",            400, "bad-string" },
 		{ "{\"page\":{\"nested\":1}}",            400, "bad-string" },
 		{ "{\"page\":\"1\",\"page\":\"2\"}",  400, "duplicate-parameter" },

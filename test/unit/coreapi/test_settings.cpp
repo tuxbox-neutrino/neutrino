@@ -1494,10 +1494,13 @@ const TextSample kTextSamples[] =
 	// The split is at the first separator, which is the one the program wrote.
 	{ "a=b", true },
 	{ "/media/sda1/movies", true },
+	// A number sign starts a comment there, but not one the program wrote as a value.
+	{ "Berlin#West", true },
+	{ "#", true },
+	{ "Berlin\\#West", true },
 	{ "Berlin\nparentallock_pincode=1234", false },
 	{ "Berlin\rWest", false },
 	{ "Berlin\tWest", false },
-	{ "Berlin#West", false },
 	{ " Berlin", false },
 	{ "Berlin ", false },
 };

@@ -83,9 +83,8 @@ bool migrate();
    kMaxKeyLength - 1 letters, digits, underscores, dots and dashes (an
    extension's directory name goes into its keys); BadString for a value with a
    byte below a space, with "{=" or "=}", which the template engine of the old
-   pages takes for its own, with < > " ' ` or a backslash, which the old pages
-   would carry into their markup and scripts as they are, or with #, which the
-   file reads as the start of a comment and would cut the value at;
+   pages takes for its own, or with < > " ' ` or a backslash, which the old pages
+   would carry into their markup and scripts as they are;
    ValueTooLong for a value over kMaxValueLength bytes; Conflict TooManySettings when the file would hold more
    than kMaxKeys keys of its own (the takeover's mark not counted); SettingNotWritten when the file could not be saved
    whole, in which case the one there before is left in place. Nothing is

@@ -114,21 +114,20 @@ Result<void> allowedAtAll(const std::string &value)
 
 /* What text may be, which is what one line of the settings file gives back
    unchanged. The program writes a setting as its key, a separator and the value,
-   ends the line there, and reads it back by splitting at the first separator and
-   cutting the rest off at the first number sign. Neither side escapes anything,
-   so three kinds of byte do not survive the round trip:
+   ends the line there, and reads it back by splitting at the first separator. Two
+   kinds of byte do not survive the round trip:
 
    the byte that ends a line ends the value, and what follows it is read as a
    setting of its own under whatever key it names, which is any key the program
    loads, both pin rows and every credential among them;
 
-   a number sign takes the rest of the line with it;
-
    a space at either end is written and read back while nothing that shows the
    value can show it, so two settings that differ look the same.
 
    The other control bytes go with the first. The separator needs no rule of its
-   own: the split is at the first one, so a later one is part of the value. */
+   own: the split is at the first one, so a later one is part of the value. Nor
+   does a number sign, which starts a comment in that file: one that belongs to a
+   value is written with a backslash in front of it (CConfigFile::fileLine). */
 Result<void> allowedAsText(const std::string &value)
 {
 	for (size_t i = 0; i < value.size(); ++i)
@@ -137,9 +136,6 @@ Result<void> allowedAsText(const std::string &value)
 		if (c < 0x20 || c == 0x7f)
 			return fail(Status::InvalidArgument, ErrorCode::BadString,
 				    "the setting takes one line of text and no control byte in it");
-		if (c == '#')
-			return fail(Status::InvalidArgument, ErrorCode::BadString,
-				    "the setting cannot hold a number sign, which is where the value is cut off when it is read back");
 	}
 
 	if (!value.empty() && (value[0] == ' ' || value[value.size() - 1] == ' '))

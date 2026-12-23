@@ -215,8 +215,8 @@ const RouteRefusal kWriteRefusals[] = {
 	HTTPD_REFUSES(InvalidArgument, BadName,
 		"a key is a letter followed by up to 299 letters, digits, underscores, dots and dashes"),
 	HTTPD_REFUSES(InvalidArgument, BadString,
-		"a value carries a control byte, {= or =}, one of < > \" ' ` or a backslash, which the old "
-		"pages would carry into their markup, or #, which the file reads as a comment"),
+		"a value carries a control byte, {= or =}, or one of < > \" ' ` or a backslash, which the "
+		"old pages would carry into their markup"),
 	HTTPD_REFUSES(InvalidArgument, DuplicateParameter,
 		"the body names one key twice and there is no saying which value was meant"),
 	HTTPD_REFUSES(InvalidArgument, MissingParameter,
@@ -499,8 +499,7 @@ const Endpoint kWebuiEndpoints[] = {
 	  "- `400 bad-name`: a key is not a letter followed by up to 299 letters, digits, "
 	  "underscores, dots and dashes.\n"
 	  "- `400 bad-string`: the body is not one flat object, or a value carries a control byte; "
-	  "`{=` or `=}`; one of `< > \" ' `` ` `` or a backslash; or `#`, which the file reads as the "
-	  "start of a comment.\n"
+	  "`{=` or `=}`; or one of `< > \" ' `` ` `` or a backslash.\n"
 	  "- `400 duplicate-parameter`: the body names one key twice.\n"
 	  "- `400 missing-parameter`: the body names no key.\n"
 	  "- `400 value-too-long`: a value is longer than 512 bytes.\n"

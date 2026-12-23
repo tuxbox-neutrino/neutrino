@@ -45,7 +45,7 @@ Failure refused(const std::string &why)
 
 /* What every value has to be to come back the same after the settings file
    was written and read again: no control byte, the file holding one value to
-   a line, and no number sign, where that file's reader cuts a value off. */
+   a line. */
 bool storable(const std::string &v)
 {
 	if (v.size() > kMaxValueBytes)
@@ -53,7 +53,7 @@ bool storable(const std::string &v)
 	for (size_t i = 0; i < v.size(); ++i)
 	{
 		const unsigned char c = static_cast<unsigned char>(v[i]);
-		if (c < 0x20 || c == 0x7f || c == '#')
+		if (c < 0x20 || c == 0x7f)
 			return false;
 	}
 	return true;
@@ -184,8 +184,8 @@ Result<void> check(const Share &s)
 	for (size_t i = 0; i < sizeof(values) / sizeof(values[0]); ++i)
 	{
 		if (!storable(*values[i].value))
-			return refused(std::string(values[i].name) + " holds a control character or a number sign, "
-				       "or more than 255 bytes");
+			return refused(std::string(values[i].name) + " holds a control character or more than "
+				       "255 bytes");
 	}
 	if (!hostOk(s.host))
 		return refused("host is an address or a host name: letters, digits, dots, dashes, colons and "

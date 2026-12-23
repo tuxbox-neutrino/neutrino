@@ -95,11 +95,10 @@ struct BatchOverlay
    what the settings file can carry, what the declaration allows, and what the field behind
    the row can hold.
 
-   The first is what bounds a String. The program writes a setting as its key, a separator
-   and the value, reads one back by splitting the line at the first separator and cutting the
-   rest off at the first number sign, and escapes nothing either way. So a String may hold
-   text of one line: no byte that ends a line and no other control byte, no zero byte, no
-   number sign, no space at either end, and at most four kilobytes.
+   The first is what bounds a String. The program writes a setting as one line, its key, a
+   separator and the value, and reads it back by splitting the line at the first separator.
+   So a String may hold text of one line: no byte that ends a line and no other control
+   byte, no zero byte, no space at either end, and at most four kilobytes.
 
    A secret row refuses an empty value, so a form redrawn from a read that answered nothing
    cannot clear the credential; emptying one is clearSecret.

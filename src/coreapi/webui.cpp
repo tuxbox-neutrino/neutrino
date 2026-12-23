@@ -76,14 +76,13 @@ bool keyOk(const std::string &key)
    their markup and their scripts as they stand, through a template engine whose
    calls begin with {= and end with =}: a value is kept clear of those markers and
    of the characters that would end an attribute, open a tag or close a string
-   there. A number sign starts a comment where the file is read, so the value
-   would come back cut short. */
+   there. */
 bool valueOk(const std::string &value)
 {
 	for (size_t i = 0; i < value.size(); ++i)
 	{
 		const unsigned char c = (unsigned char) value[i];
-		if (c < 0x20 || c == 0x7f || strchr("<>\"'`\\#", c) != NULL)
+		if (c < 0x20 || c == 0x7f || strchr("<>\"'`\\", c) != NULL)
 			return false;
 	}
 	return value.find("{=") == std::string::npos && value.find("=}") == std::string::npos;
@@ -281,9 +280,8 @@ Result<Settings> change(const Settings &set)
 				    "a value is 512 bytes at most");
 		if (!valueOk(it->second))
 			return fail(Status::InvalidArgument, ErrorCode::BadString,
-				    "a value carries a control byte, {= or =}, one of < > \" ' ` or a backslash, "
-				    "which the old pages would carry into their markup, or #, which the file "
-				    "reads as a comment");
+				    "a value carries a control byte, {= or =}, or one of < > \" ' ` or a "
+				    "backslash, which the old pages would carry into their markup");
 	}
 
 	FileLock held;

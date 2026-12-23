@@ -94,8 +94,7 @@ Result<Slots> read();
    local_dir is an absolute path without a . or .. part, and neither it nor
    remote_dir holds white space (the table of mounts writes it as an escape,
    and the share would not be recognised there). No value holds a
-   control character or a number sign (the settings file's reader cuts a value
-   off there), host only letters, digits, dots, dashes, colons and brackets,
+   control character, host only letters, digits, dots, dashes, colons and brackets,
    username and password no comma (the mount takes them as options, split at
    commas), and options1, options2 no white space, quote or backslash and none
    of the options that carry the credential (user, username, pass, password,

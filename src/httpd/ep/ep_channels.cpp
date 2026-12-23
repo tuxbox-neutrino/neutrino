@@ -1596,7 +1596,7 @@ const Param kWebSourceParams[] = {
 		"webradio: the web radio channel lists\n"
 		"xmltv: the XMLTV guides"),
 	HTTPD_BODY_IS_LIST_OF("sources", ParamType::String,
-		"a JSON array of the entries in the order the box is to read them, each an http or https address or an absolute path on the box of up to 1024 bytes, 100 for a guide, which is the longest the guide daemon takes, and without a `#`, which the settings file cannot keep; `[]` empties the list",
+		"a JSON array of the entries in the order the box is to read them, each an http or https address or an absolute path on the box of up to 1024 bytes, 100 for a guide, which is the longest the guide daemon takes; `[]` empties the list",
 		0, (long) coreapi::websources::kMaxSources),
 	HTTPD_QUERY("reload", ParamType::Bool,
 		"`true` has the box read its channel lists again once the list is in place, and the guides as well where the XMLTV list was written; left out, the list is read at the next reload or start"),
@@ -1606,7 +1606,7 @@ const RouteRefusal kWebSourceRefusals[] = {
 	HTTPD_REFUSES(Busy, BouquetsEditedAtBox,
 		"the box is editing or reloading its bouquets; nothing was changed"),
 	HTTPD_REFUSES(InvalidArgument, BadString,
-		"entry 1 of the webtv list is not an http or https address or an absolute path of up to 1024 bytes without control characters or a number sign"),
+		"entry 1 of the webtv list is not an http or https address or an absolute path of up to 1024 bytes without control characters"),
 };
 
 const Param kZapParams[] = {
@@ -2092,7 +2092,7 @@ const Endpoint kChannelEndpoints[] = {
 	  "**Side effects:** the box's settings are saved; with `reload=true` the channel lists are read again, which every client sees as a `bouquets-changed` event on `GET /api/v1/events`.\n\n"
 	  "**Refusals:**\n"
 	  "- `409 bouquets-edited-at-box`: with `reload=true` while the box edits or reloads its bouquets; nothing was changed.\n"
-	  "- `400 bad-string`: the body is not 1 array of strings, holds more than 32 entries, or an entry is not an http or https address or an absolute path of up to 1024 bytes (100 for a guide) without control characters or `#`; the detail names the entry, and nothing is written.\n\n"
+	  "- `400 bad-string`: the body is not 1 array of strings, holds more than 32 entries, or an entry is not an http or https address or an absolute path of up to 1024 bytes (100 for a guide) without control characters; the detail names the entry, and nothing is written.\n\n"
 	  "**Related:** `GET /api/v1/channels/sources`.",
 	  HTTPD_PARAMS(kWebSourceParams), &kWebSourcesSchema, &writeWebSources, false,
 	  Answers200, HTTPD_REFUSALS_AND_BODY(kWebSourceRefusals, "[\"http://example.com/webtv.xml\"]") },

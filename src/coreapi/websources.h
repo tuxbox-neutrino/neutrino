@@ -53,10 +53,9 @@ const size_t kMaxGuideBytes = 100;
 Result<Lists> read();
 
 /* Replaces one list. Each entry is an http:// or https:// address or an absolute
-   path, holds no control byte, no number sign (the settings file's reader cuts
-   a value off there) and no more than kMaxSourceBytes (kMaxGuideBytes for a
-   guide), and a list holds no more than kMaxSources. InvalidArgument BadString naming the entry for
-   anything else, and nothing is written.
+   path, holds no control byte and no more than kMaxSourceBytes (kMaxGuideBytes
+   for a guide), and a list holds no more than kMaxSources. InvalidArgument
+   BadString naming the entry for anything else, and nothing is written.
 
    Carried by the program's own loop, which saves the settings with it; reload
    then reads the channel lists again, and the guide where the XMLTV list was

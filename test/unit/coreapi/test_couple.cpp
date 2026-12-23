@@ -31,6 +31,7 @@ namespace
 const ChannelId kTv = 0x1e2404020001a001ULL;
 const ChannelId kRadio = 0x1e2404020001b002ULL;
 const ChannelId kHashed = 0x1e2404020001c003ULL;
+const ChannelId kUnfit = 0x1e2404020001d004ULL;
 
 ChannelInfo mk(ChannelId id, const char *name, ServiceKind kind)
 {
@@ -41,7 +42,7 @@ ChannelInfo mk(ChannelId id, const char *name, ServiceKind kind)
 	return c;
 }
 
-// A box with three channels and a store, both the fakes'.
+// A box with four channels and a store, both the fakes'.
 struct Box
 {
 	FakeSettingsSource settings;
@@ -56,8 +57,9 @@ struct Box
 		settings.ints["uselastchannel"] = 0;
 		channels.channels.push_back(mk(kTv, "First Channel Television HD", ServiceKind::Tv));
 		channels.channels.push_back(mk(kRadio, "First Channel Radio Programme", ServiceKind::Radio));
-		// A number sign is what no line of the settings file can hold.
 		channels.channels.push_back(mk(kHashed, "Channel #3 Television", ServiceKind::Tv));
+		// A control byte is what no text setting takes.
+		channels.channels.push_back(mk(kUnfit, "Channel\tFour Television", ServiceKind::Tv));
 	}
 	~Box() { setSettingsSource(NULL); }
 };
@@ -252,7 +254,7 @@ TEST_CASE("a name its row cannot hold refuses the id that brought it", "[couple]
 	Box box;
 	std::vector<BatchMember> batch;
 	std::vector<BatchRefusal> refused;
-	add(batch, "startchanneltv_id", hex(kHashed));
+	add(batch, "startchanneltv_id", hex(kUnfit));
 
 	keepTogether(batch, refused);
 	CHECK(batch.empty());
