@@ -25,7 +25,7 @@ struct wireless_network
 {
 	std::string id;		/* what the backend knows the network by */
 	std::string name;	/* SSID */
-	std::string type;	/* open, psk, 8021x, wep */
+	std::string type;	/* open, psk, 8021x, wep, other */
 	std::string known_id;	/* set when the backend has stored the network */
 	int signal;		/* 100 * dBm */
 	bool connected;

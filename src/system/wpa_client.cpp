@@ -120,16 +120,29 @@ static std::string hex(const std::string &s)
 	return out;
 }
 
+/* whether a method is among the flags, "[WPA2-PSK+SAE-CCMP]". "[SAE-H2E]" is not
+ * one but a property of the access point */
+static bool offers(const std::string &flags, const std::string &method)
+{
+	for (size_t pos = flags.find(method); pos != std::string::npos; pos = flags.find(method, pos + 1))
+		if (pos > 0 && flags[pos - 1] != '[')
+			return true;
+	return false;
+}
+
 /* from the flags of all access points of a network. An open one among protected
- * ones does not make the network open, whoever runs it */
+ * ones does not make the network open, whoever runs it. A wpa_supplicant that
+ * was built without a method leaves its name out, "[WPA2--CCMP]" */
 static std::string type_of(const std::string &flags)
 {
-	if (flags.find("PSK") != std::string::npos || flags.find("SAE") != std::string::npos)
+	if (offers(flags, "PSK") || offers(flags, "SAE"))
 		return "psk";
-	if (flags.find("EAP") != std::string::npos)
+	if (offers(flags, "EAP"))
 		return "8021x";
 	if (flags.find("WEP") != std::string::npos)
 		return "wep";
+	if (flags.find("WPA") != std::string::npos || flags.find("RSN") != std::string::npos)
+		return "other";
 	return "open";
 }
 
@@ -462,7 +475,7 @@ int CWpaClient::addNetwork(const std::string &ssid, std::string &passphrase, con
 	{
 		/* a network that offers SAE only needs it, with management frame protection */
 		const std::string &f = flags[ssid];
-		if (f.find("SAE") != std::string::npos && f.find("PSK") == std::string::npos)
+		if (offers(f, "SAE") && !offers(f, "PSK"))
 			ok = requestOk("SET_NETWORK " + n + " key_mgmt SAE") && requestOk("SET_NETWORK " + n + " ieee80211w 2");
 		std::string cmd = "SET_NETWORK " + n + " psk \"" + passphrase + "\"";
 		ok = ok && requestOk(cmd);
@@ -727,6 +740,12 @@ int CWpaClient::connectHidden(const std::string &ssid, std::string &passphrase)
 		std::vector<wireless_network> networks;
 		scanFor(ssid, SCAN_TIMEOUT_MS);
 		getNetworks(networks);
+	}
+	const std::string type = flags.count(ssid) ? type_of(flags[ssid]) : "";
+	if (!type.empty() && type != "open" && type != "psk")
+	{
+		wipe(passphrase);
+		return CONNECT_NOT_SUPPORTED;
 	}
 
 	int fd = open(true);
