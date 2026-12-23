@@ -21,6 +21,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include <config.h>
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -28,6 +29,7 @@
 #include <ctime>
 #include <dirent.h>
 #include <fcntl.h>
+#include <net/if.h>
 #include <poll.h>
 #include <signal.h>
 #include <sys/socket.h>
@@ -48,8 +50,13 @@
 #define SCANS_WITHOUT_NETWORK	3
 /* while connected, a scan goes back to the channel in use time and again */
 #define SCAN_TIMEOUT_MS		30000
-/* so long a service that hangs may hold up the menu */
+/* so long a service that hangs may hold up the menu; while connecting it is
+ * asked this often whether it is still there */
 #define STATUS_TIMEOUT_MS	3000
+/* In the middle of something it may be waiting for a slow driver. It gets this
+ * long then, for all requests together, and this long for each one after that */
+#define SILENCE_TIMEOUT_MS	10000
+#define SILENT_REPLY_TIMEOUT_MS	200
 #define REPLY_SIZE		65536
 /* far more than the config file takes */
 #define CONFIG_ROOM		(64 * 1024)
@@ -240,15 +247,31 @@ void CWpaClient::close(int fd)
 	::close(fd);
 }
 
-/* the reply to a request; event messages of an attached socket start with '<' */
+/* closes a socket that gets the events */
+void CWpaClient::detach(int fd)
+{
+	std::string reply;
+	request(fd, "DETACH", reply, STATUS_TIMEOUT_MS);
+	close(fd);
+}
+
+/* the reply to a request; event messages of an attached socket start with '<'.
+ * Without a reply the request may still wait in the queue of the service, which
+ * then does it as soon as it goes on. An attached socket takes that late reply
+ * for the one to the next request */
 bool CWpaClient::request(int fd, const std::string &cmd, std::string &reply, int timeout_ms)
 {
 	reply.clear();
-	if (send(fd, cmd.data(), cmd.length(), 0) < 0)
+	/* a service that hangs takes no more requests once its queue is full, and
+	 * waiting for room there would never end */
+	if (send(fd, cmd.data(), cmd.length(), MSG_DONTWAIT) < 0)
 		return false;
 
 	std::vector<char> buf(REPLY_SIZE);
-	long long end = now_ms() + timeout_ms;
+	const long long start = now_ms();
+	if (silent_since == 0)
+		silent_since = start;
+	const long long end = std::max(std::min(start + timeout_ms, silent_since + SILENCE_TIMEOUT_MS), start + SILENT_REPLY_TIMEOUT_MS);
 	for (;;)
 	{
 		int left = (int)(end - now_ms());
@@ -262,6 +285,7 @@ bool CWpaClient::request(int fd, const std::string &cmd, std::string &reply, int
 			return false;
 		if (n > 0 && buf[0] == '<')
 			continue;
+		silent_since = 0;
 		reply.assign(&buf[0], n);
 		return true;
 	}
@@ -331,14 +355,24 @@ std::map<std::string, std::string> CWpaClient::status(int timeout_ms)
 	return values;
 }
 
-/* wpa_supplicant goes on answering when the wireless adapter is pulled */
+/* no answer, or no wireless adapter any more: wpa_supplicant goes on answering
+ * when it is pulled */
+static bool is_gone(const std::string &ifname, std::map<std::string, std::string> &status)
+{
+	return status["wpa_state"].empty() || status["wpa_state"] == "INTERFACE_DISABLED" ||
+	       if_nametoindex(ifname.c_str()) == 0;
+}
+
+/* every operation begins with this question, so a service that did not answer
+ * the last time is waited for again */
 bool CWpaClient::available()
 {
+	silent_since = 0;
 	ctrl_path.clear();
 	if (!findInterface())
 		return false;
-	const std::string state = status(STATUS_TIMEOUT_MS)["wpa_state"];
-	return !state.empty() && state != "INTERFACE_DISABLED";
+	std::map<std::string, std::string> s = status(STATUS_TIMEOUT_MS);
+	return !is_gone(ifname, s);
 }
 
 std::string CWpaClient::deviceName()
@@ -382,16 +416,16 @@ bool CWpaClient::scanFor(const std::string &ssid, int timeout_ms)
 	/* "FAIL-BUSY" means a scan is running already. Waiting for it is just as
 	 * good, unless it is a name that is looked for */
 	std::string reply;
-	request(fd, cmd, reply);
+	const bool answers = request(fd, cmd, reply);
 	std::vector<std::string> events(1, "CTRL-EVENT-SCAN-RESULTS");
 	events.push_back("CTRL-EVENT-SCAN-FAILED");
+	events.push_back("CTRL-EVENT-TERMINATING");
 	std::string event;
-	if (waitEvent(fd, events, event, timeout_ms) && !ssid.empty() && reply.compare(0, 9, "FAIL-BUSY") == 0 &&
-	    request(fd, cmd, reply))
+	if (answers && waitEvent(fd, events, event, timeout_ms) && !ssid.empty() &&
+	    reply.compare(0, 9, "FAIL-BUSY") == 0 && request(fd, cmd, reply))
 		waitEvent(fd, events, event, timeout_ms);
-	request(fd, "DETACH", reply);
-	close(fd);
-	return true;
+	detach(fd);
+	return answers;
 }
 
 bool CWpaClient::getNetworks(std::vector<wireless_network> &networks)
@@ -503,45 +537,71 @@ int CWpaClient::addNetwork(const std::string &ssid, std::string &passphrase, con
 	return id;
 }
 
-/* selects a network and waits until it is connected or turns out not to work */
-bool CWpaClient::activate(int fd, const std::string &id)
+/* selects a network and waits until it is connected, CONNECT_OK, turns out not
+ * to work, CONNECT_FAILED, or nobody is left who could tell, CONNECT_UNAVAILABLE */
+int CWpaClient::activate(int fd, const std::string &id)
 {
 	std::string reply;
-	if (!request(fd, "SELECT_NETWORK " + id, reply) || reply.compare(0, 2, "OK") != 0)
-		return false;
-
-	/* selecting the network in use changes nothing, so no event comes */
-	std::map<std::string, std::string> s = status();
-	if (s["wpa_state"] == "COMPLETED" && s["id"] == id)
-		return true;
+	if (!request(fd, "SELECT_NETWORK " + id, reply))
+		return CONNECT_UNAVAILABLE;
+	if (reply.compare(0, 2, "OK") != 0)
+		return CONNECT_FAILED;
 
 	/* the network tried before may still be reported as given up */
 	std::vector<std::string> events(1, "CTRL-EVENT-CONNECTED");
 	events.push_back("CTRL-EVENT-SSID-TEMP-DISABLED id=" + id + " ");
 	events.push_back("CTRL-EVENT-NETWORK-NOT-FOUND");
-	std::string event;
+	events.push_back("CTRL-EVENT-TERMINATING");
 	int not_found = 0;
+	bool given_up = false;
 	const long long end = now_ms() + CONNECT_TIMEOUT_MS;
-	while (waitEvent(fd, events, event, (int)(end - now_ms())))
+	for (;;)
 	{
-		if (event.compare(0, events[0].length(), events[0]) == 0)
-			return true;
+		/* The events only say when to look. A connection may be lost again
+		 * by then, for the network in use none comes at all, and neither a
+		 * service that hangs nor a pulled adapter is sure to report itself:
+		 * in the middle of the handshake it looks like a wrong passphrase */
+		std::map<std::string, std::string> s = status();
+		if (is_gone(ifname, s))
+			return CONNECT_UNAVAILABLE;
+		if (s["wpa_state"] == "COMPLETED" && s["id"] == id)
+			return CONNECT_OK;
+
+		const int left = (int)(end - now_ms());
+		if (given_up || left <= 0)
+			return CONNECT_FAILED;
+		std::string event;
+		if (!waitEvent(fd, events, event, std::min(left, STATUS_TIMEOUT_MS)))
+			continue;
+		if (event.compare(0, events[3].length(), events[3]) == 0)
+			return CONNECT_UNAVAILABLE;
+		if (event.compare(0, events[1].length(), events[1]) == 0)
+			given_up = true;
 		/* a scan may miss an access point, and a driver that scans for
 		 * one SSID at a time looks for a hidden network only in every
 		 * other scan; wpa_supplicant goes on scanning */
-		if (event.compare(0, events[2].length(), events[2]) != 0 || ++not_found == SCANS_WITHOUT_NETWORK)
-			return false;
+		if (event.compare(0, events[2].length(), events[2]) == 0 && ++not_found == SCANS_WITHOUT_NETWORK)
+			given_up = true;
 	}
-	return false;
 }
 
 /* connects to a network over an attached socket and keeps it when it works */
 int CWpaClient::select(int fd, const std::string &id, const std::string &name, bool added)
 {
-	std::map<std::string, std::string> before = status();
 	std::string reply;
+	std::map<std::string, std::string> before = status();
+	/* there is a way back only to what is known */
+	if (before["wpa_state"].empty())
+	{
+		if (added)
+			request(fd, "REMOVE_NETWORK " + id, reply);
+		return CONNECT_UNAVAILABLE;
+	}
 
-	const bool connected = activate(fd, id);
+	/* When it fails everything is put back, also with a service that hangs:
+	 * it finds the requests in its queue when it goes on */
+	const int result = activate(fd, id);
+	const bool connected = result == CONNECT_OK;
 	if (!connected && added)
 		request(fd, "REMOVE_NETWORK " + id, reply);
 	/* what was entered anew replaces what was stored under that name */
@@ -554,7 +614,7 @@ int CWpaClient::select(int fd, const std::string &id, const std::string &name, b
 	 * too, but its DHCP client still runs */
 	bool back = false;
 	if (!connected && before["wpa_state"] == "COMPLETED" && before["id"] != id)
-		back = activate(fd, before["id"]);
+		back = activate(fd, before["id"]) == CONNECT_OK;
 	else if (!connected && dhcp_client(ifname) == 0 &&
 		 (before["wpa_state"] == "DISCONNECTED" || before["wpa_state"] == "INACTIVE"))
 		request(fd, "DISCONNECT", reply);
@@ -566,7 +626,7 @@ int CWpaClient::select(int fd, const std::string &id, const std::string &name, b
 	if (connected || back)
 		startDhcp();
 	if (!connected)
-		return CONNECT_FAILED;
+		return result;
 	return saved ? CONNECT_OK : CONNECT_NOT_SAVED;
 }
 
@@ -698,6 +758,21 @@ void CWpaClient::stopDhcp(const std::string &ifname)
 		usleep(50 * 1000);
 }
 
+/* adds a network and connects to it */
+int CWpaClient::connectNew(int fd, const std::string &ssid, std::string &passphrase, const std::string &type, bool hidden)
+{
+	const int id = addNetwork(ssid, passphrase, type, hidden);
+	if (id < 0)
+	{
+		/* it was refused, or nobody is there any more */
+		std::map<std::string, std::string> s = status(STATUS_TIMEOUT_MS);
+		return is_gone(ifname, s) ? CONNECT_UNAVAILABLE : CONNECT_FAILED;
+	}
+	char n[16];
+	snprintf(n, sizeof(n), "%d", id);
+	return select(fd, n, ssid, true);
+}
+
 int CWpaClient::connect(const wireless_network &network, std::string &passphrase)
 {
 	if (!available())
@@ -725,16 +800,9 @@ int CWpaClient::connect(const wireless_network &network, std::string &passphrase
 		result = select(fd, network.known_id, network.name, false);
 	}
 	else
-	{
-		int id = addNetwork(network.name, passphrase, network.type, false);
-		char n[16];
-		snprintf(n, sizeof(n), "%d", id);
-		result = id < 0 ? CONNECT_FAILED : select(fd, n, network.name, true);
-	}
+		result = connectNew(fd, network.name, passphrase, network.type, false);
 
-	std::string reply;
-	request(fd, "DETACH", reply);
-	close(fd);
+	detach(fd);
 	return result;
 }
 
@@ -750,8 +818,11 @@ int CWpaClient::connectHidden(const std::string &ssid, std::string &passphrase)
 	if (!flags.count(ssid))
 	{
 		std::vector<wireless_network> networks;
-		scanFor(ssid, SCAN_TIMEOUT_MS);
-		getNetworks(networks);
+		if (!scanFor(ssid, SCAN_TIMEOUT_MS) || !getNetworks(networks))
+		{
+			wipe(passphrase);
+			return CONNECT_UNAVAILABLE;
+		}
 	}
 	const std::string type = flags.count(ssid) ? type_of(flags[ssid]) : "";
 	if (!type.empty() && type != "open" && type != "psk")
@@ -767,14 +838,9 @@ int CWpaClient::connectHidden(const std::string &ssid, std::string &passphrase)
 		return CONNECT_UNAVAILABLE;
 	}
 
-	int id = addNetwork(ssid, passphrase, passphrase.empty() ? "open" : "psk", true);
-	char n[16];
-	snprintf(n, sizeof(n), "%d", id);
-	int result = id < 0 ? CONNECT_FAILED : select(fd, n, ssid, true);
+	int result = connectNew(fd, ssid, passphrase, passphrase.empty() ? "open" : "psk", true);
 
-	std::string reply;
-	request(fd, "DETACH", reply);
-	close(fd);
+	detach(fd);
 	return result;
 }
 

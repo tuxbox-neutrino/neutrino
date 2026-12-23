@@ -53,11 +53,15 @@ class CWpaClient : public CWlanClient
 		/* the flags of the last scan by SSID, they tell PSK from SAE */
 		std::map<std::string, std::string> flags;
 
-		CWpaClient() {}
+		/* since when requests go without an answer, 0 for not at all */
+		long long silent_since;
+
+		CWpaClient() : silent_since(0) {}
 
 		bool findInterface();
 		int open(bool attach);
 		void close(int fd);
+		void detach(int fd);
 		bool request(int fd, const std::string &cmd, std::string &reply, int timeout_ms = 10000);
 		bool request(const std::string &cmd, std::string &reply, int timeout_ms = 10000);
 		bool requestOk(const std::string &cmd);
@@ -65,7 +69,8 @@ class CWpaClient : public CWlanClient
 		std::map<std::string, std::string> status(int timeout_ms = 10000);
 		bool scanFor(const std::string &ssid, int timeout_ms);
 		int addNetwork(const std::string &ssid, std::string &passphrase, const std::string &type, bool hidden);
-		bool activate(int fd, const std::string &id);
+		int connectNew(int fd, const std::string &ssid, std::string &passphrase, const std::string &type, bool hidden);
+		int activate(int fd, const std::string &id);
 		int select(int fd, const std::string &id, const std::string &name, bool added);
 		void removeNetworks(const std::string &name, const std::string &keep);
 		bool saveConfig();
