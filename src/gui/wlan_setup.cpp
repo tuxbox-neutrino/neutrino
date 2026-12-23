@@ -31,6 +31,7 @@
 #include <global.h>
 #include <neutrino.h>
 #include <driver/rcinput.h>
+#include <libnet.h>
 
 static const struct button_label CWlanSetupFooterButtons[] =
 {
@@ -244,7 +245,14 @@ void CWlanSetup::showResult(int result, bool with_passphrase)
 void CWlanSetup::connectTo(const wireless_network &network)
 {
 	if (network.connected)
-		return;
+	{
+		/* one that is connected may still lack an address, connecting
+		 * once more asks for it */
+		std::string ifname = wlan->deviceName(), address, netmask, broadcast;
+		netGetIP(ifname, address, netmask, broadcast);
+		if (!address.empty())
+			return;
+	}
 
 	if (network.type != "open" && network.type != "psk")
 	{
