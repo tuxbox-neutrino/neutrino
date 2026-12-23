@@ -185,6 +185,8 @@ bool CAudioPlayer::play(const CAudiofile* file, const bool highPrio)
 	if (pthread_create (&thrPlay, &attr, PlayThread, (void*)&ret) != 0 )
 	{
 		perror("audioplay: pthread_create(PlayThread)");
+		thrPlay = 0;
+		state = CBaseDec::STOP;
 		m_decoding--;
 		ret = false;
 	}
