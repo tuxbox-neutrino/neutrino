@@ -868,7 +868,8 @@ int CAudioPlayerGui::show()
 						ShowHint(LOCALE_MESSAGEBOX_INFO, LOCALE_AUDIOPLAYER_STREAMRIPPER_START, HINTBOX_MIN_WIDTH, 2);
 						printf("streamripper.sh start \"%s\"\n", m_playlist[m_current].MetaData.url.c_str());
 						puts("[audioplayer.cpp] executing streamripper");
-						if (my_system(3, "streamripper.sh", "start", m_playlist[m_current].MetaData.url.c_str()) != 0)
+						if (my_system(4, "streamripper.sh", "start", m_playlist[m_current].MetaData.url.c_str(),
+							      g_settings.network_nfs_streamripperdir.c_str()) != 0)
 							perror("[audioplayer.cpp]: streamripper.sh failed\n");
 						else
 							m_streamripper_active = true;
