@@ -28,11 +28,13 @@
 #include <driver/shutdown_count.h>
 #include <timerd/timermanager.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <new>
 #include <string>
 #include <thread>
+#include <vector>
 #include <unistd.h>
 
 /* rcinput.cpp reaches these from paths this test never runs. Linking the
@@ -235,6 +237,97 @@ TEST_CASE("the queue releases a refused payload at the edges of its own range", 
 		REQUIRE_FALSE(taken);
 		REQUIRE(released == edges[i].released);
 	}
+}
+
+namespace
+{
+
+/* Two threads wait for messages at the same time, and messages numbered from 1
+ * are posted one by one. Returns the numbers both were handed and those left
+ * over, in order; 0 stands for a message nobody posted. */
+std::vector<long> numbersReadByTwo(CRCInput &rc, bool priority, int count)
+{
+	std::atomic<bool> stop(false);
+	std::vector<long> got[2];
+	std::thread readers[2];
+	for (int r = 0; r < 2; r++)
+		readers[r] = std::thread([&rc, &stop, &got, r]() {
+			while (!stop) {
+				neutrino_msg_t msg = 0;
+				neutrino_msg_data_t data = 0;
+				rc.getMsg_ms(&msg, &data, 20);
+				if (msg != CRCInput::RC_timeout)
+					got[r].push_back(msg == NeutrinoMessages::SHOW_INFOBAR ? (long) data : 0);
+			}
+		});
+	for (int i = 1; i <= count; i++) {
+		usleep(1000);
+		rc.postMsg(NeutrinoMessages::SHOW_INFOBAR, (neutrino_msg_data_t) i, priority);
+	}
+	stop = true;
+	for (int r = 0; r < 2; r++)
+		readers[r].join();
+
+	std::vector<long> all(got[0]);
+	all.insert(all.end(), got[1].begin(), got[1].end());
+	for (;;) {
+		neutrino_msg_t msg = 0;
+		neutrino_msg_data_t data = 0;
+		rc.getMsg_ms(&msg, &data, 0);
+		if (msg == CRCInput::RC_timeout)
+			break;
+		all.push_back(msg == NeutrinoMessages::SHOW_INFOBAR ? (long) data : 0);
+	}
+	std::sort(all.begin(), all.end());
+	return all;
+}
+
+} // namespace
+
+/* A message wakes both threads, and one of them takes it. Whether the other one
+ * gets as far as to read is a matter of microseconds, hence the number of them.
+ * Where they share one processor it hardly ever does, and the case cannot tell. */
+TEST_CASE("a posted message reaches one of two readers and the other one gets none", "[rcinput]")
+{
+	requireFreeEventSocket();
+
+	CRCInput rc;
+
+	std::vector<long> posted;
+	for (int i = 1; i <= 200; i++)
+		posted.push_back(i);
+	CHECK(numbersReadByTwo(rc, true, 200) == posted);
+	CHECK(numbersReadByTwo(rc, false, 200) == posted);
+}
+
+/* The late one goes back to its wait: it is not told that its time is up before
+ * it is. Here, too, it takes a processor for each to see. */
+TEST_CASE("a reader whose message another one took waits until its time is up", "[rcinput]")
+{
+	requireFreeEventSocket();
+
+	CRCInput rc;
+
+	int early = 0;
+	for (int round = 0; round < 30; round++) {
+		bool ended_early[2] = { false, false };
+		std::thread readers[2];
+		for (int r = 0; r < 2; r++)
+			readers[r] = std::thread([&rc, &ended_early, r]() {
+				neutrino_msg_t msg = 0;
+				neutrino_msg_data_t data = 0;
+				const uint64_t begin = time_monotonic_us();
+				rc.getMsg_ms(&msg, &data, 40);
+				ended_early[r] = msg == CRCInput::RC_timeout && time_monotonic_us() - begin < 39 * 1000;
+			});
+		usleep(10 * 1000);
+		rc.postMsg(NeutrinoMessages::SHOW_INFOBAR, 0, round % 2 == 0);
+		for (int r = 0; r < 2; r++) {
+			readers[r].join();
+			early += ended_early[r];
+		}
+	}
+	CHECK(early == 0);
 }
 
 TEST_CASE("a message put first comes before the high priority queue", "[rcinput]")

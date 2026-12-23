@@ -204,7 +204,7 @@ TEST_CASE("timer and tick keep their time while an event cannot be taken", "[rci
 
 /* An event wakes both threads, and one of them takes it. Whether the other
    gets as far as to try is a matter of microseconds, hence the rounds. Where
-   they share one processor it never does, and the case cannot tell. */
+   they share one processor it hardly ever does, and the case cannot tell. */
 TEST_CASE("a reader whose event another one took ends its wait in time", "[rcinput]")
 {
 	requireFreeEventSocket();
