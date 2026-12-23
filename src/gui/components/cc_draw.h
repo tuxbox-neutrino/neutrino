@@ -43,6 +43,8 @@ class CCDraw : public COSDFader, public CComponentsSignals, public CCTypes
 	protected:
 		///pixel buffer handling, returns pixel buffer depends of given parameters
 		fb_pixel_t* getScreen(int ax, int ay, int dx, int dy) const;
+		///returns what is on screen where the passed layer was just painted, for use as paint cache, NULL while the frame buffer is off
+		fb_pixel_t* getPaintCache(const cc_fbdata_t& fbdata) const;
 		///returns screen data as screen_data_t
 		cc_screen_data_t getScreenData(const int& ax, const int& ay, const int& dx, const int& dy);
 		cc_screen_data_t cc_scrdata;

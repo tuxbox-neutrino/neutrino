@@ -629,7 +629,11 @@ void CTextBox::refreshText(void)
 			if ((dx * dy) >0){
 // 				TRACE("[CTextBox]  [%s - %d] save bg for use as transparent background [%s]\n", __func__, __LINE__, m_cText.c_str());
 				m_bgpixbuf= new fb_pixel_t[dx * dy];
-				frameBuffer->SaveScreen(ax, ay, dx, dy, m_bgpixbuf);
+				/* There is no background to save while the frame buffer is off,
+				 * in standby for instance. The empty area would be put back over
+				 * the background that is painted after waking. */
+				if (!frameBuffer->SaveScreen(ax, ay, dx, dy, m_bgpixbuf))
+					clearScreenBuffer();
 			}
 		}
 	}

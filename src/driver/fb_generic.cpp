@@ -1666,7 +1666,7 @@ void CFrameBuffer::paintBackground()
 	checkFbArea(0, 0, xRes, yRes, false);
 }
 
-void CFrameBuffer::SaveScreen(int x, int y, int dx, int dy, fb_pixel_t * const memp)
+bool CFrameBuffer::SaveScreen(int x, int y, int dx, int dy, fb_pixel_t * const memp)
 {
 	if (!getActive())
 	{
@@ -1676,7 +1676,7 @@ void CFrameBuffer::SaveScreen(int x, int y, int dx, int dy, fb_pixel_t * const m
 		 * later, so hand over an empty area. */
 		if (dx > 0 && dy > 0)
 			memset(memp, 0, dx * dy * sizeof(fb_pixel_t));
-		return;
+		return false;
 	}
 
 	checkFbArea(x, y, dx, dy, true);
@@ -1704,7 +1704,7 @@ void CFrameBuffer::SaveScreen(int x, int y, int dx, int dy, fb_pixel_t * const m
 	}
 #endif
 	checkFbArea(x, y, dx, dy, false);
-
+	return true;
 }
 
 void CFrameBuffer::RestoreScreen(const int& x, const int& y, const int& dx, const int& dy, fb_pixel_t * const memp)

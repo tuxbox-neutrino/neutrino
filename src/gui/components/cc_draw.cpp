@@ -496,6 +496,26 @@ fb_pixel_t* CCDraw::getScreen(int ax, int ay, int dx, int dy) const
 	return pixbuf;
 }
 
+fb_pixel_t* CCDraw::getPaintCache(const cc_fbdata_t& fbdata) const
+{
+	if (fbdata.dx < 1 || fbdata.dy < 1)
+		return NULL;
+
+	fb_pixel_t* pixbuf = new fb_pixel_t[fbdata.dx * fbdata.dy];
+
+	/* Nothing gets painted while the frame buffer is off, in standby for
+	 * instance, and an empty area is handed over. An item that is still in use
+	 * after waking would bring that area from its cache instead of painting
+	 * itself. */
+	frameBuffer->waitForIdle("CCDraw::getPaintCache()");
+	if (!frameBuffer->SaveScreen(fbdata.x, fbdata.y, fbdata.dx, fbdata.dy, pixbuf)){
+		delete[] pixbuf;
+		return NULL;
+	}
+
+	return pixbuf;
+}
+
 cc_screen_data_t CCDraw::getScreenData(const int& ax, const int& ay, const int& dx, const int& dy)
 {
 	cc_screen_data_t res;
@@ -630,7 +650,7 @@ void CCDraw::paintFbItems(const bool &do_save_bg)
 					}
 					//If is paint cache enabled, catch screen into cache
 					if (cc_paint_cache && v_fbdata.at(i).pixbuf == NULL)
-						v_fbdata.at(i).pixbuf = getScreen(v_fbdata.at(i).x, v_fbdata.at(i).y, v_fbdata.at(i).dx, v_fbdata.at(i).dy);
+						v_fbdata.at(i).pixbuf = getPaintCache(v_fbdata.at(i));
 					v_fbdata.at(i).is_painted = true;
 				}
 				continue;
@@ -667,7 +687,7 @@ void CCDraw::paintFbItems(const bool &do_save_bg)
 							if (g_PicViewer->DisplayImage(cc_bg_image, v_fbdata.at(i).x, v_fbdata.at(i).y, v_fbdata.at(i).dx, v_fbdata.at(i).dy, cc_bg_image_tr_mode)){
 								// catch screen and store into paint cache
 								if (cc_paint_cache)
-									v_fbdata.at(i).pixbuf = getScreen(v_fbdata.at(i).x, v_fbdata.at(i).y, v_fbdata.at(i).dx, v_fbdata.at(i).dy);
+									v_fbdata.at(i).pixbuf = getPaintCache(v_fbdata.at(i));
 								v_fbdata.at(i).is_painted = true;
 							}else{
 								if (v_fbdata.at(i).pixbuf){
@@ -717,7 +737,9 @@ void CCDraw::paintFbItems(const bool &do_save_bg)
 									*/
 									if (cc_paint_cache || cc_gradient_bg_cleanup){
 										dprintf(DEBUG_INFO, "\033[33m[CCDraw]\t[%s - %d], cache new created gradient into external cache...\033[0m\n", __func__, __LINE__);
-										v_fbdata.at(i).pixbuf = getScreen(v_fbdata.at(i).x, v_fbdata.at(i).y, v_fbdata.at(i).dx, v_fbdata.at(i).dy);
+										// Without a gradient buffer nothing was painted either.
+										if (v_fbdata.at(i).gradient_data->boxBuf)
+											v_fbdata.at(i).pixbuf = getPaintCache(v_fbdata.at(i));
 										if (clearFbGradientData())
 											dprintf(DEBUG_INFO, "\033[33m[CCDraw]\t[%s - %d], remove unused gradient data...\033[0m\n", __func__, __LINE__);
 									}
@@ -738,7 +760,7 @@ void CCDraw::paintFbItems(const bool &do_save_bg)
 
 								//If is paint cache enabled, catch screen into cache.
 								if (cc_paint_cache)
-									v_fbdata.at(i).pixbuf = getScreen(v_fbdata.at(i).x, v_fbdata.at(i).y, v_fbdata.at(i).dx, v_fbdata.at(i).dy);
+									v_fbdata.at(i).pixbuf = getPaintCache(v_fbdata.at(i));
 							}
 						}
 					}

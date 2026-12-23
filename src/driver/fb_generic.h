@@ -297,7 +297,8 @@ class CFrameBuffer : public sigc::trackable
 
 		void paintBackground();
 
-		void SaveScreen(int x, int y, int dx, int dy, fb_pixel_t * const memp);
+		/* returns false while the frame buffer is off: memp gets an empty area then, not what is on the screen */
+		bool SaveScreen(int x, int y, int dx, int dy, fb_pixel_t * const memp);
 		void RestoreScreen(const int& x, const int& y, const int& dx, const int& dy, fb_pixel_t * const memp);
 
 		void Clear();
