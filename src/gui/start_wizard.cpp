@@ -134,7 +134,7 @@ int CStartUpWizard::exec(CMenuTarget *parent, const string &/*actionKey*/)
 				}
 				msg = ShowMsg(LOCALE_WIZARD_MESSAGE_CHECK_FOR_UPDATES, LOCALE_WIZARD_MESSAGE_CHECK_FOR_UPDATES_ASK_ENABLE, CMsgBox::mbrYes, CMsgBox::mbYes | CMsgBox::mbNo, NULL, 450);
 				if (msg == CMsgBox::mbrYes)
-					g_settings.softupdate_autocheck_packages = true;
+					g_settings.softupdate_autocheck_packages = -1; // only on start
 			}
 		}
 #endif
