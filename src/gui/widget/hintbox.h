@@ -257,6 +257,22 @@ class CHintBox : public CComponentsWindow
 		void clearTimeOutBar(){initTimeOutBar(false);}
 
 		/**
+		* let the timeout bar stand still. Its timer paints on its own, also into a
+		* window that opens above the box.
+		* 	@see resumeTimeOutBar
+		*/
+		void holdTimeOutBar();
+
+		/**
+		* let a held timeout bar run on, from the position that fits the deadline;
+		* it stays as it is when the deadline has passed
+		* @param[in]	timeout_end
+		* 	@li	type uint64_t, the end of the timeout, as CRCInput::calcTimeoutEnd() gives it
+		* 	@see holdTimeOutBar
+		*/
+		void resumeTimeOutBar(const uint64_t& timeout_end);
+
+		/**
 		* scroll handler for text objects: NOTE: exec() must be called !
 		* @param[in]	hint_id
 		* 	@li 	optional: expects type unsigned int, default = 0
