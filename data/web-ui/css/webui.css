@@ -2402,7 +2402,7 @@ audio.webui-player-media {
 }
 
 .webui-epg-next-list small {
-	margin-left: 0.4rem;
+	margin: 0 0.4rem;	/* a timer's mark follows it */
 	color: var(--pico-muted-color);
 }
 
