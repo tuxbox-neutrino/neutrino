@@ -1825,9 +1825,12 @@ body ul.webui-side-list > li {
 /* A channel's logo (webuiChannelLogo). Logos are drawn for a TV's dark
    screen, white wordmarks among them, so their tile stays dark in the
    light theme as well; a channel without one shows its text on the
-   page's own ground. A page sets the size its place wants. */
+   page's own ground. A page sets the size its place wants. The one cell
+   is as large as the tile: a cell that grew with the picture would leave
+   a tall logo a height that the tile cuts off. */
 .webui-channel-logo {
 	display: inline-grid;
+	grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 	place-items: center;
 	flex: none;
 	width: 96px;
