@@ -79,7 +79,7 @@ static CmodCache mod_cache; // static instance
 #ifdef CONFIG_SYSTEM_TUXBOX
 #include "neutrinoapi.h"
 #include <config.h>
-static CNeutrinoAPI *NeutrinoAPI;
+static CNeutrinoAPI *NeutrinoAPI = NULL;
 #endif
 
 //=============================================================================
@@ -364,6 +364,17 @@ void Cyhttpd::hooks_detach() {
 		delete api_bridge;
 		api_bridge = NULL;
 	}
+
+#ifdef CONFIG_SYSTEM_TUXBOX
+	// The next start attaches a hook of its own: one left in the list
+	// would go on being asked, and the object that owns it would stay
+	// behind with its event server and clients.
+	if (NeutrinoAPI) {
+		CyhookHandler::detach(NeutrinoAPI->ControlAPI);
+		delete NeutrinoAPI;
+		NeutrinoAPI = NULL;
+	}
+#endif
 
 #ifdef Y_CONFIG_USE_CACHE
 	CyhookHandler::detach(&mod_cache);
