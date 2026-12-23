@@ -137,7 +137,8 @@ bool CAudioPlayer::play(const CAudiofile* file, const bool highPrio)
 	if (m_shut)
 		return false;
 
-	if (state != CBaseDec::STOP)
+	// a thread that came to its end by itself is still to be joined
+	if (state != CBaseDec::STOP || thrPlay)
 		stop();
 	getInstance()->clearFileData();
 
@@ -187,7 +188,7 @@ bool CAudioPlayer::play(const CAudiofile* file, const bool highPrio)
 	return ret;
 }
 
-CAudioPlayer::CAudioPlayer() : m_decoding(0), m_shut(false)
+CAudioPlayer::CAudioPlayer() : thrPlay(0), m_decoding(0), m_shut(false)
 {
 	init();
 }
@@ -196,7 +197,6 @@ void CAudioPlayer::init()
 {
 	CBaseDec::Init();
 	state = CBaseDec::STOP;
-	thrPlay = 0;
 	m_SecondsToSkip = 0;
 }
 
