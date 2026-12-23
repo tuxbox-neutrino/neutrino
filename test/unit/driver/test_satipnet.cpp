@@ -15,8 +15,16 @@
 #include <driver/satip/satipnet.h>
 
 #include <arpa/inet.h>
+#include <linux/if.h>
+#include <net/if_arp.h>
+#include <stdio.h>
 #include <string.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
+#include <algorithm>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -96,6 +104,60 @@ bool uuidForm(const std::string &u)
 const Hw kEth = hw("eth0", 0x01);
 const Hw kWlan = hw("wlan0", 0x02);
 const Hw kUsb = hw("enx001dec0a0b03", 0x03);
+
+// name and address of each
+std::vector<std::string> told(const std::vector<Hw> &list)
+{
+	std::vector<std::string> v;
+	for (size_t i = 0; i < list.size(); ++i)
+	{
+		const unsigned char *m = list[i].mac;
+		char mac[16];
+		snprintf(mac, sizeof(mac), " %02x%02x%02x%02x%02x%02x", m[0], m[1], m[2], m[3], m[4], m[5]);
+		v.push_back(list[i].name + mac);
+	}
+	return v;
+}
+
+/* What hardware() is to tell, read another way: the names from the list of
+   the kernel, each asked for its flags and its address. The loopback interface
+   is on it everywhere, so a list on which nothing answers could not be read. */
+std::vector<std::string> hardwareByName()
+{
+	std::vector<Hw> list;
+	std::ifstream dev("/proc/net/dev");
+	const int fd = socket(AF_INET, SOCK_DGRAM, 0);
+	size_t answered = 0;
+	std::string line;
+	while (std::getline(dev, line))
+	{
+		const size_t colon = line.find(':');
+		if (colon == std::string::npos) // the two lines above the list
+			continue;
+		Hw h;
+		h.name = line.substr(0, colon);
+		h.name.erase(0, h.name.find_first_not_of(' '));
+		struct ifreq rq;
+		memset(&rq, 0, sizeof(rq));
+		h.name.copy(rq.ifr_name, IFNAMSIZ - 1);
+		if (ioctl(fd, SIOCGIFFLAGS, &rq) != 0)
+			continue;
+		++answered;
+		if (rq.ifr_flags & IFF_LOOPBACK)
+			continue;
+		if (ioctl(fd, SIOCGIFHWADDR, &rq) != 0 || rq.ifr_hwaddr.sa_family != ARPHRD_ETHER)
+			continue;
+		memcpy(h.mac, rq.ifr_hwaddr.sa_data, sizeof(h.mac));
+		if (usableHw(h.mac))
+			list.push_back(h);
+	}
+	if (fd >= 0)
+		close(fd);
+	REQUIRE(answered > 0);
+	std::vector<std::string> v = told(list);
+	std::sort(v.begin(), v.end());
+	return v;
+}
 
 } // namespace
 
@@ -442,23 +504,18 @@ TEST_CASE("a box is not known by an address of zeros or one that names a group",
 
 TEST_CASE("the interfaces of this machine are read without the ones no box is known by", "[driver][satipnet]")
 {
-	std::vector<Hw> list(1, kEth);
-	hardware(list);
-	if (list.empty())
+	// Interfaces may come and go between the two readings.
+	std::vector<std::string> list, want;
+	for (int round = 0; round < 100 && (round == 0 || list != want); ++round)
 	{
-		WARN("no interface besides loopback here");
-		SUCCEED();
+		std::vector<Hw> all(1, kEth);
+		hardware(all);
+		list = told(all);
+		want = hardwareByName();
 	}
-	for (size_t i = 0; i < list.size(); ++i)
-	{
-		const unsigned char *m = list[i].mac;
-		INFO(list[i].name);
-		REQUIRE_FALSE(list[i].name.empty());
-		REQUIRE(list[i].name != "lo");
-		REQUIRE(usableHw(m));
-		if (i > 0)
-			REQUIRE(list[i - 1].name < list[i].name);
-	}
+	if (want.empty())
+		WARN("no interface besides loopback here: only that none is named is compared");
+	REQUIRE(list == want);
 }
 
 TEST_CASE("the loopback interface stands in for the network on request only", "[driver][satipnet]")
