@@ -1829,7 +1829,7 @@ void CScanSetup::addScanMenuAutoScan(CMenuWidget *auto_Scan)
 	} else if (r_system == ALL_TERR) {
 		CMenuOptionStringChooser * terrSelect = new CMenuOptionStringChooser(LOCALE_TERRESTRIALSETUP_PROVIDER, &scansettings.terrestrialName, true, this, CRCInput::RC_red, NULL, true);
 		//terrSelect->setHint("", LOCALE_MENU_HINT_SCAN_CABLE);
-		fillCableSelect(terrSelect);
+		fillTerrSelect(terrSelect);
 		auto_Scan->addItem(terrSelect);
 		action = "tauto";
 	} else if (r_system == ALL_SAT) {
