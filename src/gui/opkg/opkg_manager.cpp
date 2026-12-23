@@ -1261,6 +1261,10 @@ int COPKGManager::initMenu()
 	}
 	loadBox->paint();
 	setUpdateCheckResult(false); // without message
+	/* There is no check while another opkg holds its lock, the one of the
+	   update check for example. The lists can be read all the same. */
+	if (pkg_map.empty())
+		pullPkgData();
 
 	if (menu == NULL)
 	{

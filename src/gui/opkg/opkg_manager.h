@@ -271,7 +271,7 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		static bool hasOpkgSupport();
 		/*!
 		* Reads the package lists anew. Returns whether that took place and came to its end: it does not
-		* while another opkg runs, nor once the program ends.
+		* while another opkg holds its lock, nor once the program ends.
 		*/
 		bool checkUpdates(bool show_progress = false);
 		int getNumUpdates();
