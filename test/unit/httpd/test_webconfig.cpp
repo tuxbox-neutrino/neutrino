@@ -30,6 +30,7 @@
 #include "httpd/netmatch.h"
 #include "httpd/server.h"
 #include "httpd/server_control.h"
+#include "coreapi/base/accessfiles.h"
 
 #ifdef ENABLE_MCP
 #include "httpd/mcp/tokens.h"
@@ -3285,6 +3286,98 @@ TEST_CASE("a reload that cannot read the file leaves the server on what it had",
 	REQUIRE(httpd::running());
 	REQUIRE(httpd::boundPort() == 8081);
 	REQUIRE(anyProblemMentions("could not be read again"));
+}
+
+TEST_CASE("a factory reset leaves nothing behind that opens the box", "[webconf]")
+{
+	/* The box as its owner gives it away: a password and a token of the owner's
+	   own, a port of the owner's own, and what an older version and writes that
+	   did not end left beside the files. */
+	Restore back;
+	Tokens held;
+#ifdef ENABLE_MCP
+	struct Forget
+	{
+		~Forget() { httpd::mcp::forgetAccessForTest(); }
+	} forget;
+#endif
+	const std::string token = tokenOf('a');
+	const std::string conf_text =
+		"username=keeper\n"
+		"password_hash=" + httpd::hashSecret("kept-password", 1000) + "\n"
+		"api_tokens=system:" + token + "\n"
+		"mcp_tokens=0123456789abcdef;Living%20room;read+write;programme+status;1764288000;89abcdef;"
+		"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\n"
+		"mcp_enabled=true\n";
+	Box box("factory", conf_text);
+	REQUIRE(httpd::config().username == "keeper");
+	REQUIRE(httpd::verifySecret("kept-password", httpd::config().password_hash));
+	REQUIRE(httpd::granted(bearing(token)) == httpd::AuthLevel::System);
+
+	Temp former("former"), second("second");
+	const std::string left[] = {
+		box.server.path(), httpd::workingFile(box.server.path()), former.path(),
+		httpd::workingFile(former.path()), box.conf.path(), httpd::workingFile(box.conf.path())
+	};
+	const size_t files = sizeof(left) / sizeof(left[0]);
+	writeFile(left[1], kServerFileOnABox);
+	writeFile(left[2], "username=earlier\n");
+	writeFile(left[3], "username=earlier\n");
+	writeFile(left[5], conf_text);
+
+	// A second name of the access file goes on being held back.
+	REQUIRE(::link(box.conf.c_str(), second.c_str()) == 0);
+	struct stat st;
+	REQUIRE(::stat(second.c_str(), &st) == 0);
+
+	CHECK(httpd::removeConfigFiles(box.server.path(), box.conf.path(), former.path()));
+	CHECK(coreapi::accessfiles::held(st.st_dev, st.st_ino));
+	for (size_t i = 0; i < files; ++i)
+	{
+		INFO("file " << i << ": " << left[i]);
+		CHECK(::lstat(left[i].c_str(), &st) != 0);
+		::unlink(left[i].c_str());
+	}
+
+	// The next start: a first password of the box's own and the port it ships with.
+	REQUIRE(httpd::ensureConfigFile(box.server.path(), box.conf.path(), former.path()));
+	REQUIRE(httpd::load(box.conf.path(), box.server.path()));
+	CHECK(httpd::config().username == "root");
+	CHECK(opensToFirstPassword());
+	CHECK_FALSE(httpd::verifySecret("kept-password", httpd::config().password_hash));
+	CHECK(httpd::granted(bearing(token)) == httpd::AuthLevel::Public);
+	CHECK(httpd::config().server.port == 80);
+#ifdef ENABLE_MCP
+	CHECK(httpd::mcp::listClients().empty());
+	CHECK_FALSE(httpd::mcp::accessSwitches().enabled);
+#endif
+}
+
+TEST_CASE("a factory reset that cannot remove a file leaves the login as it was", "[webconf]")
+{
+	/* The access file goes last. Beside an nhttpd.conf that names no password any
+	   more, a start without an access file writes one no login opens; beside a
+	   file under the former name, it takes that one's login over. */
+	Restore back;
+	Box box("factorystays");
+	Temp former("former"), blocked("blocked"), gone("gone");
+	writeFile(former.path(), "username=earlier\n");
+	// a directory stands for a name no file can be removed from
+	REQUIRE(::mkdir(blocked.c_str(), 0700) == 0);
+
+	CHECK_FALSE(httpd::removeConfigFiles(blocked.path(), box.conf.path(), former.path()));
+	CHECK(anyProblemMentions("cannot remove " + blocked.path()));
+	CHECK(readFile(former.path()) == "username=earlier\n");
+	CHECK(readFile(box.conf.path()) == kFileOnABox);
+
+	CHECK_FALSE(httpd::removeConfigFiles(box.server.path(), box.conf.path(), blocked.path()));
+	CHECK(readFile(box.conf.path()) == kFileOnABox);
+
+	CHECK_FALSE(httpd::removeConfigFiles(gone.path(), blocked.path(), former.path()));
+
+	// what is not there needs no removing
+	CHECK(httpd::removeConfigFiles(gone.path(), box.conf.path(), former.path()));
+	CHECK(httpd::removeConfigFiles(gone.path(), box.conf.path(), former.path()));
 }
 
 TEST_CASE("the rest of nhttpd.conf is read the way nhttpd reads it", "[webconf]")
