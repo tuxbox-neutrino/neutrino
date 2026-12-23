@@ -2248,7 +2248,7 @@ networkmenu.httpd_ssl Povoliť SSL
 networkmenu.httpd_ssl_pemfile SSL PEM súbor
 networkmenu.httpd_ssl_cafile SSL CA súbor
 networkmenu.httpd_port_invalid Neplatný port. Použite 1-65535.
-networkmenu.httpd_save_failed Nepodarilo sa uložiť nhttpd.conf
+networkmenu.httpd_save_failed Nastavenia webového servera sa nepodarilo uložiť.
 networkmenu.inactive_network Sieť neaktívna!
 networkmenu.ipaddress IP adresa
 networkmenu.managed_by_system (((T))) Wird vom System verwaltet

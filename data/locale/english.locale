@@ -1638,7 +1638,7 @@ menu.hint_net_httpd_first_password Shows address, user and password for the firs
 menu.hint_net_httpd_host Address the web interface answers on: empty or 0.0.0.0 for every network connection of the box
 menu.hint_net_httpd_loglevel How much the web server logs, for finding faults; off in daily use
 menu.hint_net_httpd_noauth Devices that need no sign-in: the start of their address, e.g. 192.168.1. for the whole home network; empty for none. Not while a proxy is entered in nhttpd-access.conf (trusted_proxies)
-menu.hint_net_httpd_pass A password of your own for the web interface and the API; left empty keeps the one there is. Forgotten? Reset it below
+menu.hint_net_httpd_pass A password of your own for the web interface and the API, at least 8 characters; left empty keeps the one there is. Forgotten? Reset it below
 menu.hint_net_httpd_port Port of the web interface: opened as http://box:port, for 80 http://box is enough
 menu.hint_net_httpd_reset_password Password forgotten? Resets the sign-in to root and a new first password and shows both; the next sign-in asks for one of your own
 menu.hint_net_httpd_ssl Web interface encrypted over HTTPS; needs a PEM file with certificate and key
@@ -2397,6 +2397,7 @@ networkmenu.httpd_first_password_failed The first password could not be set.\nTh
 networkmenu.httpd_first_password_none No first password stands any more; the web interface has a password of its own.
 networkmenu.httpd_first_password_shown The receiver is ready. Nothing has to be done on it now.\n\nSign-in to the web interface\nAddress: %s\nUser: %s\nPassword: %s\n\nThe first sign-in there asks for a password of your own.\nThis message is shown again under System settings > Network > Web server (nhttpd) > Show the first password.
 networkmenu.httpd_host Bind address
+networkmenu.httpd_login_refused The user name or the password was not accepted.\nA password needs at least 8 characters and must not be one\nthe box was delivered with.\nA user name must not have a # in it or a space at either end.\nNothing was saved.
 networkmenu.httpd_loglevel Log level
 networkmenu.httpd_noauth No-auth clients
 networkmenu.httpd_pass Password
@@ -2406,7 +2407,7 @@ networkmenu.httpd_port_taken The port is in use, or the bind address is not one 
 networkmenu.httpd_reset_password Reset web password
 networkmenu.httpd_reset_password_ask The web interface login is reset to user root and a new first password, which is shown here afterwards.\nThe next sign-in over the web has to set a password of your own.\nContinue?
 networkmenu.httpd_reset_password_failed The web password could not be reset
-networkmenu.httpd_save_failed Failed to save nhttpd.conf
+networkmenu.httpd_save_failed The settings of the web server could not be saved.
 networkmenu.httpd_ssl Enable SSL
 networkmenu.httpd_ssl_cafile SSL CA file
 networkmenu.httpd_ssl_pemfile SSL PEM file

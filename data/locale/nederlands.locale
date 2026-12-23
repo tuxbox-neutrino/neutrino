@@ -1678,7 +1678,7 @@ networkmenu.httpd_ssl SSL inschakelen
 networkmenu.httpd_ssl_pemfile SSL-PEM-bestand
 networkmenu.httpd_ssl_cafile SSL-CA-bestand
 networkmenu.httpd_port_invalid Ongeldige poort. Gebruik 1-65535.
-networkmenu.httpd_save_failed nhttpd.conf opslaan mislukt
+networkmenu.httpd_save_failed De instellingen van de webserver konden niet worden opgeslagen.
 networkmenu.inactive_network Netwerk inactief!
 networkmenu.ipaddress IP adres
 networkmenu.managed_by_system (((T))) Wird vom System verwaltet

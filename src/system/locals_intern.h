@@ -2424,6 +2424,7 @@ const char * locale_real_names[] =
 	"networkmenu.httpd_first_password_none",
 	"networkmenu.httpd_first_password_shown",
 	"networkmenu.httpd_host",
+	"networkmenu.httpd_login_refused",
 	"networkmenu.httpd_loglevel",
 	"networkmenu.httpd_noauth",
 	"networkmenu.httpd_pass",

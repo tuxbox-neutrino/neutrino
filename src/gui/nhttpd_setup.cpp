@@ -283,11 +283,16 @@ bool CNhttpdSetup::saveConfig(bool moved)
 	/* The login first, so that a password the box does not take leaves the rest
 	   as it was. In effect for the pages and the REST login as soon as this
 	   returns. Its lock is given up again by then: everywhere else it is taken
-	   ahead of the one below. */
+	   ahead of the one below.
+	   The rules it holds a name and a password to are asked here as well: the
+	   screen names them only where they are the reason. An empty field keeps
+	   what there is. */
 	std::string why;
-	if (!login_bridge::change(username, password, &why)) {
+	const bool fits = (username.empty() || httpd::usernameAcceptable(username, &why)) &&
+		(password.empty() || httpd::passwordAcceptable(password, &why));
+	if (!fits || !login_bridge::change(username, password, &why)) {
 		fprintf(stderr, "[nhttpd_setup] the login was not changed: %s\n", why.c_str());
-		DisplayErrorMessage(g_Locale->getText(LOCALE_NETWORKMENU_HTTPD_SAVE_FAILED));
+		DisplayErrorMessage(g_Locale->getText(fits ? LOCALE_NETWORKMENU_HTTPD_SAVE_FAILED : LOCALE_NETWORKMENU_HTTPD_LOGIN_REFUSED));
 		return false;
 	}
 
