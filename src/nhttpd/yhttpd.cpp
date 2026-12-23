@@ -482,11 +482,10 @@ void Cyhttpd::ReadConfig(void) {
 		Config->setString("WebsiteMain.host", HTTPD_DEFAULT_HOST);
 		have_config = false;
 	}
-	// configure debugging & logging
-	if (CLogging::getInstance()->LogLevel == 0)
-		CLogging::getInstance()->LogLevel = Config->getInt32("server.log.loglevel", 0);
-	if (CLogging::getInstance()->LogLevel > 0)
-		CLogging::getInstance()->setDebug(true);
+	// configure debugging & logging; the log outlives a restart of the
+	// server, so a lower level is taken as well as a higher one
+	CLogging::getInstance()->LogLevel = Config->getInt32("server.log.loglevel", 0);
+	CLogging::getInstance()->setDebug(CLogging::getInstance()->LogLevel > 0);
 
 	// get variables
 	const int web_port = Config->getInt32("WebsiteMain.port", HTTPD_STANDARD_PORT);
