@@ -1356,7 +1356,7 @@ menu.hint_audioplayer_repeat Aktiviert das Wiederholen der Wiedergabeliste, wenn
 menu.hint_audioplayer_sc_metadata Aktiviert das Anzeigen der Audio-Metadaten
 menu.hint_audioplayer_streamripper_dir Wählen Sie das Aufnahmeverzeichnis für den Streamripper
 menu.hint_audioplayer_title Aktivieren Sie die Titelsuche (SMS-Stil) in der Playliste
-menu.hint_auto_lang Wählen Sie, ob automatisch ihre bevorzugte Tonspur ausgewählt wird, wenn sie vorhanden ist
+menu.hint_auto_lang Wählen Sie, ob automatisch Ihre bevorzugte Tonspur ausgewählt wird, wenn sie vorhanden ist
 menu.hint_auto_subs Automatische Anzeige der Untertitel in Ihrer bevorzugten Sprache
 menu.hint_auto_update_check Prüfintervalle für Updates festlegen.
 menu.hint_avinputmode AV-Eingang des Receivers verwenden
@@ -1365,7 +1365,7 @@ menu.hint_back Zurück zum vorherigen Menü.\nDie Taste 'Menü' schließt alle M
 menu.hint_back_brief Zurück zum vorherigen Menü.
 menu.hint_backlight Konfigurieren Sie die Hintergrundbeleuchtung der Buttons
 menu.hint_backup Sichern von Konfigurationen und Kanallisten
-menu.hint_bedit Bearbeiten ihrer Favoriten und der Bouquets
+menu.hint_bedit Bearbeiten Ihrer Favoriten und der Bouquets
 menu.hint_buildinfo Informationen über Compiler, Compilerflags, Kernel
 menu.hint_ca_init Ob die Box die Conax-Karte im Kartenleser, die CI-Module oder beides nutzt. Wirkt erst nach einem Neustart
 menu.hint_cache_txt Startet das Zwischenspeichern des Videotextes nach einem Kanalwechsel
@@ -1531,16 +1531,16 @@ menu.hint_key_load Laden Sie Ihre Tastenbelegungen aus einer Datei
 menu.hint_key_modechange Wählen Sie eine Taste für den Wechsel in den TV/Radio-Modus und für den Standby
 menu.hint_key_moviebrowser Konfigurieren Sie die Tastenbelegung für den Moviebrowser
 menu.hint_key_movieplayer Konfigurieren Sie die Tastenbelegung für den Movieplayer
-menu.hint_key_mpaudio Weisen Sie eine Taste zu, um die Tonspuren in ihren Aufnahmen zu wechseln
-menu.hint_key_mpbookmark Weisen Sie eine Taste zu, um Merker in ihren Aufnahmen für den Neustart zu setzen
-menu.hint_key_mpforward Weisen Sie eine Taste zum Vorspulen in ihren Aufnahmen zu
+menu.hint_key_mpaudio Weisen Sie eine Taste zu, um die Tonspuren in Ihren Aufnahmen zu wechseln
+menu.hint_key_mpbookmark Weisen Sie eine Taste zu, um Merker in Ihren Aufnahmen für den Neustart zu setzen
+menu.hint_key_mpforward Weisen Sie eine Taste zum Vorspulen in Ihren Aufnahmen zu
 menu.hint_key_mppause Weisen Sie eine Taste zum Pausieren der Wiedergabe zu
 menu.hint_key_mpplay Weisen Sie eine Taste zu, um die Wiedergabe zu starten
-menu.hint_key_mpplugin Weisen Sie eine Taste zu, um ein Plugin zu starten, wenn ihre Wiedergabe läuft
-menu.hint_key_mprewind Weisen Sie eine Taste zum Zurückspulen in ihren Aufnahmen zu
+menu.hint_key_mpplugin Weisen Sie eine Taste zu, um ein Plugin zu starten, wenn Ihre Wiedergabe läuft
+menu.hint_key_mprewind Weisen Sie eine Taste zum Zurückspulen in Ihren Aufnahmen zu
 menu.hint_key_mpstop Weisen Sie eine Taste zum Beenden der Wiedergabe zu
 menu.hint_key_mpsubtitle Weisen Sie eine Taste für die Untertitel-Auswahl zu
-menu.hint_key_mptime Weisen Sie eine Taste für die Restzeitanzeige ihrer Aufnahmen zu
+menu.hint_key_mptime Weisen Sie eine Taste für die Restzeitanzeige Ihrer Aufnahmen zu
 menu.hint_key_pagedown Weisen Sie eine Taste für das Herunterblättern zu
 menu.hint_key_pageup Weisen Sie eine Taste für das Hochblättern zu
 menu.hint_key_pic_mode_active Die Taste für das Bildschirmformat deaktivieren/aktivieren
@@ -1570,7 +1570,7 @@ menu.hint_key_unlock Weisen Sie eine Taste zum Entriegeln zu,\nbetätigen Sie di
 menu.hint_key_volumedown Weisen Sie eine Taste für die Reduzierung der Lautstärke zu
 menu.hint_key_volumeup Weisen Sie eine Taste für die Erhöhung der Lautstärke zu
 menu.hint_keys Tastenbelegungen und Fernbedienungs-Abstimmung bearbeiten
-menu.hint_lang_pref Wählen Sie ihre bevorzugten Tonspuren und Untertitel-Sprachen
+menu.hint_lang_pref Wählen Sie Ihre bevorzugten Tonspuren und Untertitel-Sprachen
 menu.hint_language Menü-Sprache, Zeitzone, bevorzugte Tonspuren, Untertitel-Sprachen usw.
 menu.hint_last_radio Wählen Sie den Start-Sender im Radio-Modus
 menu.hint_last_tv Wählen Sie den Start-Sender im TV-Modus
@@ -1659,9 +1659,9 @@ menu.hint_net_ntprefresh Stellen Sie den Interval zur Zeitsynchronisation ein
 menu.hint_net_ntpserver Geben Sie den NTP-Server ein
 menu.hint_net_pass Geben Sie das Passwort ein (WPA-PSK)
 menu.hint_net_proxy Konfigurieren Sie einen Proxy-Server für den Zugriff auf das Internet
-menu.hint_net_proxypass Geben Sie ihr Passwort für den Proxy-Server ein, wenn es erforderlich ist
+menu.hint_net_proxypass Geben Sie Ihr Passwort für den Proxy-Server ein, wenn es erforderlich ist
 menu.hint_net_proxyserver Geben Sie den Namen des Proxy-Servers ein
-menu.hint_net_proxyuser Geben Sie ihren Benutzernamen für den Proxy-Server ein, wenn es erforderlich ist
+menu.hint_net_proxyuser Geben Sie Ihren Benutzernamen für den Proxy-Server ein, wenn es erforderlich ist
 menu.hint_net_services Konfigurieren Sie Netzwerk-Dienste wie Telnet, FTP und UPnP
 menu.hint_net_setupnow Weisen Sie die aktuellen Einstellungen zu oder übernehmen Sie geänderte Einstellungen
 menu.hint_net_setuponstartup Startet das Netzwerk automatisch beim Starten der Box
@@ -1709,7 +1709,7 @@ menu.hint_opkg_search Pakete nach Name oder Beschreibung suchen, ob installiert 
 menu.hint_opkg_upgrade Aktualisiert alle installierten Pakete auf die neueste verfügbare Version
 menu.hint_osd Farben, Schriftarten, Anzeigegröße, Ansichtsoptionen der Menüs usw.
 menu.hint_osd_behavior_infobar Infobar nach Zeitvorgabe oder manuell ein- oder ausblenden.
-menu.hint_osd_language Wählen Sie ihre Menü-Sprache
+menu.hint_osd_language Wählen Sie Ihre Menü-Sprache
 menu.hint_osd_preset Wählen Sie zwischen Bildschirm 1 und 2 für unterschiedliche Bildbereiche
 menu.hint_osd_resolution Wählen Sie eine OSD-Auflösung
 menu.hint_osd_timing OSD-Element nach Zeitvorgabe oder manuell ein- oder ausblenden.
@@ -1720,7 +1720,7 @@ menu.hint_parentallock_lockage Alter, ab dem eine Sendung nach der PIN fragt. Gi
 menu.hint_parentallock_menu Menüs mit PIN Code sichern
 menu.hint_parentallock_prompt Nie: keine Abfrage. Vorgesperrt: PIN beim Umschalten auf gesperrte Sender, in jeder Liste. Gesendete Vorsperre: Die Altersfreigabe der Sendung entscheidet, ohne sie die Sperre
 menu.hint_parentallock_zaptime So viele Minuten bleibt ein gesperrter Sender nach der PIN ohne neue Abfrage offen, in einem gesperrten Bouquet alle seine Sender
-menu.hint_personalize Personalisieren Sie ihre Menüs und konfigurieren Sie ihre Benutzermenüs
+menu.hint_personalize Personalisieren Sie Ihre Menüs und konfigurieren Sie Ihre Benutzermenüs
 menu.hint_pictureviewer_defdir Wählen Sie das Startverzeichnis für den Bildbetrachter
 menu.hint_pictureviewer_scaling Stellen Sie die Bildauflösung ein
 menu.hint_pictureviewer_setup Konfigurieren Sie die Bildbetrachter-Optionen
@@ -1734,8 +1734,8 @@ menu.hint_plugin_type_tools Legt fest, ob Werkzeuge im Benutzermenü unter der R
 menu.hint_plugins_hdd_dir Auswahl des Verzeichnisses zum Laden der Plugins von einem externen Datenträger
 menu.hint_power_leds Konfiguriert das Verhalten der LEDs an der Power-Taste
 menu.hint_poweroff_menu Öffnet ein Untermenü mit Energie-Optionen: Herunterfahren, Standby, Neustart, SleepTimer, Energieverbrauch und Plugins.
-menu.hint_pref_lang Wählen Sie ihre bevorzugte Tonspur und EPG-Sprache,\ndie Einstellung 'none' deaktiviert diese Option
-menu.hint_pref_subs Wählen Sie ihre bevorzugte Untertitel-Sprache,\ndie Einstellung 'none' deaktiviert diese Option
+menu.hint_pref_lang Wählen Sie Ihre bevorzugte Tonspur und EPG-Sprache,\ndie Einstellung 'none' deaktiviert diese Option
+menu.hint_pref_subs Wählen Sie Ihre bevorzugte Untertitel-Sprache,\ndie Einstellung 'none' deaktiviert diese Option
 menu.hint_progressbar Wählen Sie die Optionen für die Fortschrittsbalken-Anzeige
 menu.hint_progressbar_active Ändern Sie die Farbe für den aktiven Teil der Fortschrittsbalken-Anzeige
 menu.hint_progressbar_color Erscheinungsbild der Fortschrittsbalken auswählen
@@ -1803,7 +1803,7 @@ menu.hint_satip_use_manual Für eine Box, die sich im Heimnetz nicht bekannt gib
 menu.hint_satip_use_name Frei wählbar. Meldungen nennen die andere Box bei diesem Namen
 menu.hint_satip_use_port Meist 554. Die verleihende Box zeigt ihn unter Tuner im Heimnetz
 menu.hint_satip_use_search Findet Boxen und andere SAT>IP-Server, die sich im Heimnetz bekannt geben
-menu.hint_save_settings Speichert ihre Einstellungen
+menu.hint_save_settings Speichert Ihre Einstellungen
 menu.hint_saveas Speichern der Einstellungen in einer Datei namens neutrino.conf
 menu.hint_sc_module Öffnet das Menü der Karte. Was es zeigt, bestimmt die Karte
 menu.hint_scan_auto Automatischer Suchlauf ausgewählter Anbieter
@@ -1812,9 +1812,9 @@ menu.hint_scan_autoall_select Suchlauf nur in ausgewählten Satelliten
 menu.hint_scan_bouquet erneuern: hinzufügen zu den Bouquets, löschen: entfernt alte Bouquets, nicht ändern: neue werden in 'Andere' angefügt
 menu.hint_scan_bouquet_writenames Originale Programmnamen in Bouquets speichern:\nNie > nur Favoriten > nur Anbieter > Beide
 menu.hint_scan_bw Wählen Sie die Bandbreite
-menu.hint_scan_cable Wählen Sie ihr Kabelnetz für den Suchlauf
+menu.hint_scan_cable Wählen Sie Ihr Kabelnetz für den Suchlauf
 menu.hint_scan_cable_simple Kabel-Suchlauf mit optionaler Anbieter- und Kanal-Nummerierung
-menu.hint_scan_commited Wählen Sie ihre Einstellungen für diesen Satelliten
+menu.hint_scan_commited Wählen Sie Ihre Einstellungen für diesen Satelliten
 menu.hint_scan_delsys Wählen Sie das Empfangssystem für diesen Kanal/Transponder.
 menu.hint_scan_diseqc Wählen Sie das DiSEqC-Schalter-Eingangssignal für diesen Satelliten
 menu.hint_scan_diseqcorder Wählen Sie die Reihenfolge für committed und uncommitted Kommandos
@@ -1836,40 +1836,40 @@ menu.hint_scan_freq Geben Sie eine Transponder-Frequenz ein
 menu.hint_scan_fta Lassen Sie nur frei empfangbare (nicht-verschlüsselte) Programme suchen
 menu.hint_scan_gi Wählen Sie den Schutzintervall für diesen terrestrischen Kanal
 menu.hint_scan_hierarchy Wählen Sie die Hierarchie für diesen terrestrischen Kanal
-menu.hint_scan_ladirection Wählen Sie ihre Breitengrad-Ausrichtung
-menu.hint_scan_latitude Geben Sie ihren Breitengrad ein
+menu.hint_scan_ladirection Wählen Sie Ihre Breitengrad-Ausrichtung
+menu.hint_scan_latitude Geben Sie Ihren Breitengrad ein
 menu.hint_scan_lnbconfig Konfigurieren Sie LNB-Parameter für diesen Satelliten
-menu.hint_scan_lodirection Wählen Sie ihre Längengrad-Ausrichtung
+menu.hint_scan_lodirection Wählen Sie Ihre Längengrad-Ausrichtung
 menu.hint_scan_lofh High-Band LNB-Frequenz
 menu.hint_scan_lofl Low-Band LNB-Frequenz
 menu.hint_scan_lofs LNB-Band-Umschalter Frequenz
 menu.hint_scan_logical Verwenden Sie die Kanal-Nummerierung des Anbieters
 menu.hint_scan_logical_hd Wenn der Kanal in SD und in HD verfügbar ist, wird HD nach oben in der Liste gesetzt
-menu.hint_scan_longitude Geben Sie ihren Längengrad ein
+menu.hint_scan_longitude Geben Sie Ihren Längengrad ein
 menu.hint_scan_manual Manueller Transponder-Suchlauf mit ausgewählten Parametern
 menu.hint_scan_mod Wählen Sie eine Transponder-Modulation
 menu.hint_scan_motor Rotor Optionen, Satfinder
 menu.hint_scan_motor_18v Benutze 18V für Motorbewegungen
 menu.hint_scan_motor_speed Rotor-Bewegungsgeschwindigkeit in 1/10 Grad pro Sekunde
 menu.hint_scan_motorpos Wählen Sie eine gespeicherten Positions-Nummer für diesen Satelliten,\nwird ignoriert, wenn USALS aktiv
-menu.hint_scan_nid Geben Sie ihre Kabelnetzwerk-ID in dezimal ein
+menu.hint_scan_nid Geben Sie Ihre Kabelnetzwerk-ID in dezimal ein
 menu.hint_scan_nit Lassen Sie Transponder über gesendete NIT-Daten (Network Information Table) hinzufügen
 menu.hint_scan_pids Duchsucht und speichert auch die Audio-, Video- und PMT-PIDs
 menu.hint_scan_pilot Wählen Sie den Pilot-Parameter
 menu.hint_scan_pol Wählen Sie eine Transponder-Polarisation
 menu.hint_scan_rate Geben Sie eine Transponder-Symbolrate ein
 menu.hint_scan_reset_numbers Zurücksetzen der existierender Kanal-Nummern und Umnummerierung nach einen Suchlauf
-menu.hint_scan_satadd Wählen Sie ihre verfügbaren Satelliten aus
+menu.hint_scan_satadd Wählen Sie Ihre verfügbaren Satelliten aus
 menu.hint_scan_satellite Wählen Sie die Satelliten für den Suchlauf
 menu.hint_scan_satenable Aktivieren Sie diesen Satelliten für den Suchlauf
 menu.hint_scan_satfind Satelliten-Finder: Fahren Sie manuell Ihre Rotor-Positionen durch
 menu.hint_scan_satfind_start Startet den Satelliten-Finder für die Signalstärke
 menu.hint_scan_satscan Durchsucht den ausgewählten Satelliten
 menu.hint_scan_satselect Ausgewählter Satellit
-menu.hint_scan_satsetup Konfigurieren Sie das LNB für ihre gewählten Satelliten
+menu.hint_scan_satsetup Konfigurieren Sie das LNB für Ihre gewählten Satelliten
 menu.hint_scan_savesettings Speichert die Tuner- und Suchlauf-Einstellungen.\nDiese bleiben für einen neuen Suchlauf erhalten
 menu.hint_scan_scantype Wählen Sie, welche Kanal-Typen Sie durchsuchen möchten
-menu.hint_scan_setup_fe Konfigurieren Sie ihre ausgewählten Tuner
+menu.hint_scan_setup_fe Konfigurieren Sie Ihre ausgewählten Tuner
 menu.hint_scan_start Startet die Kanalsuche mit den angegebenen Parametern.\nMit der Taste 'Exit' kann abgebrochen werden
 menu.hint_scan_test Testen Sie das Signal für diesen Transponder
 menu.hint_scan_tpselect Wählen Sie einen einzelnen Transponder für den Suchlauf
@@ -1930,12 +1930,12 @@ menu.hint_streaminfo Aktuelle Sender-Informationen über PIDs, SNR-Verhältnis, 
 menu.hint_streaming_switch_picture Ohne freien Tuner schaltet ein Stream eines anderen Senders das Fernsehbild auf diesen Sender um und beendet eine PiP, die ihn zeigt; nie während einer Aufnahme oder Timeshift und nie, wenn der neue oder der laufende Sender die PIN abfragt
 menu.hint_subchannel_pos Wählen Sie die Anzeigeposition der Unterkanäle aus
 menu.hint_sw_update System aktualisieren, Image sichern und wiederherstellen
-menu.hint_theme Wählen Sie ein vordefiniertes Farbschema, speichern oder laden Sie ihre eigenen Farbschemata
+menu.hint_theme Wählen Sie ein vordefiniertes Farbschema, speichern oder laden Sie Ihre eigenen Farbschemata
 menu.hint_timeouts Anpassen von Timeouts und Anzeigeverhalten für Meldungen, Fenster, Menüs, Infobar usw.
 menu.hint_timeouts_static_messages Anzeigedauer für bestimmte Meldungen mit Benutzerinteraktion
 menu.hint_timer_followscreenings Zeige Terminauswahl mit Folge-Events zur Timerprogrammierung. "Immer" zeigt die Auswahl auch dann, wenn nur ein Event gefunden wurde.
 menu.hint_timers Hinzufügen, entfernen und bearbeiten geplanter Aufnahmen oder anderer Timer
-menu.hint_timezone Wählen Sie ihre Zeitzone aus
+menu.hint_timezone Wählen Sie Ihre Zeitzone aus
 menu.hint_tmdb_api_key Geben Sie den TMDb API Schlüssel ein. Eine leere Eingabe schaltet die TMDb-Unterstützung aus
 menu.hint_tmdb_enabled Schaltet die TMDb-Unterstützung (themoviedb.org) ein bzw. aus
 menu.hint_tools Werkzeuge ausführen
@@ -1962,7 +1962,7 @@ menu.hint_video_brightness Ändert die Helligkeit
 menu.hint_video_cinch_mode Wählen Sie den Modus des Ausgangssignals für den Composite-Video-Anschluss
 menu.hint_video_contrast Ändert den Kontrast
 menu.hint_video_dbdr Verwendeter MPEG2 Filter
-menu.hint_video_format Wählen Sie das Bildschirmformat ihres Fernsehgerätes
+menu.hint_video_format Wählen Sie das Bildschirmformat Ihres Fernsehgerätes
 menu.hint_video_hdmi_colorimetry Wählt das Farbprofil für die HDMI Ausgabe
 menu.hint_video_mode Wählen Sie den Modus des Ausgangssignals für den HDMI-Anschluss
 menu.hint_video_modes Definiert, welche Videosysteme mit der VF-Taste der Fernbedienung ausgewählt werden können
@@ -1982,8 +1982,8 @@ menu.hint_volume_size Wählen Sie die Höhe der Lautstärkeanzeige
 menu.hint_weather_api_key Geben Sie den OpenWeather API Schlüssel ein. Eine leere Eingabe schaltet die Wetter-Unterstützung aus
 menu.hint_weather_api_version Wählen Sie die OpenWeather API Version
 menu.hint_weather_enabled Schaltet die Wetter-Unterstützung (openweathermap.org) ein bzw. aus
-menu.hint_weather_location Wählen Sie eine Stadt in ihrer Nähe zur Anzeige der Wetterdaten aus
-menu.hint_weather_postalcode Geben Sie ihre Postleitzahl zur Anzeige der Wetterdaten an
+menu.hint_weather_location Wählen Sie eine Stadt in Ihrer Nähe zur Anzeige der Wetterdaten aus
+menu.hint_weather_postalcode Geben Sie Ihre Postleitzahl zur Anzeige der Wetterdaten an
 menu.hint_webradio_setup Hier konfigurierte WebRadio-Kanäle finden Sie in der Kanalverwaltung.
 menu.hint_webradio_xml_auto Lädt automatisch alle WebRadio-Dateien aus %s/ und %s/
 menu.hint_webtv_setup Hier konfigurierte WebTV-Kanäle finden Sie in der Kanalverwaltung.
