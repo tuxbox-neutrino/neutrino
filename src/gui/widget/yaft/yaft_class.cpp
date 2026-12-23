@@ -33,11 +33,7 @@
 
 const char *term_name = "linux";
 
-/* this will not fly with more than one instance */
-static int exitcode;
-
-static const char * const *yaft_argv;
-static pid_t fork_and_exec(int *master, int lines, int cols)
+static pid_t fork_and_exec(const char * const *argv, int *master, int lines, int cols)
 {
 	struct winsize ws;
 	ws.ws_row = lines;
@@ -52,7 +48,7 @@ static pid_t fork_and_exec(int *master, int lines, int cols)
 	if (pid == 0) { /* child */
 		closeFdsFrom3(maxfd);
 		setenv("TERM", term_name, 1);
-		execvp(yaft_argv[0], (char * const *)yaft_argv);
+		execvp(argv[0], (char * const *)argv);
 		/* Only when the exec failed; exit() would write the inherited
 		   stdio buffers a second time. */
 		_exit(EXIT_FAILURE);
@@ -71,10 +67,10 @@ static int check_fds(fd_set *fds, struct timeval *tv, int input, int master)
 	return select(master + 1, fds, NULL, NULL, tv);
 }
 
-YaFT::YaFT(const char * const *argv, int *Res, bool Paint, sigc::signal<void, std::string*, int*, bool*> func)
+YaFT::YaFT(const char * const *Argv, int *Res, bool Paint, sigc::signal<void, std::string*, int*, bool*> func)
 {
 	paint = Paint;
-	yaft_argv = argv;
+	argv = Argv;
 	res = Res;
 	OnShellOutputLoop = func;
 }
@@ -125,7 +121,7 @@ int YaFT::run(void)
 	bool child_alive = true;
 	bool wait_failed = false;
 	pid_t childpid;
-	exitcode = EXIT_FAILURE;
+	int exitcode = EXIT_FAILURE;
 	YaFT_p *term = new YaFT_p(paint);
 	int flags;
 
@@ -134,7 +130,7 @@ int YaFT::run(void)
 	if (!term->init())
 		goto init_failed;
 
-	if ((childpid = fork_and_exec(&term->fd, term->lines, term->cols)) < 0) {
+	if ((childpid = fork_and_exec(argv, &term->fd, term->lines, term->cols)) < 0) {
 		logging(NORMAL, "forkpty failed\n");
 		goto init_failed;
 	}
