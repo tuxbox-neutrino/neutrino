@@ -2044,6 +2044,8 @@ bool CRecordManager::ShowMenu(void)
 bool CRecordManager::AskToStop(const t_channel_id channel_id, const int recid)
 {
 	std::string title, duration;
+	bool timeshift = false;
+	int id = recid;
 	CRecordInstance * inst;
 
 	mutex.lock();
@@ -2055,16 +2057,19 @@ bool CRecordManager::AskToStop(const t_channel_id channel_id, const int recid)
 	if(inst) {
 		inst->GetRecordString(title, duration);
 		title += " " + duration;
+		timeshift = inst->Timeshift();
+		id = inst->GetRecordingId();
 	}
 	mutex.unlock();
 	if(inst == NULL)
 		return false;
 
-	if(ShowMsg(FindTimeshift() ? LOCALE_SHUTDOWN_TIMESHIFT_QUERY : LOCALE_SHUTDOWN_RECORDING_QUERY, title.c_str(),
+	if(ShowMsg(timeshift ? LOCALE_SHUTDOWN_TIMESHIFT_QUERY : LOCALE_SHUTDOWN_RECORDING_QUERY, title.c_str(),
 				CMsgBox::mbrYes, CMsgBox::mbYes | CMsgBox::mbNo, NULL, 450, 30) == CMsgBox::mbrYes) {
 		mutex.lock();
-		if (recid)
-			inst = FindInstanceID(recid);
+		// the one asked about, not another of the channel begun meanwhile
+		if (id)
+			inst = FindInstanceID(id);
 		else
 			inst = FindInstance(channel_id);
 		if (inst)
