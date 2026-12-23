@@ -298,6 +298,7 @@ void CNetworkSetup::setBroadcast(void)
  * and keeps an empty text it was made with */
 void CNetworkSetup::updateBroadcast()
 {
+	broadcast_of = network_address + "/" + network_netmask;
 	if (broadcast_item)
 		broadcast_item->setOption(network_broadcast);
 }
@@ -404,7 +405,6 @@ int CNetworkSetup::showNetworkSetup()
 	const bool static_active = can_configure && networkConfig->inet_static;
 	CMenuForwarder *m1 = new CMenuForwarder(LOCALE_NETWORKMENU_IPADDRESS, static_active, network_address, &networkSettings_NetworkIP);
 	CMenuForwarder *m2 = new CMenuForwarder(LOCALE_NETWORKMENU_NETMASK, static_active, network_netmask, &networkSettings_NetMask);
-	setBroadcast();
 	CMenuForwarder *m3 = new CMenuForwarder(LOCALE_NETWORKMENU_BROADCAST, false,                      network_broadcast);
 	broadcast_item = m3;
 	CMenuForwarder *m4 = new CMenuForwarder(LOCALE_NETWORKMENU_GATEWAY, static_active, network_gateway, &networkSettings_Gateway);
@@ -932,7 +932,8 @@ void CNetworkSetup::restoreNetworkSettings()
 	network_dhcp			= old_network_dhcp;
 	network_address			= old_network_address;
 	network_netmask			= old_network_netmask;
-	setBroadcast();
+	network_broadcast		= old_network_broadcast;
+	updateBroadcast();
 	network_nameserver		= old_network_nameserver;
 	network_gateway			= old_network_gateway;
 	network_hostname		= old_network_hostname;
@@ -954,13 +955,11 @@ void CNetworkSetup::restoreNetworkSettings()
 
 bool CNetworkSetup::changeNotify(const neutrino_locale_t locale, void * /*Data*/)
 {
-	if (locale == LOCALE_NETWORKMENU_IPADDRESS)
+	if (locale == LOCALE_NETWORKMENU_IPADDRESS || locale == LOCALE_NETWORKMENU_NETMASK)
 	{
-		setBroadcast();
-	}
-	else if (locale == LOCALE_NETWORKMENU_NETMASK)
-	{
-		setBroadcast();
+		/* the editor reports an OK without a change as well */
+		if (broadcast_of != network_address + "/" + network_netmask)
+			setBroadcast();
 	}
 	else if (locale == LOCALE_NETWORKMENU_SELECT_IF)
 	{
@@ -973,7 +972,17 @@ bool CNetworkSetup::changeNotify(const neutrino_locale_t locale, void * /*Data*/
 	}
 	else if (locale == LOCALE_NETWORKMENU_DHCP)
 	{
-		CNetworkConfig::getInstance()->inet_static = (network_dhcp == NETWORK_DHCP_OFF);
+		const bool inet_static = (network_dhcp == NETWORK_DHCP_OFF);
+		/* A DHCP server may give out any broadcast address, a static setup
+		 * starts with the usual one */
+		if (inet_static && !networkConfig->inet_static)
+			setBroadcast();
+		else if (!inet_static && networkConfig->inet_static)
+		{
+			network_broadcast = networkConfig->broadcast;
+			updateBroadcast();
+		}
+		CNetworkConfig::getInstance()->inet_static = inet_static;
 		dhcpDisable.Activate(CNetworkConfig::getInstance()->inet_static && CNetworkConfig::getInstance()->canConfigure());
 	}
 	return false;

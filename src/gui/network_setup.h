@@ -53,6 +53,7 @@ class CNetworkSetup : public CMenuTarget, CChangeObserver
 		std::string network_address;
 		std::string network_netmask;
 		std::string network_broadcast;
+		std::string broadcast_of;	/* the address and netmask it belongs to */
 		std::string network_nameserver;
 		std::string network_gateway;
 		std::string network_hostname;
