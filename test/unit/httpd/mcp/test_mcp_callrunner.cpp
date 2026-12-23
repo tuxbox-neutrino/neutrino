@@ -185,7 +185,8 @@ TEST_CASE("a drain gives up at its bound on a call that hangs", "[mcp][mcp-drain
 	const bool drained = httpd::mcp::drain(200);
 	const long took = msSince(start);
 	CHECK_FALSE(drained);
-	CHECK(took >= 200);
+	// drain() counts in whole milliseconds, so it can end up to one early
+	CHECK(took >= 199);
 	CHECK(took < 1000);
 	CHECK(httpd::mcp::runningCalls() == 1);
 	REQUIRE(mcpfake::waitForCalls());
