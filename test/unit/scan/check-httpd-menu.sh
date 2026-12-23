@@ -27,8 +27,15 @@
 #  7. Cyhttpd::ReadConfig (src/nhttpd/yhttpd.cpp) assigns the log level it read
 #     once and under no condition, and switches the log on or off by it, so that
 #     a lower one and "off" take effect as well.
+# A box without an nhttpd.conf, as a factory reset leaves it, runs the server the
+# way it came, and the menu shows what it runs on:
+#  8. where nhttpd.conf names no webserver.threading, ReadConfig, the REST API
+#     (httpd::ServerOptions, src/httpd/webconfig.cpp) and the menu all take the
+#     one of the file a box is shipped with (src/nhttpd/nhttpd.conf.in).
+#     ReadConfig starts the server with what it read, and sets the line itself
+#     only out of the THREADS of a file from before version 1.
 # The menu cannot be linked into the test binary, so it is checked as text,
-# without comments, literals, blanks and line breaks.
+# without comments, blanks and line breaks, and but for 8. without literals.
 set -e
 LC_ALL=C
 export LC_ALL
@@ -41,7 +48,9 @@ SRC="$1"
 HERE=`dirname "$0"`
 M=src/gui/nhttpd_setup.cpp
 Y=src/nhttpd/yhttpd.cpp
-for f in $M $Y; do
+O=src/httpd/webconfig.cpp
+C=src/nhttpd/nhttpd.conf.in
+for f in $M $Y $O $C; do
 	[ -r "$SRC/$f" ] || { echo "check-httpd-menu.sh: cannot read $SRC/$f" >&2; exit 1; }
 done
 for a in strip-comments.awk blank-if0.awk; do
@@ -63,6 +72,15 @@ body() {
 	awk -v start="$2" 'index($0, start) == 1 { f = 1 } f { print } f && /^}/ { exit }' "$tmp/$1" |
 		tr -d ' \t\r\n' > "$tmp/$3"
 	[ -s "$tmp/$3" ] || { echo "check-httpd-menu.sh: no definition of $2)" >&2; exit 1; }
+}
+# a source on one line, with its literals
+literal() {
+	awk -v keepstrings=1 -f "$HERE/strip-comments.awk" "$SRC/$1" | awk -f "$HERE/blank-if0.awk" | tr -d ' \t\r\n'
+}
+# what a file reads webserver.threading as where nhttpd.conf names none: the
+# second argument of each such call, one a line
+fallbacks() {
+	literal $1 | grep -oE 'get[A-Za-z0-9]*\("webserver\.threading",[^();]*\)' | sed 's/^[^,]*,//; s/)$//' | tr -d '"'
 }
 # where the fixed string $2 stands first in a body, 0 where it does not
 at() {
@@ -134,6 +152,27 @@ awk '{
 	END { exit !(n == 1 && d == 1 && head ~ /[;{}]CLogging::getInstance\(\)->$/ &&
 		substr($0, p + 9) ~ /^Config->getInt32\([^;]*\);CLogging::getInstance\(\)->setDebug\(CLogging::getInstance\(\)->LogLevel>0\);/) }' "$tmp/read" ||
 	finding "$Y: ReadConfig does not take the log level it read once and under no condition"
+# 8.
+threads=`sed -n 's/^webserver\.threading=//p' "$SRC/$C"`
+case "$threads" in
+true | false) ;;
+*) finding "$C: does not say once, with true or false, whether a connection gets a thread of its own" ;;
+esac
+for f in $Y $M; do
+	[ "`fallbacks $f | sort -u`" = "$threads" ] ||
+		finding "$f: does not take webserver.threading=$threads, as shipped, where nhttpd.conf names none"
+done
+sets=`literal $Y | grep -oE 'set[A-Za-z0-9]*\("webserver\.threading",[^;]*;' || true`
+[ "$sets" = 'setBool("webserver.threading",OrgConfig.getBool("THREADS",true));' ] ||
+	finding "$Y: does not set webserver.threading once, and only out of the THREADS of a file from before version 1"
+starts=`grep -oE 'webserver->init\([^;]*;' "$tmp/read" || true`
+[ "$starts" = 'webserver->init(web_port,use_threading,web_host);' ] &&
+	literal $Y | grep -q -F 'constbooluse_threading=Config->getBool("webserver.threading",' ||
+	finding "$Y: ReadConfig does not start the server with the webserver.threading it read"
+prepare $O options
+body options 'ServerOptions::ServerOptions(' defaults
+grep -q -E "[:,]threading\($threads\)" "$tmp/defaults" ||
+	finding "$O: ServerOptions does not start with webserver.threading=$threads, as shipped"
 
 [ $fail -eq 0 ] || { echo "check-httpd-menu.sh: FAILED" >&2; exit 1; }
 echo "check-httpd-menu.sh: what the web server menu saves is checked first and in effect afterwards"
