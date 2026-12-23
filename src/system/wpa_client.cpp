@@ -48,6 +48,7 @@
 #define REPLY_SIZE		65536
 /* far more than the config file takes */
 #define CONFIG_ROOM		(64 * 1024)
+#define DHCP_RELEASE_TIMEOUT_MS	2000
 #define DHCP_STOP_TIMEOUT_MS	3000
 
 static const char *const ctrl_dirs[] = { "/var/run/wpa_supplicant", "/run/wpa_supplicant" };
@@ -601,7 +602,9 @@ static pid_t dhcp_client(const std::string &ifname)
 }
 
 /* The DHCP client of ifupdown gave up while there was no network, and one that
- * got an address in another network would go on asking for that one */
+ * got an address in another network would go on asking for that one. It ends
+ * along with the service of neutrino and is to leave the address alone then,
+ * so only stopDhcp() has it given back */
 void CWpaClient::startDhcp()
 {
 	bool automatic_start;
@@ -617,17 +620,31 @@ void CWpaClient::startDhcp()
 		printf("CWpaClient::startDhcp: udhcpc not found\n");
 		return;
 	}
-	my_system(8, udhcpc.c_str(), "-R", "-b", "-p", dhcp_pidfile(ifname).c_str(), "-i", ifname.c_str(), "-S");
+	my_system(7, udhcpc.c_str(), "-b", "-p", dhcp_pidfile(ifname).c_str(), "-i", ifname.c_str(), "-S");
 }
 
-/* the client takes its address and its routes back when it ends, so nothing
- * may be set up before it is gone */
+/* The client gives its address back and takes it off the interface along with
+ * the routes, and then ends. Nothing may be set up before it is gone. Two
+ * signals that wait for it at once may be handled in the reverse order, and
+ * it would end without the rest */
 void CWpaClient::stopDhcp(const std::string &ifname)
 {
 	const pid_t pid = dhcp_client(ifname);
-	if (pid == 0 || kill(pid, SIGUSR2) < 0 || kill(pid, SIGTERM) < 0)
+	if (pid == 0 || kill(pid, SIGUSR2) < 0)
 		return;
-	const long long end = now_ms() + DHCP_STOP_TIMEOUT_MS;
+
+	std::string interface = ifname, address, netmask, broadcast;
+	long long end = now_ms() + DHCP_RELEASE_TIMEOUT_MS;
+	do
+	{
+		usleep(50 * 1000);
+		netGetIP(interface, address, netmask, broadcast);
+	}
+	while (!address.empty() && now_ms() < end);
+
+	if (kill(pid, SIGTERM) < 0)
+		return;
+	end = now_ms() + DHCP_STOP_TIMEOUT_MS;
 	while (dhcp_client(ifname) == pid && now_ms() < end)
 		usleep(50 * 1000);
 }
