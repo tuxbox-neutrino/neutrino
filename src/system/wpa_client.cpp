@@ -21,6 +21,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include <config.h>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -430,8 +431,9 @@ bool CWpaClient::getNetworks(std::vector<wireless_network> &networks)
 /* a new network in the list of wpa_supplicant, its number or -1 */
 int CWpaClient::addNetwork(const std::string &ssid, std::string &passphrase, const std::string &type, bool hidden)
 {
+	/* wpa_supplicant reads "FAIL" as the number 0, that of a stored network */
 	std::string reply;
-	if (!request("ADD_NETWORK", reply))
+	if (!request("ADD_NETWORK", reply) || reply.empty() || !isdigit((unsigned char)reply[0]))
 	{
 		wipe(passphrase);
 		return -1;
