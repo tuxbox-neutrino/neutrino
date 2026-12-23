@@ -162,6 +162,7 @@ void CTextBox::initVar(void)
 	m_pcFontText  		= g_Font[SNeutrinoSettings::FONT_TYPE_EPG_INFO1];
 	m_nFontTextHeight 	= getFontTextHeight();
 	m_nMaxTextWidth		= 0;
+	m_nTextWidthLimit	= 0;
 	m_bg_painted		= false;
 
 	m_nNrOfPages 		= 1;
@@ -368,8 +369,8 @@ void CTextBox::refreshTextLineArray(void)
 		lineBreakWidth = std::max(MaxWidth, m_cFrameTextRel.iWidth - 2*text_Hborder_width);
 	}
 
-	if(m_nMaxTextWidth)
-		lineBreakWidth = m_nMaxTextWidth - 2*text_Hborder_width;
+	if(m_nTextWidthLimit)
+		lineBreakWidth = m_nTextWidthLimit - 2*text_Hborder_width;
 
 	//TRACE("[CTextBox] line %d: lineBreakWidth %d\n", __LINE__, lineBreakWidth);
 
@@ -818,7 +819,7 @@ void CTextBox::refresh(void)
 bool CTextBox::setText(const std::string* newText, int max_width, bool force_repaint)
 {
 	//TRACE("[CTextBox]->SetText \r\n");
-	m_nMaxTextWidth = max_width;
+	m_nMaxTextWidth = m_nTextWidthLimit = max_width;
 	//reset text to force repaint the text, managed in hasChanged()
 	if (force_repaint)
 		m_old_cText = "";

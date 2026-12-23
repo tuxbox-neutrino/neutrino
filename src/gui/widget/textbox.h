@@ -133,7 +133,8 @@ class CTextBox : public sigc::trackable
 		int m_nMinHeight;
 		int m_nMinWidth;
 
-		int m_nMaxTextWidth;
+		int m_nMaxTextWidth;	//widest line since the last setText(), at least the width handed over there
+		int m_nTextWidthLimit;	//width handed over to the last setText(), 0 if none
 
 		int m_nMode;
 		int m_renderMode;
