@@ -5230,6 +5230,7 @@ dialog.webui-sheet footer button.danger:is(:hover, :active, :focus) {
 
 .webui-pill::before {
 	content: "";
+	flex: none;
 	width: 6px;
 	height: 6px;
 	border-radius: 50%;

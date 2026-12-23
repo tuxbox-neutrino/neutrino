@@ -323,6 +323,13 @@
 			flex-wrap: wrap;
 		}
 
+		/* the days of a weekly timer can need more than the column of a phone:
+		   the pill wraps instead of running under the time */
+		.webui-timer-row-meta .webui-pill {
+			border-radius: 0.9rem;
+			white-space: normal;
+		}
+
 		.webui-timer-row-channel {
 			white-space: nowrap;
 			overflow: hidden;
