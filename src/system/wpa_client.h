@@ -53,6 +53,14 @@ class CWpaClient : public CWlanClient
 		/* the flags of the last scan by SSID, they tell PSK from SAE */
 		std::map<std::string, std::string> flags;
 
+		struct stored_network
+		{
+			std::string id;
+			std::string name;
+			bool any;	/* names neither an SSID nor a BSSID */
+			bool disabled;
+		};
+
 		/* since when requests go without an answer, 0 for not at all */
 		long long silent_since;
 
@@ -68,6 +76,7 @@ class CWpaClient : public CWlanClient
 		bool waitEvent(int fd, const std::vector<std::string> &events, std::string &event, int timeout_ms);
 		std::map<std::string, std::string> status(int timeout_ms = 10000);
 		bool scanFor(const std::string &ssid, int timeout_ms);
+		bool storedNetworks(std::vector<stored_network> &stored);
 		int addNetwork(const std::string &ssid, std::string &passphrase, const std::string &type, bool hidden);
 		int connectNew(int fd, const std::string &ssid, std::string &passphrase, const std::string &type, bool hidden);
 		int activate(int fd, const std::string &id);

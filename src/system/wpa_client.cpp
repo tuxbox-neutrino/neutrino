@@ -443,19 +443,12 @@ bool CWpaClient::getNetworks(std::vector<wireless_network> &networks)
 	const bool completed = s["wpa_state"] == "COMPLETED";
 	const std::string current = decode_ssid(s["ssid"]);
 
-	/* the stored networks by SSID */
 	std::map<std::string, std::string> known;
-	std::string list;
-	if (request("LIST_NETWORKS", list))
-	{
-		std::vector<std::string> lines = split_fields(list, '\n');
-		for (size_t i = 1; i < lines.size(); i++)
-		{
-			std::vector<std::string> f = split_fields(lines[i], '\t');
-			if (f.size() >= 2)
-				known[decode_ssid(f[1])] = f[0];
-		}
-	}
+	std::vector<stored_network> stored;
+	if (!storedNetworks(stored))
+		return false;
+	for (size_t i = 0; i < stored.size(); i++)
+		known[stored[i].name] = stored[i].id;
 
 	/* bssid, frequency, signal level, flags, ssid; one line per access point,
 	 * of a network with several the strongest counts */
@@ -496,6 +489,30 @@ bool CWpaClient::getNetworks(std::vector<wireless_network> &networks)
 	for (size_t i = 1; i < networks.size(); i++)
 		for (size_t j = i; j > 0 && networks[j].signal > networks[j - 1].signal; j--)
 			std::swap(networks[j], networks[j - 1]);
+	return true;
+}
+
+bool CWpaClient::storedNetworks(std::vector<stored_network> &stored)
+{
+	stored.clear();
+	std::string list;
+	if (!request("LIST_NETWORKS", list))
+		return false;
+
+	/* number, ssid, bssid, flags */
+	std::vector<std::string> lines = split_fields(list, '\n');
+	for (size_t i = 1; i < lines.size(); i++)
+	{
+		std::vector<std::string> f = split_fields(lines[i], '\t');
+		if (f.size() < 3)
+			continue;
+		stored_network n;
+		n.id = f[0];
+		n.name = decode_ssid(f[1]);
+		n.any = f[1].empty() && f[2] == "any";
+		n.disabled = f.size() > 3 && f[3].find("[DISABLED]") != std::string::npos;
+		stored.push_back(n);
+	}
 	return true;
 }
 
@@ -590,8 +607,9 @@ int CWpaClient::select(int fd, const std::string &id, const std::string &name, b
 {
 	std::string reply;
 	std::map<std::string, std::string> before = status();
+	std::vector<stored_network> stored;
 	/* there is a way back only to what is known */
-	if (before["wpa_state"].empty())
+	if (before["wpa_state"].empty() || !storedNetworks(stored))
 	{
 		if (added)
 			request(fd, "REMOVE_NETWORK " + id, reply);
@@ -619,8 +637,17 @@ int CWpaClient::select(int fd, const std::string &id, const std::string &name, b
 		 (before["wpa_state"] == "DISCONNECTED" || before["wpa_state"] == "INACTIVE"))
 		request(fd, "DISCONNECT", reply);
 
-	/* SELECT_NETWORK disables every other network, they are to stay usable */
-	request(fd, "ENABLE_NETWORK all", reply);
+	/* SELECT_NETWORK disables every other network, on the way back also the
+	 * one that was tried, and enables the one it is for. They are to stay
+	 * usable or unusable as they were, only a network that was chosen and
+	 * works is enabled from now on */
+	for (size_t i = 0; i < stored.size(); i++)
+	{
+		if (!stored[i].disabled)
+			request(fd, "ENABLE_NETWORK " + stored[i].id, reply);
+		else if (stored[i].id == id && !added && !connected)
+			request(fd, "DISABLE_NETWORK " + id, reply);
+	}
 
 	const bool saved = connected && saveConfig();
 	if (connected || back)
@@ -635,20 +662,11 @@ int CWpaClient::select(int fd, const std::string &id, const std::string &name, b
  * open network in reach. The config that comes with wpa_supplicant has one */
 void CWpaClient::removeNetworks(const std::string &name, const std::string &keep)
 {
-	std::string list;
-	if (!request("LIST_NETWORKS", list))
-		return;
-
-	/* number, ssid, bssid, flags */
-	std::vector<std::string> lines = split_fields(list, '\n');
-	for (size_t i = 1; i < lines.size(); i++)
-	{
-		std::vector<std::string> f = split_fields(lines[i], '\t');
-		if (f.size() < 3 || f[0] == keep)
-			continue;
-		if (f[1].empty() ? f[2] == "any" : decode_ssid(f[1]) == name)
-			requestOk("REMOVE_NETWORK " + f[0]);
-	}
+	std::vector<stored_network> stored;
+	storedNetworks(stored);
+	for (size_t i = 0; i < stored.size(); i++)
+		if (stored[i].id != keep && (stored[i].any || (!stored[i].name.empty() && stored[i].name == name)))
+			requestOk("REMOVE_NETWORK " + stored[i].id);
 }
 
 /* stores the networks for the next start. wpa_supplicant refuses to write its
