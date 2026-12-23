@@ -2606,7 +2606,7 @@ function webuiGetRemoteHTML(opts) {
 						extraBtn('KEY_NEXTSONG', webuiL('rc.next_track', 'Next track'), svgNextTrack) +
 					'</div>' +
 				'</div>' +
-				'<p class="webui-rc-hint">' + webuiLH('rc.text_hint', 'Typing on the box: press a number key again and again for the letters under it; Red switches a letter between small and capital. On the box\'s on-screen keyboard, Menu switches the character set and Blue the capitals.') + '</p>' +
+				'<p class="webui-rc-hint">' + webuiLH('rc.text_hint', 'Typing on the box: a keyboard shows below the field. Arrow down leads into it, OK enters the character. Blue switches between capital and small letters, Menu the character set; Green deletes the character before the cursor, Red saves.') + '</p>' +
 			'</div>' +
 		'</div>' +
 

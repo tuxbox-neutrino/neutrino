@@ -137,7 +137,7 @@
 	"rc.sleep_tip": "Sleep timer",
 	"rc.prev": "Previous",
 	"rc.next": "Next",
-	"rc.text_hint": "Typing on the box: press a number key again and again for the letters under it; Red switches a letter between small and capital. On the box's on-screen keyboard, Menu switches the character set and Blue the capitals.",
+	"rc.text_hint": "Typing on the box: a keyboard shows below the field. Arrow down leads into it, OK enters the character. Blue switches between capital and small letters, Menu the character set; Green deletes the character before the cursor, Red saves.",
 	"rc.fullscreen": "Full-screen view",
 	"rc.fullscreen_on": "Full-screen view active",
 	"rc.fullscreen_off": "Normal view active",

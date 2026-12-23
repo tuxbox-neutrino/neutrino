@@ -137,7 +137,7 @@
 	"rc.sleep_tip": "Sleeptimer",
 	"rc.prev": "Vorherige",
 	"rc.next": "Nächste",
-	"rc.text_hint": "Texteingabe an der Box: Zifferntaste mehrmals drücken für die Buchstaben darunter; Rot wechselt einen Buchstaben zwischen klein und groß. Auf der Bildschirmtastatur der Box wechselt Menü den Zeichensatz und Blau die Großschreibung.",
+	"rc.text_hint": "Texteingabe an der Box: Unter dem Feld steht eine Tastatur. Der Pfeil nach unten führt hinein, OK setzt das Zeichen. Blau wechselt zwischen großen und kleinen Buchstaben, Menü den Zeichensatz; Grün löscht das Zeichen vor dem Cursor, Rot speichert.",
 	"rc.fullscreen": "Vollbildansicht",
 	"rc.fullscreen_on": "Vollbildansicht aktiv",
 	"rc.fullscreen_off": "Normale Ansicht aktiv",
