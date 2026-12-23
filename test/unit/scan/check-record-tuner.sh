@@ -23,6 +23,9 @@
 # all the same, so the live channel is recorded off it as it is only with its
 # picture there, and never at the second try.
 #
+# A zap that still tunes leaves the live frontend untuned, so CutBackNeutrino
+# waits for zapit once before it reads any frontend for its choice.
+#
 # The program wakes zapit for the recording of a timer. The end of the record
 # mode puts it back to sleep, and a recording that did not start has none, so
 # the program sees to that itself once the start was tried. The end of a
@@ -306,6 +309,19 @@ awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/$f" | awk '
 	END { exit !ok }
 ' || {
 	echo "$f: a recording that waits is deleted while its start may be under way, and still counts as started" >&2
+	fail=1
+}
+
+# 8. The wait for a zap still tuning comes before the choice, and not again at
+#    the second try. The one after zapit's wake is another, deeper in the text.
+awk '
+	/^bool CRecordManager::CutBackNeutrino\(/ { on = 1 }
+	on && /^\tg_Zapit->(getMode|awaitCommands)\(\);[ \t]*$/ { w = NR; ws++ }
+	on && /^again:$/ { a = NR }
+	on && /recordtuner::choose\(/ { c = NR }
+	END { exit !(ws == 1 && a > w && c > a) }
+' "$tmp/cutback" || {
+	echo "$f: CutBackNeutrino chooses a frontend while a zap may still be tuning the live one" >&2
 	fail=1
 }
 
