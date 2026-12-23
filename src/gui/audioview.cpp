@@ -209,7 +209,8 @@ void CAudioView::fill()
 }
 
 /* 60 % of the screen's width, the bars 30 % of its height, the floor a
-   third of that; centred in the room above the infobar */
+   third of that; in the room above the infobar, half its height below
+   the centre */
 void CAudioView::calcArea()
 {
 	int sx = frameBuffer->getScreenX(), sy = frameBuffer->getScreenY();
@@ -232,7 +233,9 @@ void CAudioView::calcArea()
 		floor_h = h / 4;
 		bars_h = h - floor_h - gap;
 	}
-	y = sy + (room - h) / 2;
+	// half its height below the centre, but never on the infobar
+	y = sy + (room - h) / 2 + h / 2;
+	y = std::max(sy + gap, std::min(y, top - gap - h));
 	buf.clear();
 
 	/* the theme's accent, lighter towards the top; the floor the accent
