@@ -909,6 +909,9 @@ bool CWpaClient::disconnect()
 	if (!available() || !requestOk("DISCONNECT"))
 		return false;
 	stopDhcp(ifname);
+	/* a client that ended along with the service of neutrino has left it */
+	if (has_address(ifname) && hasDhcp(ifname))
+		netClearIP(ifname);
 	return true;
 }
 
