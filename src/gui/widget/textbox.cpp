@@ -736,8 +736,6 @@ void CTextBox::refreshText(void)
 			x_center = m_cFrameTextRel.iWidth - m_cFrameTextRel.iX - 2*text_Hborder_width - m_pcFontText->getRenderWidth(tmpline, m_utf8_encoded);
 			if (m_nMode & CENTER)
 				x_center /= 2;
-			if (m_nMode & SCROLL)
-				x_center -= m_cFrameScrollRel.iWidth;
 		}
 		x_center = std::max(x_center, 0);
 
