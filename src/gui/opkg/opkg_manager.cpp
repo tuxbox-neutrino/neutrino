@@ -50,6 +50,7 @@
 
 #include <system/debug.h>
 #include <system/helpers.h>
+#include <system/stopsignal.h>
 
 #include <driver/screen_max.h>
 
@@ -726,6 +727,9 @@ void COPKGManager::setUpdateCheckResult(bool enable_message)
 	std::lock_guard<std::mutex> g(opk_mutex);
 
 	checkUpdates(enable_message);
+	// once the program ends, the check may be cut short: what the last one found stays
+	if (stopsignal::ending())
+		return;
 	handleUpdateFlagFile();
 
 	if (num_updates)
@@ -1358,6 +1362,9 @@ void COPKGManager::pullPkgData()
 
 	// STEP 1: Create a pkg map with all permitted package names
 	execCmd(pm_cmd[CMD_INFO], CShellWindow::QUIET);
+	// once the program ends, the output may break off anywhere
+	if (stopsignal::ending())
+		return;
 	std::istringstream ss1(terminal_str);
 	std::vector<std::string> v_lines;
 	std::string l;
@@ -1889,11 +1896,20 @@ bool COPKGManager::askRemoval(const string &pkg_name, const opkgcompanions::Remo
 
 int COPKGManager::execCmd(const char *cmdstr, int verbose_mode)
 {
+	has_err = false;
+	terminal_str.clear();
+
+	/* A call takes seconds, and the teardown waits for the thread of the
+	   update check: it does not go on with the next call then. */
+	if (stopsignal::ending())
+	{
+		fprintf(stderr, "execCmd(%s): not started, the program ends\n", cmdstr);
+		return OPKG_UNKNOWN_ERR;
+	}
+
 	fprintf(stderr, "execCmd(%s)\n", cmdstr);
 	string cmd = string(cmdstr);
 	int res = 0;
-	has_err = false;
-	terminal_str.clear();
 	//bool ok = true;
 
 	//create CShellWindow object

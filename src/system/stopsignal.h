@@ -97,6 +97,11 @@ class Critical
 /* Whether a signal was noted. From any thread. */
 bool pending();
 
+/* Whether the program is on its way out: a signal was noted, or a teardown
+   without one has begun and is not over. From any thread; one that a teardown
+   waits for asks this to stop its work in time. */
+bool ending();
+
 /* Gives the signals their default action back and says whether one was noted
    before. For the moment before the process image is replaced: a signal that
    comes later ends the process by itself. */

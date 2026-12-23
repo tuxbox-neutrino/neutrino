@@ -285,6 +285,11 @@ bool pending()
 	return noted.load();
 }
 
+bool ending()
+{
+	return noted.load() || state.load() >= Ending;
+}
+
 bool release()
 {
 	setAction(SIGTERM, SIG_DFL);
