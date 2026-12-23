@@ -50,16 +50,25 @@
 #    the window ahead of the parental menu of the movie browser, and
 #    personalize.cpp names setTitle(LOCALE_PERSONALIZE_PINCODE) at least
 #    twice, for the window ahead of the menu and for its locked entries.
+# 9. The menu that resets the settings, loads and restores them asks the way
+#    the bouquet editor does, as each of the three can take the lock off:
+#    CSettingsManager::exec names the prompt setting, compares it with
+#    != PARENTALLOCK_PROMPT_NEVER and names no
+#    PARENTALLOCK_PROMPT_CHANGETOLOCKED; it calls askParentalPin on a line
+#    above its first showMenu(), and that call names the sentence
+#    (LOCALE_PARENTALLOCK_SETTINGS_PIN_HINT). The setup wizard is asked as
+#    well, since it opens on a box set up long ago too, one whose language file
+#    is gone: that comparison is the whole condition.
 #
 # Read as text after comments and the lines under an #if 0 that has nothing
 # else on its line (up to its #else, #elif or #endif) are taken out; code
 # under any other condition of the preprocessor, #if 0 || X among them,
-# counts as written. Only the names above, their order and, in 6 and 7, the
-# operator and constant of the comparison with the PIN prompt are looked for.
-# The address in 5, the comparisons in 6 and 7, the names in 8 and the
-# arguments of the calls in 6 and 7, each read up to the parenthesis that
-# closes its call, are found across line breaks; the rest is read one line
-# at a time. What follows from a
+# counts as written. Only the names above, their order and, in 6, 7 and 9,
+# the operator and constant of the comparison with the PIN prompt are looked
+# for. The address in 5, the comparisons in 6, 7 and 9, the names in 8 and
+# the arguments of the calls in 6, 7 and 9, each read up to the parenthesis
+# that closes its call, are found across line breaks; the rest is read one
+# line at a time. What follows from a
 # comparison and the wording of a text are not looked for: a branch turned
 # around, a label swapped for its opposite, a hint on the wrong row, a title
 # given to another object than the one that asks or assigned again later, a
@@ -80,7 +89,8 @@ ME=check-parental-ui.sh
 FILES="src/gui/parentallock_setup.cpp src/gui/parentallock_setup.h src/gui/widget/menue.cpp
 	src/gui/widget/menue.h src/gui/bedit/bouqueteditor_bouquets.cpp src/gui/bedit/bouqueteditor_channels.cpp
 	src/gui/channellist.cpp src/neutrino_menue.cpp src/gui/moviebrowser/mb_menu.cpp
-	src/gui/personalize.cpp data/locale/deutsch.locale data/locale/english.locale"
+	src/gui/personalize.cpp src/gui/settings_manager.cpp
+	data/locale/deutsch.locale data/locale/english.locale"
 for f in $FILES; do
 	[ -r "$SRC/$f" ] || { echo "$ME: cannot read $SRC/$f" >&2; exit 1; }
 done
@@ -173,6 +183,7 @@ strip src/gui/channellist.cpp list
 strip src/neutrino_menue.cpp menu
 strip src/gui/moviebrowser/mb_menu.cpp mb
 strip src/gui/personalize.cpp pers
+strip src/gui/settings_manager.cpp manager
 
 # 1. hints of the setup and of its PIN window
 f=src/gui/parentallock_setup.cpp
@@ -194,7 +205,7 @@ fi
 # 2. the texts
 for k in menu.hint_parentallock_prompt menu.hint_parentallock_lockage menu.hint_parentallock_bouquetmode \
 	menu.hint_parentallock_zaptime parentallock.menu_pin_hint parentallock.bouquetmode_confirm \
-	parentallock.bedit_pin_hint parentallock.listedit_pin_hint \
+	parentallock.bedit_pin_hint parentallock.listedit_pin_hint parentallock.settings_pin_hint \
 	bouqueteditor.lock_bouquet bouqueteditor.unlock_bouquet bouqueteditor.lock_channel \
 	bouqueteditor.unlock_channel bouqueteditor.show bouqueteditor.hide \
 	parentallock.head parentallock.moviebrowser_pin_hint personalize.pincode \
@@ -349,6 +360,26 @@ flat pers pers_flat
 n=`grep -o -F 'setTitle(LOCALE_PERSONALIZE_PINCODE)' "$tmp/pers_flat" | wc -l`
 n=`echo $n`
 [ "$n" -ge 2 ] || finding "$f: names setTitle(LOCALE_PERSONALIZE_PINCODE) $n times, fewer than its two PIN windows"
+
+# 9. the PIN ahead of the menu that resets, loads and restores the settings
+f=src/gui/settings_manager.cpp
+if body 'int CSettingsManager::exec(' manager mexec "$f"; then
+	a=`line_of mexec 'parentallock_prompt'`
+	q=`line_of mexec 'askParentalPin('`
+	m=`line_of mexec 'showMenu()'`
+	[ "$a" -gt 0 ] || finding "$f: CSettingsManager::exec does not read the PIN prompt"
+	[ "$q" -gt 0 ] || finding "$f: CSettingsManager::exec does not call askParentalPin"
+	[ "$m" -gt 0 ] || finding "$f: CSettingsManager::exec names no showMenu() the PIN could be held ahead of"
+	[ "$q" -gt 0 ] && [ "$m" -gt 0 ] && [ "$m" -le "$q" ] && finding "$f: CSettingsManager::exec does not call askParentalPin on a line above its first showMenu()"
+	flat mexec mexec_flat
+	args mexec_flat 'askParentalPin[(]' mexec_args
+	grep -q -E '(^|[^A-Za-z0-9_])LOCALE_PARENTALLOCK_SETTINGS_PIN_HINT([^A-Za-z0-9_]|$)' "$tmp/mexec_args" ||
+		finding "$f: CSettingsManager::exec names no sentence for its PIN window (LOCALE_PARENTALLOCK_SETTINGS_PIN_HINT)"
+	grep -q -F 'if(g_settings.parentallock_prompt!=PARENTALLOCK_PROMPT_NEVER)' "$tmp/mexec_flat" ||
+		finding "$f: CSettingsManager::exec does not ask in every mode but never (parentallock_prompt != PARENTALLOCK_PROMPT_NEVER), the wizard included"
+	names mexec 'PARENTALLOCK_PROMPT_CHANGETOLOCKED' &&
+		finding "$f: CSettingsManager::exec asks only for locked channels and bouquets"
+fi
 
 [ $fail -eq 0 ] || { echo "$ME: FAILED" >&2; exit 1; }
 exit 0
