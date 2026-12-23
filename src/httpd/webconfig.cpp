@@ -4141,4 +4141,41 @@ bool ensureConfigFile(const std::string &nhttpd_conf, const std::string &out_pat
 	return writeFirstFile(out_path, nhttpd_conf, have_old);
 }
 
+bool removeConfigFiles(const std::string &nhttpd_conf, const std::string &out_path,
+		       const std::string &former_path)
+{
+	clearProblems();
+
+	std::vector<std::string> paths;
+	paths.push_back(nhttpd_conf);
+	if (!former_path.empty())
+		paths.push_back(former_path);
+	paths.push_back(out_path);
+
+	for (size_t i = 0; i < paths.size(); ++i)
+	{
+		const std::string names[] = { workingFile(paths[i]), paths[i] };
+		for (size_t k = 0; k < sizeof(names) / sizeof(names[0]); ++k)
+		{
+			// kept first, as everywhere: a second name it has stays held back
+			if (!coreapi::accessfiles::named(names[k]))
+			{
+				complain("cannot keep " + names[k] + " as a file that holds who may reach the "
+					 "box, so it is not removed");
+				return false;
+			}
+			if (::unlink(names[k].c_str()) != 0 && errno != ENOENT)
+			{
+				complain("cannot remove " + names[k] + ": " + std::strerror(errno));
+				return false;
+			}
+		}
+	}
+
+	if (!syncDirectoryOf(out_path))
+		complain(out_path + " is removed, but the directory that named it was not committed, so a "
+			 "power cut before the next one could bring it back");
+	return true;
+}
+
 } // namespace httpd

@@ -1,6 +1,6 @@
 /*
- * settingswrites.h - the box's settings files left alone while settings put
- * back from an archive wait for the restart
+ * settingswrites.h - the box's settings files left alone until the restart
+ * after a restore from an archive or a factory reset
  *
  * Copyright (C) 2026 Thilo Graf
  *
@@ -24,7 +24,8 @@ namespace coreapi
    writer of such a file asks first, and one that is told no leaves its file
    alone. freeze() waits for the writes under way and holds every later one off;
    a restore that changed nothing takes it back with thaw(), one that did keeps
-   it until the program is gone.
+   it until the program is gone. So does a factory reset, which removes such
+   files and has the box reboot.
 
    Header only, the state in a function's own static, so every part of the
    program that writes a settings file can ask without linking anything. A

@@ -257,6 +257,13 @@ first password. The TV shows it in the same message as at the first start.
 Every browser and app signed in to the web interface is signed out. The next
 sign-in over the web asks for a password of your own again.
 
+A factory reset, **System settings → Manage settings → Factory reset and
+reboot**, removes the whole login with the other settings: the user name, the
+password, the API tokens and the AI clients. The port and the bind address of
+the web interface go as well, so it answers on port 80 again. When the box
+starts again, it makes up a first password as a new box does and shows it on
+the TV.
+
 ## What a sign-in can do
 
 Signed in, a browser has full control over the box: it can change every
@@ -340,7 +347,8 @@ that the box sends without a sign-in, are not affected.
   counted as at `PUT /api/v1/account/password`: without it
   `400 missing-parameter`, with a wrong one `403 wrong-current-password`. The
   user name sent back as it is needs none, and a box with no password at
-  all needs none. Only the reset at the box sets a first password again.
+  all needs none. Only a reset at the box, of the password or of the whole
+  box, sets a first password again.
 - `PUT /api/v1/system/webserver` also takes `control_without_asking`, `true`
   or `false`, which `GET` answers beside the rest: whether a browser runs a
   command of the old interface without being asked. It is in effect at once

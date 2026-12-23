@@ -956,6 +956,22 @@ bool migrateFrom(const std::string &nhttpd_conf, const std::string &out_path);
 bool ensureConfigFile(const std::string &nhttpd_conf, const std::string &out_path,
 		      const std::string &former_path = std::string());
 
+/* The other end of it: the files a box keeps who may reach it and where it answers
+   in are removed, and what a write that did not end left of them, so that the next
+   start finds nothing at either name and draws a first password. For a reset of
+   the box to what it shipped with; the caller sees to it that no writer puts one
+   of them back (coreapi::SettingsWrite::freeze).
+
+   out_path goes last, and nothing more goes after one that cannot be removed: what
+   is left then still holds the login the box has. The other way round, an
+   nhttpd.conf left alone names no password, and the start would write a file that
+   no login opens; a file left at former_path would be taken over, with the login
+   the box had before.
+
+   True where none of them is left. False and said where one is. */
+bool removeConfigFiles(const std::string &nhttpd_conf, const std::string &out_path,
+		       const std::string &former_path = std::string());
+
 } // namespace httpd
 
 #endif

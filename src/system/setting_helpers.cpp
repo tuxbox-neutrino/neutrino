@@ -57,8 +57,11 @@
 #include <gui/widget/stringinput.h>
 #include <gui/infoclock.h>
 #include <gui/infoviewer.h>
+#include <coreapi/base/settingswrites.h>
 #include <driver/display.h>
+#include <driver/record.h>
 #include <driver/volume.h>
+#include <httpd/webconfig.h>
 #include <system/helpers.h>
 #include <system/debug.h>
 
@@ -684,6 +687,17 @@ int CDataResetNotifier::exec(CMenuTarget * /*parent*/, const std::string &action
 
 	if (delete_all)
 	{
+		/* The reboot at the end asks the user while something is recorded
+		   (ExitRun), and a No there would leave the box running with its
+		   settings gone: a recording refuses the reset before that. A
+		   timeshift does not, it is stopped here as it is there. */
+		if (CRecordManager::getInstance()->RecordingStatus() && !CRecordManager::getInstance()->TimeshiftOnly())
+		{
+			DisplayErrorMessage(g_Locale->getText(LOCALE_SERVICEMENU_RESTART_REFUSED_RECORDING));
+			return ret;
+		}
+		CRecordManager::getInstance()->StopAutoRecord();
+
 		my_system(3, "/bin/sh", "-c", "rm -f " ZAPITDIR "/*.conf");
 		CServiceManager::getInstance()->SatelliteList().clear();
 		CZapit::getInstance()->LoadSettings();
@@ -695,7 +709,6 @@ int CDataResetNotifier::exec(CMenuTarget * /*parent*/, const std::string &action
 		if (fp)
 			fclose(fp);
 #endif
-		g_RCInput->postMsg(NeutrinoMessages::REBOOT, 0);
 		ret = menu_return::RETURN_EXIT_ALL;
 	}
 	if (delete_set)
@@ -722,6 +735,18 @@ int CDataResetNotifier::exec(CMenuTarget * /*parent*/, const std::string &action
 		CServiceManager::getInstance()->SaveServices(true, false, true);
 		g_Zapit->reinitChannels();
 		chb.hide();
+	}
+	if (delete_all)
+	{
+		/* The web server's login, its tokens and its port go with the
+		   settings, and the next start draws a new first password. After the
+		   saves above, and with none behind it that would put a file back
+		   before the reboot. The reboot is posted last: a message window takes
+		   what was posted before it opened. */
+		coreapi::SettingsWrite::freeze();
+		if (!httpd::removeConfigFiles(HTTPD_SERVER_FILE, HTTPD_ACCESS_FILE, HTTPD_ACCESS_FORMER_FILE))
+			DisplayErrorMessage(g_Locale->getText(LOCALE_NETWORKMENU_HTTPD_RESET_PASSWORD_FAILED));
+		g_RCInput->postMsg(NeutrinoMessages::REBOOT, 0);
 	}
 	return ret;
 }
