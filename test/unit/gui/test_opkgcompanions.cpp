@@ -75,6 +75,15 @@ Lists hostLists()
 	return lists;
 }
 
+/* An install of the package broke off; feed is the version a feed has, empty
+   if none has the package. */
+void breakOff(opkgcompanions::Package &p, const std::string &version, const std::string &feed)
+{
+	p.half_installed = true;
+	p.version = version;
+	p.feed_version = feed;
+}
+
 typedef std::map<std::string, opkgcompanions::Dependents> DependentsMap;
 
 struct Asked
@@ -208,6 +217,91 @@ TEST_CASE("a plugin among alternatives or the package itself is not named", "[gu
 	const opkgcompanions::Companions along = opkgcompanions::installAlong("host", lookupIn(lists));
 	CHECK(along.before.empty());
 	CHECK(along.after.empty());
+}
+
+TEST_CASE("opkg is told to install again only what is half installed", "[gui][opkgcompanions]")
+{
+	Lists lists = hostLists();
+	CHECK_FALSE(opkgcompanions::installAlong("host", lookupIn(lists)).again);
+	CHECK_FALSE(opkgcompanions::installAlong("unknown", lookupIn(lists)).again);
+
+	// a package of the lists that is not in the command
+	breakOff(lists["host-theme"], "1.0", "1.0");
+	CHECK_FALSE(opkgcompanions::installAlong("host", lookupIn(lists)).again);
+
+	breakOff(lists["host"], "1.0", "1.0");
+	const opkgcompanions::Companions along = opkgcompanions::installAlong("host", lookupIn(lists));
+	CHECK(along.again);
+	CHECK(along.after == Names{"host-plugin"});
+}
+
+TEST_CASE("a half installed package is tried again whatever the feeds have", "[gui][opkgcompanions]")
+{
+	Lists lists = hostLists();
+	breakOff(lists["host"], "1.0", "1.1");
+	CHECK(opkgcompanions::installAlong("host", lookupIn(lists)).again);
+
+	// opkg then tells that it can not be fetched
+	breakOff(lists["host"], "1.0", "");
+	CHECK(opkgcompanions::installAlong("host", lookupIn(lists)).again);
+}
+
+TEST_CASE("a half installed companion a feed has is installed again", "[gui][opkgcompanions]")
+{
+	Lists lists = hostLists();
+	breakOff(lists["host-plugin"], "1.0", "1.0");
+	opkgcompanions::Companions along = opkgcompanions::installAlong("host", lookupIn(lists));
+	CHECK(along.again);
+	CHECK(along.after == Names{"host-plugin"});
+
+	lists = hostLists();
+	breakOff(lists["host"], "1.0", "1.0");
+	along = opkgcompanions::installAlong("host-plugin", lookupIn(lists));
+	CHECK(along.again);
+	CHECK(along.before == Names{"host"});
+}
+
+TEST_CASE("a half installed companion comes in the version of the feed if that is another one", "[gui][opkgcompanions]")
+{
+	Lists lists = hostLists();
+	breakOff(lists["host-plugin"], "1.0", "1.1");
+	opkgcompanions::Companions along = opkgcompanions::installAlong("host", lookupIn(lists));
+	CHECK_FALSE(along.again);
+	CHECK(along.after == Names{"host-plugin=1.1"});
+
+	lists = hostLists();
+	breakOff(lists["host"], "1.1", "1.0");
+	along = opkgcompanions::installAlong("host-plugin", lookupIn(lists));
+	CHECK_FALSE(along.again);
+	CHECK(along.before == Names{"host=1.0"});
+}
+
+TEST_CASE("a half installed companion no feed has stays out and holds nothing up", "[gui][opkgcompanions]")
+{
+	Lists lists = hostLists();
+	lists["host"].recommends = "gone-plugin, old-plugin, host-plugin, new-plugin, lost-plugin";
+	lists["gone-plugin"] = package(kPlugin, "host", "", false);
+	lists["old-plugin"] = package(kPlugin, "host", "", false);
+	lists["new-plugin"] = package(kPlugin, "host", "", false);
+	lists["lost-plugin"] = package(kPlugin, "host", "", false);
+	breakOff(lists["gone-plugin"], "1.0", "");
+	breakOff(lists["lost-plugin"], "1.0", "");
+	opkgcompanions::Companions along = opkgcompanions::installAlong("host", lookupIn(lists));
+	CHECK_FALSE(along.again);
+	CHECK(along.after == Names{"old-plugin", "host-plugin", "new-plugin"});
+
+	// next to one that is installed again
+	breakOff(lists["old-plugin"], "1.1", "1.0");
+	breakOff(lists["host-plugin"], "1.0", "1.0");
+	along = opkgcompanions::installAlong("host", lookupIn(lists));
+	CHECK(along.again);
+	CHECK(along.after == Names{"old-plugin=1.0", "host-plugin", "new-plugin"});
+
+	lists = hostLists();
+	breakOff(lists["host"], "1.0", "");
+	along = opkgcompanions::installAlong("host-plugin", lookupIn(lists));
+	CHECK_FALSE(along.again);
+	CHECK(along.before.empty());
 }
 
 TEST_CASE("a package nothing needs goes alone", "[gui][opkgcompanions]")
