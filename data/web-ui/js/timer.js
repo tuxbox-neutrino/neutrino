@@ -565,15 +565,15 @@ function buildTimerModalHtml() {
 			<div class="webui-form-row">
 				<label for="tmAlDate">${webuiLH('tm.start', 'Start')}</label>
 				<div class="webui-time-group">
-					<input type="date" id="tmAlDate" value="${todayStr}">
-					<input type="time" id="tmAlTime" value="${nowTime}" aria-label="${webuiLH('tm.start_time', 'Start time')}">
+					<input type="date" id="tmAlDate" value="${todayStr}" onchange="stopDayFollows()">
+					<input type="time" id="tmAlTime" value="${nowTime}" onchange="stopDayFollows()" aria-label="${webuiLH('tm.start_time', 'Start time')}">
 				</div>
 			</div>
 			<div class="webui-form-row" id="tmStopRow">
 				<label for="tmStDate">${webuiLH('tm.end', 'End')}</label>
 				<div class="webui-time-group">
-					<input type="date" id="tmStDate" value="${stopDate}">
-					<input type="time" id="tmStTime" value="${stopTime}" aria-label="${webuiLH('tm.end_time', 'End time')}">
+					<input type="date" id="tmStDate" value="${stopDate}" onchange="stopDaySet()">
+					<input type="time" id="tmStTime" value="${stopTime}" onchange="stopDayFollows()" aria-label="${webuiLH('tm.end_time', 'End time')}">
 				</div>
 			</div>
 		</div>
@@ -675,6 +675,8 @@ function buildTimerModalHtml() {
 
 function openTimerModal(editTimer) {
 	timerModalEditId = null;
+	timerStopDays = null;
+	timerStopFirst = false;
 	const backdrop = document.createElement('div');
 	backdrop.className = 'webui-modal-backdrop open';
 	backdrop.id = 'timerModalBackdrop';
@@ -726,6 +728,45 @@ function onTimerTypeChange() {
 function toggle(id, show) {
 	const el = document.getElementById(id);
 	if (el) el.classList.toggle('webui-form-hidden', !show);
+}
+
+/* The day of the end goes with the start: the same day, or the next one when
+   the end time is not later than the start time. A day set otherwise by hand
+   keeps its distance from the start; one set while the start has no day stays
+   as long as it is later than the start. */
+let timerStopDays = null;	// that distance in days; null: the times give the day
+let timerStopFirst = false;	// the end was given its day while the start had none
+
+function formDay(id) {
+	const value = document.getElementById(id).value;
+	// empty while incomplete, and a year of 0002 while one is typed
+	return value >= '2000' ? new Date(value + 'T12:00:00') : null;
+}
+
+function daysBetween(from, to) {
+	return Math.round((to - from) / 86400000);
+}
+
+function stopDaysByTimes() {
+	return document.getElementById('tmStTime').value > document.getElementById('tmAlTime').value ? 0 : 1;
+}
+
+function stopDaySet() {
+	const start = formDay('tmAlDate'), stop = formDay('tmStDate');
+	if (!stop) return;
+	const days = start ? daysBetween(start, stop) : 0;
+	timerStopDays = days > stopDaysByTimes() ? days : null;
+	timerStopFirst = !start;
+}
+
+function stopDayFollows() {
+	const day = formDay('tmAlDate'), stop = formDay('tmStDate');
+	if (!day) return;
+	const least = stopDaysByTimes();
+	if (timerStopFirst && stop && daysBetween(day, stop) >= least) return;
+	timerStopFirst = false;
+	day.setDate(day.getDate() + (timerStopDays === null ? least : timerStopDays));
+	document.getElementById('tmStDate').value = webuiFormatDateInput(day);
 }
 
 function onRepeatChange() {
@@ -1002,6 +1043,7 @@ function populateEditData(timer) {
 		const stop = new Date(timer.stop * 1000);
 		document.getElementById('tmStDate').value = webuiFormatDateInput(stop);
 		document.getElementById('tmStTime').value = webuiFormatTime(stop);
+		stopDaySet();
 	}
 
 	const rep = timer.repeat || 0;
