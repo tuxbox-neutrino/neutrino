@@ -164,22 +164,26 @@ CCInputDialogBase::CCInputDialogBase(const int &w,
 	cc_item_type.id = CC_ITEMTYPE_FRM_INPUT_DIALOG;
 	idb_title_locale = NONEXISTANT_LOCALE;
 	idb_save_locale = LOCALE_STRINGINPUT_SAVE;
-	idb_prepared = false;
-	corner_rad = RADIUS_LARGE;
 }
 
 void CCInputDialogBase::prepareWindow()
 {
-	if (idb_prepared)
-		return;
-	idb_prepared = true;
+	/* The theme can change after a dialog was built, and again while it is
+	 * kept. Header and footer read the gradient of the theme only when
+	 * they are created, so every open creates them anew: hiding one
+	 * deletes it. */
+	showHeader(false);
+	showFooter(false);
 
+	corner_rad = RADIUS_LARGE;
+	setColorAll(COL_FRAME_PLUS_0, COL_MENUCONTENT_PLUS_0, COL_SHADOW_PLUS_0);
 	setWindowHeaderColor(COL_MENUHEAD_PLUS_0);
 	setWindowHeaderTextColor(COL_MENUHEAD_TEXT);
 	setWindowFooterColor(COL_MENUFOOT_PLUS_0);
 	setWindowHeaderButtons(CComponentsHeader::CC_BTN_EXIT);
 	enableShadow();
-	Refresh();
+	showHeader();
+	showFooter();
 	applyDialogStyle();
 }
 
@@ -265,22 +269,26 @@ CCTextInputDialog::CCTextInputDialog(const std::string &title,
 	cid_max_chars = 0;
 	cid_field_chars = 0;
 	cid_filter_mode = CCInputBuffer::FILTER_FREE;
-	cid_field_col_text = getInputFieldTextColor();
-	cid_field_col_frame = getInputFieldFrameColor();
-	cid_field_col_body = getInputFieldBodyColor();
-	cid_field_col_body_focus = getInputFieldBodyFocusColor();
-	cid_field_col_placeholder = getInputFieldPlaceholderColor();
+	resetFieldColors();
 	cid_built = false;
 }
 
-void CCTextInputDialog::ensureBuilt()
+void CCTextInputDialog::prepareDialog()
 {
-	if (cid_built)
-		return;
-	cid_built = true;
-
 	prepareWindow();
-	initDialogItems();
+	resetFieldColors();
+
+	if (!cid_built)
+	{
+		cid_built = true;
+		initDialogItems();
+	}
+	if (cid_keyboard)
+	{
+		cid_keyboard->setColorBody(COL_MENUCONTENT_PLUS_0);
+		cid_keyboard->setKeyColors(cid_field_col_body, cid_field_col_text);
+	}
+
 	initFooterButtons(cid_keyboard ? cid_keyboard->getLayoutName() : std::string());
 	layoutDialogItems();
 }
@@ -330,6 +338,7 @@ void CCTextInputDialog::applyFieldStyle()
 		cid_field_col_body,
 		cid_field_col_body_focus);
 	cid_field->setPlaceholderColor(cid_field_col_placeholder);
+	cid_field->setCorner(RADIUS_SMALL, CORNER_ALL);
 }
 
 void CCTextInputDialog::initDialogItems()
@@ -932,6 +941,8 @@ void CCTextInputDialog::setFieldColors(fb_pixel_t text, fb_pixel_t body, fb_pixe
 
 void CCTextInputDialog::resetFieldColors()
 {
+	cid_field_col_frame = getInputFieldFrameColor();
+	cid_field_col_placeholder = getInputFieldPlaceholderColor();
 	setFieldColors(getInputFieldTextColor(),
 		getInputFieldBodyColor(),
 		getInputFieldBodyFocusColor());
@@ -1052,7 +1063,7 @@ int CCTextInputDialog::exec(CMenuTarget *parent, const std::string & /*actionKey
 	if (parent)
 		parent->hide();
 
-	ensureBuilt();
+	prepareDialog();
 	onBeforeExec();
 
 	const std::string original_value = cid_value ? *cid_value : "";

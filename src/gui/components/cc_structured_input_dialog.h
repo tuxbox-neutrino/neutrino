@@ -87,7 +87,6 @@ class CCStructuredInputDialog : public CCInputDialogBase
 		std::string csd_captions;
 		size_t csd_active;
 		bool csd_saved;
-		bool csd_built;
 		int csd_decimal_int;
 		int csd_decimal_frac;
 		int csd_decimal_max;

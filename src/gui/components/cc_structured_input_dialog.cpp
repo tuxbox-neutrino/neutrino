@@ -115,7 +115,6 @@ void CCStructuredInputDialog::init(format_t format)
 	csd_hint = NULL;
 	csd_active = 0;
 	csd_saved = false;
-	csd_built = false;
 	csd_decimal_int = 3;
 	csd_decimal_frac = 6;
 	csd_decimal_max = 999;
@@ -910,14 +909,10 @@ int CCStructuredInputDialog::exec(CMenuTarget *parent, const std::string & /*act
 	std::string *target = getTarget();
 	const std::string original = target ? *target : std::string();
 
-	if (!csd_built)
-	{
-		/* The window waits for its first open; the moviebrowser builds
-		 * date inputs only to read their text. */
-		prepareWindow();
-		initFooterButtons();
-		csd_built = true;
-	}
+	/* The window waits for an open; the moviebrowser builds date inputs
+	 * only to read their text. */
+	prepareWindow();
+	initFooterButtons();
 
 	/* Built at every open: a time's hours are as wide as its value. */
 	defineSegments(original);

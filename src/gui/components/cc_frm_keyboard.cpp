@@ -340,7 +340,6 @@ void CComponentsKeyboard::buildKeys()
 			key->setColorBody(ck_col_key_body);
 			key->setButtonTextColor(ck_col_key_text,
 				COL_MENUCONTENTSELECTED_TEXT);
-			key->setCorner(RADIUS_SMALL, CORNER_ALL);
 			/* The locale caption of the space key never fits a 14
 			 * column grid cell; without a fixed width every paint
 			 * would shrink the key and shift the row. */
@@ -407,6 +406,9 @@ void CComponentsKeyboard::refreshLayout()
 			const bool resized = ck_keys[r][c]->getWidth() != key_w ||
 				ck_keys[r][c]->getHeight() != key_h;
 			ck_keys[r][c]->setDimensionsAll(key_x, 0, key_w, key_h);
+			/* The theme decides on round corners, and it can change
+			 * while a dialog keeps its keyboard. */
+			ck_keys[r][c]->setCorner(RADIUS_SMALL, CORNER_ALL);
 			/* setButtonFont() re-initializes the whole button, so it
 			 * is called only when the font really changed - otherwise
 			 * every pass would re-measure all 56 captions and undo

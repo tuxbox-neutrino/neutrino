@@ -52,19 +52,18 @@ class CCInputDialogBase : public CMenuTarget, public CComponentsWindow
 	protected:
 		/**
 		 * Builds only what CComponentsWindow builds itself. Header
-		 * buttons, colours and shadow follow in prepareWindow(), at the
-		 * first open: menus build their input dialogs in dozens - the
-		 * movie browser's bookmark menu three per bookmark - and most
-		 * of them are never opened.
+		 * buttons, colours and shadow follow in prepareWindow(), when
+		 * the dialog opens: menus build their input dialogs in dozens -
+		 * the movie browser's bookmark menu three per bookmark - and
+		 * most of them are never opened.
 		 */
 		CCInputDialogBase(const int &w,
 			const int &h,
 			const std::string &caption,
 			const std::string &icon_name);
 
-		///finishes the window; once, before it is first laid out or painted
+		///gives the window the look of the current theme; before the layout of every open
 		void prepareWindow();
-		bool idb_prepared;
 
 		///applies header, body and footer colours; call again after every Refresh()
 		void applyDialogStyle();
@@ -211,8 +210,8 @@ class CCTextInputDialog : public CCInputDialogBase
 		void setFieldFocus(const bool &focused);
 		bool confirmDiscard();
 		bool save();
-		///builds window, items and footer at the first open
-		void ensureBuilt();
+		///readies window, items and footer for an open; the items are built at the first one
+		void prepareDialog();
 		void applyHookResult(int hook, bool &loop, int &res);
 		int getTimeoutSec() const;
 
