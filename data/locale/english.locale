@@ -2490,6 +2490,7 @@ opkg.button.install Install
 opkg.button.reinstall Reinstall
 opkg.button.search Search
 opkg.button.uninstall Uninstall
+opkg.button.update Update
 opkg.button.update.check Update check
 opkg.category Category
 opkg.category.all All packages

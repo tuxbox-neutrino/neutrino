@@ -346,18 +346,22 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 				: (section.find(" user ") != std::string::npos);
 			/* Only a package opkg can fetch again can be installed again:
 			   one that is in no feed any more, or the image itself, has
-			   no package file. */
-			bool reinstallable = !pkg_map[pkg_name].filename.empty();
+			   no package file. A feed that has an update need not have the
+			   installed version any more. */
+			const bool update = pkg_map[pkg_name].has_update;
+			const bool reinstallable = !pkg_map[pkg_name].filename.empty();
 
 			int buttons = CMsgBox::mbBack;
-			if (reinstallable)
+			if (update || reinstallable)
 				buttons |= CMsgBox::mbYes;
 			if (removable)
 				buttons |= CMsgBox::mbNo;
 			msgBox.setShowedButtons(buttons);
 			if (removable)
 				msgBox.setButtonText(CMsgBox::mbNo, LOCALE_OPKG_BUTTON_UNINSTALL);
-			if (reinstallable)
+			if (update)
+				msgBox.setButtonText(CMsgBox::mbYes, LOCALE_OPKG_BUTTON_UPDATE);
+			else if (reinstallable)
 				msgBox.setButtonText(CMsgBox::mbYes, LOCALE_OPKG_BUTTON_REINSTALL);
 		}
 
@@ -473,8 +477,15 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 				}
 			}
 
+			if (msg_result == CMsgBox::mbrYes && pkg_map[pkg_name].has_update)
+			{
+				if (parent)
+					parent->hide();
+
+				installPackage(actionKey);
+			}
 			// If user wants to reinstall, set force parameter
-			if (msg_result == CMsgBox::mbrYes)
+			else if (msg_result == CMsgBox::mbrYes)
 			{
 				// Init warn message
 				char l[200];
@@ -1497,6 +1508,12 @@ bool COPKGManager::pullPkgData()
 
 		// Set upgrade tag
 		it->second.upgradable = true;
+
+		/* "<name> - <installed version> - <version in a feed>" is an update.
+		   Any other line names a version that opkg passes over. */
+		size_t dash = l.find(" - ");
+		if (dash != npos && l.find(" - ", dash + 3) != npos)
+			it->second.has_update = true;
 
 		// Set version
 		// First we must normalize version string ...

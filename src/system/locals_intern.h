@@ -2517,6 +2517,7 @@ const char * locale_real_names[] =
 	"opkg.button.reinstall",
 	"opkg.button.search",
 	"opkg.button.uninstall",
+	"opkg.button.update",
 	"opkg.button.update.check",
 	"opkg.category",
 	"opkg.category.all",

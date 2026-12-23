@@ -75,7 +75,8 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 					installed_time,
 					hint;
 			bool installed;
-			bool upgradable;
+			bool upgradable; // opkg lists it with the updates, even if only for a version it passes over
+			bool has_update; // opkg lists a version of a feed as the update of the installed one
 			CMenuForwarder *forwarder;
 				pkg() { }
 				pkg(std::string &_name)
@@ -101,6 +102,7 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 					hint(""),
 					installed(false),
 					upgradable(false),
+					has_update(false),
 					forwarder(NULL) { }
 		};
 		std::map<std::string,pkg> pkg_map;
