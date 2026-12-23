@@ -778,26 +778,43 @@ void CWpaClient::startDhcp()
 	my_system(7, udhcpc.c_str(), "-b", "-p", dhcp_pidfile(ifname).c_str(), "-i", ifname.c_str(), "-S");
 }
 
+/* waits until the DHCP client has ended */
+static bool dhcp_client_ends(const std::string &ifname, pid_t pid)
+{
+	const long long end = now_ms() + DHCP_STOP_TIMEOUT_MS;
+	while (dhcp_client(ifname) == pid)
+	{
+		if (now_ms() >= end)
+			return false;
+		usleep(50 * 1000);
+	}
+	return true;
+}
+
 /* The client gives its address back and takes it off the interface along with
  * the routes, and then ends. Nothing may be set up before it is gone. Two
  * signals that wait for it at once may be handled in the reverse order, and
- * it would end without the rest */
+ * it would end without the rest. It does not listen while its script runs, so
+ * one whose script hangs is ended the hard way, or two would be at work */
 void CWpaClient::stopDhcp(const std::string &ifname)
 {
 	const pid_t pid = dhcp_client(ifname);
 	if (pid == 0 || kill(pid, SIGUSR2) < 0)
 		return;
 
-	long long end = now_ms() + DHCP_RELEASE_TIMEOUT_MS;
+	const long long end = now_ms() + DHCP_RELEASE_TIMEOUT_MS;
 	do
 		usleep(50 * 1000);
 	while (has_address(ifname) && now_ms() < end);
 
-	if (kill(pid, SIGTERM) < 0)
+	if (kill(pid, SIGTERM) < 0 || dhcp_client_ends(ifname, pid))
 		return;
-	end = now_ms() + DHCP_STOP_TIMEOUT_MS;
-	while (dhcp_client(ifname) == pid && now_ms() < end)
-		usleep(50 * 1000);
+	/* in the background it leads a process group of its own, with the script in
+	 * it: that one would go on later and take the next address away */
+	kill(getpgid(pid) == pid ? -pid : pid, SIGKILL);
+	dhcp_client_ends(ifname, pid);
+	unlink(dhcp_pidfile(ifname).c_str());
+	netClearIP(ifname);
 }
 
 /* adds a network and connects to it */

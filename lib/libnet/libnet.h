@@ -5,6 +5,8 @@
 
 int 	netSetIP(std::string &dev, std::string &ip, std::string &mask, std::string &brdcast );
 void	netGetIP(std::string &dev, std::string &ip, std::string &mask, std::string &brdcast );
+// Takes the IPv4 address off an interface, and the routes that need it.
+void	netClearIP(const std::string &dev);
 void	netSetDefaultRoute( std::string &gw );
 void	netGetDefaultRoute( std::string &ip );
 // The interface and gateway of the first IPv4 default route, false for none.

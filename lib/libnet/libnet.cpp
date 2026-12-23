@@ -128,6 +128,22 @@ void	netGetIP(std::string &dev, std::string &ip, std::string &mask, std::string 
 
 	close(fd);
 }
+
+void	netClearIP(const std::string &dev)
+{
+	int fd = socket(AF_INET, SOCK_DGRAM, 0);
+	if (fd < 0)
+		return;
+
+	// the address 0.0.0.0 stands for none
+	struct ifreq req;
+	memset(&req, 0, sizeof(req));
+	strncpy(req.ifr_name, dev.c_str(), sizeof(req.ifr_name) - 1);
+	req.ifr_addr.sa_family = AF_INET;
+	if (ioctl(fd, SIOCSIFADDR, &req) < 0)
+		perror("netClearIP");
+	close(fd);
+}
 #if 0
 //never used
 void	netSetDefaultRoute( char *gw )
