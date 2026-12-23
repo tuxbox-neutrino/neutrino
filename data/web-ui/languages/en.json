@@ -808,7 +808,7 @@
 	"set.xmltv_confirm": "Replace the source lists and reload the channel lists?",
 	"set.xmltv_saved": "Sources saved, channel lists reloaded",
 	"set.xmltv_bad_line": "Line {n} is neither an address beginning with http:// or https:// nor a path beginning with /",
-	"set.xmltv_bad_char": "Line {n} holds a # or a control character",
+	"set.xmltv_bad_char": "Line {n} holds a control character",
 	"set.xmltv_too_long": "Line {n} is longer than {max} bytes",
 	"set.xmltv_too_many": "A list holds at most {max} lines",
 	"set.zapit_target": "Target",

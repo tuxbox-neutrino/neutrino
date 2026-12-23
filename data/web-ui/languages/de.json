@@ -808,7 +808,7 @@
 	"set.xmltv_confirm": "Quelllisten ersetzen und Kanallisten neu laden?",
 	"set.xmltv_saved": "Quellen gespeichert, Kanallisten neu geladen",
 	"set.xmltv_bad_line": "Zeile {n} ist weder eine Adresse, die mit http:// oder https:// beginnt, noch ein Pfad, der mit / beginnt",
-	"set.xmltv_bad_char": "Zeile {n} enthält ein # oder ein Steuerzeichen",
+	"set.xmltv_bad_char": "Zeile {n} enthält ein Steuerzeichen",
 	"set.xmltv_too_long": "Zeile {n} ist länger als {max} Byte",
 	"set.xmltv_too_many": "Eine Liste hat höchstens {max} Zeilen",
 	"set.zapit_target": "Ziel",

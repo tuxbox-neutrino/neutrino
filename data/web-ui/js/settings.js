@@ -1626,9 +1626,9 @@ function xmltvChanged() {
 
 /* What the box would refuse in a list, as it checks one: at most 32
    entries, each an address beginning with http:// or https:// or a path
-   beginning with /, without a control character or a number sign, and up to
-   1024 bytes (100 for a guide). The first problem, with the number of its
-   line in the field; '' where the list may go. */
+   beginning with /, without a control character, and up to 1024 bytes (100
+   for a guide). The first problem, with the number of its line in the field;
+   '' where the list may go. */
 function xmltvLineProblem(kind) {
 	var ta = document.getElementById('xmltv_' + kind);
 	var raw = ((ta && ta.value) || '').split('\n');
@@ -1640,8 +1640,8 @@ function xmltvLineProblem(kind) {
 		var n = String(i + 1);
 		if (!l)
 			continue;
-		if (/[\u0000-\u001f\u007f#]/.test(l))
-			return webuiL('set.xmltv_bad_char', 'Line {n} holds a # or a control character').replace('{n}', n);
+		if (/[\u0000-\u001f\u007f]/.test(l))
+			return webuiL('set.xmltv_bad_char', 'Line {n} holds a control character').replace('{n}', n);
 		if (!/^(https?:\/\/|\/)/.test(l))
 			return webuiL('set.xmltv_bad_line', 'Line {n} is neither an address beginning with http:// or https:// nor a path beginning with /').replace('{n}', n);
 		if (new TextEncoder().encode(l).length > most)
