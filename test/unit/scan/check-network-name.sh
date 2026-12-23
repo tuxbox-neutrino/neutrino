@@ -48,6 +48,18 @@ for f in streaminfo1:1 streaminfo2:1 dboxinfo:2; do
 	[ "`count "$tmp/$f" '\+ (fe|frontend)->getName\(\)'`" = 0 ] && [ "`count "$tmp/$f" '\+ getFrontendName\((fe|frontend)\)'`" = "$n" ] ||
 		bad "$f.cpp shows the name of satipclient for a network tuner"
 done
+# With such a name the list of the tuners can be wider than the screen. What
+# is missing goes off that list, down to the width of the marker a recording
+# has in the column of the file systems. That column keeps its width from one
+# refresh to the next, so what was taken off it would be taken off it every
+# five seconds. It is only held to the width of the list.
+body 'void CDBoxInfoWidget::paint()' < "$tmp/dboxinfo" |
+	awk '/(^|[^[:alnum:]_])nameWidth[[:space:]]*[-+]=/ { off = 1 }
+	     /(^|[^[:alnum:]_])satWidth[[:space:]]*[-+]=/ { off = 1 }
+	     /satWidth = std::max\(satWidth \+ diff, icon_w\);/ { cut = 1 }
+	     cut && /nameWidth = std::min\(nameWidth, satWidth\);/ { ok = 1 }
+	     END { exit !(ok && !off) }' ||
+	bad "dboxinfo.cpp takes the width its screen lacks off the column of the file systems, or more than there is off the list of the tuners"
 
 # 2. The line of the infobar.
 awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/src/gui/infoviewer.cpp" > "$tmp/infoviewer"
