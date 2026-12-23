@@ -644,8 +644,8 @@ function buildTimerModalHtml() {
 			<div class="webui-form-row">
 				<label for="tmStandbyOn">${webuiLH('tm.sb_action', 'Action')}</label>
 				<select id="tmStandbyOn" data-fixed>
-					<option value="1">${webuiLH('tm.sb_on', 'Switch on')}</option>
-					<option value="0">${webuiLH('tm.sb_off', 'Switch off')}</option>
+					<option value="1">${webuiLH('tm.sb_on', 'Enter standby')}</option>
+					<option value="0">${webuiLH('tm.sb_off', 'Leave standby')}</option>
 				</select>
 			</div>
 		</div>
