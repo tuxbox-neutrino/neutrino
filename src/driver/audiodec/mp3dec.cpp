@@ -46,6 +46,7 @@
 #include <errno.h>
 #include <string>
 #include <linux/soundcard.h>
+#include <sys/stat.h>
 #include <assert.h>
 #include <cmath>
 
@@ -1354,6 +1355,14 @@ static int cover_count = 0;
 
 bool CMP3Dec::SaveCover(FILE * in, CAudioMetaData * const m)
 {
+	/* Looked for in a regular file only. On the socket of a stream libid3tag
+	   fails, and to clean up it closes the descriptor for a moment. The thread
+	   that fills the cache of the stream may be reading from it just then, and
+	   takes the error for the end of the stream. */
+	struct stat st;
+	if (fstat(fileno(in), &st) != 0 || !S_ISREG(st.st_mode))
+		return false;
+
 	struct id3_frame const *frame;
 
 	/* text information */
