@@ -48,6 +48,8 @@
 #define SCANS_WITHOUT_NETWORK	3
 /* while connected, a scan goes back to the channel in use time and again */
 #define SCAN_TIMEOUT_MS		30000
+/* so long a service that hangs may hold up the menu */
+#define STATUS_TIMEOUT_MS	3000
 #define REPLY_SIZE		65536
 /* far more than the config file takes */
 #define CONFIG_ROOM		(64 * 1024)
@@ -313,11 +315,11 @@ bool CWpaClient::waitEvent(int fd, const std::vector<std::string> &events, std::
 	}
 }
 
-std::map<std::string, std::string> CWpaClient::status()
+std::map<std::string, std::string> CWpaClient::status(int timeout_ms)
 {
 	std::map<std::string, std::string> values;
 	std::string reply;
-	if (!request("STATUS", reply))
+	if (!request("STATUS", reply, timeout_ms))
 		return values;
 	std::vector<std::string> lines = split_fields(reply, '\n');
 	for (size_t i = 0; i < lines.size(); i++)
@@ -329,11 +331,14 @@ std::map<std::string, std::string> CWpaClient::status()
 	return values;
 }
 
+/* wpa_supplicant goes on answering when the wireless adapter is pulled */
 bool CWpaClient::available()
 {
-	std::string reply;
 	ctrl_path.clear();
-	return findInterface() && request("PING", reply) && reply.compare(0, 4, "PONG") == 0;
+	if (!findInterface())
+		return false;
+	const std::string state = status(STATUS_TIMEOUT_MS)["wpa_state"];
+	return !state.empty() && state != "INTERFACE_DISABLED";
 }
 
 std::string CWpaClient::deviceName()

@@ -2500,6 +2500,7 @@ networkmenu.wlan_forget_ask Forget this network and its passphrase?
 networkmenu.wlan_hidden Hidden network
 networkmenu.wlan_known saved
 networkmenu.wlan_passphrase_invalid The passphrase needs 8 to 63 characters.
+networkmenu.wlan_unavailable The wireless service does not answer.
 networkmenu.wlan_unsupported This kind of network is not supported.
 neutrino_starting %s %s starting ...
 nfs.active_shares Active shares

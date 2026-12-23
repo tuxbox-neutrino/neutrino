@@ -131,23 +131,27 @@ int CWlanSetup::show()
 
 	do
 	{
+		const bool searched = rescan;
+		bool answers = true;
 		reload = false;
 
 		if (rescan)
 		{
 			CHintBox hint(LOCALE_MESSAGEBOX_INFO, g_Locale->getText(LOCALE_NETWORKMENU_SSID_SCAN_WAIT));
 			hint.paint();
-			wlan->scan();
+			answers = wlan->scan();
 			hint.hide();
 			/* keys pressed while it took that long are not meant for what comes next */
 			g_RCInput->clearRCMsg();
 			rescan = false;
 		}
-		if (!wlan->getNetworks(networks))
+		if (!answers || !wlan->getNetworks(networks))
 		{
-			ShowMsg(LOCALE_MESSAGEBOX_ERROR, g_Locale->getText(LOCALE_NETWORKMENU_SSID_SCAN_ERROR), CMsgBox::mbrBack, CMsgBox::mbBack);
+			ShowMsg(LOCALE_MESSAGEBOX_ERROR, g_Locale->getText(LOCALE_NETWORKMENU_WLAN_UNAVAILABLE), CMsgBox::mbrBack, CMsgBox::mbBack);
 			return res;
 		}
+		if (searched && networks.empty())
+			ShowMsg(LOCALE_MESSAGEBOX_INFO, g_Locale->getText(LOCALE_NETWORKMENU_SSID_SCAN_ERROR), CMsgBox::mbrBack, CMsgBox::mbBack);
 
 		std::string connected;
 		for (size_t i = 0; i < networks.size(); i++)
@@ -229,6 +233,9 @@ void CWlanSetup::showResult(int result, bool with_passphrase)
 			break;
 		case CWlanClient::CONNECT_NOT_SAVED:
 			ShowMsg(LOCALE_MESSAGEBOX_ERROR, g_Locale->getText(LOCALE_NETWORKMENU_ERROR_NOT_WRITTEN), CMsgBox::mbrBack, CMsgBox::mbBack);
+			break;
+		case CWlanClient::CONNECT_UNAVAILABLE:
+			ShowMsg(LOCALE_MESSAGEBOX_ERROR, g_Locale->getText(LOCALE_NETWORKMENU_WLAN_UNAVAILABLE), CMsgBox::mbrBack, CMsgBox::mbBack);
 			break;
 		case CWlanClient::CONNECT_NOT_SUPPORTED:
 			ShowMsg(LOCALE_MESSAGEBOX_ERROR, g_Locale->getText(LOCALE_NETWORKMENU_WLAN_UNSUPPORTED), CMsgBox::mbrBack, CMsgBox::mbBack);
