@@ -1036,15 +1036,16 @@ void CLCD4l::ParseInfo(uint64_t parseID, bool newID, bool firstRun)
 	{
 		if (CNeutrinoApp::getInstance()->getMode() == NeutrinoModes::mode_webtv || CNeutrinoApp::getInstance()->getMode() == NeutrinoModes::mode_webradio)
 		{
-			g_InfoViewer->init_livestreamInfo();
-			if (g_InfoViewer->get_livestreamInfo1() == "RESOLUTION=1x1") // comes from best_bitrate_m3u8.lua
+			std::string stream1, stream2;
+			g_InfoViewer->getLivestreamInfo(stream1, stream2);
+			if (stream1 == "RESOLUTION=1x1") // comes from best_bitrate_m3u8.lua
 			{
-				Event = g_InfoViewer->get_livestreamInfo2();
+				Event = stream2;
 			}
 			else
 			{
-				Event = g_InfoViewer->get_livestreamInfo1();
-				Event += EOL + g_InfoViewer->get_livestreamInfo2();
+				Event = stream1;
+				Event += EOL + stream2;
 			}
 		}
 

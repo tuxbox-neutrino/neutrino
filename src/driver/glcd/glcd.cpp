@@ -1338,11 +1338,12 @@ void cGLCD::Run(void)
 
 				if (Epg.empty() && (CNeutrinoApp::getInstance()->getMode() == NeutrinoModes::mode_webtv || CNeutrinoApp::getInstance()->getMode() == NeutrinoModes::mode_webradio))
 				{
-					g_InfoViewer->init_livestreamInfo();
-					if (g_InfoViewer->get_livestreamInfo1() == "RESOLUTION=1x1") // comes from best_bitrate_m3u8.lua
-						Epg = g_InfoViewer->get_livestreamInfo2();
+					std::string stream1, stream2;
+					g_InfoViewer->getLivestreamInfo(stream1, stream2);
+					if (stream1 == "RESOLUTION=1x1") // comes from best_bitrate_m3u8.lua
+						Epg = stream2;
 					else
-						Epg = g_InfoViewer->get_livestreamInfo1() + " " + g_InfoViewer->get_livestreamInfo2();
+						Epg = stream1 + " " + stream2;
 					EpgWidth = font_epg.Width(Epg);
 #if 0 // FIXME: scroll problem, high load
 					doScrollEpg = EpgWidth > bitmap->Width();

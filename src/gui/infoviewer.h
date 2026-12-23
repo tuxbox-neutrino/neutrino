@@ -118,8 +118,6 @@ class CInfoViewer : public sigc::trackable
 	bool channellogoChange;
 	uint32_t lcdUpdateTimer;
 	int	 zap_mode;
-	std::string _livestreamInfo1;
-	std::string _livestreamInfo2;
 
 	void paintBackground(int col_Numbox);
 	void paintHead();
@@ -161,8 +159,9 @@ class CInfoViewer : public sigc::trackable
 	void reset_allScala();
 	void check_channellogo_ca_SettingsChange();
 	void sendNoEpg(const t_channel_id channel_id);
-	void initLiveStreamInfo();
-	bool showLivestreamInfo();
+	/* a web channel's stream info on the two event lines; again: over a
+	   bar that was painted anew */
+	bool showLivestreamInfo(bool again = false);
 
  public:
 	bool     chanready;
@@ -227,9 +226,10 @@ class CInfoViewer : public sigc::trackable
 	int	getSwitchMode() {return zap_mode;}
 	void    resetSwitchMode() {setSwitchMode(IV_MODE_DEFAULT);}
 
-	void init_livestreamInfo() { initLiveStreamInfo(); }
-	std::string get_livestreamInfo1() { return _livestreamInfo1; }
-	std::string get_livestreamInfo2() { return _livestreamInfo2; }
+	/* What the web channel that plays says about its stream: title and
+	   data, empty while nothing is known. The displays ask from threads of
+	   their own, so each caller gets copies. */
+	void	getLivestreamInfo(std::string &info1, std::string &info2);
 
 	void    changePB();
 	void 	ResetPB();
