@@ -178,6 +178,10 @@ COPKGManager::COPKGManager(int wizard_mode)
 
 void COPKGManager::init(int wizard_mode)
 {
+	// the destructor reads both, also where there is no opkg
+	loadBox = NULL;
+	menu_used = false;
+
 	if (!hasOpkgSupport())
 		return;
 
@@ -193,9 +197,7 @@ void COPKGManager::init(int wizard_mode)
 	local_dir = &g_settings.update_dir_opkg;
 	initPackagePatternLists();
 
-	loadBox = new CLoaderHint(LOCALE_OPKG_UPDATE_CHECK);
 	silent = false;
-	menu_used = false;
 	num_updates = 0;
 }
 
@@ -1252,6 +1254,13 @@ int COPKGManager::initMenu()
 	search.clear();
 	search_view = opkgcategories::View();
 
+	/* Not made in init(): the update check shows nothing, and it runs in a
+	   thread of its own, where no window may be made or deleted. */
+	if (!loadBox)
+	{
+		loadBox = new CLoaderHint(LOCALE_OPKG_UPDATE_CHECK);
+		loadBox->setDelay(0); // it is hidden before it is deleted
+	}
 	loadBox->paint();
 	setUpdateCheckResult(false); // without message
 
