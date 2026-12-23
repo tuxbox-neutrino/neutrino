@@ -492,7 +492,9 @@ int CEventList::exec(const t_channel_id channel_id, const std::string& channelna
 					paintFoot(evtlist[selected].channelID);
 					continue;
 				}
-				std::string recDir = g_settings.network_nfs_recordingdir;
+				// empty: the timer records to the default folder
+				std::string recDir;
+				bool doRecord = true;
 				if (g_settings.recording_choose_direct_rec_dir)
 				{
 					int id = -1;
@@ -503,19 +505,17 @@ int CEventList::exec(const t_channel_id channel_id, const std::string& channelna
 						recDirs.exec(NULL,"");
 						paint(evtlist[selected].channelID);
 						timeoutEnd = CRCInput::calcTimeoutEnd(timeout);
-					} 
+						if (id != -1)
+							recDir = g_settings.network_nfs[id].local_dir;
+						else
+							doRecord = false;
+					}
 					else
 					{
 						printf("[CEventList] no network devices available\n");
 					}
-					
-					if (id != -1)
-						recDir = g_settings.network_nfs[id].local_dir;
-					else
-						recDir = "";
 				}
-				bool doRecord = true;
-				if (g_settings.recording_already_found_check)
+				if (doRecord && g_settings.recording_already_found_check)
 				{
 					CHintBox loadBox(LOCALE_RECORDING_ALREADY_FOUND_CHECK, LOCALE_MOVIEBROWSER_SCAN_FOR_MOVIES);
 					loadBox.paint();
@@ -532,12 +532,12 @@ int CEventList::exec(const t_channel_id channel_id, const std::string& channelna
 					}
 				}
 				t_channel_id used_id = IS_WEBCHAN(channel_id) ? channel_id : evtlist[selected].channelID;
-				if (!recDir.empty() && doRecord) //add/remove recording timer events and check/warn for conflicts
+				if (doRecord) //add/remove recording timer events and check/warn for conflicts
 				{
 					CFollowScreenings m(used_id,
 						evtlist[selected].startTime,
 						evtlist[selected].startTime + evtlist[selected].duration,
-						evtlist[selected].description, evtlist[selected].eventID, TIMERD_APIDS_CONF, true, "", &evtlist, false);
+						evtlist[selected].description, evtlist[selected].eventID, TIMERD_APIDS_CONF, true, recDir, &evtlist, false);
 					m.exec(NULL, "");
 					timeoutEnd = CRCInput::calcTimeoutEnd(timeout);
 				}

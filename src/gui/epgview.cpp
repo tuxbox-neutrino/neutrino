@@ -1112,6 +1112,8 @@ int CEpgData::show(const t_channel_id channel_id, uint64_t a_id, time_t* a_start
 							}
 							if (lid != -1)
 								recDir = g_settings.network_nfs[lid].local_dir;
+							else if (recDirs.hasItem())
+								doRecord = false;
 						}
 						if (doRecord && g_settings.recording_already_found_check)
 						{
