@@ -157,7 +157,7 @@ CCInputDialogBase::CCInputDialogBase(const int &w,
 		  NULL,
 		  CC_SHADOW_ON,
 		  COL_FRAME_PLUS_0,
-		  COL_MENUCONTENT_PLUS_1,
+		  COL_MENUCONTENT_PLUS_0,
 		  COL_SHADOW_PLUS_0,
 		  HINTBOX_DEFAULT_FRAME_WIDTH)
 {
@@ -299,7 +299,7 @@ CCTextInputDialog::CCTextInputDialog(const neutrino_locale_t title,
 
 void CCInputDialogBase::applyDialogStyle()
 {
-	col_body_std = COL_MENUCONTENT_PLUS_1;
+	col_body_std = COL_MENUCONTENT_PLUS_0;
 	ccw_col_footer = COL_MENUFOOT_PLUS_0;
 
 	if (getHeaderObject())
@@ -307,7 +307,7 @@ void CCInputDialogBase::applyDialogStyle()
 
 	if (getBodyObject())
 	{
-		getBodyObject()->setColorBody(COL_MENUCONTENT_PLUS_1);
+		getBodyObject()->setColorBody(COL_MENUCONTENT_PLUS_0);
 		getBodyObject()->doPaintBg(true);
 	}
 

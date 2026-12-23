@@ -260,7 +260,7 @@ CCamContent::CCamContent()
 	visible_ = 0;
 
 	doPaintBg(true);
-	setColorBody(COL_MENUCONTENT_PLUS_1);
+	setColorBody(COL_MENUCONTENT_PLUS_0);
 }
 
 int CCamContent::arrange(const CCamWindow::Content &content, int w, int max_h)
@@ -525,7 +525,7 @@ void CCamContent::paintLines(int from, int to)
 	const int text_x = getRealXPos() + padX();
 	const int text_w = std::max(1, width - 2 * padX() - bar);
 
-	frameBuffer->paintBoxRel(x0, y0, w0, (to - from + 1) * unit_, COL_MENUCONTENT_PLUS_1);
+	frameBuffer->paintBoxRel(x0, y0, w0, (to - from + 1) * unit_, COL_MENUCONTENT_PLUS_0);
 
 	/* the bar behind the lines of the entry the selection is on */
 	int sel_from = -1;
@@ -628,7 +628,7 @@ void CCamContent::paint(const bool &do_save_bg)
 
 CCamWindow::CCamWindow(int wanted_width)
 	: CComponentsWindow(CC_CENTERED, CC_CENTERED, wanted_width, CFrameBuffer::getInstance()->scale2Res(200), "", "", NULL,
-		CC_SHADOW_ON, COL_FRAME_PLUS_0, COL_MENUCONTENT_PLUS_1, COL_SHADOW_PLUS_0, HINTBOX_DEFAULT_FRAME_WIDTH)
+		CC_SHADOW_ON, COL_FRAME_PLUS_0, COL_MENUCONTENT_PLUS_0, COL_SHADOW_PLUS_0, HINTBOX_DEFAULT_FRAME_WIDTH)
 {
 	cc_item_type.name = "cam_window";
 	corner_rad = RADIUS_LARGE;
@@ -653,13 +653,13 @@ CCamWindow::CCamWindow(int wanted_width)
 
 void CCamWindow::applyStyle()
 {
-	col_body_std = COL_MENUCONTENT_PLUS_1;
+	col_body_std = COL_MENUCONTENT_PLUS_0;
 
 	if (getHeaderObject())
 		getHeaderObject()->setColorBody(COL_MENUHEAD_PLUS_0);
 	if (getBodyObject())
 	{
-		getBodyObject()->setColorBody(COL_MENUCONTENT_PLUS_1);
+		getBodyObject()->setColorBody(COL_MENUCONTENT_PLUS_0);
 		getBodyObject()->doPaintBg(true);
 	}
 	if (getFooterObject())
