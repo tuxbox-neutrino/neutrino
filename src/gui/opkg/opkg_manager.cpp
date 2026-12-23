@@ -417,10 +417,14 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 					package.section = p->second.section;
 					package.depends = p->second.depends;
 					package.recommends = p->second.recommends;
+					package.version = p->second.version;
+					package.feed_version = p->second.feed_version;
 					package.installed = p->second.installed;
+					package.half_installed = p->second.status.find("half-installed") != std::string::npos;
 					return true;
 				};
-				installPackage(actionKey, std::string(), opkgcompanions::installAlong(actionKey, lookup));
+				const opkgcompanions::Companions along = opkgcompanions::installAlong(actionKey, lookup);
+				installPackage(actionKey, along.again ? "--force-reinstall" : "", along);
 			}
 		}
 		else if (msg_result == CMsgBox::mbrYes || msg_result == CMsgBox::mbrNo)
@@ -1406,12 +1410,14 @@ void COPKGManager::pullPkgData()
 			   of the one before. */
 			const std::string section = known != pkg_map.end() ? known->second.section : std::string();
 			const std::string desc = known != pkg_map.end() ? known->second.desc : std::string();
+			const std::string feed_version = known != pkg_map.end() ? known->second.feed_version : std::string();
 			// Add a new package to the map
 			pkg_map[name] = pkg(name);
 			pkg_map[name].installed = false;
 			pkg_map[name].upgradable = false;
 			pkg_map[name].section = section;
 			pkg_map[name].desc = desc;
+			pkg_map[name].feed_version = feed_version;
 		}
 		else if (skip)
 			continue;
@@ -1448,7 +1454,11 @@ void COPKGManager::pullPkgData()
 		else if (field("Size: "))
 			pkg_map[name].size = line.substr(6);
 		else if (field("Filename: "))
+		{
+			// it comes only with a version that a feed has
 			pkg_map[name].filename = line.substr(10);
+			pkg_map[name].feed_version = pkg_map[name].version;
+		}
 		else if (field("Source: "))
 			pkg_map[name].source = line.substr(8);
 		else if (field("Homepage: "))

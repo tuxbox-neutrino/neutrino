@@ -42,6 +42,28 @@ void add(std::vector<std::string> &list, const std::string &name)
 		list.push_back(name);
 }
 
+/* Names the companions so that opkg can fetch each of them. Sets again if
+   opkg would leave one of them half installed without --force-reinstall. */
+void nameForCommand(std::vector<std::string> &companions, const Lookup &lookup, bool &again)
+{
+	std::vector<std::string> names;
+	for (size_t i = 0; i < companions.size(); i++)
+	{
+		Package package;
+		lookup(companions[i], package);
+		if (!package.half_installed)
+			names.push_back(companions[i]);
+		else if (package.feed_version == package.version)
+		{
+			names.push_back(companions[i]);
+			again = true;
+		}
+		else if (!package.feed_version.empty())
+			names.push_back(companions[i] + "=" + package.feed_version);
+	}
+	companions.swap(names);
+}
+
 } // namespace
 
 std::vector<std::string> plainNames(const std::string &list)
@@ -103,6 +125,10 @@ Companions installAlong(const std::string &name, const Lookup &lookup)
 			&& !other.installed && other.section == kPluginSection && has(plainNames(other.depends), name))
 			add(along.after, recommended[i]);
 	}
+
+	along.again = package.half_installed;
+	nameForCommand(along.before, lookup, along.again);
+	nameForCommand(along.after, lookup, along.again);
 	return along;
 }
 

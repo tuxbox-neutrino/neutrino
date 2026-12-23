@@ -51,9 +51,12 @@ struct Package
 	std::string section;
 	std::string depends;
 	std::string recommends;
+	std::string version;
+	std::string feed_version; // the version a feed has, the same one if possible; empty if none has the package
 	bool installed;
+	bool half_installed; // an install of it broke off
 
-	Package() : installed(false) { }
+	Package() : installed(false), half_installed(false) { }
 };
 
 /* Finds a package by its name; false if the lists do not have it. */
@@ -68,12 +71,25 @@ struct Companions
 {
 	std::vector<std::string> before; // if it is a plugin: the packages it depends on that recommend it
 	std::vector<std::string> after; // the plugins it recommends that depend on it
+	bool again; // whether the command needs --force-reinstall
+
+	Companions() : again(false) { }
 };
 
 /* The companions of a package that is not installed yet, each in the order
    the lists name them. Only packages the lists have and that are not
    installed count, each once, never the package itself. A command names
-   before, then the package, then after. */
+   before, then the package, then after.
+
+   An install that breaks off leaves a package half installed. As long as no
+   feed has a newer version, opkg then calls it up to date and installs it
+   again only with --force-reinstall. With that option, opkg looks for the
+   newest version it knows of each package the command names, the half
+   installed one included, and installs nothing at all if one of them is in
+   no feed. For the package itself that is the error to show, but a companion
+   must not hold it up: if no feed has the version it is half installed in,
+   it is named with the one a feed has, as name=version, and left out if no
+   feed has the package. */
 Companions installAlong(const std::string &name, const Lookup &lookup);
 
 /* The installed packages that would keep a package from being removed:

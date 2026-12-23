@@ -57,6 +57,7 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		struct pkg {
 			std::string 	name,
 					version,
+					feed_version,
 					desc,
 					section,
 					priority,
@@ -81,6 +82,7 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 				pkg(std::string &_name)
 					: name(_name),
 					version(""),
+					feed_version(""),
 					desc(""),
 					section(""),
 					priority(""),
