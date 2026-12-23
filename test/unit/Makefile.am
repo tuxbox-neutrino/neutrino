@@ -179,6 +179,7 @@ coreapi_tests_SOURCES = \
 	system/test_proxyaddress.cpp \
 	system/test_stopsignal.cpp \
 	system/test_recordname.cpp \
+	driver/test_audioplay.cpp \
 	driver/test_postmsg.cpp \
 	driver/test_eventframe.cpp \
 	driver/test_eventaccept.cpp \
@@ -330,6 +331,8 @@ coreapi_tests_SOURCES = \
 # asks the servers the box borrows from whether they are there, and
 # satipfind.o searches the home network for them, both by satipask.o; the
 # cases answer on the loopback interface.
+# audioplay.o is the thread of the audio player, with the two objects its files
+# are described by; test_audioplay.cpp answers for the decoders behind it.
 # rcinput.o carries the message queue under test; abstime.o and stopsignal.o,
 # which needs nothing but the C library, are the objects it needs besides the
 # stubs in test_postmsg.cpp. commandsink_real.o comes out of the
@@ -424,6 +427,9 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/zapit/waitslice.o \
 	$(top_builddir)/src/zapit/livetp.o \
 	$(top_builddir)/src/zapit/client/libzapitclient.a \
+	$(top_builddir)/src/driver/audioplay.o \
+	$(top_builddir)/src/driver/audiofile.o \
+	$(top_builddir)/src/driver/audiometadata.o \
 	$(top_builddir)/src/driver/rcinput.o \
 	$(top_builddir)/src/driver/abstime.o \
 	$(top_builddir)/src/system/stopsignal.o \
