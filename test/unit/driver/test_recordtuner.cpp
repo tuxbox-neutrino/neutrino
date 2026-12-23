@@ -574,3 +574,20 @@ TEST_CASE("W5: a recording that ends while one is tried has the others tried, no
 	w.run();
 	REQUIRE(w.tried == (std::vector<int>{1, 2, 3, 1}));
 }
+
+TEST_CASE("W6: one that failed in the walk begun meanwhile is not tried again by the first", "[driver][recordtuner]")
+{
+	// Each failed start puts an error box up: one box for each, not two.
+	Waiting w;
+	w.list = {1, 2, 3};
+	w.failing = {1, 2};
+	w.one_ends = true;
+	w.run();
+	REQUIRE(w.tried == (std::vector<int>{1, 2, 3}));
+	REQUIRE(w.dropped == (std::vector<int>{3}));
+	REQUIRE(w.list == (std::list<int>{1, 2}));
+
+	// Both have their turn when the next one ends.
+	w.run();
+	REQUIRE(w.tried == (std::vector<int>{1, 2, 3, 1, 2}));
+}

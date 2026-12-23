@@ -30,7 +30,8 @@
 #
 # When a recording ends, those that wait for a tuner are tried through the walk
 # in recordtuner.h, which tries each once and holds none by an iterator while
-# it starts: a start can file an entry anew, and its error box let one go.
+# it starts: a start can file an entry anew, and its error box let one go. The
+# manager keeps the count of the walks, so that one knows of a later one.
 #
 # The unit cases drive the decisions as plain functions; this holds the
 # recording's code to using them. The recording manager cannot be linked
@@ -285,11 +286,12 @@ awk '
 # 7. Those that wait are tried through the walk the cases drive.
 awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/$f" | awk '
 	/^void CRecordManager::StartNextRecording\(\)/ { on = 1 }
-	on && /recordtuner::startWaiting\(nextmap, nextmap_starting,/ { walk = 1 }
+	on && /recordtuner::startWaiting\(nextmap, nextmap_starting, nextmap_walks,/ { walk = 1 }
+	on && /nextmap_walks/ { counts++ }
 	on && walk && /return .*canTune\(channel\) && Record\(eventinfo\);/ { start = 1 }
 	on && /nextmap(\.|_)(begin|erase|iterator|pop|remove)/ { own = 1 }
 	on && /^}/ { exit }
-	END { exit !(start && !own) }
+	END { exit !(start && !own && counts == 1) }
 ' || {
 	echo "$f: StartNextRecording walks the recordings that wait by itself, not through recordtuner::startWaiting" >&2
 	fail=1
