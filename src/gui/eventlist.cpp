@@ -1431,7 +1431,8 @@ int CEventFinderMenu::exec(CMenuTarget* parent, const std::string &actionkey)
 	for (int i = 0; i < g_settings.epg_search_history_size; i++, ++it){
 		if((*it)== actionkey){
 			*m_search_keyword = actionkey;
-			g_RCInput->postMsg((neutrino_msg_t) CRCInput::RC_blue, 0);
+			// the key of "start search" in the menu below this one
+			g_RCInput->postMsg((neutrino_msg_t) CRCInput::RC_green, 0);
 			return menu_return::RETURN_EXIT;
 		}
 	}
