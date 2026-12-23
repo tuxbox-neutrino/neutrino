@@ -555,17 +555,27 @@ void CWpaClient::removeNetworks(const std::string &name, const std::string &keep
 }
 
 /* stores the networks for the next start. wpa_supplicant refuses to write its
- * config file unless update_config is set, a line the file may lack, and it
- * creates the file anew with the rights its umask leaves, while the
- * passphrases in it are for root only. On a full file system it replaces the
- * file with an empty or cut one and still reports success */
+ * config file unless update_config is set, a line the file may lack. It writes
+ * a second file that then takes the place of the first, and creates it with
+ * the rights its umask leaves, while the passphrases in it are for root only.
+ * One that is there already keeps its rights. On a full file system it
+ * replaces the file with an empty or cut one and still reports success */
 bool CWpaClient::saveConfig()
 {
 	struct statvfs fs;
 	const bool full = statvfs(WPA_CONFIG, &fs) == 0 &&
 			  (unsigned long long)fs.f_bfree * fs.f_frsize < CONFIG_ROOM;
 
-	if (full || !requestOk("SET update_config 1") || !requestOk("SAVE_CONFIG"))
+	static const char tmp[] = WPA_CONFIG ".tmp";
+	unlink(tmp);
+	const int file = ::open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+	if (file >= 0)
+		::close(file);
+
+	const bool saved = !full && requestOk("SET update_config 1") && requestOk("SAVE_CONFIG");
+	/* still there when it was not written */
+	unlink(tmp);
+	if (!saved)
 	{
 		printf("CWpaClient::saveConfig: the config of wpa_supplicant is not written%s\n", full ? ", no space left" : "");
 		return false;
