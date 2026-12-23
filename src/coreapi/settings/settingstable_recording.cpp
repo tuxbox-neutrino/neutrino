@@ -378,8 +378,8 @@ constexpr Descriptor kRecording[] =
 		.field(COREAPI_NUMBER_FIELD(recording_stream_pmt_pid)),
 	/* The two that decide when a recording begins and ends. The settings file
 	   names neither: the value is the timer daemon's, which keeps it in a file
-	   of its own and falls back to nought before and ten minutes after on a box
-	   that has none, src/timerd/timermanager.cpp:707. The bounds are the
+	   of its own and falls back to five minutes each on a box that has none,
+	   CTimerManager::loadRecordingSafety(). The bounds are the
 	   screen's, src/gui/record_setup.cpp:315 and :322. */
 	// src/gui/record_setup.cpp:314
 	intRow("record_safety_time_before")
@@ -387,7 +387,7 @@ constexpr Descriptor kRecording[] =
 		.label("timersettings.record_safety_time_before")
 		.hint("menu.hint_record_timebefore")
 		.range(0, 99)
-		.defaultValue(0)
+		.defaultValue(5)
 		.unit("unit.short.minute")
 		.field(COREAPI_SERVICE_FIELD(record_safety_time_before, askSafetyBefore, tellSafetyBefore)),
 	// src/gui/record_setup.cpp:321
@@ -396,7 +396,7 @@ constexpr Descriptor kRecording[] =
 		.label("timersettings.record_safety_time_after")
 		.hint("menu.hint_record_timeafter")
 		.range(0, 99)
-		.defaultValue(10)
+		.defaultValue(5)
 		.unit("unit.short.minute")
 		.field(COREAPI_SERVICE_FIELD(record_safety_time_after, askSafetyAfter, tellSafetyAfter)),
 	/* The three bits of recording_audio_pids_default, which the screen offers as
