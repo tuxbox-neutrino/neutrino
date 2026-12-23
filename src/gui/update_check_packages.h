@@ -37,7 +37,7 @@ class CUpdateCheckPackages : public CComponentsTimer
 		CUpdateCheckPackages();
 		virtual ~CUpdateCheckPackages() {};
 		static CUpdateCheckPackages *getInstance();
-		void startThread() {initThread();}
+		void startThread();
 };
 
 #endif // __UPDATE_CHECK_PACKAGES_H__

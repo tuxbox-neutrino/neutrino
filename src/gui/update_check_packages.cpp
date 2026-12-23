@@ -32,7 +32,16 @@
 #include <system/debug.h>
 #include <system/helpers.h>
 
-CUpdateCheckPackages::CUpdateCheckPackages(): CComponentsTimer(1000 * 60 * 60 * (g_settings.softupdate_autocheck_packages <= 0 ? 1 : g_settings.softupdate_autocheck_packages))
+/* The time between two checks in milliseconds. The setting holds hours, 672 of
+   them for a month, which is more milliseconds than an int can hold. "Only on
+   start" has no interval: an hour does, as the check has nothing to do then. */
+static int64_t checkInterval()
+{
+	const int64_t hours = g_settings.softupdate_autocheck_packages;
+	return 1000 * 60 * 60 * (hours <= 0 ? 1 : hours);
+}
+
+CUpdateCheckPackages::CUpdateCheckPackages(): CComponentsTimer(checkInterval())
 {
 	tm_thread_name	= "n:update_check";
 	check_done = false;
@@ -48,6 +57,13 @@ CUpdateCheckPackages *CUpdateCheckPackages::getInstance()
 		uc = new CUpdateCheckPackages();
 
 	return uc;
+}
+
+void CUpdateCheckPackages::startThread()
+{
+	// the setting may have changed; a new interval starts the thread by itself
+	setTimerInterval(checkInterval());
+	initThread();
 }
 
 void CUpdateCheckPackages::check4PackageUpdates()
