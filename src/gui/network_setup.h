@@ -75,6 +75,7 @@ class CNetworkSetup : public CMenuTarget, CChangeObserver
 
 		CSectionsdConfigNotifier* sectionsdConfigNotifier;
 		CMenuForwarder *wlan_item;
+		CMenuForwarder *broadcast_item;
 			
 		void restoreNetworkSettings();
 		void prepareSettings();
@@ -89,6 +90,7 @@ class CNetworkSetup : public CMenuTarget, CChangeObserver
 		void showNetworkNTPSetup(CMenuWidget *menu_ntp);
 		int showNetworkNFSMounts();
 		void updateWlan();
+		void updateBroadcast();
 		int saveChangesDialog();
 		bool applyNetworkSettings();
 		void saveNetworkSettings();

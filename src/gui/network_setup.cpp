@@ -83,6 +83,7 @@ CNetworkSetup::CNetworkSetup(int wizard_mode)
 	is_wizard = wizard_mode;
 	settings_written = true;
 	wlan_item = NULL;
+	broadcast_item = NULL;
 
 	width = 40;
 
@@ -198,6 +199,7 @@ void CNetworkSetup::readNetworkAddresses()
 	network_broadcast	= networkConfig->broadcast;
 	network_nameserver	= networkConfig->nameserver;
 	network_gateway		= networkConfig->gateway;
+	updateBroadcast();
 }
 
 void CNetworkSetup::backupNetworkSettings()
@@ -282,12 +284,22 @@ void CNetworkSetup::setBroadcast(void)
 	if (inet_pton(AF_INET, network_address.c_str(), &na) != 1 || inet_pton(AF_INET, network_netmask.c_str(), &nm) != 1)
 	{
 		network_broadcast = networkConfig->broadcast;
+		updateBroadcast();
 		return;
 	}
 	struct in_addr in;
 	in.s_addr = na.s_addr | ~nm.s_addr;
 	char tmp[40];
 	network_broadcast = (inet_ntop(AF_INET, &in, tmp, sizeof(tmp))) ? std::string(tmp) : "0.0.0.0";
+	updateBroadcast();
+}
+
+/* the rows of the other addresses ask the entry behind them, this one has none
+ * and keeps an empty text it was made with */
+void CNetworkSetup::updateBroadcast()
+{
+	if (broadcast_item)
+		broadcast_item->setOption(network_broadcast);
 }
 
 int CNetworkSetup::showNetworkSetup()
@@ -394,6 +406,7 @@ int CNetworkSetup::showNetworkSetup()
 	CMenuForwarder *m2 = new CMenuForwarder(LOCALE_NETWORKMENU_NETMASK, static_active, network_netmask, &networkSettings_NetMask);
 	setBroadcast();
 	CMenuForwarder *m3 = new CMenuForwarder(LOCALE_NETWORKMENU_BROADCAST, false,                      network_broadcast);
+	broadcast_item = m3;
 	CMenuForwarder *m4 = new CMenuForwarder(LOCALE_NETWORKMENU_GATEWAY, static_active, network_gateway, &networkSettings_Gateway);
 	CMenuForwarder *m5 = new CMenuForwarder(LOCALE_NETWORKMENU_NAMESERVER, static_active, network_nameserver, &networkSettings_NameServer);
 	CMenuForwarder *m8 = new CMenuForwarder(LOCALE_NETWORKMENU_HOSTNAME, can_configure, network_hostname, &networkSettings_Hostname);
@@ -516,6 +529,7 @@ int CNetworkSetup::showNetworkSetup()
 	dhcpDisable.Clear();
 	configEnable.Clear();
 	wlan_item = NULL;
+	broadcast_item = NULL;
 	delete networkSettings;
 	delete sectionsdConfigNotifier;
 	return ret;
