@@ -261,7 +261,8 @@ void CWlanSetup::connectTo(const wireless_network &network)
 			return;
 	}
 
-	if (network.type != "open" && network.type != "psk")
+	/* what a stored network needs has been set up already, whatever kind it is */
+	if (network.known_id.empty() && network.type != "open" && network.type != "psk")
 	{
 		showResult(CWlanClient::CONNECT_NOT_SUPPORTED);
 		return;

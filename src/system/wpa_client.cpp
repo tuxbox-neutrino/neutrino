@@ -441,6 +441,8 @@ bool CWpaClient::getNetworks(std::vector<wireless_network> &networks)
 		return false;
 
 	std::map<std::string, std::string> s = status();
+	if (s["wpa_state"].empty())
+		return false;
 	const bool completed = s["wpa_state"] == "COMPLETED";
 	const std::string current = decode_ssid(s["ssid"]);
 
@@ -450,6 +452,9 @@ bool CWpaClient::getNetworks(std::vector<wireless_network> &networks)
 		return false;
 	for (size_t i = 0; i < stored.size(); i++)
 		known[stored[i].name] = stored[i].id;
+	/* a name may be stored more than once */
+	if (completed)
+		known[current] = s["id"];
 
 	/* bssid, frequency, signal level, flags, ssid; one line per access point,
 	 * of a network with several the strongest counts */
@@ -807,7 +812,8 @@ int CWpaClient::connect(const wireless_network &network, std::string &passphrase
 		wipe(passphrase);
 		return CONNECT_UNAVAILABLE;
 	}
-	if (network.type != "open" && network.type != "psk")
+	/* a stored one may be of any kind, it was set up by hand then */
+	if (network.known_id.empty() && network.type != "open" && network.type != "psk")
 	{
 		wipe(passphrase);
 		return CONNECT_NOT_SUPPORTED;
