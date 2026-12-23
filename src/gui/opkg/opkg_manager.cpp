@@ -483,14 +483,14 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 					   ignore it; so it does with the plugins that need the package and go in the same command */
 					std::string opts = removal.plugins.empty() && removal.recommending.empty() ? "" : "--force-depends ";
 					for (size_t i = removal.plugins.size(); i > 0; i--)
-						opts += removal.plugins[i - 1] + " ";
+						opts += shellWord(removal.plugins[i - 1]) + " ";
 					/* --autoremove takes along what the package alone needed,
 					   but only one step deep; the image's opkg-autoremove
 					   goes on until nothing unneeded is left. It runs whatever
 					   opkg's exit status: opkg ends with 255 after a complete
 					   removal when the package names one that is not installed,
 					   as a recommendation or an alternative. */
-					std::string cmd = pm_cmd[CMD_REMOVE] + opts + pkg_name;
+					std::string cmd = pm_cmd[CMD_REMOVE] + opts + shellWord(pkg_name);
 					if (access(OPKG_AUTOREMOVE, X_OK) == 0)
 						cmd += "; " OPKG_AUTOREMOVE;
 					execCmd(cmd, CShellWindow::VERBOSE | CShellWindow::ACKNOWLEDGE_EVENT | CShellWindow::ACKNOWLEDGE);
@@ -1783,7 +1783,7 @@ opkgcompanions::Dependents COPKGManager::getRemovalDependents(const string &pkg_
 	// counts, ended with the status opkg gives a failed command: after anything else opkg removes the
 	// package as it is or says itself why it does not.
 	vector<string> dependents;
-	const int refused = readCommand(pm_cmd[CMD_REMOVE] + "--noaction " + pkg_name + " 2>&1", output);
+	const int refused = readCommand(pm_cmd[CMD_REMOVE] + "--noaction " + shellWord(pkg_name) + " 2>&1", output);
 	// opkg could not be asked: it did not end as opkg ends, could not take its lock, or its answer could
 	// not be read
 	if ((refused != 0 && refused != 255) || output.find("failed to capture privilege lock") != string::npos)
@@ -2049,12 +2049,12 @@ void COPKGManager::showError(const char* local_msg, char* err_message, const str
 	DisplayErrorMessage(msg.c_str());
 }
 
-bool COPKGManager::showUnsatisfiedDeps(const string &pkg_name, const string &opts)
+bool COPKGManager::showUnsatisfiedDeps(const string &quoted_names, const string &opts)
 {
 	loadBox->setMsgText(LOCALE_OPKG_MESSAGEBOX_PLEASE_WAIT);
 	loadBox->paint();
 	string output;
-	const int status = readCommand(pm_cmd[CMD_INSTALL] + "--noaction" + opts + pkg_name + " 2>&1", output);
+	const int status = readCommand(pm_cmd[CMD_INSTALL] + "--noaction" + opts + quoted_names + " 2>&1", output);
 	loadBox->hide();
 
 	const opkgdeps::Unsatisfied deps = opkgdeps::unsatisfied(output);
@@ -2077,12 +2077,13 @@ bool COPKGManager::showUnsatisfiedDeps(const string &pkg_name, const string &opt
 bool COPKGManager::installPackage(const string &pkg_name, string options, bool force_configure, const opkgcompanions::Companions &along)
 {
 	string opts = " " + options + " ";
+	// for the shell: the path of a package file can hold any character
 	string names;
 	for (size_t i = 0; i < along.before.size(); i++)
-		names += along.before[i] + " ";
-	names += pkg_name;
+		names += shellWord(along.before[i]) + " ";
+	names += shellWord(pkg_name);
 	for (size_t i = 0; i < along.after.size(); i++)
-		names += " " + along.after[i];
+		names += " " + shellWord(along.after[i]);
 
 	int r = execCmd(pm_cmd[CMD_INSTALL] + opts + names, CShellWindow::VERBOSE | CShellWindow::ACKNOWLEDGE_EVENT | CShellWindow::ACKNOWLEDGE);
 	if (r)

@@ -236,9 +236,10 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		void showError(const char* local_msg, char* err_msg = NULL, const std::string &additional_text = std::string());
 		/*!
 		* After an install that opkg refused for unsatisfied dependencies: asks opkg in a dry run with the
-		* same options for its report and names the dependencies in a message. Returns whether it did.
+		* same options for its report and names the dependencies in a message. Returns whether it did. The
+		* names are those of the install, quoted for the shell.
 		*/
-		bool showUnsatisfiedDeps(const std::string &pkg_name, const std::string &opts);
+		bool showUnsatisfiedDeps(const std::string &quoted_names, const std::string &opts);
 		/*!
 		* What removing a package takes along, after the dependents opkg names for it and for each plugin
 		* taken along.
