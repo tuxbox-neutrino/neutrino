@@ -29,6 +29,9 @@ bool getInetAttributes(const std::string &name, bool &automatic_start, std::stri
 /* there is an iface line for IPv4 on this interface */
 bool hasInterface(const std::string &name);
 
+/* that line says that a DHCP client gets the address */
+bool hasDhcp(const std::string &name);
+
 bool addLoopbackDevice(const std::string &name, const bool automatic_start);
 
 bool setStaticAttributes(const std::string &name, const bool automatic_start, const std::string &address, const std::string &netmask, const std::string &broadcast, const std::string &gateway, bool wireless = false);

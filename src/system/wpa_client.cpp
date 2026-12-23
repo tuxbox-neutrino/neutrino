@@ -156,6 +156,7 @@ static std::string type_of(const std::string &flags)
 }
 
 static pid_t dhcp_client(const std::string &ifname);
+static bool has_address(const std::string &ifname);
 
 CWpaClient *CWpaClient::getInstance()
 {
@@ -615,6 +616,7 @@ int CWpaClient::select(int fd, const std::string &id, const std::string &name, b
 			request(fd, "REMOVE_NETWORK " + id, reply);
 		return CONNECT_UNAVAILABLE;
 	}
+	const bool was_connected = before["wpa_state"] == "COMPLETED";
 
 	/* When it fails everything is put back, also with a service that hangs:
 	 * it finds the requests in its queue when it goes on */
@@ -630,9 +632,8 @@ int CWpaClient::select(int fd, const std::string &id, const std::string &name, b
 	 * was in use, and stay disconnected when there was none. A box that was
 	 * searching goes on with that: between two searches it is disconnected
 	 * too, but its DHCP client still runs */
-	bool back = false;
-	if (!connected && before["wpa_state"] == "COMPLETED" && before["id"] != id)
-		back = activate(fd, before["id"]) == CONNECT_OK;
+	if (!connected && was_connected && before["id"] != id)
+		activate(fd, before["id"]);
 	else if (!connected && dhcp_client(ifname) == 0 &&
 		 (before["wpa_state"] == "DISCONNECTED" || before["wpa_state"] == "INACTIVE"))
 		request(fd, "DISCONNECT", reply);
@@ -650,7 +651,12 @@ int CWpaClient::select(int fd, const std::string &id, const std::string &name, b
 	}
 
 	const bool saved = connected && saveConfig();
-	if (connected || back)
+	/* The former network may be out of reach by now. Then wpa_supplicant joins
+	 * another stored one when it can, and the address of the former network is
+	 * of no use there. Only an address that neither a DHCP client has asked
+	 * for nor the entry of the interface is left alone: it was set by hand */
+	const bool by_hand = dhcp_client(ifname) == 0 && has_address(ifname) && !hasDhcp(ifname);
+	if (connected || (was_connected && result != CONNECT_UNAVAILABLE && !by_hand))
 		startDhcp();
 	if (!connected)
 		return result;
@@ -728,6 +734,13 @@ static pid_t dhcp_client(const std::string &ifname)
 	return std::string(buf, len).find("udhcpc." + ifname + ".pid") != std::string::npos ? pid : 0;
 }
 
+static bool has_address(const std::string &ifname)
+{
+	std::string interface = ifname, address, netmask, broadcast;
+	netGetIP(interface, address, netmask, broadcast);
+	return !address.empty();
+}
+
 /* The DHCP client of ifupdown gave up while there was no network, and one that
  * got an address in another network would go on asking for that one. It ends
  * along with the service of neutrino and is to leave the address alone then,
@@ -760,14 +773,10 @@ void CWpaClient::stopDhcp(const std::string &ifname)
 	if (pid == 0 || kill(pid, SIGUSR2) < 0)
 		return;
 
-	std::string interface = ifname, address, netmask, broadcast;
 	long long end = now_ms() + DHCP_RELEASE_TIMEOUT_MS;
 	do
-	{
 		usleep(50 * 1000);
-		netGetIP(interface, address, netmask, broadcast);
-	}
-	while (!address.empty() && now_ms() < end);
+	while (has_address(ifname) && now_ms() < end);
 
 	if (kill(pid, SIGTERM) < 0)
 		return;

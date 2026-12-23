@@ -374,6 +374,16 @@ bool hasInterface(const std::string &name)
 	return read_interface("/etc/network/interfaces", name, automatic_start, family, method, attribute) && !family.empty();
 }
 
+bool hasDhcp(const std::string &name)
+{
+	bool automatic_start;
+	std::string family;
+	std::string method;
+	std::map<std::string, std::string> attribute;
+
+	return read_interface("/etc/network/interfaces", name, automatic_start, family, method, attribute) && family == "inet" && method == "dhcp";
+}
+
 bool addLoopbackDevice(const std::string &name, const bool automatic_start)
 {
 	std::map<std::string, std::string> attribute;
