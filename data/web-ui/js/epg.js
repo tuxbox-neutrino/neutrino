@@ -160,9 +160,9 @@ async function loadEpg() {
 			return;
 		}
 
-		const now = webuiBoxSec();
 		await webuiLogosOffered(channels[0].id);
 		if (token !== gridToken) return;
+		const now = webuiBoxSec();
 
 		const slots = [];
 		for (let i = 0; i < TOTAL_MINUTES / MINUTES_PER_SLOT; i++)
@@ -268,7 +268,6 @@ function fillRow(target) {
 	const channel = target.channel, el = target.el, events = target.events || [];
 	const win = gridWindow;
 	if (!win) return;
-	const now = webuiBoxSec();
 	const boxes = [];
 	events.forEach(ev => {
 		const evStop = ev.start + ev.duration;
@@ -302,7 +301,7 @@ function fillRow(target) {
 	if (kept !== undefined)
 		try { shown = at.matches(':focus-visible'); } catch (e) { /* an old browser: shown */ }
 	el.replaceChildren.apply(el, boxes);
-	markNow(el, now);
+	markNow(el, nowShown);
 	if (kept !== undefined) {
 		const again = el.querySelector('.webui-epg-program[data-start="' + CSS.escape(kept) + '"]');
 		if (again)
@@ -310,18 +309,26 @@ function fillRow(target) {
 	}
 }
 
-// What runs now in a row: marked, with how far it has run
+/* What runs now in a row: marked, with how far it has run. A cell holds the
+   part of its programme that lies in the window, so the share counts from
+   there. The shade ends at the line of now: it is measured on the cell with
+   the 2px that fillRow leaves free beside it. */
 function markNow(scope, now) {
+	const win = gridWindow;
 	scope.querySelectorAll('.webui-epg-program').forEach(box => {
 		const start = Number(box.dataset.start), stop = Number(box.dataset.stop);
 		const current = now >= start && now < stop;
 		box.classList.toggle('current', current);
-		if (current)
-			box.style.setProperty('--progress', Math.round((now - start) / (stop - start) * 100) + '%');
-		else
+		if (current) {
+			const from = win ? Math.max(start, win.start) : start, to = win ? Math.min(stop, win.stop) : stop;
+			const share = Math.min(1, Math.max(0, (now - from) / (to - from)));
+			box.style.setProperty('--progress', 'calc((100% + 2px) * ' + share.toFixed(4) + ')');
+		} else
 			box.style.removeProperty('--progress');
 	});
 }
+
+let nowShown = 0;	// the time the line of now stands at, for a row drawn between two minutes
 
 /* The line of now and its mark in the head, where now lies over the
    programmes: past the channel column, whose width differs with the
@@ -329,6 +336,7 @@ function markNow(scope, now) {
    rows, those scrolled into sight as well. */
 function placeNow(now) {
 	const win = gridWindow;
+	nowShown = now;
 	const programs = document.querySelector('.webui-epg-programs');
 	if (!win || !programs) return;
 	const inWindow = now >= win.start && now < win.stop;
@@ -577,7 +585,7 @@ async function syncGrid(token) {
 			again.querySelector('.webui-epg-program[data-start="' + CSS.escape(atStart) + '"]') : again.querySelector('.webui-epg-channel-name');
 		if (cell) cell.focus({preventScroll: true, focusVisible: shown});
 	}
-	placeNow(webuiBoxSec());
+	tickNow();
 	if (news.length) {
 		news.forEach(id => newsFor.add(id));
 		clearTimeout(newsSoon);
@@ -656,7 +664,7 @@ webuiAfterTexts(function() {
 	webuiFollow({reread: streamBack, first: false});
 	webuiFollow({reread: bouquetsChanged, first: false});
 	setInterval(tickNow, 60000);
-	window.addEventListener('resize', () => placeNow(webuiBoxSec()));
+	window.addEventListener('resize', tickNow);
 	// until the bouquets are in, the guide says it loads (loadEpg does the same)
 	document.getElementById('epgGrid').replaceChildren(webuiState('loading', webuiL('epg.loading', 'Loading EPG data...'), ''));
 	return loadBouquets().then(loadEpg).finally(() => {
