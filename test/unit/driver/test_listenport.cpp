@@ -135,6 +135,9 @@ struct Server
 		while (running) {
 			struct pollfd p[CListenPort::slots];
 			port.watch(p);
+			// the call may have read what was to end the wait
+			if (!running)
+				break;
 			if (poll(p, CListenPort::slots, -1) <= 0)
 				continue;
 			const int fd = port.accept(p);
