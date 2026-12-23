@@ -39,8 +39,8 @@ class CListenPort
 		~CListenPort();
 
 		/* Leaves the port it listened on and listens on this one. Where
-		   that fails, as on a port another program has, it listens on
-		   none until the next call. */
+		   that fails, as on a port another program has or for a number
+		   no port can have, it listens on none until the next call. */
 		bool open(int port);
 		void close();
 		bool listening();

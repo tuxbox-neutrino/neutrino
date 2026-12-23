@@ -111,6 +111,13 @@ int CListenPort::accept(const struct pollfd *p)
    client poll() reported may have gone away before it is taken. */
 bool CListenPort::openSocket(int port)
 {
+	/* bind() has the system pick a port for 0, and htons() makes another
+	   number of the others */
+	if (port < 1 || port > 65535) {
+		errno = EINVAL;
+		return failed(port, "port number", -1);
+	}
+
 	const int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
 	if (fd < 0)
 		return failed(port, "socket", fd);

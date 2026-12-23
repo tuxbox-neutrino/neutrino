@@ -834,6 +834,7 @@ int CMiscMenue::showMiscSettingsMenuStreaming()
 
 	// port
 	CIntInput * miscSettings_streamingport = new CIntInput(LOCALE_STREAMING_PORT, &g_settings.streaming_port, 5, NONEXISTANT_LOCALE, NONEXISTANT_LOCALE, this);
+	miscSettings_streamingport->setRange(1, 65535);
 	/* No option text of its own: the row keeps a pointer to the string it
 	   is handed, and a temporary is gone once this line has run. Without
 	   one it shows the input's value, which also follows a change. */

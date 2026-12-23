@@ -630,12 +630,12 @@ constexpr Descriptor kMisc[] =
 		.field(COREAPI_TEXT_FIELD(movieplayer_plugin)),
 
 	// streaming
-	// Bound: the five digits the screen takes.
+	// Bound: the numbers a port can have.
 	// src/neutrino.cpp:870 src/gui/miscsettings_menu.cpp:750
 	intRow("streaming_port")
 		.section("misc")
 		.label("streaming.port")
-		.range(0, 99999)
+		.range(1, 65535)
 		.defaultValue(31339)
 		.field(COREAPI_NUMBER_FIELD(streaming_port)),
 	// src/neutrino.cpp:868 src/gui/miscsettings_menu.cpp:755
