@@ -521,6 +521,7 @@ body:not(.has-subheader) .webui-header-spacer {
 
 .webui-side .webui-side-link {
 	--pico-color: inherit;
+	scroll-margin-block: 2rem;
 	display: flex;
 	align-items: center;
 	gap: 0.65rem;

@@ -698,6 +698,23 @@ function _webuiRecCountStart() {
 	_webuiRecCountPaint();
 }
 
+// Brings the entry of the page shown into view where a window too low for
+// all groups of the side bar scrolls them
+function _webuiSideReveal() {
+	var shown = document.querySelector('#webui-side-groups .webui-side-link.active');
+	if (shown)
+		shown.scrollIntoView({block: 'nearest'});
+}
+
+// hidden in a narrow window, the groups have nothing to scroll: done as a
+// wider one brings the side bar
+var _webuiNarrow = window.matchMedia('(max-width: 900px)');
+if (_webuiNarrow.addEventListener)
+	_webuiNarrow.addEventListener('change', function() {
+		if (!_webuiNarrow.matches)
+			_webuiSideReveal();
+	});
+
 // The side bar's groups with their pages, and Settings at its foot
 function _webuiRenderSide(areas, page) {
 	var host = document.getElementById('webui-side-groups');
@@ -705,6 +722,11 @@ function _webuiRenderSide(areas, page) {
 		return;
 	var byId = {};
 	areas.forEach(function(a) { byId[a.id] = a; });
+	// Drawn anew for the same page the groups keep their place: by its entry
+	// where that shows, else as far as they were scrolled
+	var place = host.scrollTop, box = host.getBoundingClientRect();
+	var old = host.querySelector('.webui-side-link.active');
+	var was = old && old.dataset.page === page ? old.getBoundingClientRect() : null;
 	host.replaceChildren();
 	WEBUI_SIDE_GROUPS.forEach(function(g) {
 		var items = [];
@@ -742,6 +764,13 @@ function _webuiRenderSide(areas, page) {
 		end.replaceChildren.apply(end, ((byId.settings || {}).pages || []).map(function(p) {
 			return _webuiSideLink(p, 'settings', page);
 		}));
+	// after the foot, which takes its height from the groups
+	host.scrollTop = place;
+	var shown = host.querySelector('.webui-side-link.active');
+	if (!was)
+		_webuiSideReveal();
+	else if (shown && was.bottom > box.top && was.top < box.bottom)
+		host.scrollTop += shown.getBoundingClientRect().top - was.top;
 }
 
 // The page's name in the head: as the navigation calls it, else as the
