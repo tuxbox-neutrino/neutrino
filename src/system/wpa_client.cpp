@@ -150,7 +150,8 @@ static std::string type_of(const std::string &flags)
 		return "8021x";
 	if (flags.find("WEP") != std::string::npos)
 		return "wep";
-	if (flags.find("WPA") != std::string::npos || flags.find("RSN") != std::string::npos)
+	if (flags.find("WPA") != std::string::npos || flags.find("RSN") != std::string::npos ||
+	    flags.find("OSEN") != std::string::npos)
 		return "other";
 	return "open";
 }
