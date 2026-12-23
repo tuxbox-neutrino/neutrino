@@ -176,6 +176,7 @@ coreapi_tests_SOURCES = \
 	system/test_statfsunit.cpp \
 	system/test_tostring.cpp \
 	system/test_shellword.cpp \
+	system/test_proxyaddress.cpp \
 	system/test_stopsignal.cpp \
 	system/test_recordname.cpp \
 	driver/test_postmsg.cpp \
