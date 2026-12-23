@@ -92,10 +92,9 @@ void CComponentsTimer::threadCallback(CComponentsTimer *tm)
 			if (!tm->tm_blocked)
 			{
 				tm->OnTimer();
-				while (i < MAX_COUNT)
+				while (tm->tm_enable && i < MAX_COUNT)
 				{
-					if (tm->tm_enable)
-						this_thread::sleep_for(std::chrono::milliseconds(1));
+					this_thread::sleep_for(std::chrono::milliseconds(1));
 					i++;
 				}
 			}
