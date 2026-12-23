@@ -884,6 +884,41 @@ TEST_CASE("a signal to a child that has not started its program yet stays with t
 	}
 }
 
+TEST_CASE("a thread is told when the program is on its way out", "[stopsignal]")
+{
+	SECTION("in a teardown without a signal, until the program goes on after it")
+	{
+		const Result r = run([]() {
+			say(stopsignal::ending() ? 'y' : 'n');
+			stopsignal::install(end, late, none());
+			say(stopsignal::ending() ? 'y' : 'n');
+			stopsignal::ready();
+			say(stopsignal::ending() ? 'y' : 'n');
+			stopsignal::begin();
+			say(stopsignal::ending() ? 'y' : 'n');
+			{
+				stopsignal::Critical write;
+				say(stopsignal::ending() ? 'y' : 'n');
+			}
+			say(stopsignal::ending() ? 'y' : 'n');
+			_exit(7);
+		});
+		CHECK(r.said == "nnnyyn");
+		CHECK(r.code == 7);
+	}
+	SECTION("from the signal on, ahead of the teardown")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			raise(SIGTERM);
+			say(stopsignal::ending() ? 'y' : 'n');
+			_exit(7);
+		});
+		CHECK(r.said == "y");
+		CHECK(r.code == 7);
+	}
+}
+
 TEST_CASE("before the process image is replaced no signal is lost", "[stopsignal]")
 {
 	SECTION("one that came is told")
