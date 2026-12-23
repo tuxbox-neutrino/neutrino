@@ -9842,12 +9842,12 @@
 					"port": {
 						"type": "integer",
 						"minimum": 0,
-						"description": "the port nhttpd.conf names, which the server answers on from its next start, and now as well unless the menu at the box moved it since"
+						"description": "the port nhttpd.conf names, which the server answers on from its next start; a change made here or in the menu at the box restarts it"
 					},
 					"bound_port": {
 						"type": "integer",
 						"minimum": 0,
-						"description": "the port the server is answering on now, 0 while nothing is bound; it differs from port after the menu at the box moved that and before a restart, and where nhttpd fell back from a port it could not take"
+						"description": "the port the server is answering on now, 0 while nothing is bound; it differs from port between a change of that and the restart that follows, and where nhttpd fell back from a port it could not take"
 					},
 					"restarts": {
 						"type": "integer",

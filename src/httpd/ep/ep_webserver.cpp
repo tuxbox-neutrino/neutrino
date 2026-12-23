@@ -207,7 +207,7 @@ void writePrefixes(Json &j, const char *name, const std::vector<NetPrefix> &all)
    answer has gone out. Everything this route does not write is read from what is in
    effect, which for those keys is what the file says too. The options are what
    nhttpd.conf says, which is what nhttpd runs on: it reads them when it starts, and the
-   menu at the box puts its own changes in effect as it writes them. */
+   menu at the box restarts it for a change of its own. */
 void writeWebserver(Json &j, int port, const std::string &bind,
                     const std::string &user, bool has_password, bool logos,
                     const ServerOptions &o)
@@ -219,11 +219,11 @@ void writeWebserver(Json &j, int port, const std::string &bind,
 	j.value((unsigned long) ((port > 0) ? port : 0));
 	j.key("bind");
 	j.value(bind);
-	/* The port that answers now, which is not the one above after the menu at the
-	   box moved it and before anything restarted the server, nor where nhttpd
-	   fell back from a port it could not take. Asked for and whether the server
-	   is running is not: tearing the daemon down waits for the threads handlers
-	   run on, and the bound port is kept apart for that reason (server.h). */
+	/* The port that answers now, which is not the one above between a change of
+	   the file and the restart that follows it, nor where nhttpd fell back from a
+	   port it could not take. Asked for and whether the server is running is not:
+	   tearing the daemon down waits for the threads handlers run on, and the bound
+	   port is kept apart for that reason (server.h). */
 	j.key("bound_port");
 	j.value((unsigned long) boundPort());
 	j.key("restarts");
@@ -277,9 +277,9 @@ void writeWebserver(Json &j, int port, const std::string &bind,
 
 const FieldDesc kWebserverFields[] = {
 	HTTPD_MEMBER("port", FieldType::UInt,
-		"the port nhttpd.conf names, which the server answers on from its next start, and now as well unless the menu at the box moved it since"),
+		"the port nhttpd.conf names, which the server answers on from its next start; a change made here or in the menu at the box restarts it"),
 	HTTPD_MEMBER("bound_port", FieldType::UInt,
-		"the port the server is answering on now, 0 while nothing is bound; it differs from port after the menu at the box moved that and before a restart, and where nhttpd fell back from a port it could not take"),
+		"the port the server is answering on now, 0 while nothing is bound; it differs from port between a change of that and the restart that follows, and where nhttpd fell back from a port it could not take"),
 	HTTPD_MEMBER("restarts", FieldType::UInt,
 		"how many times the server was put on its configuration again since the box came up; a caller compares it across a write to see whether the restart it announced has happened"),
 	HTTPD_MEMBER("bind", FieldType::String,
@@ -733,7 +733,7 @@ Response webserverWrite(const Request &r)
 		|| s.channel_logos != effective.channel_logos
 		/* Against what nhttpd.conf said and not against what is in effect, which this
 		   layer does not hold for these: nhttpd reads them when it starts, and the
-		   menu puts its own changes in effect as it writes them. */
+		   menu restarts it for a change of its own. */
 		|| !sameServerOptions(s.options, before.options);
 	const bool moves = moved && !asking_only;
 	const bool restarting = moves || restartAwaitsLoad();

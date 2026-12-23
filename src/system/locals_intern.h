@@ -2429,6 +2429,7 @@ const char * locale_real_names[] =
 	"networkmenu.httpd_pass",
 	"networkmenu.httpd_port",
 	"networkmenu.httpd_port_invalid",
+	"networkmenu.httpd_port_taken",
 	"networkmenu.httpd_reset_password",
 	"networkmenu.httpd_reset_password_ask",
 	"networkmenu.httpd_reset_password_failed",

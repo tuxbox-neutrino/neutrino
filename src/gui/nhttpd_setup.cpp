@@ -41,14 +41,13 @@
 
 #include <nhttpd/yconfig.h>
 #include <httpd/login_bridge.h>
+#include <httpd/server_control.h>
 #include <httpd/webconfig.h>
 
 #include <libconfigfile/configfile.h>
 #include <libnet.h>
 
 #include <unistd.h>
-
-extern void yhttpd_reload_config();
 
 static const CMenuOptionChooser::keyval HTTPD_LOGLEVEL_OPTIONS[] =
 {
@@ -91,7 +90,10 @@ static std::string webAddress()
 	}
 	CConfigFile config(',');
 	config.loadConfig(HTTPD_CONFIGFILE);
-	const int port = config.getInt32("WebsiteMain.port", HTTPD_STANDARD_PORT);
+	/* The port the server is bound to: where the one in the file was taken, it
+	   fell back to another. None while it starts, and then the file's counts. */
+	const int bound = httpd::boundPort();
+	const int port = bound > 0 ? bound : config.getInt32("WebsiteMain.port", HTTPD_STANDARD_PORT);
 #ifdef Y_CONFIG_USE_OPEN_SSL
 	// read as the server reads it (yhttpd.cpp): "true" and nothing else
 	const bool ssl = config.getString("WebsiteMain.ssl", "false") == "true";
@@ -182,6 +184,8 @@ void CNhttpdSetup::resetPassword()
 		return;
 	}
 	username = login_bridge::user();
+	// one typed before the reset does not stay in memory
+	password.assign(password.size(), '\0');
 	password.clear();
 	password_mask = "********";
 	// a first password stands now, so the entry showing it again does too
@@ -254,21 +258,48 @@ void CNhttpdSetup::loadConfig()
 #endif
 }
 
-bool CNhttpdSetup::saveConfig()
+/* moved: the port or the address is not the one the menu came up with. */
+bool CNhttpdSetup::saveConfig(bool moved)
 {
 	if (port < 1 || port > 65535) {
 		DisplayErrorMessage(g_Locale->getText(LOCALE_NETWORKMENU_HTTPD_PORT_INVALID));
 		return false;
 	}
 
+	/* Asked before anything is written: a server that finds its new port taken
+	   goes back to the old one, and nothing on the screen says so. */
+	if (moved && !httpd::canListenAt(port, host)) {
+		DisplayErrorMessage(g_Locale->getText(LOCALE_NETWORKMENU_HTTPD_PORT_TAKEN));
+		return false;
+	}
+
+	/* nhttpd.conf is written last, so one that is gone or cannot be written is
+	   found out here, while the login is as it was. */
+	if (access(HTTPD_CONFIGFILE, W_OK) != 0) {
+		DisplayErrorMessage(g_Locale->getText(LOCALE_NETWORKMENU_HTTPD_SAVE_FAILED));
+		return false;
+	}
+
+	/* The login first, so that a password the box does not take leaves the rest
+	   as it was. In effect for the pages and the REST login as soon as this
+	   returns. Its lock is given up again by then: everywhere else it is taken
+	   ahead of the one below. */
+	std::string why;
+	if (!login_bridge::change(username, password, &why)) {
+		fprintf(stderr, "[nhttpd_setup] the login was not changed: %s\n", why.c_str());
+		DisplayErrorMessage(g_Locale->getText(LOCALE_NETWORKMENU_HTTPD_SAVE_FAILED));
+		return false;
+	}
+
 	/* Read and written under the lock every writer of this file in the program
-	   holds, the REST route among them, and released before the account is
-	   changed below, whose lock is taken first everywhere else. */
-	bool saved = false;
+	   holds, the REST route among them. A file that is gone is not made anew
+	   out of the lines below: the server takes one without the others for a
+	   file of its former format and starts from its defaults. */
+	bool saved = false, changed = false;
 	{
 		httpd::ServerFileLock hold;
 		CConfigFile config(',');
-		config.loadConfig(HTTPD_CONFIGFILE);
+		const bool there = config.loadConfig(HTTPD_CONFIGFILE);
 
 		config.setInt32("WebsiteMain.port", port);
 		config.setString("WebsiteMain.host", host);
@@ -284,25 +315,19 @@ bool CNhttpdSetup::saveConfig()
 		config.setString("WebsiteMain.ssl_ca_file", ssl_ca_file);
 #endif
 
-		saved = httpd::saveServerFile(HTTPD_CONFIGFILE, config.getConfigDataMap());
+		changed = config.getModifiedFlag();
+		saved = there && (!changed || httpd::saveServerFile(HTTPD_CONFIGFILE, config.getConfigDataMap()));
 	}
 	if (!saved) {
 		DisplayErrorMessage(g_Locale->getText(LOCALE_NETWORKMENU_HTTPD_SAVE_FAILED));
 		return false;
 	}
 
-	// in effect for the pages and the REST login as soon as this returns
-	std::string why;
-	const bool login_saved = login_bridge::change(username, password, &why);
-	password.assign(password.size(), '\0');
-	password.clear();
-
-	yhttpd_reload_config();
-	if (!login_saved) {
-		fprintf(stderr, "[nhttpd_setup] the login was not changed: %s\n", why.c_str());
-		DisplayErrorMessage(g_Locale->getText(LOCALE_NETWORKMENU_HTTPD_SAVE_FAILED));
-		return false;
-	}
+	/* The server binds its port when it starts, and reads its file then, so a
+	   change there restarts it, on a thread of its own. The login alone is in
+	   effect already: a restart would only break off what others are loading. */
+	if (changed)
+		httpd::scheduleReloadAndRestart(HTTPD_ACCESS_FILE);
 	return true;
 }
 
@@ -448,8 +473,12 @@ int CNhttpdSetup::showSetup()
 		if (ShowMsg(LOCALE_NETWORKMENU_HTTPD, LOCALE_NETWORKMENU_APPLY_SETTINGS_NOW,
 				CMsgBox::mbrYes, CMsgBox::mbYes | CMsgBox::mbNo,
 				NEUTRINO_ICON_QUESTION, width) == CMsgBox::mbrYes)
-			saveConfig();
+			saveConfig(orig_port != port || orig_host != host);
 	}
+
+	// saved, refused or given up: a password typed is not left behind here
+	password.assign(password.size(), '\0');
+	password.clear();
 
 	return res;
 }

@@ -2402,6 +2402,7 @@ networkmenu.httpd_noauth Ausnahmen (kein Login)
 networkmenu.httpd_pass Passwort
 networkmenu.httpd_port Port
 networkmenu.httpd_port_invalid Ungültiger Port. 1-65535 verwenden.
+networkmenu.httpd_port_taken Der Port ist belegt, oder die Bind-Adresse gehört nicht zur Box.\nEs wurde nichts gespeichert.
 networkmenu.httpd_reset_password Web-Passwort zurücksetzen
 networkmenu.httpd_reset_password_ask Der Zugang der Weboberfläche wird auf Benutzer root und ein neues Passwort für den ersten Zugang zurückgesetzt, das danach hier angezeigt wird.\nBeim nächsten Login über das Web muss ein eigenes Passwort festgelegt werden.\nWeiter?
 networkmenu.httpd_reset_password_failed Das Web-Passwort konnte nicht zurückgesetzt werden

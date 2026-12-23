@@ -54,7 +54,7 @@ class CNhttpdSetup : public CMenuTarget, public CChangeObserver
 		CGenericMenuActivate ssl_items;
 
 		void loadConfig();
-		bool saveConfig();
+		bool saveConfig(bool moved);
 		void resetPassword();
 		int showSetup();
 

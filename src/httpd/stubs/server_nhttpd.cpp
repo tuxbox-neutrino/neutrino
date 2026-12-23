@@ -26,9 +26,14 @@
 #include "httpd/nhttpd_bridge.h"
 #include "httpd/webconfig.h"
 
+#include <netdb.h>
+#include <netinet/in.h>
 #include <pthread.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <string>
 
@@ -156,6 +161,56 @@ bool running()
 int boundPort()
 {
 	return __atomic_load_n(&bound_port, __ATOMIC_SEQ_CST);
+}
+
+bool canListenAt(int port, const std::string &bind_address)
+{
+	// for 0 bind() takes any port, and htons() makes another number of the rest
+	if (port < 1 || port > 65535)
+		return false;
+
+	struct sockaddr_in at;
+	std::memset(&at, 0, sizeof(at));
+	at.sin_family = AF_INET;
+	at.sin_addr.s_addr = htonl(INADDR_ANY);
+	if (!bind_address.empty() && bind_address != "*")
+	{
+		struct addrinfo want;
+		struct addrinfo *found = NULL;
+		std::memset(&want, 0, sizeof(want));
+		want.ai_family = AF_INET;
+		want.ai_socktype = SOCK_STREAM;
+		if (getaddrinfo(bind_address.c_str(), NULL, &want, &found) != 0 || found == NULL)
+			return false;
+		std::memcpy(&at, found->ai_addr, sizeof(at));
+		freeaddrinfo(found);
+	}
+	at.sin_port = htons(port);
+
+	const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	if (fd < 0)
+		return false;
+	// old connections still running out on the port (TIME_WAIT) are not in the
+	// server's way, which sets this as well
+	const int on = 1;
+	::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
+	/* The port the server holds now it lets go of before it takes it again. Its
+	   socket shares that port with this one, as both ask for it (ysocket.cpp,
+	   set_reuse_port) and belong to one user; a socket that does not ask for it
+	   is still in the way. A kernel before 3.9 shares no port, and then only the
+	   address is tried, at any port that is free. */
+	if (port == boundPort())
+	{
+		bool shared = false;
+#ifdef SO_REUSEPORT
+		shared = ::setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &on, sizeof(on)) == 0;
+#endif
+		if (!shared)
+			at.sin_port = 0;
+	}
+	const bool could = ::bind(fd, (struct sockaddr *) &at, sizeof(at)) == 0;
+	::close(fd);
+	return could;
 }
 
 void setBoundPortFromBridge(int port)

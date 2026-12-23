@@ -5,12 +5,13 @@
  *
  * License: GPL-2.0-or-later
  *
- * The three calls the webserver's restart seam is driven by
+ * The calls the webserver's restart seam is driven by
  * (stubs/server_nhttpd.cpp). A header of their own, light enough for
  * everyone who needs one of them: neutrino.cpp installs the two hands,
  * yhttpd.cpp says which port is bound, the connection code hands a sent
- * answer's reload path to the runner - none of which may drag the whole
- * bridge header in.
+ * answer's reload path to the runner, the menu at the box asks whether
+ * the server can listen where it is to go and has it restarted - none of
+ * which may drag the whole bridge header in.
  */
 
 #ifndef __httpd_server_control_h__
@@ -30,6 +31,18 @@ void setBoundPortFromBridge(int port);
    listens. Declared in server.h for the layer as well; repeated here so a
    start in nhttpd can wait for its server's own word. */
 int boundPort();
+
+/* Whether the webserver could listen at that port and address now: nothing else
+   holds the port there, and the address is one of the box's. The port the server
+   holds itself is not in its way. The address is read as the server reads it
+   (ysocket.cpp, CySocket::listen): none, "*" and "0.0.0.0" are every interface,
+   and a name is looked up, which takes as long as the resolver does. A name that
+   is not found is a no here, where the server would listen on every interface.
+
+   For whoever is about to save where the server answers and can still tell the
+   user: a server that finds its new port taken goes back to the old one
+   (webconfig.h, reloadAndRestart), and that is only logged. */
+bool canListenAt(int port, const std::string &bind_address);
 
 /* The two hands the seam drives the webserver with, installed once by the
    program (neutrino.cpp; yhttpd.cpp defines them). Where nothing installed
