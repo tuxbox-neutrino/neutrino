@@ -1423,16 +1423,7 @@ void COPKGManager::pullPkgData()
 			continue;
 		// Add details to pkg_map
 		else if (field("Version: "))
-		{
 			pkg_map[name].version = line.substr(9);
-			// Save version info for neutrino into file, for usage in other classes
-			if (name == "neutrino-mp" || name == "neutrino" || name == PACKAGE || name == PACKAGE_NAME || name == PACKAGE_TARNAME)
-			{
-				std::ofstream outfile("/tmp/.neutrino.version");
-				outfile << pkg_map[name].version;
-				outfile.close();
-			}
-		}
 		else if (field("Description: "))
 			pkg_map[name].desc = line.substr(13);
 		else if (field("Section: "))
@@ -1473,6 +1464,14 @@ void COPKGManager::pullPkgData()
 		{
 			pkg_map[name].installed = true;
 			pkg_map[name].installed_time = line.substr(16);
+			/* Save version info for neutrino into file, for usage in other
+			   classes. The Version stands further up in the same record. */
+			if (name == "neutrino-mp" || name == "neutrino" || name == PACKAGE || name == PACKAGE_NAME || name == PACKAGE_TARNAME)
+			{
+				std::ofstream outfile("/tmp/.neutrino.version");
+				outfile << pkg_map[name].version;
+				outfile.close();
+			}
 		}
 
 	}
