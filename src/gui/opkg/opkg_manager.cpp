@@ -225,8 +225,6 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 {
 	int res = menu_return::RETURN_REPAINT;
 
-	removeInfoBarTxt();
-
 	if (actionKey.empty())
 	{
 		if (parent)
@@ -235,6 +233,8 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 		menu_used = true;
 		return ret;
 	}
+
+	removeInfoBarTxt();
 
 	/* No item under the cursor (an empty menu, or nothing selected yet)
 	   leaves the name empty; the colour keys work without one, and an
@@ -728,9 +728,9 @@ void COPKGManager::setUpdateCheckResult(bool enable_message)
 {
 	std::lock_guard<std::mutex> g(opk_mutex);
 
-	checkUpdates(enable_message);
-	// once the program ends, the check may be cut short: what the last one found stays
-	if (stopsignal::ending())
+	/* A check that did not take place or was cut short does not know whether
+	   there are updates: what the last one found stays. */
+	if (!checkUpdates(enable_message))
 		return;
 	handleUpdateFlagFile();
 
@@ -795,7 +795,7 @@ bool COPKGManager::checkUpdates(bool show_progress)
 	// Grab package list data into pkg_map
 	pullPkgData();
 
-	return num_updates > 0;
+	return !stopsignal::ending();
 }
 
 int COPKGManager::doUpdate()

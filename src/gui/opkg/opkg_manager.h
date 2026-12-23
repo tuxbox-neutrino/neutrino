@@ -278,6 +278,10 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		void setWizardMode(int mode) {is_wizard = mode;}
 		int exec(CMenuTarget* parent, const std::string &actionKey);
 		static bool hasOpkgSupport();
+		/*!
+		* Reads the package lists anew. Returns whether that took place and came to its end: it does not
+		* while another opkg runs, nor once the program ends.
+		*/
 		bool checkUpdates(bool show_progress = false);
 		int getNumUpdates();
 		void setUpdateCheckResult(bool enable_message = true);
