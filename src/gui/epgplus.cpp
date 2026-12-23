@@ -1637,8 +1637,8 @@ int EpgPlus::MenuOptionChooserSwitchSwapMode::exec(CMenuTarget *parent)
 
 struct CMenuOptionChooser::keyval menuOptionChooserSwitchViewModes[] =
 {
-	{ EpgPlus::ViewMode_Scroll, LOCALE_EPGPLUS_STRETCH_MODE },
-	{ EpgPlus::ViewMode_Stretch, LOCALE_EPGPLUS_SCROLL_MODE }
+	{ EpgPlus::ViewMode_Scroll, LOCALE_EPGPLUS_SCROLL_MODE },
+	{ EpgPlus::ViewMode_Stretch, LOCALE_EPGPLUS_STRETCH_MODE }
 };
 
 EpgPlus::MenuOptionChooserSwitchViewMode::MenuOptionChooserSwitchViewMode(EpgPlus *epgPlus)
