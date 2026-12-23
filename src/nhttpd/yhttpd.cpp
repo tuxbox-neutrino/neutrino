@@ -489,13 +489,13 @@ void Cyhttpd::ReadConfig(void) {
 
 	// get variables
 	const int web_port = Config->getInt32("WebsiteMain.port", HTTPD_STANDARD_PORT);
-	const bool use_threading = Config->getBool("webserver.threading", true);
+	const bool use_threading = Config->getBool("webserver.threading", false);
 	const std::string web_host = Config->getString("WebsiteMain.host", HTTPD_DEFAULT_HOST);
 	webserver->init(web_port, use_threading, web_host);
 	// informational use
 	ConfigList["WebsiteMain.port"] = itoa(web_port);
 	ConfigList["WebsiteMain.host"] = web_host;
-	ConfigList["webserver.threading"] = Config->getString("webserver.threading", "true");
+	ConfigList["webserver.threading"] = Config->getString("webserver.threading", "false");
 	ConfigList["configfile.version"] = Config->getInt32("configfile.version", CONF_VERSION);
 	ConfigList["server.log.loglevel"] = itoa(Config->getInt32("server.log.loglevel", 0));
 	ConfigList["server.no_keep-alive_ips"] = Config->getString("server.no_keep-alive_ips", "");

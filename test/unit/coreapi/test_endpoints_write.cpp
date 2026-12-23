@@ -4337,7 +4337,7 @@ TEST_CASE("the lines of nhttpd.conf the settings page offers are read and writte
 	const ::Json::Value was = parsed(read.body);
 	REQUIRE_FALSE(was["page_login"].asBool());
 	REQUIRE(was["no_login_prefix"].asString().empty());
-	REQUIRE(was["threading"].asBool());
+	REQUIRE_FALSE(was["threading"].asBool());
 	REQUIRE_FALSE(was["send_all_types"].asBool());
 	REQUIRE(was["hosted_directory"].asString() == ServerOptions().hosted_directory);
 	REQUIRE(was.isMember("password_shipped"));
@@ -4360,7 +4360,7 @@ TEST_CASE("the lines of nhttpd.conf the settings page offers are read and writte
 	REQUIRE(wholeOf(file.path).find("authenticate") == std::string::npos);
 
 	// What the file already says arms no restart of its own.
-	const Response same = putWebserver("{\"page_login\":true,\"threading\":true}");
+	const Response same = putWebserver("{\"page_login\":true,\"threading\":false}");
 	REQUIRE(same.code == 200);
 	REQUIRE(same.reload_after.empty());
 

@@ -3173,7 +3173,7 @@ WebSettings currentWebSettings()
 
 ServerOptions::ServerOptions()
 	: page_login(false),
-	  threading(true),
+	  threading(false),
 	  override_directory(PUBLIC_HTTPDDIR),
 	  hosted_directory(HOSTED_HTTPDDIR),
 	  send_all_types(false)

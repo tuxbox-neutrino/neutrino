@@ -2614,9 +2614,12 @@ const char kServerFileOnABox[] =
 	"mod_auth.username=root\n"
 	"webserver.threading=true\n";
 
+/* What a caller hands a save: the options as it read them, so that what this does
+   not name is what the file says, and the rest as given. */
 httpd::WebSettings settingsOf(int port, const std::string &bind, const std::string &user)
 {
 	httpd::WebSettings s;
+	s.options = httpd::currentServerOptions();
 	s.port = port;
 	s.bind_address = bind;
 	s.username = user;
@@ -3523,7 +3526,7 @@ TEST_CASE("the rest of nhttpd.conf is read the way nhttpd reads it", "[webconf]"
 	const httpd::ServerOptions d = httpd::currentServerOptions();
 	REQUIRE_FALSE(d.page_login);
 	REQUIRE(d.no_login_prefix.empty());
-	REQUIRE(d.threading);
+	REQUIRE_FALSE(d.threading);
 	REQUIRE(d.override_directory == PUBLIC_HTTPDDIR);
 	REQUIRE(d.hosted_directory == HOSTED_HTTPDDIR);
 	REQUIRE_FALSE(d.send_all_types);

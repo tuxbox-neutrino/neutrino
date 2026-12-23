@@ -29,6 +29,7 @@ General Webserver Settings
 -----------------------------------------------------------------------------
 webserver.threading	Use Threading ?
 			Type: 		bool
+			Default: 	false
 webserver.websites	List of hosted Websites
 			Type: 		Stringlist
 			Example:	Main, SSLsite, Admin
