@@ -1133,6 +1133,7 @@ CRecordManager::CRecordManager()
 	//recordingstatus = 0;
 	recmap.clear();
 	nextmap.clear();
+	nextmap_walks = 0;
 	durations.clear();
 	autoshift = false;
 	shut_down = false;
@@ -1540,7 +1541,7 @@ void CRecordManager::StartNextRecording()
 {
 	printf("%s: pending count %d\n", __func__, (int)nextmap.size());
 
-	recordtuner::startWaiting(nextmap, nextmap_starting,
+	recordtuner::startWaiting(nextmap, nextmap_starting, nextmap_walks,
 		[this](CTimerd::RecordingInfo * eventinfo) -> bool
 		{
 			CZapitChannel * channel = CServiceManager::getInstance()->FindChannel(eventinfo->channel_id);

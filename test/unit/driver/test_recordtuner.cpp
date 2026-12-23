@@ -477,12 +477,13 @@ namespace
 struct Waiting
 {
 	std::list<int> list, starting;
+	unsigned walks;
 	std::vector<int> no_tuner, failing; // the others start
 	std::vector<int> over;              // taken out while the first is tried
 	bool one_ends;                      // a recording ends while the first is tried
 	std::vector<int> tried, dropped;
 
-	Waiting() : one_ends(false) {}
+	Waiting() : walks(0), one_ends(false) {}
 
 	static bool in(const std::vector<int> &these, int entry)
 	{
@@ -490,7 +491,7 @@ struct Waiting
 	}
 	void run()
 	{
-		recordtuner::startWaiting(list, starting,
+		recordtuner::startWaiting(list, starting, walks,
 			[this](int entry)
 			{
 				tried.push_back(entry);
