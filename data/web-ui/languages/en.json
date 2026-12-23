@@ -622,7 +622,7 @@
 	"set.restore_label": "Restore an archive",
 	"set.restore_hint": "the box restarts by itself",
 	"set.restore_btn": "Restore",
-	"set.restore_confirm": "Really overwrite the settings? The box restarts right away.",
+	"set.restore_confirm": "Really overwrite the settings? The box restarts right away, which cuts off a running recording.",
 	"set.restore_started": "The box is putting the settings back and restarts in a moment",
 	"set.restore_type": "An archive ends in .tar.gz, .tgz or .tar",
 	"set.restore_fail": "Restore failed",

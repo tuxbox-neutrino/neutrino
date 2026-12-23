@@ -622,7 +622,7 @@
 	"set.restore_label": "Archiv einspielen",
 	"set.restore_hint": "die Box startet danach von selbst neu",
 	"set.restore_btn": "Wiederherstellen",
-	"set.restore_confirm": "Einstellungen wirklich überschreiben? Die Box startet gleich danach neu.",
+	"set.restore_confirm": "Einstellungen wirklich überschreiben? Die Box startet gleich danach neu, und eine laufende Aufnahme bricht dabei ab.",
 	"set.restore_started": "Die Box spielt die Einstellungen ein und startet gleich neu",
 	"set.restore_type": "Ein Archiv endet auf .tar.gz, .tgz oder .tar",
 	"set.restore_fail": "Wiederherstellen fehlgeschlagen",

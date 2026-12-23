@@ -925,7 +925,7 @@ function doSettingsRestore(btn) {
 	if (!inp || !inp.files || !inp.files.length) { webuiShowToast(webuiL('inst.nofile', 'No file selected'), true); return; }
 	if (!/\.(tar\.gz|tgz|tar)$/i.test(inp.files[0].name)) { webuiShowToast(webuiL('set.restore_type', 'An archive ends in .tar.gz, .tgz or .tar'), true); return; }
 	webuiModal('restoreConfirmModal', webuiL('set.restore_btn', 'Restore'),
-		'<p>' + webuiLH('set.restore_confirm', 'Really overwrite the settings? The box restarts right away.') + '<br><small style="color:var(--pico-muted-color)">' +
+		'<p>' + webuiLH('set.restore_confirm', 'Really overwrite the settings? The box restarts right away, which cuts off a running recording.') + '<br><small style="color:var(--pico-muted-color)">' +
 		escapeHtml(inp.files[0].name) + '</small></p>' +
 		'<div class="webui-row-actions" style="justify-content:flex-end">' +
 		'<button type="button" class="webui-btn ghost" onclick="webuiCloseModal(\'restoreConfirmModal\')">' + webuiLH('tm.cancel', 'Cancel') + '</button>' +
