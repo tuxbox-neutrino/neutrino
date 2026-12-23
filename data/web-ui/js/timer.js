@@ -526,6 +526,7 @@ if (typeof webuiSetRefreshCallback === 'function') {
 
 // ===== Timer Modal =====
 let timerModalEditId = null;
+let timerModalTimes = {};	// start and stop of the timer being changed
 let cachedRecDirs = null;
 let releaseTimerModal = null;
 
@@ -675,6 +676,7 @@ function buildTimerModalHtml() {
 
 function openTimerModal(editTimer) {
 	timerModalEditId = null;
+	timerModalTimes = {};
 	timerStopDays = null;
 	timerStopFirst = false;
 	const backdrop = document.createElement('div');
@@ -698,6 +700,7 @@ function openTimerModal(editTimer) {
 
 	if (editTimer) {
 		timerModalEditId = editTimer.id;
+		timerModalTimes = {start: editTimer.start, stop: editTimer.stop};
 		document.getElementById('timerModalTitle').textContent = webuiL('tm.edit_title', 'Edit timer');
 		document.getElementById('tmSubmitBtn').textContent = webuiL('tm.change', 'Change');
 		populateEditData(editTimer);
@@ -748,7 +751,11 @@ function daysBetween(from, to) {
 }
 
 function stopDaysByTimes() {
-	return document.getElementById('tmStTime').value > document.getElementById('tmAlTime').value ? 0 : 1;
+	const day = document.getElementById('tmAlDate').value;
+	const from = document.getElementById('tmAlTime').value, to = document.getElementById('tmStTime').value;
+	if (to > from) return 0;
+	// where the clock goes back, the lower time can be the later one
+	return day && to && secondsOf(day, to, timerModalTimes.stop) > secondsOf(day, from, timerModalTimes.start) ? 0 : 1;
 }
 
 function stopDaySet() {
@@ -915,9 +922,19 @@ function offerDir(sel, dir) {
 	sel.value = dir;
 }
 
-function secondsOf(dateValue, timeValue) {
-	const d = new Date(dateValue + 'T' + timeValue + ':00');
-	return Math.floor(d.getTime() / 1000);
+// The time two fields name. Fields that still show the timer's time (was)
+// give it back, to the second. Where the clock goes back they name two
+// times, and the browser takes the first; the timer gets the one that lies
+// on the same side as was.
+function secondsOf(dateValue, timeValue, was) {
+	const time = new Date(dateValue + 'T' + timeValue + ':00');
+	if (was) {
+		const old = new Date(was * 1000);
+		if (webuiFormatDateInput(old) === dateValue && webuiFormatTime(old) === timeValue) return was;
+		const same = new Date(time.getTime() + (old.getTimezoneOffset() - time.getTimezoneOffset()) * 60000);
+		if (webuiFormatTime(same) === timeValue) return same.getTime() / 1000;
+	}
+	return time.getTime() / 1000;
 }
 
 // The repeat number of the form, and null for weekdays with no day ticked
@@ -979,8 +996,8 @@ async function submitTimer() {
 	}
 	formSays('');
 	const repcount = parseInt(document.getElementById('tmRepcount').value) || 0;
-	const body = {start: secondsOf(alDate, alTime), repeat: repeat, repeat_count: repeat ? repcount : 0};
-	if (needsStop) body.stop = secondsOf(stDate, stTime);
+	const body = {start: secondsOf(alDate, alTime, timerModalTimes.start), repeat: repeat, repeat_count: repeat ? repcount : 0};
+	if (needsStop) body.stop = secondsOf(stDate, stTime, timerModalTimes.stop);
 
 	if (!timerModalEditId) {
 		body.kind = TYPE_KINDS[type];
