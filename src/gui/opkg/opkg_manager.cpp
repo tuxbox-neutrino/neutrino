@@ -1377,7 +1377,7 @@ void COPKGManager::pullPkgData()
 		auto field = [&line](const char *key) { return line.compare(0, strlen(key), key) == 0; };
 
 		// If the line begins with "Package: ", save the package name
-		if (field("Package:"))
+		if (field("Package: "))
 		{
 			name = line.substr(9);
 			/* A package installed in another version than the feeds have
