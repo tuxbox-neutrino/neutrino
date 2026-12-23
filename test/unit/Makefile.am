@@ -159,6 +159,7 @@ coreapi_tests_SOURCES = \
 	zapit/test_zapitclient_streamhold.cpp \
 	zapit/test_streamyield.cpp \
 	zapit/test_waitslice.cpp \
+	zapit/test_snrscale.cpp \
 	zapit/test_livetp.cpp \
 	system/test_atomicfile.cpp \
 	system/test_atomicfile_link.cpp \
@@ -572,6 +573,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-stream-keeps-picture.sh \
 	scan/check-record-tuner.sh \
 	scan/check-atomic-width.sh \
+	scan/check-signal-share.sh \
 	scan/check-fesearch-fbc.sh \
 	scan/check-epgscan-resume.sh \
 	scan/check-zapit-stop.sh \
@@ -810,6 +812,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-stream-keeps-picture.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-record-tuner.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-atomic-width.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-signal-share.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-fesearch-fbc.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-epgscan-resume.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-zapit-stop.sh $(top_srcdir)
