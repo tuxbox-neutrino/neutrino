@@ -112,6 +112,43 @@ bool between64(uint64_t value, uint64_t a, uint64_t b)
 	return value >= low && value <= high;
 }
 
+// Whether read() gives the bytes that are available on the filesystem of path.
+// What others write and free meanwhile can take them past the reading before it
+// and the one after it alike, and all three are taken again then: a size that
+// counts something else never fits.
+template <typename Read>
+bool readsAvailable(const std::string &path, Read read)
+{
+	for (int i = 0; i < 100; i++)
+	{
+		struct statfs before, after;
+		if (statfs(path.c_str(), &before) != 0)
+			return false;
+		const uint64_t value = read();
+		if (statfs(path.c_str(), &after) != 0)
+			return false;
+		if (between64(value, (uint64_t) before.f_bavail * blockUnit(before),
+			      (uint64_t) after.f_bavail * blockUnit(after)))
+			return true;
+	}
+	return false;
+}
+
+// What the list of the mounts says of "/".
+bool rootMount(MountInfo &root)
+{
+	const Result<std::vector<MountInfo> > r = storage::mounts();
+	bool found = false;
+	for (size_t i = 0; r.ok() && i < r.value().size(); i++)
+	{
+		if (r.value()[i].mountpoint != "/")
+			continue;
+		root = r.value()[i];
+		found = true;
+	}
+	return found;
+}
+
 // Read while this file is being loaded, because by the time any case runs the
 // roots are whatever the case before it set.
 const std::string g_initial_roots = storage::roots();
@@ -1280,8 +1317,6 @@ TEST_CASE("the room is the kernel's numbers in bytes", "[storage]")
 	struct statfs before;
 	REQUIRE(statfs(box.dir.c_str(), &before) == 0);
 	Result<FsUsage> r = storage::stats(box.dir);
-	struct statfs after;
-	REQUIRE(statfs(box.dir.c_str(), &after) == 0);
 
 	REQUIRE(r.ok());
 	const FsUsage &u = r.value();
@@ -1289,9 +1324,10 @@ TEST_CASE("the room is the kernel's numbers in bytes", "[storage]")
 	REQUIRE(u.total == (uint64_t) before.f_blocks * blockUnit(before));
 	// Available and not unallocated, the same way a mount is described, so the
 	// reserve the superuser keeps is not offered as room for a recording.
-	REQUIRE(between64(u.free,
-			  (uint64_t) before.f_bavail * blockUnit(before),
-			  (uint64_t) after.f_bavail * blockUnit(after)));
+	REQUIRE(readsAvailable(box.dir, [&box] {
+		const Result<FsUsage> now = storage::stats(box.dir);
+		return now.ok() ? now.value().free : UINT64_MAX;
+	}));
 	if (before.f_bavail != before.f_bfree)
 		REQUIRE(u.free != (uint64_t) before.f_bfree * blockUnit(before));
 }
@@ -1301,29 +1337,19 @@ TEST_CASE("a mount's size is its blocks and what is left of them", "[storage]")
 	struct statfs direct;
 	REQUIRE(statfs("/", &direct) == 0);
 
-	Result<std::vector<MountInfo> > r = storage::mounts();
-	struct statfs after;
-	REQUIRE(statfs("/", &after) == 0);
-	REQUIRE(r.ok());
-	const std::vector<MountInfo> &all = r.value();
-
-	const MountInfo *root = NULL;
-	for (size_t i = 0; i < all.size(); i++)
-	{
-		if (all[i].mountpoint == "/")
-			root = &all[i];
-	}
-	REQUIRE(root != NULL);
-	REQUIRE(root->total == (uint64_t) direct.f_blocks * blockUnit(direct));
+	MountInfo root;
+	REQUIRE(rootMount(root));
+	REQUIRE(root.total == (uint64_t) direct.f_blocks * blockUnit(direct));
 	// What is available and not what is unallocated: the reserve a filesystem
 	// keeps for the superuser is not room a recording can use. Pinned between a
 	// reading taken before and one after, because the box writes while the
 	// suite runs and an exact match against one of them is a coin toss.
-	REQUIRE(between64(root->free,
-			  (uint64_t) direct.f_bavail * blockUnit(direct),
-			  (uint64_t) after.f_bavail * blockUnit(after)));
+	REQUIRE(readsAvailable("/", [] {
+		MountInfo now;
+		return rootMount(now) ? now.free : UINT64_MAX;
+	}));
 	if (direct.f_bavail != direct.f_bfree)
-		REQUIRE(root->free != (uint64_t) direct.f_bfree * blockUnit(direct));
+		REQUIRE(root.free != (uint64_t) direct.f_bfree * blockUnit(direct));
 }
 
 TEST_CASE("the roots a fresh layer starts with are the media, the plugins and the web channel lists", "[storage]")
