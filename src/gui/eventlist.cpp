@@ -496,7 +496,7 @@ int CEventList::exec(const t_channel_id channel_id, const std::string& channelna
 				if (g_settings.recording_choose_direct_rec_dir)
 				{
 					int id = -1;
-					CMountChooser recDirs(LOCALE_TIMERLIST_RECORDING_DIR,NEUTRINO_ICON_SETTINGS,&id,NULL,g_settings.network_nfs_recordingdir.c_str());
+					CMountChooser recDirs(LOCALE_TIMERLIST_RECORDING_DIR,NEUTRINO_ICON_SETTINGS,&id,g_settings.network_nfs_recordingdir.c_str());
 					if (recDirs.hasItem())
 					{
 						hide();

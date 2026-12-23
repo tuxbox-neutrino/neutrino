@@ -51,11 +51,10 @@ class CMountChooser : public CMenuWidget
 {
 	private:
 	int * index;
-	std::string localDir;
 
 	public:
 
-	CMountChooser(const neutrino_locale_t Name,  const std::string & Icon = "", int * chosenIndex = NULL, char * chosenLocalDir = NULL, const char * const selectedLocalDir = "", const int mwidth = 80);
+	CMountChooser(const neutrino_locale_t Name,  const std::string & Icon = "", int * chosenIndex = NULL, const char * const selectedLocalDir = "", const int mwidth = 80);
 	int exec(CMenuTarget* parent, const std::string & actionKey);
 	void setSelectedItem(int selection);
 
