@@ -98,11 +98,7 @@ class CMsgBox : public CHintBox
 	private:
 		void init(	const int& Height,
 				const int& ShowButtons,
-				const msg_result_t& Default_result,
-				const fb_pixel_t& color_frame,
-				const fb_pixel_t& color_body,
-				const fb_pixel_t& color_shadow,
-				const int& frame_width);
+				const msg_result_t& Default_result);
 		void refreshFoot(void);
 		int		mb_show_button;
 

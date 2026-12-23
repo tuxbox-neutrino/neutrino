@@ -166,7 +166,8 @@ void CHintBox::init(	const std::string& Text,
 	col_frame	= color_frame;
 	col_body_std	= color_body;
 	col_shadow	= color_shadow;
-	fr_thickness	= g_settings.theme.message_frame_enable ? frame_width : 0;
+	// a colour of its own asks for a frame, whatever the theme says
+	fr_thickness	= g_settings.theme.message_frame_enable || col_frame != HINTBOX_DEFAULT_FRAME_COLOR ? frame_width : 0;
 
 	hb_font		= MSG_FONT;
 
@@ -332,8 +333,19 @@ void CHintBox::addHintItem(const std::string& Text, const int& text_mode, const 
 	/* set picon */
 	string picon = Picon;
 
+	/* get current maximal width and refresh window items */
+	width = getMaxWidth(Text, ccw_caption, item_font, width);
+
+	/* The infobox breaks a line that is wider than the space it has for the
+	   text, so the box can need more lines than the text has. The space a
+	   picture beside the text takes is not considered. */
+	const CBox text_pos(0, 0, width - 2*fr_thickness - 2*OFFSET_INNER_MID, item_font->getHeight());
+	CTextBox text_box(NULL, item_font, text_mode, &text_pos);
+	text_box.setTextBorderWidth(0, 0);
+	text_box.setText(&Text, text_pos.iWidth);
+
 	/* pre define required info height depends of lines and minimal needed height*/
-	int line_breaks = CTextBox::getLines(Text);
+	int line_breaks = text_box.getLines();
 	int h_font = item_font->getHeight();
 	int h_lines = h_font;
 	h_lines += h_font * line_breaks;
@@ -363,9 +375,6 @@ void CHintBox::addHintItem(const std::string& Text, const int& text_mode, const 
 	/* calcoulation of maximal hintbox height include possible header*/
 	height = min(HINTBOX_MAX_HEIGHT, (ccw_head ? ccw_head->getHeight() : 0)+ h_hint_obj);
 	height = max(height, HINTBOX_MIN_HEIGHT);
-
-	/* get current maximal width and refresh window items */
-	width = getMaxWidth(Text, ccw_caption, item_font, width);
 
 	/* initialize infobox as container for text and possible picon*/
 	CComponentsInfoBox *info_box =  new CComponentsInfoBox(	0,

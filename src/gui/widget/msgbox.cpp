@@ -63,9 +63,14 @@ CMsgBox::CMsgBox(	const char* Text,
 								Icon,
 								Picon,
 								0,
-								Text_mode)
+								Text_mode,
+								W_FRAME,
+								color_frame,
+								color_body,
+								color_shadow,
+								frame_width)
 {
-	init(Height, ShowButtons, Default_result, color_frame, color_body, color_shadow, frame_width);
+	init(Height, ShowButtons, Default_result);
 }
 
 CMsgBox::CMsgBox(	const char* Text,
@@ -86,28 +91,24 @@ CMsgBox::CMsgBox(	const char* Text,
 								Icon,
 								Picon,
 								0,
-								Text_mode)
+								Text_mode,
+								W_FRAME,
+								color_frame,
+								color_body,
+								color_shadow,
+								frame_width)
 {
-	init(Height, ShowButtons, Default_result, color_frame, color_body, color_shadow, frame_width);
+	init(Height, ShowButtons, Default_result);
 }
 
 void CMsgBox::init(	const int& Height,
 			const int& ShowButtons,
-			const msg_result_t& Default_result,
-			const fb_pixel_t& color_frame,
-			const fb_pixel_t& color_body,
-			const fb_pixel_t& color_shadow,
-			const int& frame_width)
+			const msg_result_t& Default_result)
 {
 	cc_item_type.name = "msgbox";
 
 	initTimeOut();
 	close_on_standby = false;
-
-	col_frame	= color_frame;
-	col_body_std	= color_body;
-	col_shadow	= color_shadow;
-	fr_thickness	= g_settings.theme.message_frame_enable || col_frame != HINTBOX_DEFAULT_FRAME_COLOR ? frame_width : 0;
 
 	//enable footer and add its height
 	showFooter(true);
