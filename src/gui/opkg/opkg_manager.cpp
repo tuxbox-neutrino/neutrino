@@ -34,6 +34,7 @@
 
 #include "opkg_manager.h"
 #include "opkg_deps.h"
+#include "opkg_failure.h"
 #include "gui/widget/termwindow.h"
 /* hack, so we don't have to change all code below */
 #define CShellWindow CTermWindow
@@ -319,13 +320,8 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 
 		int r = execCmd(pm_cmd[CMD_UPGRADE], CShellWindow::VERBOSE | CShellWindow::ACKNOWLEDGE_EVENT);
 		install_ran = true;
-		if (r)
-		{
-			/* errno is never set properly, the string is totally useless.
-			showError(g_Locale->getText(LOCALE_OPKG_FAILURE_UPGRADE), strerror(errno), actionKey);
-			 */
-			showError(g_Locale->getText(LOCALE_OPKG_FAILURE_UPGRADE), NULL, pm_cmd[CMD_UPGRADE]);
-		}
+		if (opkgfailure::failed(r, terminal_str))
+			showError(LOCALE_OPKG_FAILURE_UPGRADE, getFailureInfo(pm_cmd[CMD_UPGRADE]));
 
 		// Show message while reloading package list
 		loadBox->setMsgText(LOCALE_OPKG_UPDATE_READING_LISTS);
@@ -505,7 +501,7 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 					return res;
 
 				// Re-install package
-				installPackage(actionKey, " --force-reinstall ");
+				installPackage(actionKey, "--force-reinstall");
 			}
 
 		}
@@ -794,24 +790,26 @@ bool COPKGManager::checkUpdates(bool show_progress)
 	return !stopsignal::ending();
 }
 
-int COPKGManager::doUpdate(bool show_error)
+void COPKGManager::doUpdate(bool show_error)
 {
-	int r = execCmd(pm_cmd[CMD_UPDATE], CShellWindow::QUIET);
+	const int r = execCmd(pm_cmd[CMD_UPDATE], CShellWindow::QUIET);
 
-	if (r)
+	if (opkgfailure::failed(r, terminal_str))
 	{
 		if (show_error)
 		{
 			if (loadBox) // only the menu makes it
 				loadBox->hide();
-			showError(g_Locale->getText(LOCALE_OPKG_FAILURE_UPDATE), NULL, terminal_str);
+			/* no window has shown the output, and only its errors name
+			   the feeds that failed */
+			const opkgfailure::Reason why = opkgfailure::reason(terminal_str);
+			const bool storage = why == opkgfailure::NO_SPACE || why == opkgfailure::NOT_SAVED;
+			showError(LOCALE_OPKG_FAILURE_UPDATE, storage ? getFailureInfo() : opkgfailure::errors(terminal_str));
 		}
-		return r;
+		return;
 	}
 
 	initPackagePatternLists();
-
-	return 0;
 }
 
 void COPKGManager::readPackages()
@@ -1891,7 +1889,6 @@ static void leaveErrorToCaller(int *)
 
 int COPKGManager::execCmd(const char *cmdstr, int verbose_mode)
 {
-	has_err = false;
 	terminal_str.clear();
 
 	/* A call takes seconds, and the teardown waits for the thread of the
@@ -1899,13 +1896,12 @@ int COPKGManager::execCmd(const char *cmdstr, int verbose_mode)
 	if (stopsignal::ending())
 	{
 		fprintf(stderr, "execCmd(%s): not started, the program ends\n", cmdstr);
-		return OPKG_UNKNOWN_ERR;
+		return -1;
 	}
 
 	fprintf(stderr, "execCmd(%s)\n", cmdstr);
 	string cmd = string(cmdstr);
 	int res = 0;
-	//bool ok = true;
 
 	//create CShellWindow object
 	CShellWindow shell(cmd, verbose_mode, &res, false);
@@ -1923,111 +1919,34 @@ int COPKGManager::execCmd(const char *cmdstr, int verbose_mode)
 	return res;
 }
 
-void COPKGManager::handleShellOutput(string* cur_line, int* res, bool* ok)
+void COPKGManager::handleShellOutput(string* cur_line, int* /*res*/, bool* /*ok*/)
 {
-	//hold current res value
-	int _res = *res;
-
-	//use current line
-	string line = *cur_line;
-
 	//terminal_str contains all output lines and is available in the object scope of this
-	terminal_str += line + '\n';
+	terminal_str += *cur_line + '\n';
 
-	//dprintf(DEBUG_NORMAL,  "[COPKGManager] [%s - %d]  come into shell handler with res: %d, line = %s\n", __func__, __LINE__, _res, line.c_str());
-
-	//detect any collected error
-	size_t pos2 = line.find("Collected errors:");
-	if (pos2 != string::npos)
-		has_err = true;
-
-	dprintf(DEBUG_INFO, "[COPKGManager:%d] %s\n", __LINE__, line.c_str());
-	//check for collected errors and set res value
-	if (has_err)
-	{
-		/* all lines printed already
-		dprintf(DEBUG_NORMAL,  "[COPKGManager] [%s - %d]  result: %s\n", __func__, __LINE__, line.c_str());
-		 */
-
-		/*duplicate option cache: option is defined in OPKG_CONFIG_OPTIONS,
-		 * NOTE: if found first cache option in the opkg.conf file, this will be preferred and it's not really an error!
-		*/
-		if (line.find("Duplicate option cache") != string::npos)
-		{
-			dprintf(DEBUG_NORMAL,  "[COPKGManager] [%s - %d]  WARNING: %s\n", __func__, __LINE__,  line.c_str());
-			*ok = true;
-			has_err = false;
-			*res = OPKG_SUCCESS;
-			return;
-		}
-		/*resolve_conffiles: already existent configfiles are not installed, but renamed in the same directory,
-		 * NOTE: It's not fine but not really bad. Files should be installed separate or user can change manually
-		*/
-		if (line.find("Existing conffile") != string::npos)
-		{
-			dprintf(DEBUG_NORMAL,  "[COPKGManager] [%s - %d]  WARNING: %s\n", __func__, __LINE__, line.c_str());
-			*ok = true;
-			has_err = false;
-			*res = OPKG_SUCCESS;
-			return;
-		}
-		//download error:
-		if (line.find("opkg_download:") != string::npos)
-		{
-			*res = OPKG_DOWNLOAD_ERR;
-			//*ok = false;
-			return;
-		}
-		//not enough space
-		if (line.find("No space left on device") != string::npos)
-		{
-			*res = OPKG_OUT_OF_SPACE_ERR;
-			//*ok = false;
-			return;
-		}
-		//deps
-		if (line.find("satisfy_dependencies") != string::npos)
-		{
-			*res = OPKG_UNSATISFIED_DEPS_ERR;
-			*ok = false;
-			return;
-		}
-		/* hack */
-		if (line.find("system-update: err_reset") != string::npos)
-		{
-			*res = OPKG_SUCCESS;
-			*ok = true;
-			has_err = false;
-			return;
-		}
-		//unknown error
-		if (*ok){
-			dprintf(DEBUG_DEBUG, "[COPKGManager] [%s - %d]  ERROR: unhandled error %s\n", __func__, __LINE__, line.c_str());
-			*res = OPKG_UNKNOWN_ERR;
-			//*ok = false;
-			return;
-		}
-
-#if 0
-		/* never reached */
-		if (!has_err){
-			*ok = true;
-			*res = OPKG_SUCCESS;
-		}
-#endif
-	}
-
-	*res = _res;
+	dprintf(DEBUG_INFO, "[COPKGManager:%d] %s\n", __LINE__, cur_line->c_str());
 }
 
-void COPKGManager::showError(const char* local_msg, char* err_message, const string &additional_text)
+void COPKGManager::showError(const neutrino_locale_t what, const string &info)
 {
-	string msg = local_msg ? string(local_msg) + "\n" : "";
-	if (err_message)
-		msg += string(err_message) + ":\n";
-	if (!additional_text.empty())
-		msg += additional_text;
+	const string msg = string(g_Locale->getText(what)) + '\n' + info;
 	DisplayErrorMessage(msg.c_str());
+}
+
+string COPKGManager::getFailureInfo(const string &cmd) const
+{
+	switch (opkgfailure::reason(terminal_str))
+	{
+		case opkgfailure::NO_SPACE:
+			return g_Locale->getText(LOCALE_OPKG_MESSAGEBOX_SIZE_ERROR);
+		case opkgfailure::NOT_SAVED:
+			return g_Locale->getText(LOCALE_OPKG_MESSAGEBOX_SAVE_ERROR);
+		case opkgfailure::DOWNLOAD:
+			return g_Locale->getText(LOCALE_OPKG_MESSAGEBOX_DOWNLOAD_ERROR);
+		case opkgfailure::OTHER:
+			break;
+	}
+	return cmd;
 }
 
 bool COPKGManager::showUnsatisfiedDeps(const string &quoted_names, const string &opts)
@@ -2035,7 +1954,7 @@ bool COPKGManager::showUnsatisfiedDeps(const string &quoted_names, const string 
 	loadBox->setMsgText(LOCALE_OPKG_MESSAGEBOX_PLEASE_WAIT);
 	loadBox->paint();
 	string output;
-	const int status = readCommand(pm_cmd[CMD_INSTALL] + "--noaction" + opts + quoted_names + " 2>&1", output);
+	const int status = readCommand(pm_cmd[CMD_INSTALL] + "--noaction " + opts + quoted_names + " 2>&1", output);
 	loadBox->hide();
 
 	const opkgdeps::Unsatisfied deps = opkgdeps::unsatisfied(output);
@@ -2083,13 +2002,17 @@ bool COPKGManager::showInstalledAnyway(const string &package, time_t start)
 	const string info = g_Locale->getText(LOCALE_OPKG_MESSAGEBOX_INSTALL_INCOMPLETE);
 	vector<char> text(info.size() + name.size() + 1);
 	snprintf(text.data(), text.size(), info.c_str(), name.c_str());
-	ShowMsg(LOCALE_OPKG_TITLE, text.data(), CMsgBox::mbrBack, CMsgBox::mbBack, NEUTRINO_ICON_INFO);
+	string msg = text.data();
+	const string why = getFailureInfo();
+	if (!why.empty())
+		msg += '\n' + why;
+	ShowMsg(LOCALE_OPKG_TITLE, msg, CMsgBox::mbrBack, CMsgBox::mbBack, NEUTRINO_ICON_INFO);
 	return true;
 }
 
 void COPKGManager::installPackage(const string &pkg_name, string options, const opkgcompanions::Companions &along)
 {
-	string opts = " " + options + " ";
+	const string opts = options.empty() ? options : options + " ";
 	// for the shell: the path of a package file can hold any character
 	string names;
 	for (size_t i = 0; i < along.before.size(); i++)
@@ -2098,42 +2021,31 @@ void COPKGManager::installPackage(const string &pkg_name, string options, const 
 	for (size_t i = 0; i < along.after.size(); i++)
 		names += " " + shellWord(along.after[i]);
 
+	const string cmd = pm_cmd[CMD_INSTALL] + opts + names;
 	const time_t start = time(NULL);
-	int r = execCmd(pm_cmd[CMD_INSTALL] + opts + names, CShellWindow::VERBOSE | CShellWindow::ACKNOWLEDGE_EVENT | CShellWindow::ACKNOWLEDGE);
+	int r = execCmd(cmd, CShellWindow::VERBOSE | CShellWindow::ACKNOWLEDGE_EVENT | CShellWindow::ACKNOWLEDGE);
 	install_ran = true;
-	if (r)
-	{
-		/* The exit status does not tell why opkg failed. The text of the
-		   window shows whether it reported unsatisfied dependencies, but
-		   not the list itself reliably: the terminal shows a tab as a
-		   space and breaks the first line at the width of the window,
-		   which can fall in the package name the report line ends with.
-		   A dry run with the same options gives the report as opkg writes
-		   it. It runs only after such a report: with --force-reinstall,
-		   opkg fetches a package from the feed even in a dry run. */
-		if (opkgdeps::reported(terminal_str) && showUnsatisfiedDeps(names, opts))
-			return;
+	if (!opkgfailure::failed(r, terminal_str))
+		return;
 
-		switch(r)
-		{
-			case OPKG_OUT_OF_SPACE_ERR:
-				DisplayErrorMessage("Not enough space available");
-				break;
-			case OPKG_DOWNLOAD_ERR:
-				DisplayErrorMessage("Can't download package. Check network!");
-				break;
-			default:
-				/* opkg also ends with an error when only another package
-				   failed: one that came along or is needed, or one an
-				   earlier install left without its scripts being done. */
-				if (showInstalledAnyway(pkg_name, start))
-					return;
-				showError(g_Locale->getText(LOCALE_OPKG_FAILURE_INSTALL), NULL, pm_cmd[CMD_INSTALL] + opts + names);
-				/* errno / strerror considered useless here
-				showError(g_Locale->getText(LOCALE_OPKG_FAILURE_INSTALL), strerror(errno), pm_cmd[CMD_INSTALL] + opts + pkg_name);
-					*/
-		}
-	}
+	/* The text of the window shows whether opkg reported unsatisfied
+	   dependencies, but not the list itself reliably: the terminal shows a
+	   tab as a space and breaks the first line at the width of the window,
+	   which can fall in the package name the report line ends with. A dry
+	   run with the same options gives the report as opkg writes it. It runs
+	   only after such a report: with --force-reinstall, opkg fetches a
+	   package from the feed even in a dry run. */
+	if (opkgdeps::reported(terminal_str) && showUnsatisfiedDeps(names, opts))
+		return;
+
+	/* opkg also ends with an error when only another package failed: one
+	   that came along or is needed, or one an earlier install left without
+	   its scripts being done. Without space, it calls a package installed
+	   even if its files are incomplete. */
+	if (opkgfailure::reason(terminal_str) != opkgfailure::NO_SPACE && showInstalledAnyway(pkg_name, start))
+		return;
+
+	showError(LOCALE_OPKG_FAILURE_INSTALL, getFailureInfo(cmd));
 }
 
 void COPKGManagerExtra::setUpdateStateIcon2Item(CMenuItem *item)

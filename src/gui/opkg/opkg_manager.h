@@ -137,19 +137,8 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 
 		CLoaderHint *loadBox;
 
-		bool has_err;
-		//error types
-		enum
-		{
-			OPKG_UNKNOWN_ERR 		=-1,
-			OPKG_SUCCESS		= 0,
-			OPKG_UNSATISFIED_DEPS_ERR = 5,
-			OPKG_DOWNLOAD_ERR		= 11,
-			OPKG_CONFLICT_ERR		= 12,
-			OPKG_OUT_OF_SPACE_ERR	= 15,
-			OPKG_PREREM_SCRIPT_ERR	= 16,
-		};
-
+		//!Runs a command and leaves what it wrote in terminal_str. Returns its exit status. Once the program ends,
+		//!no command is started any more, and the answer is -1.
 		int execCmd(const char* cmdstr, int verbose_mode = 0);
 		int execCmd(std::string cmdstr, int verbose_mode = 0) {
 			return execCmd(cmdstr.c_str(), verbose_mode);
@@ -233,7 +222,10 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		bool isGoodPackage(std::string &package_name);
 		bool isPermittedPackage(std::string &package_name);
 
-		void showError(const char* local_msg, char* err_msg = NULL, const std::string &additional_text = std::string());
+		//!Shows what failed, with 'info' on the lines below it
+		void showError(const neutrino_locale_t what, const std::string &info);
+		//!Why the last command failed, as text for the user, or else 'cmd' if its output names no known reason
+		std::string getFailureInfo(const std::string &cmd = std::string()) const;
 		/*!
 		* After an install that opkg refused for unsatisfied dependencies: asks opkg in a dry run with the
 		* same options for its report and names the dependencies in a message. Returns whether it did. The
@@ -263,8 +255,8 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		* recommend them. Returns whether the user agreed.
 		*/
 		bool askRemoval(const std::string &pkg_name, const opkgcompanions::Removal &removal);
-		//!Reads the package lists of the feeds anew, returns 0 or the error of opkg. A message about it is up to 'show_error'.
-		int doUpdate(bool show_error);
+		//!Reads the package lists of the feeds anew. Whether an error is shown is up to 'show_error'.
+		void doUpdate(bool show_error);
 		void handleShellOutput(std::string* cur_line, int* res, bool* ok);
 
 		int num_updates;

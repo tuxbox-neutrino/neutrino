@@ -2335,7 +2335,7 @@ opkg.install.local.package Inštalácia lokálneho balíčku
 opkg.messagebox.please.wait Prosím čakajte... !
 opkg.messagebox.reinstall Preinštalovať %s?
 opkg.messagebox.remove Odstrániť %s?
-opkg.messagebox.size.error Pre tento balíček nie je dostatok pamäte!
+opkg.messagebox.size.error Nedostatok voľného miesta v úložisku. Uvoľnite miesto a skúste to znova.
 opkg.messagebox.updates.available Dostupné aktualizácie!
 opkg.separator.packages.available Dostupné balíčky
 opkg.separator.packages.available.plugins Dostupné doplnky

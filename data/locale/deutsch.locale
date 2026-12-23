@@ -2518,6 +2518,7 @@ opkg.failure.update Update fehlgeschlagen
 opkg.failure.upgrade Upgrade fehlgeschlagen
 opkg.feed.addresses Feed-Adressen
 opkg.install.local.package Installiere lokales Paket
+opkg.messagebox.download.error Der Download ist fehlgeschlagen. Netzwerkverbindung prüfen oder Updateprüfung ausführen.
 opkg.messagebox.install.incomplete %s ist installiert, bei einem anderen Paket ist aber ein Fehler aufgetreten.
 opkg.messagebox.install.missing %s lässt sich nicht installieren, es hängt von Paketen ab, die nicht verfügbar sind:\n%s
 opkg.messagebox.please.wait Bitte warten...!
@@ -2527,7 +2528,8 @@ opkg.messagebox.remove.plugins %s wird von diesen Plugins benötigt, die mit ent
 opkg.messagebox.remove.plugins.recommended %s wird von diesen Plugins benötigt, die mit entfernt werden: %s\nSie werden nur empfohlen von: %s\nKein anderes installiertes Paket benötigt sie. Alle entfernen?
 opkg.messagebox.remove.recommended %s wird nur empfohlen von: %s\nKein installiertes Paket benötigt es. Entfernen?
 opkg.messagebox.remove.required %s lässt sich nicht entfernen, es wird benötigt von: %s
-opkg.messagebox.size.error Nicht genügend freier Speicher für Paketinstallation verfügbar!
+opkg.messagebox.save.error Der Download ließ sich nicht speichern. Bitte den freien Speicherplatz prüfen.
+opkg.messagebox.size.error Nicht genügend freier Speicherplatz. Bitte Platz schaffen und erneut versuchen.
 opkg.messagebox.updates.available Paket-Aktualisierung(en) verfügbar!
 opkg.search Suche
 opkg.search.all_hits Alle Treffer

@@ -2518,6 +2518,7 @@ opkg.failure.update Update failed
 opkg.failure.upgrade Upgrade failed
 opkg.feed.addresses Feed addresses
 opkg.install.local.package Install local package
+opkg.messagebox.download.error The download failed. Check the network connection or run the update check.
 opkg.messagebox.install.incomplete %s is installed, but there was an error with another package.
 opkg.messagebox.install.missing %s can not be installed, it depends on packages that are not available:\n%s
 opkg.messagebox.please.wait Please wait...!
@@ -2527,7 +2528,8 @@ opkg.messagebox.remove.plugins %s is needed by these plugins, which are removed 
 opkg.messagebox.remove.plugins.recommended %s is needed by these plugins, which are removed with it: %s\nThey are only recommended by: %s\nNo other installed package needs them. Remove them all?
 opkg.messagebox.remove.recommended %s is only recommended by: %s\nNo installed package needs it. Remove it?
 opkg.messagebox.remove.required %s can not be removed, it is needed by: %s
-opkg.messagebox.size.error Not enough free memory available for this package!
+opkg.messagebox.save.error The download could not be saved. Check the free space.
+opkg.messagebox.size.error Not enough free space. Free some space and try again.
 opkg.messagebox.updates.available Package update(s) available!
 opkg.search Search
 opkg.search.all_hits All results
