@@ -5062,11 +5062,12 @@ TEST_CASE("a control connection keeps renewing with OPTIONS while another connec
 	REQUIRE(control.setup(kTune) == 200);
 	REQUIRE(control.play() == 200);
 	REQUIRE(s.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+
+	stage.set(kT0 + 30000);
+	// Connected at the new time: one that has said nothing for ten seconds is closed.
 	Client other(s.port());
 	other.adopt(control);
 	const std::string sdp = other.named() + "Accept: application/sdp\r\n";
-
-	stage.set(kT0 + 30000);
 	const std::string d = other.ask("DESCRIBE", other.streamUri(""), sdp);
 	REQUIRE(Client::status(d) == 200);
 	CHECK(Client::header(d, "Session") == control.session + ";timeout=60");
@@ -5637,11 +5638,13 @@ TEST_CASE("a SETUP whose preparation fails is answered 503 after expiry and rene
 {
 	Staged s;
 	s.backend.fallback = satip::AskGranted;
-	Client c(s.port()), b(s.port());
+	Client c(s.port());
 	REQUIRE(c.setup(kTune) == 200);
 	REQUIRE(c.play() == 200);
 	REQUIRE(s.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
 	stage.set(kT0 + 30000);
+	// Connected at the new time: one that has said nothing for ten seconds is closed.
+	Client b(s.port());
 	REQUIRE(b.setup(kOther) == 200);
 	REQUIRE(b.play() == 200);
 	REQUIRE(s.backend.waitLast("update 2", "update 2 play=1 pids=0,18", 1000) == "update 2 play=1 pids=0,18");
