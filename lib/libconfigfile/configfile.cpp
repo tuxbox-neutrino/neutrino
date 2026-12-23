@@ -69,14 +69,9 @@ bool CConfigFile::loadConfig(const char *const filename, char _delimiter)
 			if (configFile.fail())
 				break;
 
-			std::string::size_type i = s.find(_delimiter);
-			if (i != std::string::npos)
-			{
-				std::string::size_type j = s.find('#');
-				if (j == std::string::npos)
-					j = s.length();
-				configData[s.substr(0, i)] = s.substr(i + 1, j - (i + 1));
-			}
+			std::string key, val;
+			if (parseLine(s, key, val, _delimiter))
+				configData[key] = val;
 		}
 		configFile.close();
 		return true;
@@ -110,6 +105,41 @@ bool modeNotKept(int err)
 
 } // anonymous namespace
 
+std::string CConfigFile::fileLine(const std::string &key, const std::string &val, char _delimiter)
+{
+	std::string text = val;
+	if (key.find('#') == std::string::npos)
+	{
+		for (std::string::size_type i = text.find('#'); i != std::string::npos; i = text.find('#', i + 2))
+			text.insert(i, 1, '\\');
+	}
+	return key + _delimiter + text + '\n';
+}
+
+bool CConfigFile::parseLine(const std::string &line, std::string &key, std::string &val, char _delimiter)
+{
+	const std::string::size_type d = line.find(_delimiter);
+	if (d == std::string::npos)
+		return false;
+
+	key = line.substr(0, d);
+	val = line.substr(d + 1);
+	if (key.find('#') != std::string::npos)
+		return true;
+
+	for (std::string::size_type i = val.find('#'); i != std::string::npos; i = val.find('#', i))
+	{
+		if (i == 0 || val[i - 1] != '\\')
+		{
+			val.erase(i);
+			break;
+		}
+		// the backslash goes, and i is the character behind the number sign
+		val.erase(i - 1, 1);
+	}
+	return true;
+}
+
 bool CConfigFile::saveConfig(const char *const filename, char _delimiter)
 {
 	/* Settings put back from an archive wait for the restart that reads them:
@@ -124,7 +154,7 @@ bool CConfigFile::saveConfig(const char *const filename, char _delimiter)
 	}
 	std::ostringstream content;
 	for (ConfigDataMap::const_iterator it = configData.begin(); it != configData.end(); ++it)
-		content << it->first << _delimiter << it->second << '\n';
+		content << fileLine(it->first, it->second, _delimiter);
 	const std::string data = content.str();
 
 	/* Written to a file of this save's own beside the target and renamed over

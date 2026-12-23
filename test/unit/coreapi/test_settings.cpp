@@ -1482,7 +1482,7 @@ struct TextSample
 	bool        allowed;
 };
 
-/* What a value may be, each with what the file would do with it. The four that
+/* What a value may be, each with what the file would do with it. The three that
    are refused for the round trip are checked against it below; the carriage
    return is refused with the other control bytes rather than for that, because
    it survives a line the program reads and not one anything else does. */
@@ -1537,18 +1537,13 @@ TEST_CASE("what a text setting takes is what one line of the file gives back", "
 	}
 }
 
-/* The three the file cannot give back, each shown doing it. Without these the
+/* The two the file cannot give back, each shown doing it. Without these the
    list above is a list of bytes somebody chose. */
 TEST_CASE("the text values this layer refuses are the ones the file loses", "[settings]")
 {
 	// A line end makes a setting of its own, which the case above pins whole.
 	ConfigDataMap split = throughTheFile("weather_city", "Berlin\nweather_postalcode=99999");
 	CHECK(split.size() == 2);
-
-	// A number sign takes the rest of the line with it.
-	ConfigDataMap cut = throughTheFile("weather_city", "Berlin#West");
-	CHECK(cut.size() == 1);
-	CHECK(cut["weather_city"] == "Berlin");
 
 	/* A space at either end comes back, and that is the trouble: nothing that
 	   shows the value shows it, so a setting that is not the one asked for

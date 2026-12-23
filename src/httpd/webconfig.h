@@ -881,8 +881,8 @@ bool reloadAndRestart(const std::string &path);
    and not these.
 
    What is carried is what the old server was running on and not what its file was
-   written with. Both read that file through the same parser, so a value whose
-   line carries a number sign was already the shorter value everywhere the old
+   written with. Both read that file through the same parser, so a value it cuts
+   short at a number sign was already the shorter value everywhere the old
    server ever compared it, and carrying the longer one would change who can log
    in. Every such line is named.
 

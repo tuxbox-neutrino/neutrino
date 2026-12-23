@@ -429,20 +429,19 @@ void complain(const std::string &line)
 
 /* Whether a value survives being written to this file and read back out of it.
 
-   The parser under this splits a line at the first separator and cuts the rest off at
-   the first number sign, and neither side escapes anything. So a value carrying the byte
-   that ends a line is read back as a value and then as a setting of its own under
-   whatever key the rest of it names; a value carrying a number sign is read back shorter
-   than it was written; and a space at either end is kept while nothing that shows the
-   value can show it. The other control bytes go with the first.
+   The parser under this splits a line at the first separator, and a line carrying a
+   number sign is not read at all (scanLines). So a value carrying the byte that ends a
+   line is read back as a value and then as a setting of its own under whatever key the
+   rest of it names; a value carrying a number sign is lost with its line; and a space at
+   either end is kept while nothing that shows the value can show it. The other control
+   bytes go with the first.
 
    The separator needs no rule: the split is at the first one, which is the one this
    wrote.
 
-   The number sign is a rule about what may be written and not about what arrives: a
-   value that reached this out of a file has already had everything from the first one
-   cut off it. What it catches on that side is what the parse does keep, which is the
-   space at either end and every control byte but the one that ended the line. */
+   The number sign is a rule about what may be written: no value out of this file
+   carries one. One out of nhttpd.conf can, where that file masks it, and is then no
+   value for this file. */
 bool survivesTheFile(const std::string &v)
 {
 	for (size_t i = 0; i < v.size(); ++i)
@@ -658,10 +657,11 @@ struct LineFaults
 	   the default happens to be. */
 	CutShort unreadable;
 
-	/* Every key a number sign cut short, whatever the key. The migration reads
-	   this one and nothing else: it carries the short value on purpose, because
-	   that is the value the old server compared against, and only needs to say
-	   which line made it short. */
+	/* Every key of the old server's file whose value the parse cut short at a
+	   number sign, whatever the key. The migration reads this one and nothing
+	   else: it carries the short value on purpose, because that is the value the
+	   old server compared against, and only needs to say which line made it
+	   short. */
 	CutShort cut_short;
 
 	// What to say about each faulty line, in the order the lines appear.
@@ -675,8 +675,9 @@ struct LineFaults
    value says it was ever longer. A line whose number sign comes before the separator is
    one of these too: the parse looks for the separator first, so a line somebody wrote as
    a comment about a setting becomes a setting under a key spelled with the number sign
-   in it, and the length it works out for the value goes round through zero on the way
-   and takes the whole tail of the line.
+   in it, whose value is the whole tail of the line. So is a line whose number sign has a
+   backslash in front of it, which the parse takes for a part of the value: nothing that
+   writes this file puts one there, and an older version would read that value cut short.
 
    THE NAME AS IT IS SPELLED. The parse takes the name to be every byte in front of the
    separator, untrimmed and case sensitive, so
@@ -700,7 +701,8 @@ struct LineFaults
 
    judge_names is off for the old server's file. Its keys are that server's, and calling
    a hundred of them unknown would say a hundred wrong things about a file this takes
-   four values out of. */
+   four values out of. A masked number sign is a part of the value there, and only a line
+   the parse did cut short is named. */
 LineFaults scanLines(const std::string &path, bool judge_names)
 {
 	LineFaults out;
@@ -740,14 +742,20 @@ LineFaults scanLines(const std::string &path, bool judge_names)
 			continue;
 		}
 
+		if (!judge_names)
+		{
+			// Written as it reads back, a line the parse cut is a shorter one.
+			std::string name, value;
+			if (CConfigFile::parseLine(line, name, value) &&
+			    CConfigFile::fileLine(name, value) != line + '\n')
+				out.cut_short.insert(std::make_pair(key, lineno));
+			continue;
+		}
+
 		if (line.find('#') != std::string::npos)
 		{
 			// First wins, so that a message names the line that took the key
 			// out rather than the last line to mention it.
-			out.cut_short.insert(std::make_pair(key, lineno));
-			if (!judge_names)
-				continue;
-
 			out.unreadable.insert(std::make_pair(taken_for.empty() ? key : taken_for, lineno));
 			out.notes.push_back("line " + decimal(lineno) + namedIfKnown(taken_for) +
 					    ": a number sign is where a value is cut off when it is read "
@@ -1778,10 +1786,10 @@ std::string joined(const std::vector<std::string> &parts)
    reading off. Not writing them leaves a box following a default it cannot be told by
    reading its own configuration.
 
-   A line commented out with a number sign would settle it and this format has no such
-   line: the parser reads anything carrying the separator as a setting. What stands here
-   instead is the key, what it decides, and the value in force the moment the file was
-   written, read out of the program rather than copied. */
+   A line commented out with a number sign would settle it and leave the key at its
+   default, but every load names such a line as one that is not read (scanLines). What
+   stands here instead is the key, what it decides, and the value in force the moment the
+   file was written, read out of the program rather than copied. */
 void appendKeyDocs(std::string &text)
 {
 	const WebConfig d = defaultWebConfig();
@@ -1789,11 +1797,12 @@ void appendKeyDocs(std::string &text)
 	appendCommentLine(text, "");
 	appendComment(text,
 		      "HOW THIS FILE IS READ. One key and one value to a line, split at the first\n"
-		      "equals sign. A number sign ends a line early, so no value may carry one, and\n"
-		      "a space at either end of a value is kept and invisible, so no value may carry\n"
-		      "one of those either. A line carrying an equals sign is read as a setting\n"
-		      "whether or not a number sign comes first, so no comment here carries one and\n"
-		      "no key can be turned off by writing a number sign in front of it.");
+		      "equals sign. A line with a number sign in it as well is not read. With the\n"
+		      "number sign in front of the key, the key has its default. With the number\n"
+		      "sign in or behind the value, the key means the least it can, such as no\n"
+		      "network at all, so no value may carry one and no comment may stand behind\n"
+		      "it. No comment here carries an equals sign. A space at either end of a value\n"
+		      "is kept and invisible, so no value may carry one of those either.");
 
 	appendCommentLine(text, "");
 	appendWrapped(text, "", std::string("WHERE THE SERVER ANSWERS is not in this file. The port and the "
@@ -3221,7 +3230,7 @@ bool saveServerFile(const std::string &path, const std::map<std::string, std::st
 		}
 		std::string text;
 		for (std::map<std::string, std::string>::const_iterator it = lines.begin(); it != lines.end(); ++it)
-			text += it->first + "=" + it->second + "\n";
+			text += CConfigFile::fileLine(it->first, it->second);
 
 		// What nhttpd's writer gives a file it makes (libconfigfile, saveConfig).
 		mode_t mode = S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH;
@@ -3923,9 +3932,8 @@ bool migrateFrom(const std::string &nhttpd_conf, const std::string &out_path)
 		if (at == cut.end())
 			continue;
 		complain(std::string(carried[i]) + " is on line " + decimal(at->second) +
-			 ", which carries a number sign, so everything from it was cut off before either "
-			 "server ever saw the value. What is carried is the part in front of it, which is "
-			 "what the old server compared against");
+			 ", where a number sign starts a comment, so only the part of the value in front of it "
+			 "is read");
 	}
 
 	/* Only the account. Where the server answers stays in that file, which
@@ -3940,8 +3948,8 @@ bool migrateFrom(const std::string &nhttpd_conf, const std::string &out_path)
 		   repeated: a name is closer to a credential than to a setting. */
 		if (raw.empty() || !survivesTheFile(raw))
 		{
-			complain(std::string(kOldUser) + ": the name carries a control byte or a space at one "
-				 "of its ends, or is empty, and nothing is written");
+			complain(std::string(kOldUser) + ": the name carries a control byte, a number sign or "
+				 "a space at one of its ends, or is empty, and nothing is written");
 			return false;
 		}
 		user = raw;

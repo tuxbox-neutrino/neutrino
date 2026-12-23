@@ -56,6 +56,16 @@ class CConfigFile
 		bool saveConfig(const char *const filename, char _delimiter = '=');
 		bool saveConfig(const std::string &filename, char _delimiter = '=');
 
+		/* One line of the file, both ways. A number sign behind the delimiter
+		   starts a comment, so one that belongs to the value is written with a
+		   backslash in front of it; a backslash in front of anything else stands
+		   for itself. A line with a number sign in front of the delimiter is a
+		   setting commented out: its value is neither cut nor given a backslash.
+		   parseLine() takes the line without its end and is false where it holds
+		   no delimiter. */
+		static std::string fileLine(const std::string &key, const std::string &val, char _delimiter = '=');
+		static bool parseLine(const std::string &line, std::string &key, std::string &val, char _delimiter = '=');
+
 		void clear();
 
 		//

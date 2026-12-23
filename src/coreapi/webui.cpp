@@ -116,7 +116,7 @@ bool save(const Settings &all)
 		return false;
 	std::string text;
 	for (Settings::const_iterator it = all.begin(); it != all.end(); ++it)
-		text += it->first + "=" + it->second + "\n";
+		text += CConfigFile::fileLine(it->first, it->second);
 
 	const std::string path = internal::config_path;
 	const std::string tmp = path + ".tmp";
