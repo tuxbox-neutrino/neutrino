@@ -366,9 +366,16 @@ bool CWpaClient::scanFor(const std::string &ssid, int timeout_ms)
 	if (fd < 0)
 		return false;
 
+	/* after a usual scan wpa_supplicant joins the stored network it likes
+	 * best, and leaves the one in use for it */
+	std::string cmd = "SCAN";
+	if (status()["wpa_state"] == "COMPLETED")
+		cmd += " TYPE=ONLY";
+	if (!ssid.empty())
+		cmd += " ssid " + hex(ssid);
+
 	/* "FAIL-BUSY" means a scan is running already. Waiting for it is just as
 	 * good, unless it is a name that is looked for */
-	const std::string cmd = ssid.empty() ? "SCAN" : "SCAN ssid " + hex(ssid);
 	std::string reply;
 	request(fd, cmd, reply);
 	std::vector<std::string> events(1, "CTRL-EVENT-SCAN-RESULTS");
