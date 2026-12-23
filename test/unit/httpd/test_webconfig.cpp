@@ -24,6 +24,7 @@
 
 #include <config.h>
 
+#include "configfile.h"
 #include "httpd/webconfig.h"
 #include "httpd/auth.h"
 #include "httpd/credentials.h"
@@ -1173,6 +1174,27 @@ TEST_CASE("the migration carries the name the old server compared against", "[we
 	REQUIRE(httpd::config().username == "ro");
 }
 
+TEST_CASE("the migration carries a password with the number sign its line masks", "[webconf]")
+{
+	/* The parser takes a number sign with a backslash in front of it for a part of
+	   the value, so nothing was cut off and nothing is said about it. */
+	Restore back;
+	Temp old("old"), out("out"), named("old"), named_out("out");
+
+	writeFile(old.path(), "mod_auth.username=admin\nmod_auth.password=ge\\#heim-7\n");
+	REQUIRE(httpd::migrateFrom(old.path(), out.path()));
+	CHECK_FALSE(anyProblemMentions("number sign"));
+	REQUIRE(httpd::load(out.path()));
+	CHECK(httpd::verifySecret("ge#heim-7", httpd::config().password_hash));
+
+	// In the new file no name holds one, so such a name is not carried.
+	writeFile(named.path(), "mod_auth.username=ad\\#min\nmod_auth.password=geheim-7\n");
+	CHECK_FALSE(httpd::migrateFrom(named.path(), named_out.path()));
+	CHECK(anyProblemMentions("the name carries a control byte, a number sign"));
+	struct stat st;
+	CHECK(stat(named_out.c_str(), &st) != 0);
+}
+
 TEST_CASE("a host the old file does not carry keeps the wildcard", "[webconf]")
 {
 	Restore back;
@@ -1751,9 +1773,7 @@ TEST_CASE("a comment carrying a separator is read as neither and is said out lou
 {
 	/* The parser looks for the separator first and the number sign second, so a
 	   line meant as a comment about a setting becomes a setting under a key
-	   spelled with a number sign in it. Nothing here reads such a key, and the
-	   length it works out for the value goes round through zero on the way, so
-	   what it stores is the whole tail of the line. */
+	   spelled with a number sign in it. Nothing here reads such a key. */
 	Restore back;
 	Temp conf("conf");
 
@@ -3666,6 +3686,24 @@ TEST_CASE("every writer of nhttpd.conf writes it whole or leaves it", "[webconf]
 	}
 	::rmdir(working.c_str());
 	REQUIRE(readFile(server.path()) == "Language.selected=Deutsch\nWebsiteMain.port=8082\n");
+}
+
+TEST_CASE("a value of nhttpd.conf keeps its number sign", "[webconf]")
+{
+	Restore back;
+	Temp server("server");
+
+	std::map<std::string, std::string> lines;
+	lines["WebsiteMain.override_directory"] = "/media/hdd/web#2";
+	lines["#WebsiteMain.host"] = "10.0.0.5 # the old net";
+	{
+		httpd::ServerFileLock hold;
+		REQUIRE(httpd::saveServerFile(server.path(), lines));
+	}
+
+	CConfigFile file(',', false);
+	REQUIRE(file.loadConfig(server.path()));
+	CHECK(file.getConfigDataMap() == lines);
 }
 
 namespace

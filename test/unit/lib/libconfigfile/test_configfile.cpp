@@ -1,5 +1,5 @@
 /*
- * test_configfile.cpp - tests for saving a settings file
+ * test_configfile.cpp - tests for saving a settings file and reading it back
  *
  * Copyright (C) 2026 Tuxbox-Project
  *
@@ -89,6 +89,12 @@ std::string contentOf(const std::string &file)
 	std::ostringstream all;
 	all << in.rdbuf();
 	return all.str();
+}
+
+void writeFile(const std::string &file, const std::string &text)
+{
+	std::ofstream out(file.c_str(), std::ios::trunc);
+	out << text;
 }
 
 /* Two writers of one file, each with a settings object of its own, as two
@@ -241,4 +247,100 @@ TEST_CASE("a mode that cannot be set for another reason fails the save", "[confi
 	g_refuse_mode = 0;
 	CHECK(cfg.getModifiedFlag());
 	CHECK(dir.entries().empty());
+}
+
+/* Every text of one line comes back as it was set. The number sign is the one
+   to watch: the file takes it for the start of a comment. The backslash is the
+   other one, as it marks a number sign that belongs to the value. */
+TEST_CASE("a value comes back from the file as it was saved", "[configfile]")
+{
+	ScratchDir dir;
+	REQUIRE_FALSE(dir.path.empty());
+	const std::string target = dir.path + "/neutrino.conf";
+
+	const char *const values[] = {
+		"", "deutsch", "ab#cd", "#", "##", "#fd6d13", "Theme #2", "at the end#", " # ", "x # y # z",
+		"\\", "\\#", "#\\", "a\\#b", "a\\\\#b", "a\\#\\#b", "C:\\dir\\", "a=b#c=d",
+	};
+	for (size_t i = 0; i < sizeof(values) / sizeof(values[0]); i++)
+	{
+		INFO("value [" << values[i] << "]");
+		CConfigFile out(',');
+		out.setString("key", values[i]);
+		out.setString("next", "untouched");
+		REQUIRE(out.saveConfig(target));
+		const std::string first = contentOf(target);
+
+		CConfigFile back(',');
+		REQUIRE(back.loadConfig(target));
+		CHECK(back.getString("key", "missing") == values[i]);
+		CHECK(back.getString("next", "missing") == "untouched");
+		CHECK(back.getConfigDataMap().size() == 2);
+
+		// what was read is written as it was found
+		REQUIRE(back.saveConfig(target));
+		CHECK(contentOf(target) == first);
+	}
+}
+
+/* What a person writes into the file: a comment on a line of its own, behind a
+   value, and in front of a setting to switch it off. The last kind holds the
+   delimiter, so it is kept, under a name nothing asks for, and saved with the
+   rest. */
+TEST_CASE("a comment in the file is no part of a value", "[configfile]")
+{
+	ScratchDir dir;
+	REQUIRE_FALSE(dir.path.empty());
+	const std::string target = dir.path + "/zapit.conf";
+	writeFile(target, "# the tuner\n"
+			  "\n"
+			  "number=5 # five\n"
+			  "switch=false# off\n"
+			  "text=ab#cd\n"
+			  "nothing=#\n"
+			  "#old=5 # five\n"
+			  "# older = a#b\n"
+			  "last=1");
+
+	CConfigFile cfg(',');
+	REQUIRE(cfg.loadConfig(target));
+	CHECK(cfg.getInt32("number", -1) == 5);
+	CHECK_FALSE(cfg.getBool("switch", true));
+	CHECK(cfg.getString("text", "missing") == "ab");
+	CHECK(cfg.getString("nothing", "missing") == "");
+	CHECK(cfg.getInt32("last", -1) == 1);
+	CHECK(cfg.getString("old", "missing") == "missing");
+
+	REQUIRE(cfg.loadConfig(target));
+	REQUIRE(cfg.saveConfig(target));
+	const std::string saved = "# older = a#b\n"
+				  "#old=5 # five\n"
+				  "last=1\n"
+				  "nothing=\n"
+				  "number=5 \n"
+				  "switch=false\n"
+				  "text=ab\n";
+	CHECK(contentOf(target) == saved);
+	REQUIRE(cfg.loadConfig(target));
+	REQUIRE(cfg.saveConfig(target));
+	CHECK(contentOf(target) == saved);
+}
+
+TEST_CASE("a backslash in front of a number sign makes it part of the value", "[configfile]")
+{
+	ScratchDir dir;
+	REQUIRE_FALSE(dir.path.empty());
+	const std::string target = dir.path + "/neutrino.conf";
+	writeFile(target, "name=Theme \\#2 # the second one\n"
+			  "path=C:\\dir # a drive\n");
+
+	CConfigFile cfg(',');
+	REQUIRE(cfg.loadConfig(target));
+	CHECK(cfg.getString("name", "missing") == "Theme #2 ");
+	CHECK(cfg.getString("path", "missing") == "C:\\dir ");
+
+	CHECK(CConfigFile::fileLine("name", "Theme #2") == "name=Theme \\#2\n");
+	CHECK(CConfigFile::fileLine("name", "a\\b") == "name=a\\b\n");
+	CHECK(CConfigFile::fileLine("#old", "5 # five") == "#old=5 # five\n");
+	CHECK(CConfigFile::fileLine("name", "a#b", '\t') == "name\ta\\#b\n");
 }

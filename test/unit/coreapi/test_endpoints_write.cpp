@@ -8228,6 +8228,21 @@ TEST_CASE("a full file taken over still takes a change, its mark counting agains
 	REQUIRE(refused.error().code == coreapi::ErrorCode::TooManySettings);
 }
 
+TEST_CASE("a write of the web interface's settings keeps the number signs its file holds", "[write][webui]")
+{
+	WebuiFixture webui;
+	FILE *f = std::fopen(webui.path.c_str(), "w");
+	REQUIRE(f != NULL);
+	std::fputs("#style=light # by day\nnews_token=one\\#two\n", f);
+	std::fclose(f);
+
+	coreapi::webui::Settings one;
+	one["start_page"] = "epg.html";
+	REQUIRE(coreapi::webui::change(one).ok());
+	CHECK(coreapi::webui::read()["news_token"] == "one#two");
+	CHECK(webui.file() == "#style=light # by day\nnews_token=one\\#two\nstart_page=epg.html\n");
+}
+
 TEST_CASE("the web interface's own settings are read and written whole, held to their shape", "[write][webui]")
 {
 	ShippedRoutes shipped;
