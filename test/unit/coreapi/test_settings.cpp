@@ -432,6 +432,24 @@ TEST_CASE("a value below the declared floor is refused as one above the ceiling 
 	setSettingsSource(NULL);
 }
 
+TEST_CASE("the stream port takes the numbers a port can have and no other", "[settings]")
+{
+	FakeSettingsSource f;
+	setSettingsSource(&f);
+
+	const char *none[] = { "0", "65536", "99999" };
+	for (int i = 0; i < 3; i++) {
+		INFO("number " << none[i]);
+		Result<void> r = settings::set("streaming_port", none[i]);
+		REQUIRE_FALSE(r.ok());
+		CHECK(r.error().code == ErrorCode::OutOfRange);
+	}
+	CHECK(f.ints.find("streaming_port") == f.ints.end());
+	CHECK(settings::set("streaming_port", "1").ok());
+	CHECK(settings::set("streaming_port", "65535").ok());
+	setSettingsSource(NULL);
+}
+
 // The one row whose floor is below zero, which a parse written for unsigned
 // numbers would refuse and a check written for them would place above the
 // ceiling.

@@ -193,6 +193,17 @@ TEST_CASE("a port that could not be opened leaves the descriptors of others alon
 	CHECK(left == 4);
 }
 
+TEST_CASE("a number no port can have opens none", "[driver][listenport]")
+{
+	const int none[] = { -1, 0, 65536, 99999 };
+	CListenPort port;
+	for (int i = 0; i < 4; i++) {
+		INFO("number " << none[i]);
+		CHECK_FALSE(port.open(none[i]));
+		CHECK_FALSE(port.listening());
+	}
+}
+
 TEST_CASE("a port that was left takes no client and can be opened again at once", "[driver][listenport]")
 {
 	Program first(false), second(false);
