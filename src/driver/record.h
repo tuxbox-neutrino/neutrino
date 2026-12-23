@@ -63,7 +63,9 @@ enum record_error_msg_t
         RECORD_INVALID_CHANNEL		= -3,
         RECORD_FAILURE			= -4,
         // the folder lies on the box's own storage (rootdisk.h)
-        RECORD_INTERNAL_DIRECTORY	= -5
+        RECORD_INTERNAL_DIRECTORY	= -5,
+        // no tuner is free for the channel, or none received it
+        RECORD_NO_TUNER			= -6
 };
 
 class CRecordInstance

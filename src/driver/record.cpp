@@ -1317,6 +1317,7 @@ static neutrino_locale_t recordErrorToLocale(record_error_msg_t error_msg)
 		case RECORD_INTERNAL_DIRECTORY:
 			return LOCALE_STREAMING_DIR_INTERNAL;
 		case RECORD_INVALID_CHANNEL:
+		case RECORD_NO_TUNER:
 			return LOCALE_CHANNELLIST_RECORDING_NOT_POSSIBLE;
 		case RECORD_FAILURE:
 		default:
@@ -1380,9 +1381,8 @@ bool CRecordManager::Record(const CTimerd::RecordingInfo * const eventinfo, cons
 	/* Which recording was taken up, read out while the map still holds it and
 	   announced further down with the lock given back: by then another thread
 	   may have stopped this one and deleted it. Not derived from the error
-	   code either, because two of the ways out of the block below leave that
-	   at ok without having started anything: one files the request as pending
-	   and the other finds no tuner for it. */
+	   code either, because one way out of the block below leaves that at ok
+	   without having started anything: it files the request as pending. */
 	int started_id = 0;
 	bool started = false;
 	/* Streams were stopped for this recording. Announced here only when
@@ -1468,7 +1468,8 @@ bool CRecordManager::Record(const CTimerd::RecordingInfo * const eventinfo, cons
 			CTimerd::RecordingInfo * evt = new CTimerd::RecordingInfo(*eventinfo);
 			printf("%s add %" PRIx64 " : %s to pending\n", __func__, evt->channel_id, evt->epgTitle);
 			nextmap.push_back((CTimerd::RecordingInfo *)evt);
-		}
+		} else
+			error_msg = RECORD_NO_TUNER;
 	} else
 		error_msg = RECORD_BUSY;
 
