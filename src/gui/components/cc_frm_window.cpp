@@ -392,6 +392,13 @@ void CComponentsWindow::initCCWItems()
 			addCCItem(ccw_footer);
 	if (!ccw_body->isAdded())
 		addCCItem(ccw_body);
+
+	/* An added item takes the focus. A header or footer that is shown
+	 * again comes in behind the body, which keeps the focus all the same:
+	 * in a body without it a selected item is painted in the secondary
+	 * color instead of the color for a selection. */
+	if (!ccw_body->hasFocus())
+		ccw_body->setFocus(true);
 }
 
 void CComponentsWindow::enableSidebar(const int& sidbar_type)
