@@ -2522,8 +2522,11 @@ opkg.failure.upgrade Upgrade failed
 opkg.feed.addresses Feed addresses
 opkg.install.local.package Install local package
 opkg.messagebox.download.error The download failed. Check the network connection or run the update check.
+opkg.messagebox.install.foreign %s can not be installed, the package file is for a different device.
 opkg.messagebox.install.incomplete %s is installed, but there was an error with another package.
 opkg.messagebox.install.missing %s can not be installed, it depends on packages that are not available:\n%s
+opkg.messagebox.install.needed %s can not be installed, according to opkg this would break dependencies of other installed packages.
+opkg.messagebox.install.older %s is installed in the newer version %s.\nInstall the older version %s all the same?
 opkg.messagebox.please.wait Please wait...!
 opkg.messagebox.reinstall Re-install %s?
 opkg.messagebox.remove Remove %s?

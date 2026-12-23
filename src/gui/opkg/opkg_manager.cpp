@@ -34,7 +34,6 @@
 
 #include "opkg_manager.h"
 #include "opkg_deps.h"
-#include "opkg_failure.h"
 #include "gui/widget/termwindow.h"
 /* hack, so we don't have to change all code below */
 #define CShellWindow CTermWindow
@@ -287,17 +286,13 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 		if (fileBrowser.exec((*local_dir).c_str()))
 		{
 			string package = fileBrowser.getSelectedFile()->Name;
-			/* A package of this version may be installed already: opkg
-			   would find it up to date and leave it. Installing it again
-			   from the file is what the user asks for then, and there is
-			   no other way for a package that is in no feed. */
-			installPackage(package, "--force-reinstall");
 
 			/* Published through the accessor, as settings.h asks of every
 			   write of a text setting. */
 			setSettingsText(*local_dir, fileBrowser.getCurrentDir());
 
-			reloadPackages(pkg_name, selected);
+			if (installFile(package))
+				reloadPackages(pkg_name, selected);
 		}
 		return res;
 	}
@@ -1972,16 +1967,10 @@ string COPKGManager::getFailureInfo(const string &cmd) const
 	return cmd;
 }
 
-bool COPKGManager::showUnsatisfiedDeps(const string &quoted_names, const string &opts)
+bool COPKGManager::showUnsatisfiedDeps(const string &output)
 {
-	loadBox->setMsgText(LOCALE_OPKG_MESSAGEBOX_PLEASE_WAIT);
-	loadBox->paint();
-	string output;
-	const int status = readCommand(pm_cmd[CMD_INSTALL] + "--noaction " + opts + quoted_names + " 2>&1", output);
-	loadBox->hide();
-
 	const opkgdeps::Unsatisfied deps = opkgdeps::unsatisfied(output);
-	if (status == 0 || deps.missing.empty())
+	if (deps.missing.empty())
 		return false;
 
 	string names, missing;
@@ -2058,8 +2047,16 @@ void COPKGManager::installPackage(const string &pkg_name, string options, const 
 	   run with the same options gives the report as opkg writes it. It runs
 	   only after such a report: with --force-reinstall, opkg fetches a
 	   package from the feed even in a dry run. */
-	if (opkgdeps::reported(terminal_str) && showUnsatisfiedDeps(names, opts))
-		return;
+	if (opkgdeps::reported(terminal_str))
+	{
+		loadBox->setMsgText(LOCALE_OPKG_MESSAGEBOX_PLEASE_WAIT);
+		loadBox->paint();
+		string output;
+		const int status = readCommand(pm_cmd[CMD_INSTALL] + "--noaction " + opts + names + " 2>&1", output);
+		loadBox->hide();
+		if (status != 0 && showUnsatisfiedDeps(output))
+			return;
+	}
 
 	/* opkg also ends with an error when only another package failed: one
 	   that came along or is needed, or one an earlier install left without
@@ -2069,6 +2066,83 @@ void COPKGManager::installPackage(const string &pkg_name, string options, const 
 		return;
 
 	showError(LOCALE_OPKG_FAILURE_INSTALL, getFailureInfo(cmd));
+}
+
+opkgfailure::Refusal COPKGManager::tryFile(const string &file, string &options)
+{
+	loadBox->setMsgText(LOCALE_OPKG_MESSAGEBOX_PLEASE_WAIT);
+	loadBox->paint();
+	string record;
+	readCommand(pm_cmd[CMD_INFO] + shellWord(file), record);
+
+	const string dry_run = pm_cmd[CMD_INSTALL] + "--noaction ";
+	options.clear();
+	int status = readCommand(dry_run + shellWord(file) + " 2>&1", terminal_str);
+	/* This version is installed. Installing it again from the file is what the
+	   user asks for then, and there is no other way for a package that is in
+	   no feed. Other files go without the option: with it, opkg 0.5.0 does not
+	   take the version in the file for the one a dependency asks for, and may
+	   install the same version from a feed instead. */
+	if (opkgfailure::dropped(terminal_str))
+	{
+		options = "--force-reinstall";
+		status = readCommand(dry_run + options + ' ' + shellWord(file) + " 2>&1", terminal_str);
+	}
+	loadBox->hide();
+
+	return opkgfailure::refusal(status, terminal_str, getRecordValue(record, "Package"), getRecordValue(record, "Version"));
+}
+
+bool COPKGManager::installFile(const string &file)
+{
+	auto text = [](const neutrino_locale_t what, const opkgfailure::Refusal &refusal)
+	{
+		const string info = g_Locale->getText(what);
+		vector<char> ret(info.size() + refusal.package.size() + refusal.installed.size() + refusal.offered.size() + 1);
+		snprintf(ret.data(), ret.size(), info.c_str(), refusal.package.c_str(), refusal.installed.c_str(), refusal.offered.c_str());
+		return string(ret.data());
+	};
+
+	string options;
+	opkgfailure::Refusal refusal = tryFile(file, options);
+
+	while (refusal.why == opkgfailure::OLDER)
+	{
+		if (ShowMsg(LOCALE_OPKG_TITLE, text(LOCALE_OPKG_MESSAGEBOX_INSTALL_OLDER, refusal), CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo) != CMsgBox::mbrYes)
+			return false;
+
+		// the answer is about these two versions, and there may be others by now
+		const opkgfailure::Refusal now = tryFile(file, options);
+		if (now == refusal)
+		{
+			options = "--force-downgrade";
+			break;
+		}
+		refusal = now;
+	}
+
+	switch (refusal.why)
+	{
+		case opkgfailure::ACCEPTED:
+		case opkgfailure::OLDER:
+			installPackage(file, options);
+			return true;
+		case opkgfailure::NEEDED:
+			showError(LOCALE_OPKG_FAILURE_INSTALL, text(LOCALE_OPKG_MESSAGEBOX_INSTALL_NEEDED, refusal));
+			break;
+		case opkgfailure::FOREIGN:
+			showError(LOCALE_OPKG_FAILURE_INSTALL, text(LOCALE_OPKG_MESSAGEBOX_INSTALL_FOREIGN, refusal));
+			break;
+		case opkgfailure::REFUSED:
+			/* What stops the dry run would stop the install too, except for a
+			   lack of space: the install first removes what the new version
+			   does not need any more. It is not tried all the same, as the
+			   installed version is left without that if the room does not do. */
+			if (!showUnsatisfiedDeps(terminal_str))
+				showError(LOCALE_OPKG_FAILURE_INSTALL, getFailureInfo(opkgfailure::errors(terminal_str)));
+			break;
+	}
+	return false;
 }
 
 void COPKGManagerExtra::setUpdateStateIcon2Item(CMenuItem *item)

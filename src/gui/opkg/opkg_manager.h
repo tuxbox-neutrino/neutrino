@@ -32,6 +32,7 @@
 
 #include "gui/opkg/opkg_categories.h"
 #include "gui/opkg/opkg_companions.h"
+#include "gui/opkg/opkg_failure.h"
 #include "gui/widget/hintbox.h"
 #include "gui/widget/menue.h"
 
@@ -235,11 +236,10 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		//!Why the last command failed, as text for the user, or else 'cmd' if its output names no known reason
 		std::string getFailureInfo(const std::string &cmd = std::string()) const;
 		/*!
-		* After an install that opkg refused for unsatisfied dependencies: asks opkg in a dry run with the
-		* same options for its report and names the dependencies in a message. Returns whether it did. The
-		* names are those of the install, quoted for the shell.
+		* Names the unsatisfied dependencies in a message, from the output of a dry run that opkg ended for
+		* them. Returns whether the output names any.
 		*/
-		bool showUnsatisfiedDeps(const std::string &quoted_names, const std::string &opts);
+		bool showUnsatisfiedDeps(const std::string &output);
 		/*!
 		* After an install that ended with an error: tells the user if the package, given by its name or by
 		* the path of its file, was installed all the same. 'start' is when the install began. Returns
@@ -253,6 +253,17 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		*/
 		void installPackage(const std::string &pkg_name, std::string options = std::string(),
 			const opkgcompanions::Companions &along = opkgcompanions::Companions());
+		/*!
+		* Asks opkg in a dry run what it would make of a package file, given by its path, and sets the options
+		* its install needs. The output stays in 'terminal_str'.
+		*/
+		opkgfailure::Refusal tryFile(const std::string &file, std::string &options);
+		/*!
+		* Installs a package file. opkg may turn it down without an error and leave the installed version or
+		* take one of a feed, so a dry run comes first. The user is asked whether an older version is to be
+		* installed all the same, and told about any other reason. Returns whether the install ran.
+		*/
+		bool installFile(const std::string &file);
 		/*!
 		* What removing a package takes along, after the dependents opkg names for it and for each plugin
 		* taken along.

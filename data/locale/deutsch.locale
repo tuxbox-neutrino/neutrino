@@ -2522,8 +2522,11 @@ opkg.failure.upgrade Upgrade fehlgeschlagen
 opkg.feed.addresses Feed-Adressen
 opkg.install.local.package Installiere lokales Paket
 opkg.messagebox.download.error Der Download ist fehlgeschlagen. Netzwerkverbindung prüfen oder Updateprüfung ausführen.
+opkg.messagebox.install.foreign %s lässt sich nicht installieren, die Paketdatei ist für ein anderes Gerät bestimmt.
 opkg.messagebox.install.incomplete %s ist installiert, bei einem anderen Paket ist aber ein Fehler aufgetreten.
 opkg.messagebox.install.missing %s lässt sich nicht installieren, es hängt von Paketen ab, die nicht verfügbar sind:\n%s
+opkg.messagebox.install.needed %s lässt sich nicht installieren, das würde laut opkg Abhängigkeiten anderer installierter Pakete verletzen.
+opkg.messagebox.install.older %s ist in der neueren Version %s installiert.\nTrotzdem die ältere Version %s installieren?
 opkg.messagebox.please.wait Bitte warten...!
 opkg.messagebox.reinstall %s erneut installieren?
 opkg.messagebox.remove %s entfernen?
