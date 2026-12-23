@@ -1116,6 +1116,11 @@ static bool infoTextShown(CComponentsTextTransp *txt, const std::string &text)
 
 bool CInfoViewer::showLivestreamInfo(bool again)
 {
+	/* The number zap and the virtual zap show channels that do not play:
+	   the stream info is not theirs. */
+	if (zap_mode != IV_MODE_DEFAULT && current_channel_id != CZapit::getInstance()->GetCurrentChannelID())
+		return false;
+
 	bool web_mode = (CNeutrinoApp::getInstance()->getMode() == NeutrinoModes::mode_webtv || CNeutrinoApp::getInstance()->getMode() == NeutrinoModes::mode_webradio);
 	if (web_mode && (info_CurrentNext.current_uniqueKey == 0 && info_CurrentNext.next_uniqueKey == 0))
 	{
