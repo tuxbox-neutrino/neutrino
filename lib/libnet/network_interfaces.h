@@ -26,7 +26,7 @@
 
 bool getInetAttributes(const std::string &name, bool &automatic_start, std::string &address, std::string &netmask, std::string &broadcast, std::string &gateway);
 
-/* there is an iface line for this interface */
+/* there is an iface line for IPv4 on this interface */
 bool hasInterface(const std::string &name);
 
 bool addLoopbackDevice(const std::string &name, const bool automatic_start);

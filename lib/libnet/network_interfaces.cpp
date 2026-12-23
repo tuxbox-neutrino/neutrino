@@ -85,6 +85,18 @@ std::list<std::string>::iterator add_attributes(const std::map<std::string, std:
 	return here;
 }
 
+/* a line with any other word belongs to the entry before it */
+static bool begins_entry(const std::string &word)
+{
+	static const char *const words[] = { "iface", "auto", "mapping", "source", "rename", "no-auto-down", "no-scripts" };
+
+	for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++)
+		if (word == words[i])
+			return true;
+
+	return word.compare(0, 6, "allow-") == 0 || word.compare(0, 10, "source-dir") == 0;
+}
+
 std::string remove_interface_from_line(const std::string &interface, const std::string &line)
 {
 	std::string        s;
@@ -165,6 +177,13 @@ bool write_interface(const std::string &filename, const std::string &name, const
 				++it;
 				continue;
 			}
+
+			/* there may be one for IPv6 as well, it stays as it is */
+			if (in >> s && s != family)
+			{
+				++it;
+				continue;
+			}
 		}
 
 		found = true;
@@ -198,13 +217,7 @@ bool write_interface(const std::string &filename, const std::string &name, const
 				continue;
 			}
 
-			if (s == std::string("iface"))
-				break;
-
-			if (s == std::string("auto"))
-				break;
-
-			if (s == std::string("mapping"))
+			if (begins_entry(s))
 				break;
 
 			it = line.erase(it);
@@ -283,6 +296,9 @@ bool read_interface(const std::string &filename, const std::string &name, bool &
 			if (!(in2 >> t))
 				continue;
 
+			if (s != std::string("inet")) /* the one for IPv6 */
+				continue;
+
 			family = s;
 			method = t;
 		}
@@ -300,13 +316,7 @@ bool read_interface(const std::string &filename, const std::string &name, bool &
 			if (t[0] == '#')            /* ignore comments */
 				continue;
 
-			if (t == std::string("iface"))
-				break;
-
-			if (t == std::string("auto"))
-				break;
-
-			if (t == std::string("mapping"))
+			if (begins_entry(t))
 				break;
 
 			if (!(in3 >> s))
