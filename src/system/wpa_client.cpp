@@ -46,6 +46,8 @@
 #define CONNECT_TIMEOUT_MS	30000
 /* so many scans in a row without the network, and it is not there */
 #define SCANS_WITHOUT_NETWORK	3
+/* while connected, a scan goes back to the channel in use time and again */
+#define SCAN_TIMEOUT_MS		30000
 #define REPLY_SIZE		65536
 /* far more than the config file takes */
 #define CONFIG_ROOM		(64 * 1024)
@@ -338,6 +340,12 @@ std::string CWpaClient::connectedNetwork()
 
 bool CWpaClient::scan(int timeout_ms)
 {
+	return scanFor("", timeout_ms);
+}
+
+/* a hidden network answers only when it is asked for by its name */
+bool CWpaClient::scanFor(const std::string &ssid, int timeout_ms)
+{
 	if (!available())
 		return false;
 
@@ -345,13 +353,17 @@ bool CWpaClient::scan(int timeout_ms)
 	if (fd < 0)
 		return false;
 
-	/* "FAIL-BUSY" means a scan is running already, waiting for it is just as good */
+	/* "FAIL-BUSY" means a scan is running already. Waiting for it is just as
+	 * good, unless it is a name that is looked for */
+	const std::string cmd = ssid.empty() ? "SCAN" : "SCAN ssid " + hex(ssid);
 	std::string reply;
-	request(fd, "SCAN", reply);
+	request(fd, cmd, reply);
 	std::vector<std::string> events(1, "CTRL-EVENT-SCAN-RESULTS");
 	events.push_back("CTRL-EVENT-SCAN-FAILED");
 	std::string event;
-	waitEvent(fd, events, event, timeout_ms);
+	if (waitEvent(fd, events, event, timeout_ms) && !ssid.empty() && reply.compare(0, 9, "FAIL-BUSY") == 0 &&
+	    request(fd, cmd, reply))
+		waitEvent(fd, events, event, timeout_ms);
 	request(fd, "DETACH", reply);
 	close(fd);
 	return true;
@@ -707,6 +719,14 @@ int CWpaClient::connectHidden(const std::string &ssid, std::string &passphrase)
 	{
 		wipe(passphrase);
 		return CONNECT_UNAVAILABLE;
+	}
+
+	/* the list of networks lacks the name, and with it whether SAE is needed */
+	if (!flags.count(ssid))
+	{
+		std::vector<wireless_network> networks;
+		scanFor(ssid, SCAN_TIMEOUT_MS);
+		getNetworks(networks);
 	}
 
 	int fd = open(true);
