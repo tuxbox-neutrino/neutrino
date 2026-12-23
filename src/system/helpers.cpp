@@ -2774,6 +2774,39 @@ std::string encodeUrl(std::string txt)
 	return txt;
 }
 
+/* A name or a password as a part of the proxy address. A "#", "/", "?" or "@"
+   would end the part, so what is neither letter, digit nor one of -._~ goes in
+   as %XX. A "%" stays as typed: the readers of the address decode %XX, as
+   libcurl does for CURLOPT_PROXYUSERPWD, so one spelling means the same to
+   both. */
+static std::string proxyAddressPart(const std::string &text)
+{
+	std::string part = encodeUrl(text);
+	return str_replace("%25", "%", part);
+}
+
+std::string proxyAddress(const std::string &server, const std::string &user, const std::string &password)
+{
+	if (server.empty())
+		return "";
+
+	std::string address = "http://";
+	if (!user.empty())
+		address += proxyAddressPart(user) + ":" + proxyAddressPart(password) + "@";
+	return address + server;
+}
+
+void exportProxySettings()
+{
+	const std::string address = proxyAddress(settingsText(g_settings.softupdate_proxyserver),
+						 settingsText(g_settings.softupdate_proxyusername),
+						 settingsText(g_settings.softupdate_proxypassword));
+	if (address.empty())
+		unsetenv("http_proxy");
+	else
+		setenv("http_proxy", address.c_str(), 1);
+}
+
 bool isDigitWord(std::string str)
 {
 	for (size_t i = 0; i < str.size(); i++)

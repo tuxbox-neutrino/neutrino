@@ -1208,16 +1208,7 @@ int CNeutrinoApp::loadSetup(const char *fname)
 	setSettingsText(g_settings.softupdate_proxyusername, configfile.getString("softupdate_proxyusername", ""));
 	setSettingsText(g_settings.softupdate_proxypassword, configfile.getString("softupdate_proxypassword", ""));
 
-	if (g_settings.softupdate_proxyserver.empty())
-		unsetenv("http_proxy");
-	else
-	{
-		std::string proxy = "http://";
-		if (!g_settings.softupdate_proxyusername.empty())
-			proxy += g_settings.softupdate_proxyusername + ":" + g_settings.softupdate_proxypassword + "@";
-		proxy += g_settings.softupdate_proxyserver;
-		setenv("http_proxy", proxy.c_str(), 1);
-	}
+	exportProxySettings();
 
 	g_settings.flashupdate_createimage_add_env = configfile.getInt32("flashupdate_createimage_add_env", 0);
 	g_settings.flashupdate_createimage_add_kernel = configfile.getInt32("flashupdate_createimage_add_kernel", 1);

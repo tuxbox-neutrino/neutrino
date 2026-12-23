@@ -289,6 +289,12 @@ size_t WriteMemoryCallback(void *ptr, size_t size, size_t nmemb, void *data);
 std::string encodeUrl(std::string txt);
 std::string decodeUrl(std::string url);
 
+/* The proxy of the settings as the address the programs Neutrino starts read
+   out of http_proxy; empty without a server. */
+std::string proxyAddress(const std::string &server, const std::string &user, const std::string &password);
+/* Puts that address into the environment, or takes it out without a server. */
+void exportProxySettings();
+
 bool getUrl(std::string &url, std::string &answer, const std::string userAgent = AGENT, unsigned int timeout = 60);
 
 /* The most bytes downloadUrl and downloadListedUrl write for one download, by

@@ -42,6 +42,7 @@
 
 #include <driver/screen_max.h>
 #include <system/debug.h>
+#include <system/helpers.h>
 
 namespace
 {
@@ -155,15 +156,7 @@ int CProxySetup::showProxySetup()
 	int res = mn->exec(NULL, "");
 	delete mn;
 
-	if (g_settings.softupdate_proxyserver.empty())
-		unsetenv("http_proxy");
-	else {
-		std::string proxy = "http://";
-		if (!g_settings.softupdate_proxyusername.empty())
-			proxy += g_settings.softupdate_proxyusername + ":" + g_settings.softupdate_proxypassword + "@";
-		proxy += g_settings.softupdate_proxyserver;
-		setenv("http_proxy", proxy.c_str(), 1);
-	}
+	exportProxySettings();
 
 	return res;
 }
