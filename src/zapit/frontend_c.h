@@ -214,6 +214,7 @@ class CFrontend
 		bool				getRotorSwap()				{ return config.rotor_swap; }
 
 		uint32_t			getBitErrorRate(void) const;
+		/* Both parts of 65535, and 0 where there is none to read. */
 		uint16_t			getSignalNoiseRatio(void) const;
 		uint16_t			getSignalStrength(void) const;
 		fe_status_t			getStatus(void) const;
