@@ -223,6 +223,17 @@ int CSettingsManager::exec(CMenuTarget* parent, const std::string &actionKey)
 		return res;
 	}
 
+	/* The parental PIN first, unless PINs are never asked: the menu resets the
+	   settings, loads and restores them, and each of these can take the lock
+	   off. A new box never asks, so its setup wizard passes here; the wizard
+	   also opens on one set up long ago whose language file is gone. */
+	if (g_settings.parentallock_prompt != PARENTALLOCK_PROMPT_NEVER)
+	{
+		const int pin = askParentalPin(LOCALE_PARENTALLOCK_SETTINGS_PIN_HINT);
+		if (pin != menu_return::RETURN_NONE)
+			return pin;
+	}
+
 	res = is_wizard ? showMenu_wizard() : showMenu();
 
 	return res;

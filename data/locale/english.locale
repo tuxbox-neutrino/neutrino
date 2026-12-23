@@ -2582,6 +2582,7 @@ parentallock.never Never
 parentallock.onsignal On broadcasted lock
 parentallock.parentallock Parental lock
 parentallock.prompt Prompt for PIN
+parentallock.settings_pin_hint The Manage settings menu opens afterwards
 parentallock.zaptime Zap time for locked bouquets (minutes)
 personalize.access Access options
 personalize.apply_settings Apply changes?
