@@ -124,7 +124,6 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		int is_wizard;
 		std::string terminal_str;
 		void init(int wizard_mode);
-		bool silent; // Controls some screen messages, eg, avoids unintended or disturbing messages on update checks at background.
 
 		//filter
 		std::vector<std::string> v_bad_pattern, v_good_pattern;
@@ -138,11 +137,6 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		CLoaderHint *loadBox;
 
 		bool has_err;
-		typedef struct OPKG_error_data_t
-		{
-			std::string	id;
-			int		num;
-		}OPKG_error_struct_t;
 		//error types
 		enum
 		{
@@ -154,18 +148,6 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 			OPKG_OUT_OF_SPACE_ERR	= 15,
 			OPKG_PREREM_SCRIPT_ERR	= 16,
 		};
-		OPKG_error_data_t *err_list;
-		void OPKG_ERRORS()
-		{
-			static OPKG_error_data_t errlist[] = { 	{ "Cannot satisfy the following dependencies"	, OPKG_UNSATISFIED_DEPS_ERR	}, 
-								{ "No space left on device"			, OPKG_OUT_OF_SPACE_ERR 		},
-								{ "The following packages conflict"		, OPKG_CONFLICT_ERR		},
-								{ "Only have"					, OPKG_OUT_OF_SPACE_ERR 		},
-								{ "prerm script for package"			, OPKG_PREREM_SCRIPT_ERR		},
-							} ;
-			err_list = errlist;
-		};
-		void showErr(int* res);
 
 		int execCmd(const char* cmdstr, int verbose_mode = 0);
 		int execCmd(std::string cmdstr, int verbose_mode = 0) {
@@ -267,7 +249,8 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		* recommend them. Returns whether the user agreed.
 		*/
 		bool askRemoval(const std::string &pkg_name, const opkgcompanions::Removal &removal);
-		int doUpdate();
+		//!Reads the package lists of the feeds anew, returns 0 or the error of opkg. A message about it is up to 'show_error'.
+		int doUpdate(bool show_error);
 		void handleShellOutput(std::string* cur_line, int* res, bool* ok);
 
 		int num_updates;
