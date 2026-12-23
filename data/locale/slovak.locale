@@ -2327,9 +2327,9 @@ opkg.button.uninstall Odstrániť balíček
 opkg.button.update.check Kontrola aktualizácie
 opkg.enter.feed.address Vložte prosím adresu serveru, lokálneho alebo zdieľaného priečinka!
 opkg.enter.feed.address.example Príklad: http://pkg.nevis.neutrino-hd.com
-opkg.failure.install Chyba inštalácie (%d)
-opkg.failure.update Chyba aktualizácie (%d)
-opkg.failure.upgrade Chyba aktualizovania (%d)
+opkg.failure.install Chyba inštalácie
+opkg.failure.update Chyba aktualizácie
+opkg.failure.upgrade Chyba aktualizovania
 opkg.feed.addresses Adresy zdrojov
 opkg.install.local.package Inštalácia lokálneho balíčku
 opkg.messagebox.please.wait Prosím čakajte... !
