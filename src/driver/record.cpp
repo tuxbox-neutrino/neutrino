@@ -2206,6 +2206,11 @@ bool CRecordManager::CutBackNeutrino(const t_channel_id channel_id, CFrontend * 
 	bool mode_changed = false;
 	bool own_only = false;
 
+	/* A zap still tuning leaves the live tuner untuned: it would not count as
+	   on the transponder, and live TV would be zapped to the recorded channel.
+	   The answer comes once zapit is through with it. */
+	g_Zapit->getMode();
+
 again:
 	CRecordTunerOps ops(channel);
 	const recordtuner::Choice choice = recordtuner::choose(ops, standby, standby && recmap.empty() && !own_only, own_only);
