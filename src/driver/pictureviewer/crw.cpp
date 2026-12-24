@@ -54,8 +54,11 @@ int fget4 (FILE *f,int order)
     return (a << 24) + (b << 16) + (c << 8) + d;
 }
 
-int fh_crw_parsedirs(FILE *fh, int pos, int length, int order)
+// dirs: how many directories are still read, since one can name itself as its part
+int fh_crw_parsedirs(FILE *fh, int pos, int length, int order, int *dirs)
 {
+	if (--*dirs < 0)
+		return 0;
 	fseek(fh,pos+length-4,SEEK_SET);
 	int off=pos+fget4(fh,order);
 	fseek(fh,off,SEEK_SET);
@@ -102,7 +105,7 @@ int fh_crw_parsedirs(FILE *fh, int pos, int length, int order)
 		default:
 			if (type >> 8 == 0x28 || type >> 8 == 0x30)	// Subdirs
 			{
-				if (fh_crw_parsedirs(fh,pos+roff,len,order)==1)
+				if (fh_crw_parsedirs(fh,pos+roff,len,order,dirs)==1)
 				{
 					return 1;
 				}
@@ -116,6 +119,7 @@ void fh_crw_find_jpeg_thumbnail(FILE *fh)
 {
 	char header[26];
 	int order=0;
+	int dirs=32; // a camera writes fewer than ten
 	long fsize=0;
 	long hlength=0;
 
@@ -132,7 +136,7 @@ void fh_crw_find_jpeg_thumbnail(FILE *fh)
 	else
 		hlength = (header[2] << 24) + (header[3] << 16) + (header[4] << 8) + header[5];
 
-	fh_crw_parsedirs(fh,hlength,fsize-hlength,order);
+	fh_crw_parsedirs(fh,hlength,fsize-hlength,order,&dirs);
 }
 
 struct r_crw_jpeg_error_mgr
