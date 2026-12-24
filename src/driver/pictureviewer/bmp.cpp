@@ -136,7 +136,7 @@ int fh_bmp_load(const char *name,unsigned char **buffer,int* xp,int* yp)
 
 					}
 					if (skip) {
-						read(fd, tbuffer, skip);
+						read(fd, buff, skip);
 					}
 					wr_buffer -= x*6; /* backoff 2 lines - x*2 *3 */
 				}

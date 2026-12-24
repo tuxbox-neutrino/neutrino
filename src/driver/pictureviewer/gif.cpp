@@ -41,13 +41,15 @@ int fh_gif_id(const char *name)
 	return(0);
 }
 
-inline void m_rend_gif_decodecolormap(unsigned char *cmb,unsigned char *rgbb,ColorMapObject *cm,int /*s*/,int l)
+inline void m_rend_gif_decodecolormap(unsigned char *cmb,unsigned char *rgbb,ColorMapObject *cm,int s,int l)
 {
-	GifColorType *cmentry;
+	static const GifColorType black = { 0, 0, 0 };
+	const GifColorType *cmentry;
 	int i;
 	for(i=0;i<l;i++)
 	{
-		cmentry=&cm->Colors[cmb[i]];
+		// a pixel can name more colors than the table has
+		cmentry=cmb[i] < s ? &cm->Colors[cmb[i]] : &black;
 		*(rgbb++)=cmentry->Red;
 		*(rgbb++)=cmentry->Green;
 		*(rgbb++)=cmentry->Blue;
@@ -87,11 +89,12 @@ int fh_gif_load(const char *name,unsigned char **buffer,int* xp,int* yp)
 				py=gft->Image.Height;
 				// the buffer was made for the size read before, and the file may be another by now
 				if(px!=*xp || py!=*yp) grflush;
+				cmap=(gft->Image.ColorMap ? gft->Image.ColorMap : gft->SColorMap);
+				if(cmap==NULL) grflush;
 				lb=(unsigned char*)malloc(px*3);
 				slb=(unsigned char*) malloc(px);
 //		printf("reading...\n");
 				if(lb==NULL || slb==NULL) mgrflush;
-				cmap=(gft->Image.ColorMap ? gft->Image.ColorMap : gft->SColorMap);
 				cmaps=cmap->ColorCount;
 
 //				ibxs=ibxs*3;
