@@ -176,12 +176,12 @@ magic_t known_magic[] =
 #define known_magic_count 2
 #endif
 
-#define is_redirect(a) ((a == 301) || (a == 302))
+#define is_redirect(a) ((a == 301) || (a == 302) || (a == 303) || (a == 307) || (a == 308))
 
 static int	meta_interval; /*chunked mode */
 static bool	chunked; /*chunked mode */
 char err_txt[32818];			/* human readable error message */
-char redirect_url[2048];		/* new url if we've been redirected (HTTP 301/302) */
+char redirect_url[2048];		/* new url if we've been redirected (see is_redirect()) */
 static int debug = 0;			/* print debugging output or not */
 static char logfile[256];		/* redirect errors from stderr */
 static int retry_num = 2 /*10*/;		/* number of retries for failed connections */
@@ -454,7 +454,7 @@ int request_file(URL *url)
 
 				if( (meta_int = parse_response(url, &id3, &tmp)) < 0)
 				{
-					if(meta_int == -301 || meta_int == -302)
+					if(is_redirect(-meta_int))
 						return meta_int;
 					else
 						return -1;
@@ -532,7 +532,7 @@ int request_file(URL *url)
 
 			if( (meta_int = parse_response(url, &id3, &tmp)) < 0)
 			{
-				if(meta_int == -301 || meta_int == -302)
+				if(is_redirect(-meta_int))
 					return meta_int;
 				else
 					return -1;
@@ -676,8 +676,11 @@ int parse_response(URL *url, void * /*opt*/, CSTATE *state)
 		case 200:	errno = 0;
 				break;
 
-		case 301:	/* 'file moved' error */
-		case 302:	/* 'file not found' error */
+		case 301:	/* moved, for good or for now */
+		case 302:
+		case 303:
+		case 307:
+		case 308:
 				errno = ENOENT;
 				STRCPY(err_txt, ptr);
 				/* at the start of a line, as the word is part of other fields, */
@@ -1009,8 +1012,14 @@ FILE *f_open(const char *filename, const char *acctype)
 						if (is_redirect(-1*request_res) && *redirect_url) {
 							redirects++;
 							dprintf(stderr,"redirected to %s\n",redirect_url);
-							strcpy(url.url,redirect_url);
-							parseURL_url(url);
+							/* a mere path is one on the same server */
+							if (redirect_url[0] == '/' && redirect_url[1] != '/')
+								strcpy(url.file,redirect_url);
+							else
+							{
+								strcpy(url.url,redirect_url);
+								parseURL_url(url);
+							}
 							if (redirects <= MAX_REDIRECTS)
 								follow_url = 1;
 							else
@@ -2177,6 +2186,8 @@ void parseURL_url(URL& url) {
 			url.port = atoi(ptr + 1);
 			*ptr = 0;
 		}
+		else
+			url.port = 80;	/* not the one of an address before */
 	}
 }
 
