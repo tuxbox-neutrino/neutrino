@@ -883,7 +883,8 @@ FILE *f_open(const char *filename, const char *acctype)
 	/* did we get an URL file as argument ? If so, then open */
 	/* this file, read out the url and open the url instead */
 #ifndef DISABLE_URLFILES
-	if( strstr(filename, ".url") || strstr(filename, ".imu"))
+	ptr = strstr(url.url, "://") ? NULL : strrchr(url.url, '.');
+	if(ptr && (!strcasecmp(ptr, ".url") || !strcasecmp(ptr, ".imu")))
 	{
 		fd = fopen(filename, "r");
 
