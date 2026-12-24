@@ -48,6 +48,7 @@ extern int fh_crw_id (const char *);
 #ifdef FBV_SUPPORT_SVG
 extern int fh_svg_getsize (const char *, int *, int *, int, int);
 extern int fh_svg_load (const char *, unsigned char **, int *, int *);
+extern int svg_load_ext (const char * name, unsigned char ** buffer, int * xp, int * yp, int * bpp);
 extern int svg_load_resize(const char *name, unsigned char **buffer, int* ox, int* oy, int dx, int dy);
 extern int fh_svg_id (const char *);
 #endif
@@ -219,7 +220,12 @@ bool CPictureViewer::DecodeImage (const std::string & _name, bool showBusySign, 
 		}
 		size_t bufsize = (size_t) x * y * 3;
 		size_t resizeBuf = (m_endx - m_startx) * (m_endy - m_starty)*3;
-		if (!checkfreemem(bufsize + resizeBuf)){
+		size_t loaderBuf = 0;
+#ifdef FBV_SUPPORT_SVG
+		if (fh->get_pic == fh_svg_load) // draws in four bytes a pixel first
+			loaderBuf = (size_t) x * y * 4;
+#endif
+		if (!checkfreemem(bufsize + std::max(resizeBuf, loaderBuf))){
 			return false;
 		}
 		m_NextPic_Buffer = (unsigned char *) malloc (bufsize);
@@ -939,16 +945,17 @@ fb_pixel_t * CPictureViewer::int_getImage(const std::string & name, int *width, 
 			dprintf(DEBUG_NORMAL,  "[CPictureViewer] [%s - %d] mode %s: Error: malloc\n", __func__, __LINE__, mode_str.c_str());
 			return NULL;
 		}
-		/* set when the WebP decoder took the file, whatever its name */
-		bool webp = false;
 #ifdef FBV_SUPPORT_WEBP
 		/* known by its content, whatever the name: RGBA where it has alpha;
 		   the handler fh_getsize() chose for the size decides, ahead of the
 		   PNG check by name, which would decode into the same buffer */
-		if (fh->get_pic == fh_webp_load) {
-			webp = true;
+		if (fh->get_pic == fh_webp_load)
 			load_ret = webp_load_ext(name.c_str(), &buffer, &x, &y, &bpp);
-		}
+		else
+#endif
+#ifdef FBV_SUPPORT_SVG
+		if (fh->get_pic == fh_svg_load)
+			load_ret = svg_load_ext(name.c_str(), &buffer, &x, &y, &bpp);
 		else
 #endif
 #ifdef FBV_SUPPORT_PNG
@@ -957,10 +964,6 @@ fb_pixel_t * CPictureViewer::int_getImage(const std::string & name, int *width, 
 		else
 #endif
 			load_ret = fh->get_pic(name.c_str (), &buffer, &x, &y);
-#ifdef FBV_SUPPORT_SVG
-		if (!webp && name.find(".svg") == (name.length() - 4))
-			bpp = 4;
-#endif
 		dprintf(DEBUG_INFO,  "[CPictureViewer] [%s - %d] load_result: %d \n", __func__, __LINE__, load_ret);
 
 		if (load_ret == FH_ERROR_OK)
@@ -979,7 +982,7 @@ fb_pixel_t * CPictureViewer::int_getImage(const std::string & name, int *width, 
 				dprintf(DEBUG_INFO,  "[CPictureViewer] [%s - %d] resize  %s to %d x %d \n", __func__, __LINE__, name.c_str(), *width, *height);
 #ifdef FBV_SUPPORT_SVG
 				// drawn again at this size instead of scaled to it
-				if (!webp && name.find(".svg") == (name.length() - 4))
+				if (fh->get_pic == fh_svg_load)
 					svg_load_resize(name.c_str(), &buffer, &x, &y, *width, *height);
 #endif
 				if (x != *width || y != *height)

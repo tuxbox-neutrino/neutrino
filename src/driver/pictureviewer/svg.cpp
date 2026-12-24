@@ -101,9 +101,10 @@ static int svg_draw(NSVGimage *image, float scale_w, float scale_h, unsigned cha
 	return drawn ? FH_ERROR_OK : FH_ERROR_MALLOC;
 }
 
-int fh_svg_load(const char *name, unsigned char **buffer, int* xp, int* yp);
+int svg_load_ext(const char *name, unsigned char **buffer, int* xp, int* yp, int* bpp);
 
-int fh_svg_load(const char *name, unsigned char **buffer, int* xp, int* yp)
+/* RGBA, for getImage and getIcon, which blend it */
+int svg_load_ext(const char *name, unsigned char **buffer, int* xp, int* yp, int* bpp)
 {
 	int w, h, ret = FH_ERROR_FORMAT;
 	NSVGimage *image = svg_open(name, &w, &h);
@@ -113,6 +114,35 @@ int fh_svg_load(const char *name, unsigned char **buffer, int* xp, int* yp)
 	if (w == *xp && h == *yp)
 		ret = svg_draw(image, 1, 1, *buffer, w, h);
 	nsvgDelete(image);
+	*bpp = 4;
+	return ret;
+}
+
+int fh_svg_load(const char *name, unsigned char **buffer, int* xp, int* yp);
+
+/* RGB on black, for the viewer */
+int fh_svg_load(const char *name, unsigned char **buffer, int* xp, int* yp)
+{
+	int bpp;
+	unsigned char *rgba = NULL;
+	if (!picNewBuffer(&rgba, *xp, *yp, 4))
+	{
+		printf("[SVG] Could not alloc image buffer.\n");
+		return FH_ERROR_MALLOC;
+	}
+	int ret = svg_load_ext(name, &rgba, xp, yp, &bpp);
+	if (ret == FH_ERROR_OK)
+	{
+		const unsigned char *in = rgba;
+		unsigned char *out = *buffer;
+		for (int i = *xp * *yp; i > 0; i--, in += 4, out += 3)
+		{
+			out[0] = in[0] * in[3] / 255;
+			out[1] = in[1] * in[3] / 255;
+			out[2] = in[2] * in[3] / 255;
+		}
+	}
+	free(rgba);
 	return ret;
 }
 
