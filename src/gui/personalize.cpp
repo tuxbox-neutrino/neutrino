@@ -302,11 +302,6 @@ int CPersonalizeGui::exec(CMenuTarget* parent, const string & actionKey)
 		return res;
 	}
 
-	if (actionKey=="restore") {
-		ShowPersonalizationMenu	();
-		return menu_return::RETURN_EXIT_ALL;
-	}
-
 	//also handle pin access
 	handleSetting(&g_settings.personalize[SNeutrinoSettings::P_MAIN_PINSTATUS]);
 
@@ -796,7 +791,7 @@ void CPersonalizeGui::SaveAndExit()
 		else
 		{
 			if (ShowMsg(LOCALE_PERSONALIZE_HEAD, g_Locale->getText(LOCALE_MESSAGEBOX_DISCARD), CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo, NEUTRINO_ICON_QUESTION) == CMsgBox::mbrYes)
-				exec(NULL, "restore");
+				restoreSettings();
 		}
 	}
 }
@@ -1077,6 +1072,12 @@ neutrino_msg_t CPersonalizeGui::getShortcut(const int & shortcut_num, neutrino_m
 //handle/collects old int settings
 void  CPersonalizeGui::handleSetting(int *setting)
 {
+	/* Each setting once: a second entry, made after a change that is not
+	   applied, would hold the changed value as the old one. */
+	for (uint i = 0; i < v_int_settings.size(); i++)
+		if (v_int_settings[i].p_val == setting)
+			return;
+
 	settings_int_t val	= {*setting, setting};
 	v_int_settings.push_back(val);
 }
@@ -1111,8 +1112,6 @@ void CPersonalizeGui::restoreSettings()
 	//restore settings with current settings
 	for (uint i = 0; i < v_int_settings.size(); i++)
 		*v_int_settings[i].p_val = v_int_settings[i].old_val;
-
-	exec(NULL, "restore");
 }
 
 
