@@ -131,6 +131,7 @@ void late()
 std::atomic<bool> late_begun(false);
 std::atomic<bool> asked(false);
 std::atomic<bool> guest_in(false);
+std::atomic<bool> guest_may_go(false);
 
 // Goes on until another thread has asked for something, and a while longer.
 void lateSlow()
@@ -515,12 +516,39 @@ void *guestThatEnds(void *)
 	return NULL;
 }
 
+// h when it is done, o once it is let out
+void *guestUntilTold(void *)
+{
+	{
+		stopsignal::Guest guest;
+		guest_in = true;
+		await(guest_may_go);
+		say('h');
+		asked = true;
+	}
+	say('o');
+	return NULL;
+}
+
 pthread_t start(void *(*body)(void *))
 {
 	pthread_t thread;
 	if (pthread_create(&thread, NULL, body, NULL) != 0)
 		_exit(98);
 	return thread;
+}
+
+// It is done, and has had the time to leave.
+void guestWantsOut()
+{
+	guest_may_go = true;
+	await(asked);
+	nap(100);
+}
+
+void sayBeside()
+{
+	say(stopsignal::beside() ? 'b' : '-');
 }
 }
 
@@ -562,9 +590,10 @@ TEST_CASE("while another thread uses the GUI the program is stopped beside it", 
 			pthread_create(&other, NULL, guestLetIn, NULL);
 			await(asked);
 			nap(100);
+			sayBeside();
 			_exit(7);
 		});
-		CHECK(r.said == "g");
+		CHECK(r.said == "g-");
 		CHECK(r.code == 7);
 	}
 	SECTION("one before a teardown is let in, also without install()")
@@ -580,6 +609,562 @@ TEST_CASE("while another thread uses the GUI the program is stopped beside it", 
 			_exit(7);
 		});
 		CHECK(r.said == "gigi");
+		CHECK(r.code == 7);
+	}
+	SECTION("none is let in between the signal and the teardown")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			raise(SIGTERM);
+			start(guestLetIn);
+			await(asked);
+			nap(100);
+			stopsignal::checkpoint();
+		});
+		CHECK(r.said == "gE");
+		CHECK(r.code == 5);
+	}
+	SECTION("none leaves once a teardown has begun")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			start(guestUntilTold);
+			await(guest_in);
+			stopsignal::begin();
+			guestWantsOut();
+			sayBeside();
+			_exit(7);
+		});
+		CHECK(r.said == "hb");
+		CHECK(r.code == 7);
+	}
+	SECTION("nor between the signal and the teardown")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			start(guestUntilTold);
+			await(guest_in);
+			raise(SIGTERM);
+			guestWantsOut();
+			stopsignal::checkpoint();
+		});
+		CHECK(r.said == "hl");
+		CHECK(r.code == 0);
+	}
+	SECTION("it leaves where the program goes on after the teardown")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			const pthread_t other = start(guestUntilTold);
+			await(guest_in);
+			stopsignal::begin();
+			guestWantsOut();
+			{
+				stopsignal::Critical writing;
+				nap(100);
+				say('w');
+			}
+			pthread_join(other, NULL);
+			sayBeside();
+			_exit(7);
+		});
+		CHECK(r.said == "hwo-");
+		CHECK(r.code == 7);
+	}
+	SECTION("it leaves after a teardown of its own that the program goes on after")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			pthread_join(start([](void *) -> void * {
+				{
+					stopsignal::Guest guest;
+					stopsignal::begin();
+					stopsignal::Critical writing;
+					say('w');
+				}
+				say('o');
+				return NULL;
+			}), NULL);
+			sayBeside();
+			_exit(7);
+		});
+		CHECK(r.said == "wo-");
+		CHECK(r.code == 7);
+	}
+	SECTION("the thread that takes the program down comes and goes as it likes")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			pthread_join(start([](void *) -> void * {
+				{
+					stopsignal::Guest guest;
+					stopsignal::begin();
+				}
+				say('o');
+				stopsignal::Guest another;
+				say('i');
+				return NULL;
+			}), NULL);
+			// as it was when that teardown began
+			sayBeside();
+			_exit(7);
+		});
+		CHECK(r.said == "oib");
+		CHECK(r.code == 7);
+	}
+	SECTION("cancelled while it is kept, it ends once it is let out")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			const pthread_t other = start(guestUntilTold);
+			await(guest_in);
+			stopsignal::begin();
+			guestWantsOut();
+			pthread_cancel(other);
+			nap(100);
+			sayBeside();
+			{
+				stopsignal::Critical writing;
+			}
+			void *how = NULL;
+			pthread_join(other, &how);
+			say(how == PTHREAD_CANCELED ? 'c' : '?');
+			sayBeside();
+			_exit(7);
+		});
+		CHECK(r.said == "hbc-");
+		CHECK(r.code == 7);
+	}
+	SECTION("the thread of the message loops is none")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			stopsignal::Guest guest;
+			sayBeside();
+			say('R');
+			loop();
+		}, SIGTERM);
+		CHECK(r.said == "-RE");
+		CHECK(r.code == 5);
+	}
+	SECTION("nor is that thread kept in a teardown of its own")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			{
+				stopsignal::Guest guest;
+				stopsignal::begin();
+			}
+			stopsignal::Guest another;
+			say('x');
+			_exit(7);
+		});
+		CHECK(r.said == "x");
+		CHECK(r.code == 7);
+	}
+}
+
+TEST_CASE("a teardown is told whether it runs beside another thread in the GUI", "[stopsignal]")
+{
+	SECTION("on the thread of the message loops, for as long as there is a guest")
+	{
+		const Result r = run([]() {
+			sayBeside();
+			stopsignal::install(end, late, none());
+			sayBeside();
+			stopsignal::ready();
+			const pthread_t other = start(guestUntilTold);
+			await(guest_in);
+			sayBeside();
+			guest_may_go = true;
+			pthread_join(other, NULL);
+			sayBeside();
+			_exit(7);
+		});
+		CHECK(r.said == "--bho-");
+		CHECK(r.code == 7);
+	}
+	SECTION("on any other thread")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			pthread_join(start([](void *) -> void * {
+				sayBeside();
+				stopsignal::begin();
+				sayBeside();
+				return NULL;
+			}), NULL);
+			sayBeside();
+			_exit(7);
+		});
+		CHECK(r.said == "bb-");
+		CHECK(r.code == 7);
+	}
+	SECTION("and which of the two threads it is on")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			say(stopsignal::onLoopThread() ? 'm' : '?');
+			pthread_join(start([](void *) -> void * {
+				say(stopsignal::onLoopThread() ? '?' : 'o');
+				return NULL;
+			}), NULL);
+			_exit(7);
+		});
+		CHECK(r.said == "mo");
+		CHECK(r.code == 7);
+	}
+}
+
+namespace
+{
+// t at its end, which is that of the process
+void *takesDown(void *)
+{
+	stopsignal::begin();
+	asked = true;
+	nap(200);
+	say('t');
+	_exit(7);
+	return NULL;
+}
+
+// w at its end, after which the program goes on
+void *takesDownAndGoesOn(void *)
+{
+	stopsignal::begin();
+	asked = true;
+	stopsignal::Critical writing;
+	nap(200);
+	say('w');
+	return NULL;
+}
+
+void *takesDownForever(void *)
+{
+	stopsignal::begin();
+	asked = true;
+	while (true)
+		pause();
+	return NULL;
+}
+}
+
+TEST_CASE("the message loops stand still while another thread takes the program down", "[stopsignal]")
+{
+	SECTION("until the process ends")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			start(takesDown);
+			await(asked);
+			stopsignal::checkpoint();
+			say('x');
+		});
+		CHECK(r.said == "t");
+		CHECK(r.code == 7);
+	}
+	SECTION("or goes on")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			start(takesDownAndGoesOn);
+			await(asked);
+			stopsignal::checkpoint();
+			say('g');
+			_exit(7);
+		});
+		CHECK(r.said == "wg");
+		CHECK(r.code == 7);
+	}
+	SECTION("also after one of their own")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			stopsignal::begin();
+			{
+				stopsignal::Critical writing;
+			}
+			start(takesDown);
+			await(asked);
+			stopsignal::checkpoint();
+			say('x');
+		});
+		CHECK(r.said == "t");
+		CHECK(r.code == 7);
+	}
+	SECTION("once, and no longer than a teardown may take")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, limits(20000, 20000, 1000));
+			stopsignal::ready();
+			start(takesDownForever);
+			await(asked);
+			const long long begun = nowMs();
+			stopsignal::checkpoint();
+			say(nowMs() - begun >= 1000 ? 'g' : '-');
+			for (int i = 0; i < 20; i++)
+				stopsignal::checkpoint();
+			say(nowMs() - begun < 10000 ? 'g' : '-');
+			_exit(7);
+		});
+		CHECK(r.said == "gg");
+		CHECK(r.code == 7);
+	}
+	SECTION("for as long again in the next one")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, limits(20000, 20000, 1000));
+			stopsignal::ready();
+			for (int i = 0; i < 2; i++)
+			{
+				asked = false;
+				start([](void *) -> void * {
+					stopsignal::begin();
+					asked = true;
+					stopsignal::Critical writing;
+					nap(700);
+					say('w');
+					return NULL;
+				});
+				await(asked);
+				stopsignal::checkpoint();
+				say('g');
+			}
+			_exit(7);
+		});
+		CHECK(r.said == "wgwg");
+		CHECK(r.code == 7);
+	}
+	SECTION("also where the one before took longer")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, limits(20000, 20000, 500));
+			stopsignal::ready();
+			start([](void *) -> void * {
+				stopsignal::begin();
+				asked = true;
+				{
+					stopsignal::Critical writing;
+					await(guest_may_go);
+					say('w');
+				}
+				stopsignal::begin();
+				guest_in = true;
+				stopsignal::Critical writing;
+				nap(200);
+				say('w');
+				return NULL;
+			});
+			await(asked);
+			stopsignal::checkpoint();
+			say('g');
+			guest_may_go = true;
+			await(guest_in);
+			stopsignal::checkpoint();
+			say('g');
+			_exit(7);
+		});
+		CHECK(r.said == "gwwg");
+		CHECK(r.code == 7);
+	}
+}
+
+namespace
+{
+void sayPlays()
+{
+	say('0' + stopsignal::playsBeside());
+	say(stopsignal::playsHere() ? 'h' : '-');
+}
+
+void *playUntilTold(void *)
+{
+	stopsignal::Guest play(stopsignal::Guest::Play);
+	guest_in = true;
+	await(guest_may_go);
+	return NULL;
+}
+}
+
+TEST_CASE("a teardown knows the plays of scripts", "[stopsignal]")
+{
+	SECTION("on other threads, for as long as they last")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			sayPlays();
+			const pthread_t other = start(playUntilTold);
+			await(guest_in);
+			sayPlays();
+			guest_may_go = true;
+			pthread_join(other, NULL);
+			sayPlays();
+			_exit(7);
+		});
+		CHECK(r.said == "0-1-0-");
+		CHECK(r.code == 7);
+	}
+	SECTION("a script that plays nothing is none")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			start(guestUntilTold);
+			await(guest_in);
+			sayPlays();
+			_exit(7);
+		});
+		CHECK(r.said == "0-");
+		CHECK(r.code == 7);
+	}
+	SECTION("on the thread that asks they are its own")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			start(playUntilTold);
+			await(guest_in);
+			pthread_join(start([](void *) -> void * {
+				{
+					stopsignal::Guest play(stopsignal::Guest::Play);
+					sayPlays();
+				}
+				sayPlays();
+				return NULL;
+			}), NULL);
+			_exit(7);
+		});
+		CHECK(r.said == "1h1-");
+		CHECK(r.code == 7);
+	}
+	SECTION("that of the message loops is counted for no other")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			{
+				stopsignal::Guest play(stopsignal::Guest::Play);
+				sayPlays();
+				pthread_join(start([](void *) -> void * {
+					sayPlays();
+					return NULL;
+				}), NULL);
+			}
+			sayPlays();
+			_exit(7);
+		});
+		CHECK(r.said == "0h0-0-");
+		CHECK(r.code == 7);
+	}
+	SECTION("one that comes while it is at work is not let in, and not waited for")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			stopsignal::begin();
+			start([](void *) -> void * {
+				asked = true;
+				stopsignal::Guest play(stopsignal::Guest::Play);
+				say('x');
+				return NULL;
+			});
+			await(asked);
+			nap(100);
+			sayPlays();
+			_exit(7);
+		});
+		CHECK(r.said == "0-");
+		CHECK(r.code == 7);
+	}
+	SECTION("one that ended is not waited for, though its thread is kept")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			start([](void *) -> void * {
+				playUntilTold(NULL);
+				say('x');
+				return NULL;
+			});
+			await(guest_in);
+			stopsignal::begin();
+			sayPlays();
+			guest_may_go = true;
+			nap(100);
+			sayPlays();
+			sayBeside();
+			_exit(7);
+		});
+		CHECK(r.said == "1-0-b");
+		CHECK(r.code == 7);
+	}
+}
+
+TEST_CASE("one thread takes the program down, not two side by side", "[stopsignal]")
+{
+	SECTION("that of the message loops is second")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			start(takesDown);
+			await(asked);
+			stopsignal::begin();
+			say('x');
+		});
+		CHECK(r.said == "t");
+		CHECK(r.code == 7);
+	}
+	SECTION("a client script is second")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			stopsignal::begin();
+			start([](void *) -> void * {
+				asked = true;
+				stopsignal::begin();
+				say('x');
+				return NULL;
+			});
+			await(asked);
+			nap(200);
+			_exit(7);
+		});
+		CHECK(r.said == "");
+		CHECK(r.code == 7);
+	}
+	SECTION("the second begins where the program goes on after the first")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			start(takesDownAndGoesOn);
+			await(asked);
+			stopsignal::begin();
+			say(stopsignal::ending() ? 'b' : '-');
+			// its own: it does not stand in its way
+			stopsignal::begin();
+			stopsignal::checkpoint();
+			say('g');
+			_exit(7);
+		});
+		CHECK(r.said == "wbg");
 		CHECK(r.code == 7);
 	}
 }
@@ -1026,6 +1611,42 @@ void readLong()
 	input->getMsg_ms(&msg, &data, 10000);
 	say(msg == CRCInput::RC_timeout ? 't' : 'm');
 }
+
+const int kNobody = -1;
+std::atomic<int> turn(kNobody);
+
+/* A guest of this kind says what it gets, each time it is its turn: l where it
+   is asked to leave, m for another message, . once there is none left. */
+template <stopsignal::Guest::Kind kind> void *reads(void *)
+{
+	stopsignal::Guest guest(kind);
+	while (true)
+	{
+		while (turn != kind)
+			nap(1);
+		neutrino_msg_t msg = 0;
+		neutrino_msg_data_t data = 0;
+		while (msg != CRCInput::RC_timeout)
+		{
+			input->getMsg_ms(&msg, &data, 50);
+			say(msg == NeutrinoMessages::LEAVE_ALL ? 'l' : msg == NeutrinoMessages::SHOW_INFOBAR ? 'm' : '.');
+		}
+		turn = kNobody;
+	}
+	return NULL;
+}
+
+/* One that was put first, one sent with each priority, and another message. */
+void letRead(stopsignal::Guest::Kind kind, neutrino_msg_data_t data)
+{
+	input->putMsgBack(NeutrinoMessages::LEAVE_ALL, data);
+	input->postMsg(NeutrinoMessages::LEAVE_ALL, data);
+	input->postMsg(NeutrinoMessages::LEAVE_ALL, data, false);
+	input->postMsg(NeutrinoMessages::SHOW_INFOBAR, 0);
+	turn = kind;
+	while (turn != kNobody)
+		nap(1);
+}
 }
 
 TEST_CASE("the input loop is left for a stop, and only by the thread it belongs to", "[stopsignal][rcinput]")
@@ -1099,6 +1720,59 @@ TEST_CASE("the input loop is left for a stop, and only by the thread it belongs 
 		});
 		CHECK(r.said == "spmE");
 		CHECK(r.code == 5);
+	}
+	SECTION("its thread gets no message any more once another takes the program down")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			start([](void *) -> void * {
+				await(main_waits);
+				awaitAsleep(getpid());
+				stopsignal::begin();
+				input->postMsg(NeutrinoMessages::SHOW_INFOBAR, 0);
+				nap(200);
+				say('d');
+				_exit(7);
+				return NULL;
+			});
+			main_waits = true;
+			readLong();
+		});
+		CHECK(r.said == "d");
+		CHECK(r.code == 7);
+	}
+	SECTION("nor one that was put first")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			input->postMsgFirst(NeutrinoMessages::SHOW_INFOBAR, 0);
+			start(takesDown);
+			await(asked);
+			readLong();
+		});
+		CHECK(r.said == "t");
+		CHECK(r.code == 7);
+	}
+	SECTION("a teardown asks the thread a script plays on to leave, and no other")
+	{
+		const Result r = run([]() {
+			stopsignal::install(end, late, none());
+			stopsignal::ready();
+			start(reads<stopsignal::Guest::Script>);
+			start(reads<stopsignal::Guest::Play>);
+			letRead(stopsignal::Guest::Script, 1);
+			letRead(stopsignal::Guest::Play, 1);
+			stopsignal::begin();
+			letRead(stopsignal::Guest::Script, 1);
+			letRead(stopsignal::Guest::Play, 1);
+			// without data it is no request of a teardown
+			letRead(stopsignal::Guest::Script, 0);
+			_exit(7);
+		});
+		CHECK(r.said == "m.llml.m.llml.llml.");
+		CHECK(r.code == 7);
 	}
 	input = NULL;
 }
