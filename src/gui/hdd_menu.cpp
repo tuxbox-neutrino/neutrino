@@ -1042,7 +1042,8 @@ void CHDDMenuHandler::showError(neutrino_locale_t err)
 int CHDDMenuHandler::formatDevice(std::string dev)
 {
 	char cmd[100];
-	char cmd2[100];
+	std::string part_cmd; // makes the partition
+	std::string part_input; // what fdisk is told, the others read nothing
 	int res;
 	FILE * f;
 	CProgressWindow * progress;
@@ -1064,6 +1065,10 @@ int CHDDMenuHandler::formatDevice(std::string dev)
 
 	std::string devpart = dev + part;
 	std::string partname = devname + part;
+
+	// Windows passes over FAT and exFAT on a partition of the type Linux
+	const bool is_vfat = devtool->fmt == "vfat";
+	const bool for_windows = is_vfat || devtool->fmt == "exfat";
 
 	std::string mkfscmd = devtool->mkfs + " " + devtool->mkfs_options + " ";
 	if (!devtool->mkfs_labelswitch.empty() && !mkfs_label.empty())
@@ -1104,15 +1109,19 @@ int CHDDMenuHandler::formatDevice(std::string dev)
 	sgdisk  = find_executable("sgdisk");
 	tune2fs = find_executable("tune2fs");
 	if (! sfdisk.empty()) {
-		std::string conf = "echo 'label: gpt\n;' | ";
-		snprintf(cmd, sizeof(cmd), "%s %s -f %s", conf.c_str(), sfdisk.c_str(), devname.c_str());
+		// the long type is the "Microsoft basic data" of GPT
+		part_cmd = std::string("echo 'label: gpt\n") + (for_windows ? "type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7" : ";") + "' | ";
+		part_cmd += sfdisk + " -f " + devname;
 	}
 	else if (! sgdisk.empty()) {
-		snprintf(cmd, sizeof(cmd), "%s -Z -N 0 %s", sgdisk.c_str(), devname.c_str());
+		part_cmd = sgdisk + " -Z -N 0 " + (for_windows ? "-t 1:0700 " : "") + devname;
 	}
 	else if (! fdisk.empty()) {
-		snprintf(cmd, sizeof(cmd), "%s -u %s", fdisk.c_str(), devname.c_str());
-		strcpy(cmd2, "o\nn\np\n1\n2048\n\nw\n");
+		part_cmd = fdisk + " -u " + devname;
+		part_input = "o\nn\np\n1\n2048\n\n";
+		if (for_windows)
+			part_input += is_vfat ? "t\nc\n" : "t\n7\n";
+		part_input += "w\n";
 	}
 	else {
 		/* cannot do anything */
@@ -1120,14 +1129,14 @@ int CHDDMenuHandler::formatDevice(std::string dev)
 		showError(LOCALE_HDD_FORMAT_FAILED);
 		goto _remount;
 	}
-	progress->showStatusMessageUTF(cmd);
+	progress->showStatusMessageUTF(part_cmd);
 
 #ifdef ASSUME_MDEV
 	/* mdev will create it and waitfordev will wait for it... */
 	unlink(partname.c_str());
 #endif
-	printf("CHDDMenuHandler::formatDevice: executing %s\n", cmd);
-	f = popen(cmd, "w");
+	printf("CHDDMenuHandler::formatDevice: executing %s\n", part_cmd.c_str());
+	f = popen(part_cmd.c_str(), "w");
 	if (!f) {
 		showError(LOCALE_HDD_FORMAT_FAILED);
 		res = -1;
@@ -1135,7 +1144,7 @@ int CHDDMenuHandler::formatDevice(std::string dev)
 	}
 	show_menu = true;
 
-	fprintf(f, "%s", cmd2);
+	fputs(part_input.c_str(), f);
 	res = pclose(f);
 	printf("CHDDMenuHandler::formatDevice: (s(g))(f)disk res: %d\n", res);
 	if (res) {
