@@ -25,7 +25,9 @@
 
 #include <limits.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <sys/sysinfo.h>
 
 /* The longest side: a JPEG or GIF file cannot hold a longer one, and two of them
    multiplied fit 32 bits. */
@@ -51,6 +53,26 @@ static inline int picScaled(int i, int from, int to)
 static inline int picLineStep(int from_w, int from_h, int to_w, int to_h)
 {
 	return 1 + (int64_t) (from_w / to_w + 2) * (from_h / to_h + 2) / (1 << 24);
+}
+
+/* How many bytes the system can give without taking them from a program. */
+static inline size_t picFreeMemory()
+{
+	struct sysinfo info;
+	if (sysinfo(&info) != 0)
+		return (size_t) -1;
+
+	size_t cached = 0;
+	FILE *f = fopen("/proc/meminfo", "r");
+	if (f)
+	{
+		char line[128];
+		while (fgets(line, sizeof(line), f))
+			if (sscanf(line, "Cached: %zu kB", &cached) == 1)
+				break;
+		fclose(f);
+	}
+	return (size_t) info.freeram + (size_t) info.freeswap + (size_t) info.bufferram + cached * 1024;
 }
 
 /* A new *buffer for w x h pixels of that many bytes each. False, with the old

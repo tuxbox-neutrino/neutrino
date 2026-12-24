@@ -31,6 +31,7 @@
 extern "C" {
 #include <jpeglib.h>
 }
+#include "picjpeg.h"
 
 #define MIN(a,b) ((a)>(b)?(b):(a))
 
@@ -72,6 +73,7 @@ int fh_jpeg_load(const char *filename,unsigned char **buffer,int* x,int* y)
 	struct jpeg_decompress_struct cinfo;
 	struct jpeg_decompress_struct *ciptr;
 	struct r_jpeg_error_mgr emgr;
+	struct jpeg_progress_mgr progress;
 	unsigned char *bp;
 	int px,py,c, ix;
 	FILE *fh;
@@ -116,6 +118,7 @@ int fh_jpeg_load(const char *filename,unsigned char **buffer,int* x,int* y)
 	else
 		ciptr->scale_denom=1;
 
+	picJpegLimit(ciptr, &progress, (size_t) *x * *y * 3);
 	jpeg_start_decompress(ciptr);
 
 	px=ciptr->output_width; py=ciptr->output_height;
