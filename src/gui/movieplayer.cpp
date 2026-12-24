@@ -1595,10 +1595,29 @@ MI_MOVIE_INFO *CMoviePlayerGui::movieInfoOf(const CFile &file)
 	return NULL;
 }
 
+/* The data of a file added in the playlist dialog, read from the data file
+   beside it. NULL without one, and for an .xml that is something else: when
+   playback stops, what is returned here is saved under that name. */
+MI_MOVIE_INFO *CMoviePlayerGui::loadAddedInfo(const CFile &file)
+{
+	/* A folder is added with all that is in it: a data file and a picture are
+	   entries as well, and lead to the data of the recording beside them. */
+	if (!filefilter_video.matchFilter(file.Name) && !filefilter_audio.matchFilter(file.Name))
+		return NULL;
+
+	added_info.clear();
+	added_info.file = file;
+	CMovieInfo info;
+	if (info.loadMovieInfo(&added_info) && !(added_info.epgTitle.empty() && added_info.channelName.empty()))
+		return &added_info;
+	return NULL;
+}
+
 bool CMoviePlayerGui::prepareFile(CFile *file)
 {
 	bool ret = true;
 
+	vpid = 0; vtype = 0;
 	numpida = 0; currentapid = 0;
 	currentspid = -1;
 	numsubs = 0;
@@ -1611,12 +1630,14 @@ bool CMoviePlayerGui::prepareFile(CFile *file)
 	}
 	if (isMovieBrowser) {
 		if (filelist_it != filelist.end()) {
-			MI_MOVIE_INFO *mi = movieInfoOf(*file);
-			if (mi) {
-				p_movie_info = mi;
-				startposition = p_movie_info->bookmarks.start > 0 ? p_movie_info->bookmarks.start*1000 : -1;
-				printf("CMoviePlayerGui::prepareFile: file %s start %d\n", file_name.c_str(), startposition);
-			}
+			// NULL for a file without data, never that of the file before
+			p_movie_info = movieInfoOf(*file);
+			if (!p_movie_info)
+				p_movie_info = loadAddedInfo(*file);
+			if (!p_movie_info)
+				is_file_player = true;
+			startposition = p_movie_info && p_movie_info->bookmarks.start > 0 ? p_movie_info->bookmarks.start*1000 : -1;
+			printf("CMoviePlayerGui::prepareFile: file %s start %d\n", file_name.c_str(), startposition);
 		}
 		fillPids();
 	}
@@ -4864,6 +4885,8 @@ void CMoviePlayerGui::handleMovieBrowser(neutrino_msg_t msg, int /*position*/)
 			bookStartMenu.addItem(new CMenuForwarder(LOCALE_MOVIEPLAYER_HEAD, !isMovieBrowser, NULL, &cSelectedMenuBookStart[0]));
 			bookStartMenu.addItem(GenericMenuSeparatorLine);
 #endif
+			// a file without data has no place for bookmarks
+			const bool has_info = isMovieBrowser && p_movie_info;
 			const char *unit_short_minute = g_Locale->getText(LOCALE_UNIT_SHORT_MINUTE);
 			char play_pos[32];
 			int lastplaystop = p_movie_info ? p_movie_info->bookmarks.lastPlayStop/60:0;
@@ -4875,15 +4898,15 @@ void CMoviePlayerGui::handleMovieBrowser(neutrino_msg_t msg, int /*position*/)
 			if (p_movie_info && p_movie_info->bookmarks.end != 0)
 				snprintf(end_pos, sizeof(end_pos), "%3d %s", p_movie_info->bookmarks.end/60, unit_short_minute);
 
-			bookStartMenu.addItem(new CMenuForwarder(LOCALE_MOVIEBROWSER_BOOK_LASTMOVIESTOP, isMovieBrowser, play_pos, &cSelectedMenuBookStart[1]));
+			bookStartMenu.addItem(new CMenuForwarder(LOCALE_MOVIEBROWSER_BOOK_LASTMOVIESTOP, has_info, play_pos, &cSelectedMenuBookStart[1]));
 			bookStartMenu.addItem(new CMenuSeparator(CMenuSeparator::LINE | CMenuSeparator::STRING, LOCALE_MOVIEBROWSER_BOOK_ADD));
-			bookStartMenu.addItem(new CMenuForwarder(LOCALE_MOVIEBROWSER_BOOK_NEW, isMovieBrowser, NULL, &cSelectedMenuBookStart[2]));
+			bookStartMenu.addItem(new CMenuForwarder(LOCALE_MOVIEBROWSER_BOOK_NEW, has_info, NULL, &cSelectedMenuBookStart[2]));
 			bookStartMenu.addItem(new CMenuSeparator());
-			bookStartMenu.addItem(new CMenuForwarder(LOCALE_MOVIEBROWSER_BOOK_TYPE_FORWARD, isMovieBrowser, NULL, &cSelectedMenuBookStart[3], NULL, CRCInput::RC_red));
-			bookStartMenu.addItem(new CMenuForwarder(LOCALE_MOVIEBROWSER_BOOK_TYPE_BACKWARD, isMovieBrowser, NULL, &cSelectedMenuBookStart[4], NULL, CRCInput::RC_green));
+			bookStartMenu.addItem(new CMenuForwarder(LOCALE_MOVIEBROWSER_BOOK_TYPE_FORWARD, has_info, NULL, &cSelectedMenuBookStart[3], NULL, CRCInput::RC_red));
+			bookStartMenu.addItem(new CMenuForwarder(LOCALE_MOVIEBROWSER_BOOK_TYPE_BACKWARD, has_info, NULL, &cSelectedMenuBookStart[4], NULL, CRCInput::RC_green));
 			bookStartMenu.addItem(new CMenuSeparator());
-			bookStartMenu.addItem(new CMenuForwarder(LOCALE_MOVIEBROWSER_BOOK_MOVIESTART, isMovieBrowser, start_pos, &cSelectedMenuBookStart[5], NULL, CRCInput::RC_yellow));
-			bookStartMenu.addItem(new CMenuForwarder(LOCALE_MOVIEBROWSER_BOOK_MOVIEEND, isMovieBrowser, end_pos, &cSelectedMenuBookStart[6], NULL, CRCInput::RC_blue));
+			bookStartMenu.addItem(new CMenuForwarder(LOCALE_MOVIEBROWSER_BOOK_MOVIESTART, has_info, start_pos, &cSelectedMenuBookStart[5], NULL, CRCInput::RC_yellow));
+			bookStartMenu.addItem(new CMenuForwarder(LOCALE_MOVIEBROWSER_BOOK_MOVIEEND, has_info, end_pos, &cSelectedMenuBookStart[6], NULL, CRCInput::RC_blue));
 
 			// no, nothing else to do, we open a new bookmark menu
 			new_bookmark.name = "";	// use default name
