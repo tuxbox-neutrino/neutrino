@@ -335,7 +335,9 @@ void CProgressBarCache::pbcCreateBitmaps()
 		for (int j = 0; j < hcnt; j++, sh_y += itemh)
 			pbcPaintBoxRel(sh_x, sh_y, pointx, pointy, pbc_active, color);
 	}
-	int off = diff;
+	/* The green part starts with half of red removed. A yellow part of two
+	   or more steps ends with the same color, but there may be none. */
+	const int off = 255 / 2;
 	b = 0;
 	step = gn - yw - 1;
 	if (step < 1)
