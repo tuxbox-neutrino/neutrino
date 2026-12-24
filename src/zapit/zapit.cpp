@@ -2672,7 +2672,7 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
 				printf("[zapit] tune to terr %s freq %d bw %d fec %d\n", name, TP.feparams.frequency, TP.feparams.bandwidth, TP.feparams.modulation);
 			} else {
 				WARN("Unknown type %d", TP.feparams.delsys);
-				return false;
+				break;
 			}
 
 			test_fe = live_fe;
