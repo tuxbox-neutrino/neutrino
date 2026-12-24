@@ -550,14 +550,7 @@ q		 * next mad_frame_decode() invocation. (See the comments marked
 					// Calculate timer
 					mad_timer_t m;
 					mad_timer_set(&m, 0, 32 * MAD_NSBSAMPLES(&Frame.header) *(actFramesToSkip + FRAMES_TO_PLAY), Frame.header.samplerate);
-					Timer.seconds += m.seconds;
-					if((Timer.fraction + m.fraction)*MAD_TIMER_RESOLUTION>=1)
-					{
-						Timer.seconds++;
-						Timer.fraction-= m.fraction;
-					}
-					else
-						Timer.fraction+= m.fraction;
+					mad_timer_add(&Timer, m);
 					// in case we calculated wrong...
 					if(Timer.seconds < 0)
 					{
