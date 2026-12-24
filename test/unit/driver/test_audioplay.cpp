@@ -205,6 +205,22 @@ class Station : public Listener
 		const std::string &wasAsked() const { return request; }	// last, for whoever knows that it has spoken
 };
 
+// A file with a name of its own that ends as told.
+class TempFile
+{
+	public:
+		std::string name;
+
+		TempFile(const std::string &ending, const std::string &text) : name("/tmp/test_audioplay.XXXXXX" + ending)
+		{
+			const int fd = mkstemps(&name[0], ending.size());
+			REQUIRE(fd >= 0);
+			close(fd);
+			std::ofstream(name) << text;
+		}
+		~TempFile() { unlink(name.c_str()); }
+};
+
 // Sound as a station sends it, with what it says about itself after each so many bytes.
 std::string withTitles(const std::string &sound, size_t every, const std::vector<std::string> &said)
 {
@@ -578,8 +594,8 @@ TEST_CASE("a station is asked for the address it has unless that is too long", "
 TEST_CASE("a station gets the login its address has", "[audioplay]")
 {
 	CAudioPlayer *player = CAudioPlayer::getInstance();
-	const std::string login = GENERATE(as<std::string>(), "me:mine", "you:yours", "us:ours!", "user:" + std::string(1900, 'x'));
-	const std::string field = login == "me:mine" ? "bWU6bWluZQ==" : login == "you:yours" ? "eW91OnlvdXJz" :
+	const std::string login = GENERATE(as<std::string>(), "a", "me:mine", "you:yours", "us:ours!", "user:" + std::string(1900, 'x'));
+	const std::string field = login == "a" ? "YQ==" : login == "me:mine" ? "bWU6bWluZQ==" : login == "you:yours" ? "eW91OnlvdXJz" :
 				  login == "us:ours!" ? "dXM6b3VycyE=" : "";
 	Station station("HTTP/1.0 200 OK\r\n\r\nmusic", true);
 	const CAudiofile file("http://" + login + "@" + station.url().substr(7), CFile::STREAM_AUDIO);
@@ -591,6 +607,25 @@ TEST_CASE("a station gets the login its address has", "[audioplay]")
 	if (!field.empty())
 		CHECK_THAT(station.wasAsked(), Catch::Matchers::Contains("\r\nAuthorization: Basic " + field + "\r\n"));
 	CHECK(soon([player] { return player->getState() == CBaseDec::STOP; }));
+}
+
+TEST_CASE("blanks ahead of the address of a station do not count", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const std::string blanks = GENERATE(as<std::string>(), " ", "   ", "\t ");
+	Station station("HTTP/1.0 200 OK\r\n\r\nmusic", true);
+	std::string path;
+	for (int i = 0; path.size() < 300; ++i)
+		path += std::to_string(i);
+	const CAudiofile file(blanks + station.url() + path, CFile::STREAM_AUDIO);
+
+	INFO("there are " << blanks.size());
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	REQUIRE(station.hasSpoken());
+	CHECK_THAT(station.wasAsked(), Catch::Matchers::StartsWith("GET /" + path + " HTTP/1.1\r\n"));
+	CHECK(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK(heard == "music");
 }
 
 TEST_CASE("the name of another protocol further on in an address does not count", "[audioplay]")
@@ -612,21 +647,33 @@ TEST_CASE("a file that holds the address of a station leads to it", "[audioplay]
 {
 	CAudioPlayer *player = CAudioPlayer::getInstance();
 	const std::string ahead = GENERATE(as<std::string>(), "", "URL=");
+	const std::string ending = GENERATE(as<std::string>(), ".url", ".URL");
 	Station station("HTTP/1.0 200 OK\r\n\r\nmusic", true);
-	char name[] = "/tmp/test_audioplay.XXXXXX.url";
-	const int fd = mkstemps(name, 4);
-	REQUIRE(fd >= 0);
-	close(fd);
-	std::ofstream(name) << ahead << station.url() << "icy\nand a second line\n";
-	const CAudiofile file(name, CFile::STREAM_AUDIO);
+	const TempFile kept(ending, ahead + station.url() + "icy\nand a second line\n");
+	const CAudiofile file(kept.name, CFile::STREAM_AUDIO);
 
-	INFO("ahead of the address it has: " << ahead);
+	INFO("its name ends in " << ending << ", ahead of the address it has: " << ahead);
 	decoder = Reads;
 	CHECK(player->play(&file));
 	CHECK(soon([player] { return player->getState() == CBaseDec::STOP; }));
-	unlink(name);
 	CHECK(heard == "music");
 	CHECK_THAT(station.wasAsked(), Catch::Matchers::StartsWith("GET /icy HTTP/1.1\r\n"));
+}
+
+TEST_CASE("a name with .url in the middle and the address of a station stand for themselves", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const bool on_disk = GENERATE(true, false);
+	const std::string there = GENERATE(as<std::string>(), "my.url.files/live", "live.url", "live.URL");
+	Station station("HTTP/1.0 200 OK\r\n\r\nmusic", true);
+	const TempFile song(".url.mp3", "music");
+	const CAudiofile file(on_disk ? song.name : station.url() + there, on_disk ? CFile::FILE_MP3 : CFile::STREAM_AUDIO);
+
+	INFO("it is " << file.Filename);
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	CHECK(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK(heard == "music");
 }
 
 TEST_CASE("the sound of a station comes whole and without what it says in between", "[audioplay]")
