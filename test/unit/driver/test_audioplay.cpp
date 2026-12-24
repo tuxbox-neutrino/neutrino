@@ -263,13 +263,14 @@ extern "C" int connect(int fd, const struct sockaddr *to, socklen_t len)
 	return real(fd, (const struct sockaddr *) &there, len);
 }
 
-CBaseDec::RetCode CBaseDec::DecoderBase(CAudiofile * const in, const int, SharedState * const state, time_t * const, unsigned int * const)
+CBaseDec::RetCode CBaseDec::DecoderBase(CAudiofile * const in, const int, SharedState * const state, time_t * const played, unsigned int * const)
 {
 	entered++;
 	const Manner how = decoder;
 	if (how == Reads || how == Listens)
 	{
 		soilTheStack();
+		*played = 42;
 		FILE *f = f_open(in->Filename.c_str(), "r");
 		if (f != NULL && how == Listens)
 			f_status(f, [](void *said) { CAudioPlayer::getInstance()->sc_callback(said); });
@@ -727,6 +728,39 @@ TEST_CASE("a station has the name and the genre it says and else none", "[audiop
 	CHECK(player->getMetaData().title == "Innuendo");
 	CHECK(player->getMetaData().sc_station == (named ? "Radio Eins" : ""));
 	CHECK(player->getMetaData().genre == (named ? "Schlager" : ""));
+}
+
+TEST_CASE("a new title is new until the screen has seen it", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const bool again = GENERATE(false, true);
+	const std::string title = "StreamTitle='Queen - Innuendo';";
+	Station station("HTTP/1.0 200 OK\r\nicy-metaint: 500\r\n\r\n", true,
+			withTitles(std::string(1000, '.'), 500, { title, again ? title : "" }));
+	const CAudiofile file(station.url(), CFile::STREAM_AUDIO);
+
+	INFO("it says the title again: " << again);
+	decoder = Listens;
+	REQUIRE(player->play(&file));
+	REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	if (!again)
+		CHECK(player->getMetaData().title == "Innuendo");	// read by somebody else
+	CHECK(player->hasMetaDataChanged());
+	CHECK_FALSE(player->hasMetaDataChanged());
+}
+
+TEST_CASE("the clock of a station does not start anew with each title", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	Station station("HTTP/1.0 200 OK\r\nicy-metaint: 500\r\n\r\n", true,
+			withTitles(std::string(500, '.'), 500, { "StreamTitle='Queen - Innuendo';" }));
+	const CAudiofile file(station.url(), CFile::STREAM_AUDIO);
+
+	decoder = Listens;
+	REQUIRE(player->play(&file));
+	REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK(player->getMetaData().title == "Innuendo");
+	CHECK(player->getTimePlayed() == 42);
 }
 
 TEST_CASE("the audio player is out of its decoder before the program goes on to end", "[audioplay]")
