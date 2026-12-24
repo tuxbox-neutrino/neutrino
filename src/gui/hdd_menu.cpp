@@ -543,6 +543,7 @@ int CHDDMenuHandler::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t dat
 	else if (msg == NeutrinoMessages::EVT_FORMAT_DRIVE) {
 		std::string dev((char *) data);
 		printf("NeutrinoMessages::EVT_FORMAT_DRIVE: [%s]\n", dev.c_str());
+		check_kernel_fs();
 		check_dev_tools();
 		getBlkIds();
 		scanDevices();
