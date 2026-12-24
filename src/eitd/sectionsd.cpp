@@ -1629,6 +1629,7 @@ void CTimeThread::run()
 
 	time_t dvb_time = 0;
 	bool retry = false; /* if time seems fishy, set to true and try again */
+	int told = 0; /* why the time is not set, as it was put into the log last */
 	debug(DEBUG_ERROR, "%s::run:: starting, pid %d (%lu)", name.c_str(), getpid(), pthread_self());
 	const std::string tn = ("sd:" + name).c_str();
 	set_threadname(tn.c_str());
@@ -1658,6 +1659,7 @@ void CTimeThread::run()
 				break;
 		}
 		bool success = false;
+		bool no_demux = false;
 		time_ntp = false;
 		dvb_time = 0;
 		timediff = 0;
@@ -1667,7 +1669,7 @@ void CTimeThread::run()
 			success = true;
 		} else if (dvb_time_update) {
 			if (!isOpen()) {
-				debug(DEBUG_ERROR, "%s: demux not open, skip DVB time", name.c_str());
+				no_demux = true;
 			} else {
 				if(!first_time)
 					change(1);
@@ -1738,8 +1740,16 @@ void CTimeThread::run()
 						time_ntp ? "NTP" : first_time ? "DVB (TDT)" : "DVB (TOT)", sleep_time);
 			}
 			first_time = false;
+			told = 0;
 		} else {
-			debug(DEBUG_ERROR, "%s: Time set FAILED (enabled: ntp %d dvb %d)", name.c_str(), ntpenable, dvb_time_update);
+			/* once for each reason: without a tuner the tries go on for ever */
+			const int why = 1 | (ntpenable ? 2 : 0) | (dvb_time_update ? 4 : 0) | (no_demux ? 8 : 0);
+			if (why != told) {
+				if (no_demux)
+					debug(DEBUG_ERROR, "%s: demux not open, skip DVB time", name.c_str());
+				debug(DEBUG_ERROR, "%s: Time set FAILED (enabled: ntp %d dvb %d)", name.c_str(), ntpenable, dvb_time_update);
+			}
+			told = why;
 			if(!timeset && first_time)
 				sleep_time = 1;
 		}
