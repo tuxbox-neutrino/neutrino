@@ -1369,7 +1369,12 @@ int CHDDMenuHandler::checkDevice(std::string dev)
 	printf("CHDDMenuHandler::checkDevice: mount res %d\n", mount_dev(dev));
 	if (!srun) my_system(1, "smbd");
 
-	if(res)
+	/* The checks of ext and FAT end with 1 when they repaired what they
+	   found, which is no failure. fsck.fat also ends with 1 when it cannot
+	   read the drive; only a check that ran to its end counts the files.
+	   For the other checks 1 can mean that errors are left. */
+	if (res && !(WIFEXITED(res) && WEXITSTATUS(res) == 1 &&
+		     (fmt == "ext2" || fmt == "ext3" || fmt == "ext4" || (fmt == "vfat" && strstr(buf, " files, ")))))
 		showError(LOCALE_HDD_CHECK_FAILED);
 
 	progress->showGlobalStatus(100);
