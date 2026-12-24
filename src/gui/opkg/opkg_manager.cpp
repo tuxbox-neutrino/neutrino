@@ -34,6 +34,7 @@
 
 #include "opkg_manager.h"
 #include "opkg_deps.h"
+#include "opkg_system.h"
 #include "gui/widget/termwindow.h"
 /* hack, so we don't have to change all code below */
 #define CShellWindow CTermWindow
@@ -86,6 +87,10 @@
    more, round by round; an image may bring it along with opkg */
 #define OPKG_AUTOREMOVE "/usr/bin/opkg-autoremove"
 
+/* opkg's records of the packages on the box; opkg-autoremove reads them from
+   the same place, or from where the variable OPKG_STATUS_FILE says */
+#define OPKG_STATUS_FILE "/var/lib/opkg/status"
+
 #define OPKG_BAD_PATTERN_LIST_FILE CONFIGDIR "/bad_package_pattern.list"
 #define OPKG_GOOD_PATTERN_LIST_FILE CONFIGDIR "/good_package_pattern.list"
 
@@ -134,6 +139,8 @@ static string pm_cmd[CMD_MAX] =
 	OPKG " download ",
 	OPKG " clean "
 };
+
+static bool readInstalled(vector<opkgsystem::Package> &installed);
 
 /* The input for what to search for. Its red key starts the search instead of
    saving, and there is nothing to lose that leaving would have to ask about. */
@@ -333,12 +340,19 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 		else
 		{
 			std::string section = pkg_map[pkg_name].section;
-			// Allow uninstall of optional packages; in expert mode of
-			// those marked " user " only, some system packages should not
-			// be touched!
-			bool removable = !expert_mode
-				? (section == "neutrino-plugin" || section == "optional")
-				: (section.find(" user ") != std::string::npos);
+			/* Plugins and optional packages can be removed; in expert mode
+			   any other package as well that the box can do without. */
+			bool removable = section == "neutrino-plugin" || section == "optional";
+			if (!removable && expert_mode)
+			{
+				vector<opkgsystem::Package> installed;
+				if (readInstalled(installed))
+				{
+					const opkgsystem::System system(installed);
+					removable = !system.needs(pkg_name)
+						&& system.takenAlong(vector<string>(1, pkg_name)).empty();
+				}
+			}
 			/* Only a package opkg can fetch again can be installed again:
 			   one that is in no feed any more, or the image itself, has
 			   no package file. A feed that has an update need not have the
@@ -464,9 +478,19 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 					   goes on until nothing unneeded is left. It runs whatever
 					   opkg's exit status: opkg ends with 255 after a complete
 					   removal when the package names one that is not installed,
-					   as a recommendation or an alternative. */
-					std::string cmd = pm_cmd[CMD_REMOVE] + opts + shellWord(pkg_name);
-					if (access(OPKG_AUTOREMOVE, X_OK) == 0)
+					   as a recommendation or an alternative. It stays out when
+					   it would take a package the box needs, whatever is
+					   removed here. Nothing is taken along when opkg's records
+					   do not tell what that would be, or when they do now name
+					   a package the box needs. */
+					vector<string> removed = removal.plugins;
+					removed.push_back(pkg_name);
+					vector<opkgsystem::Package> installed;
+					const bool known = readInstalled(installed);
+					const opkgsystem::System system(installed);
+					const bool along = known && system.takenAlong(removed).empty();
+					std::string cmd = (along ? pm_cmd[CMD_REMOVE] : OPKG OPKG_CONFIG_OPTIONS " remove ") + opts + shellWord(pkg_name);
+					if (along && access(OPKG_AUTOREMOVE, X_OK) == 0 && !system.hasUnneeded())
 						cmd += "; " OPKG_AUTOREMOVE;
 					execCmd(cmd, CShellWindow::VERBOSE | CShellWindow::ACKNOWLEDGE_EVENT | CShellWindow::ACKNOWLEDGE);
 				}
@@ -1732,6 +1756,16 @@ static int readCommand(const string &cmd, string &output)
 	return WEXITSTATUS(status);
 }
 
+// Reads what opkg's records say of the packages on the box. Returns false if they are not complete.
+static bool readInstalled(vector<opkgsystem::Package> &installed)
+{
+	const char *status_file = getenv("OPKG_STATUS_FILE");
+	ifstream file(status_file && *status_file ? status_file : OPKG_STATUS_FILE);
+	ostringstream text;
+	text << file.rdbuf();
+	return file.good() && opkgsystem::readStatus(text.str(), installed);
+}
+
 // Collects the packages opkg lists as dependents when it refuses to remove a package. Tells whether the
 // refusal is complete: it is about this package, and the sentence that closes the list has arrived.
 static bool getDependentsFromOutput(const string &output, const string &pkg_name, vector<string> &dependents)
@@ -1863,13 +1897,22 @@ opkgcompanions::Dependents COPKGManager::getRemovalDependents(const string &pkg_
 
 opkgcompanions::Removal COPKGManager::getRemoval(const string &pkg_name)
 {
-	return opkgcompanions::removal(pkg_name,
+	opkgcompanions::Removal removal = opkgcompanions::removal(pkg_name,
 		[this](const string &name) { return getRemovalDependents(name); },
 		[this](const string &name)
 		{
 			map<string, struct pkg>::const_iterator p = pkg_map.find(name);
 			return p != pkg_map.end() && p->second.section == opkgcompanions::kPluginSection;
 		});
+
+	vector<opkgsystem::Package> installed;
+	if (removal.blocking.empty() && readInstalled(installed))
+	{
+		vector<string> removed = removal.plugins;
+		removed.push_back(pkg_name);
+		removal.blocking = opkgsystem::System(installed).takenAlong(removed);
+	}
+	return removal;
 }
 
 bool COPKGManager::askRemoval(const string &pkg_name, const opkgcompanions::Removal &removal)

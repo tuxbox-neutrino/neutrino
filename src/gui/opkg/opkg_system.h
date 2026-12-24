@@ -1,0 +1,98 @@
+/*
+ * opkg_system.h - the packages the box can not do without
+ *
+ * Copyright (C) 2026 Tuxbox-Project
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+ *
+ * The expert mode of the package manager offers to remove any package but
+ * those a box needs to start, to show Neutrino and to fetch a package again
+ * over a cable. A few names stand for them, and everything these depend on
+ * counts too.
+ * The names are those of the images built with OpenEmbedded; one that a box
+ * does not have makes no difference.
+ *
+ * Refusing to remove these packages is not enough. Removing a package also
+ * removes the packages opkg installed for it alone, and an image can hold
+ * Neutrino itself only through a package group: such a group has to stay
+ * as well.
+ */
+
+#ifndef __opkg_system_h__
+#define __opkg_system_h__
+
+#include <cstddef>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace opkgsystem
+{
+
+/* What the record of a package on the box says. The lists are as opkg gives
+   them: names, each with an optional version condition in parentheses,
+   separated by commas, alternatives by '|'. */
+struct Package
+{
+	std::string name;
+	std::string depends;
+	std::string recommends;
+	std::string provides;
+	bool auto_installed; // only because another package needed it
+	bool essential;
+	bool half_installed; // opkg asks nothing of what it needs
+
+	Package() : auto_installed(false), essential(false), half_installed(false) { }
+};
+
+/* Reads the packages on the box from the text of opkg's status file. The
+   commands of opkg do not tell which package was installed for others only.
+   Returns false if there is none or a record is not complete. */
+bool readStatus(const std::string &text, std::vector<Package> &installed);
+
+class System
+{
+	public:
+		/* Takes the packages on the box, each once. */
+		explicit System(const std::vector<Package> &packages);
+
+		/* Whether the box needs the package. */
+		bool needs(const std::string &name) const;
+
+		/* The packages the box needs that would go when these are removed,
+		   because nothing that stays names them. All packages nothing needs
+		   count as removed afterwards, unless hasUnneeded() says that this
+		   must not be done. The removed packages themselves are not among
+		   the ones returned. */
+		std::vector<std::string> takenAlong(const std::vector<std::string> &removed) const;
+
+		/* Whether the box needs a package that counts as installed for others
+		   only and that nothing names any more. Removing all packages nothing
+		   needs would remove it. */
+		bool hasUnneeded() const;
+
+	private:
+		std::vector<Package> pkgs;
+		std::multimap<std::string, size_t> by_name; // by name and by what they provide
+		std::vector<std::vector<size_t> > named; // the packages each one depends on or recommends
+		std::vector<bool> needed;
+
+		std::vector<size_t> find(const std::string &list, size_t self) const;
+		std::vector<bool> gone(const std::vector<std::string> &removed, bool unneeded) const;
+};
+
+} // namespace opkgsystem
+
+#endif
