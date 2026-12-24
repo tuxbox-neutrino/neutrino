@@ -145,6 +145,7 @@ int CSettingsManager::exec(CMenuTarget* parent, const std::string &actionKey)
 				return res;
 		}
 
+		bool saved = false;
 		struct statfs s;
 		int ret = ::statfs(g_settings.backup_dir.c_str(), &s);
 		if (ret == 0 && s.f_type != 0x72b6L) /*jffs2*/
@@ -155,12 +156,16 @@ int CSettingsManager::exec(CMenuTarget* parent, const std::string &actionKey)
 			std::string backup_sh = find_executable("backup.sh");
 			std::string fname = "settings_" + getBackupSuffix(); // file ending is set by backup script;
 			dprintf(DEBUG_NORMAL, "[CSettingsManager]\t[%s - %d] executing [%s %s]\n", __func__, __LINE__, backup_sh.c_str(), g_settings.backup_dir.c_str());
-			my_system(3, backup_sh.c_str(), g_settings.backup_dir.c_str(), fname.c_str());
+			saved = !backup_sh.empty() &&
+				my_system(3, backup_sh.c_str(), g_settings.backup_dir.c_str(), fname.c_str()) == 0;
+			// half an archive is no backup
+			if (!saved && !backup_sh.empty())
+				unlink((g_settings.backup_dir + "/" + fname + ".tar.gz").c_str());
 
 			hintBox->hide();
 			delete hintBox;
 		}
-		else
+		if (!saved)
 			ShowMsg(LOCALE_MESSAGEBOX_ERROR, g_Locale->getText(LOCALE_SETTINGS_BACKUP_FAILED),CMsgBox::mbrBack, CMsgBox::mbBack, NEUTRINO_ICON_ERROR);
 
 		return res;
@@ -202,6 +207,8 @@ int CSettingsManager::exec(CMenuTarget* parent, const std::string &actionKey)
 				if (done == 1 || done == 127 || done < 0)
 				{
 					coreapi::SettingsWrite::thaw();
+					ShowMsg(LOCALE_SETTINGS_RESTORE, g_Locale->getText(LOCALE_SETTINGS_RESTORE_FAILED),
+						CMsgBox::mbrOk, CMsgBox::mbOk, NEUTRINO_ICON_ERROR);
 					return res;
 				}
 				turn.putBack();

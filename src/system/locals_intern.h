@@ -3013,6 +3013,7 @@ const char * locale_real_names[] =
 	"settings.pos_top_right",
 	"settings.restore",
 	"settings.restore_busy",
+	"settings.restore_failed",
 	"settings.restore_partly",
 	"settings.restore_restart_failed",
 	"settings.restore_warn",
