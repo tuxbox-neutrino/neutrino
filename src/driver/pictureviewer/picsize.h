@@ -62,17 +62,21 @@ static inline size_t picFreeMemory()
 	if (sysinfo(&info) != 0)
 		return (size_t) -1;
 
-	size_t cached = 0;
+	// the files in a tmpfs count as cached, but their memory cannot be taken
+	size_t cached = 0, shared = 0;
 	FILE *f = fopen("/proc/meminfo", "r");
 	if (f)
 	{
 		char line[128];
 		while (fgets(line, sizeof(line), f))
-			if (sscanf(line, "Cached: %zu kB", &cached) == 1)
+			if (sscanf(line, "Cached: %zu kB", &cached) != 1 && sscanf(line, "Shmem: %zu kB", &shared) == 1)
 				break;
 		fclose(f);
 	}
-	return (size_t) info.freeram + (size_t) info.freeswap + (size_t) info.bufferram + cached * 1024;
+	cached = cached > shared ? cached - shared : 0;
+	// more than a size_t holds is as good as its largest value
+	const uint64_t bytes = ((uint64_t) info.freeram + info.freeswap + info.bufferram) * info.mem_unit + (uint64_t) cached * 1024;
+	return bytes < (size_t) -1 ? (size_t) bytes : (size_t) -1;
 }
 
 /* A new *buffer for w x h pixels of that many bytes each. False, with the old
