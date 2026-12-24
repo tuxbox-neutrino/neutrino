@@ -658,6 +658,24 @@ TEST_CASE("the sound of a station comes whole and without what it says in betwee
 	CHECK(heard == sound);
 }
 
+TEST_CASE("the size of a chunk is told from what else its line holds", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const std::string before = GENERATE(as<std::string>{}, "", "000", std::string(31, '0'));
+	const std::string behind = GENERATE(as<std::string>{}, "", "  ", ";a=1", " ; a=\"b 2\"");
+	const std::string eol = GENERATE(as<std::string>{}, "\r\n", "\n");
+	const std::string end = behind + eol;
+	Station station("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + before + "5" + end + "music" + eol +
+			before + "B" + end + " and speech" + eol + "0" + end + eol, true);
+	const CAudiofile file(station.url(), CFile::STREAM_AUDIO);
+
+	INFO("the player was sent " << before << "5" << behind << (eol.size() == 1 ? " with a mere line feed" : ""));
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK(heard == "music and speech");
+}
+
 TEST_CASE("artist and title are what a station says", "[audioplay]")
 {
 	CAudioPlayer *player = CAudioPlayer::getInstance();
