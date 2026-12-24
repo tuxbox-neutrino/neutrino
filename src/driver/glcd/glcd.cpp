@@ -789,10 +789,10 @@ void cGLCD::updateFonts()
 
 /* A pixel of a picture counts by its alpha, not by its value as a whole: a PNG
    may keep a colour in pixels it marks fully transparent, and graphlcd's
-   cColor::AlignAlpha() would make every such pixel but transparent white
-   opaque. Pictures without an alpha channel get full alpha from the picture
-   viewer, apart from black under the default frame buffer mode, which was zero
-   as a whole before as well. */
+   cColor::AlignAlpha() would make every such pixel but transparent white and
+   zero opaque. Pictures in which nothing is transparent get full alpha from the
+   picture viewer, apart from black under the default frame buffer mode, which
+   was zero as a whole before as well. */
 static inline bool pixelShows(uint32_t pix)
 {
 	return (pix & 0xFF000000) != 0;
