@@ -158,6 +158,19 @@ void CServiceManager::ResetLockCountsLocked()
 		it->second.bLockCount = 0;
 }
 
+void CServiceManager::ForgetProvidersLocked(const std::set<const char *> &names)
+{
+	for (channel_map_iterator_t it = allchans.begin(); it != allchans.end(); ++it)
+		if (it->second.pname && names.count(it->second.pname))
+			it->second.pname = NULL;
+}
+
+std::string CServiceManager::GetProviderName(const CZapitChannel *channel)
+{
+	ChannelGuard guard;
+	return channel->pname ? channel->pname : "";
+}
+
 void CServiceManager::ResetChannelNumbersLocked(bool bouquets, bool numbers)
 {
 	for (channel_map_iterator_t it = allchans.begin(); it != allchans.end(); ++it) {

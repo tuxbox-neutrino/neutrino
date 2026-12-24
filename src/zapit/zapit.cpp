@@ -2832,6 +2832,7 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
 			   that is no name. */
 			CServiceManager::ChannelGuard guard;
 			if (name && msgRenameBouquet.bouquet < g_bouquetManager->Bouquets.size()) {
+				CBouquetManager::forgetNamesLocked(BouquetList(1, g_bouquetManager->Bouquets[msgRenameBouquet.bouquet]));
 				g_bouquetManager->Bouquets[msgRenameBouquet.bouquet]->setName(name);
 				g_bouquetManager->Bouquets[msgRenameBouquet.bouquet]->bUser = true;
 			}

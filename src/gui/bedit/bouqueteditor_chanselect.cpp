@@ -182,12 +182,13 @@ std::string CBEChannelSelectWidget::getInfoText(int index)
 	transponder t;
 	CServiceManager::getInstance()->GetTransponder(Channels[index]->getTransponderId(), t);
 	std::string desc = t.description();
-	if (Channels[index]->pname)
+	const std::string provider = CServiceManager::getInstance()->GetProviderName(Channels[index]);
+	if (!provider.empty())
 	{
 		if (desc.empty())
-			desc = std::string(Channels[index]->pname);
+			desc = provider;
 		else
-			desc += " (" + std::string(Channels[index]->pname) + ")";
+			desc += " (" + provider + ")";
 	}
 	if (!Channels[index]->getDesc().empty())
 		desc += "\n" + Channels[index]->getDesc();

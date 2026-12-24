@@ -898,9 +898,9 @@ void CStreamInfo2::paint_techinfo(int xpos, int ypos)
 			v.push_back(r);
 
 			// provider
-			if (channel->pname)
+			std::string prov_name = CServiceManager::getInstance()->GetProviderName(channel);
+			if (!prov_name.empty())
 			{
-				std::string prov_name = channel->pname;
 				prov_name.erase(std::remove(prov_name.begin(), prov_name.end(), '['), prov_name.end());
 				prov_name.erase(std::remove(prov_name.begin(), prov_name.end(), ']'), prov_name.end());
 				r.key = g_Locale->getText(LOCALE_CHANNELLIST_PROVS);
@@ -934,9 +934,9 @@ void CStreamInfo2::paint_techinfo(int xpos, int ypos)
 		v.push_back(r);
 
 		// provider
-		if (channel->pname)
+		std::string prov_name = CServiceManager::getInstance()->GetProviderName(channel);
+		if (!prov_name.empty())
 		{
-			std::string prov_name = channel->pname;
 			size_t pos = prov_name.find_first_of("]");
 			if ((pos != std::string::npos) && (pos + 2 < prov_name.length()))
 				prov_name = prov_name.substr(pos + 2);

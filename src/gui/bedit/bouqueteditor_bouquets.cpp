@@ -575,6 +575,7 @@ void CBEBouquetWidget::renameBouquet()
 			CZapitBouquet *bouquet = g_bouquetManager->Bouquets[selected];
 			if (bouquet->serial == serial && bouquet->Name == oldName && newName != oldName)
 			{
+				CBouquetManager::forgetNamesLocked(BouquetList(1, bouquet));
 				bouquet->setName(newName);
 				bouquet->bUser = true;
 				bouquetsChanged = true;

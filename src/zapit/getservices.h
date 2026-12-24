@@ -37,6 +37,7 @@
 #include <OpenThreads/ScopedLock>
 
 #include <map>
+#include <set>
 #include <list>
 #include <vector>
 
@@ -152,6 +153,12 @@ class CServiceManager
 		void ResetChannelNumbersLocked(bool bouquets = true, bool numbers = false);
 		// Every channel's count of locked bouquets back to nought; the caller holds the channel lock.
 		void ResetLockCountsLocked();
+		/* Channels borrow the name of their provider bouquet; those that hold
+		   one of these are left without. The caller holds the channel lock. */
+		void ForgetProvidersLocked(const std::set<const char *> &names);
+		/* A copy of that name, empty without one. Takes the channel lock:
+		   the bouquet may be renamed or freed on another thread. */
+		std::string GetProviderName(const CZapitChannel *channel);
 		void RemoveChannel(const t_channel_id channel_id);
 		void RemovePosition(t_satellite_position satellitePosition);
 		void RemoveAllChannels();
@@ -175,9 +182,9 @@ class CServiceManager
 		/* Every accessor that hands out a pointer into a channel map stays
 		 * unlocked, because the whole GUI holds such pointers across calls.
 		 * Whoever keeps one has to hold this for as long as it is used.
-		 * GetServiceName, CopyChannel, GetLogoKeys and GetEpgId hand back
-		 * values and take it themselves, so none of them may be called
-		 * under it. */
+		 * GetServiceName, GetProviderName, CopyChannel, GetLogoKeys and
+		 * GetEpgId hand back values and take it themselves, so none of
+		 * them may be called under it. */
 		void LockChannels() { channels_mutex.lock(); }
 		bool TryLockChannels() { return channels_mutex.trylock() == 0; }
 		void UnlockChannels() { channels_mutex.unlock(); }

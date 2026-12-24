@@ -902,6 +902,7 @@ void CBouquetManager::deleteBouquetLocked(const CZapitBouquet* bouquet)
 					((*channels)[i])->bLockCount--;
 			}
 
+			forgetNamesLocked(BouquetList(1, *it));
 			Bouquets.erase(it);
 			delete bouquet;
 		}
@@ -1094,18 +1095,30 @@ void CBouquetManager::clearAll(bool user)
 	   the channel manager's lock, so it is taken here for the whole of it. */
 	CServiceManager::ChannelGuard guard;
 
-	BouquetList tmplist;
+	BouquetList tmplist, gone;
 	for (unsigned int i =0; i < Bouquets.size(); i++) {
 		if (user || !Bouquets[i]->bUser)
-			delete Bouquets[i];
+			gone.push_back(Bouquets[i]);
 		else
 			tmplist.push_back(Bouquets[i]);
 	}
+	forgetNamesLocked(gone);
+	for (unsigned int i = 0; i < gone.size(); i++)
+		delete gone[i];
 
 	Bouquets.clear();
 	if (!user)
 		Bouquets = tmplist;
 	remainChannels = NULL;
+}
+
+void CBouquetManager::forgetNamesLocked(const BouquetList &bouquets)
+{
+	std::set<const char *> names;
+	for (unsigned int i = 0; i < bouquets.size(); i++)
+		names.insert(bouquets[i]->Name.c_str());
+	if (!names.empty())
+		CServiceManager::getInstance()->ForgetProvidersLocked(names);
 }
 
 void CBouquetManager::recountLocks()
@@ -1134,14 +1147,18 @@ void CBouquetManager::deletePosition(t_satellite_position satellitePosition)
 	// Frees bouquets and writes the vector again, which is what clearAll does
 	// and is held against readers for the same reason.
 	CServiceManager::ChannelGuard guard;
-	BouquetList tmplist;
+	BouquetList tmplist, gone;
 	for (unsigned int i =0; i < Bouquets.size(); i++) {
 		if (satellitePosition == Bouquets[i]->satellitePosition) {
 			printf("CBouquetManager::deletePosition: delete [%s]\n", Bouquets[i]->Name.c_str());
-			delete Bouquets[i];
+			gone.push_back(Bouquets[i]);
 		} else
 			tmplist.push_back(Bouquets[i]);
 	}
+	// The channel on screen outlives its satellite, and may show one of them.
+	forgetNamesLocked(gone);
+	for (unsigned int i = 0; i < gone.size(); i++)
+		delete gone[i];
 	Bouquets = tmplist;
 }
 

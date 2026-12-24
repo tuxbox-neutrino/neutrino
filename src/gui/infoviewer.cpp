@@ -740,8 +740,10 @@ void CInfoViewer::showTitle(CZapitChannel * channel, const bool calledFromNumZap
 				BoxEndX - (ChanNameX + 2*OFFSET_INNER_MID) - time_width - OFFSET_INNER_MID - ChanNumWidth,
 				ChannelName, color /*COL_INFOBAR_TEXT*/, 0, renderFlag);
 			//provider name
-			if(g_settings.infobar_show_channeldesc && channel->pname){
-				std::string prov_name = channel->pname;
+			std::string prov_name;
+			if (g_settings.infobar_show_channeldesc)
+				prov_name = CServiceManager::getInstance()->GetProviderName(channel);
+			if (!prov_name.empty()) {
 				prov_name=prov_name.substr(prov_name.find_first_of("]")+1);
 
 				int chname_width = g_Font[SNeutrinoSettings::FONT_TYPE_INFOBAR_CHANNAME]->getRenderWidth (ChannelName);

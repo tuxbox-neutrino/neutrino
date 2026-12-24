@@ -1827,8 +1827,9 @@ void CChannelList::paintDetails(int index)
 			CServiceManager::getInstance()->GetTransponder((*chanlist)[index]->getTransponderId(), t);
 
 			desc = t.description();
-			if((*chanlist)[index]->pname)
-				desc = desc + " (" + std::string((*chanlist)[index]->pname) + ")";
+			const std::string provider = CServiceManager::getInstance()->GetProviderName((*chanlist)[index]);
+			if (!provider.empty())
+				desc = desc + " (" + provider + ")";
 			else
 				desc = desc + " (" + CServiceManager::getInstance()->GetSatelliteName((*chanlist)[index]->getSatellitePosition()) + ")";
 		}

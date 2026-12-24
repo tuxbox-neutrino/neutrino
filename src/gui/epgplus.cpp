@@ -511,9 +511,10 @@ void EpgPlus::ChannelEntry::paint(bool isSelected, time_t _selectedTime)
 				break;
 		}
 #endif
-		if (this->channel->pname)
+		const std::string provider = CServiceManager::getInstance()->GetProviderName(this->channel);
+		if (!provider.empty())
 		{
-			this->footer->setBouquetChannelName(this->channel->pname, this->channel->getName());
+			this->footer->setBouquetChannelName(provider, this->channel->getName());
 		}
 		else
 		{
