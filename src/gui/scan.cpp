@@ -505,6 +505,20 @@ void CScanTs::keep(const neutrino_msg_t msg, const neutrino_msg_data_t data)
 			}
 		}
 	}
+	/* The timer itself came: the question a minute ahead, whether to call it
+	   off, is too late. A sleep timer with data is the one for a box nobody
+	   uses, which announces nothing. */
+	neutrino_msg_t announced = CRCInput::RC_nokey;
+	if (msg == NeutrinoMessages::SLEEPTIMER && !data)
+		announced = NeutrinoMessages::ANNOUNCE_SLEEPTIMER;
+	else if (msg == NeutrinoMessages::SHUTDOWN)
+		announced = NeutrinoMessages::ANNOUNCE_SHUTDOWN;
+	for (std::vector<CHeldMessages::Held>::iterator it = kept.begin(); it != kept.end();) {
+		if (it->msg == announced)
+			it = kept.erase(it);
+		else
+			++it;
+	}
 	CHeldMessages::Held h;
 	h.msg = msg;
 	h.data = data;
