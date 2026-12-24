@@ -855,6 +855,14 @@ FILE *f_open(const char *filename, const char *acctype)
 
 	dprintf(stderr, "f_open: %s %s\n", (compatibility_mode) ? "(compatibility mode)" : "", filename);
 
+	/* a longer address does not fit into what is made of it */
+	if(strlen(filename) >= sizeof(url.file))
+	{
+		strcpy(err_txt, "address too long");
+		errno = ENAMETOOLONG;
+		return NULL;
+	}
+
 	/* set default protocol and port */
 	memset(&url, 0, sizeof(URL));
 	url.proto_version = HTTP11;
@@ -2121,20 +2129,20 @@ void ShoutCAST_MetaFilter(STREAM_FILTER *arg)
 /**************************** utility functions ******************************/
 void parseURL_url(URL& url) {
 	/* now lets see what we have ... */
-	char buffer[2048];
+	char buffer[2 * sizeof(url.host)];	/* encoded, a login takes a third more */
 //	printf("parseURL_url: %s\n", url.url);
 	char *ptr = strstr(url.url, "://");
 	if (!ptr)
 	{
 		url.access_mode = MODE_FILE;
-		strcpy(url.file, url.url);
+		STRCPY(url.file, url.url);
 		url.host[0] = 0;
 		url.port = 0;
 		url.logindata[0] = 0;
 	}
 	else
 	{
-		strcpy(url.host, ptr + 3);
+		STRCPY(url.host, ptr + 3);
 
 		/* select the appropriate transport modes */
 		transport("http",  MODE_HTTP, HTTP11);
@@ -2157,10 +2165,9 @@ void parseURL_url(URL& url) {
 
 		/* extract the file path from the url */
 		ptr = strchr(ptr + 3, '/');
-		if(ptr)
-			strcpy(url.file, ptr);
-		else
-			strcpy(url.file, "/");
+		if(!ptr)
+			ptr = (char*)"/";
+		STRCPY(url.file, ptr);
 
 		/* extract the host part from the url */
 		ptr = strchr(url.host, '/');
@@ -2171,7 +2178,7 @@ void parseURL_url(URL& url) {
 		{
 			*ptr = 0;
 			base64_encode(buffer, url.host);
-			strcpy(url.logindata, buffer);
+			STRCPY(url.logindata, buffer);
 
 			strcpy(buffer, ptr + 1);
 			strcpy(url.host, buffer);
@@ -2201,6 +2208,8 @@ int base64_encode(char *dest, const char *src)
 	int part_pos;
 	int null_bytes = 0;
 
+	if (dest != NULL)
+		*dest = '\0';
 	if (dest != NULL && src != NULL && (src_len = strlen(src)) > 0)
 	{
 		strcpy(symbols,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
@@ -2236,6 +2245,7 @@ int base64_encode(char *dest, const char *src)
 			dest[part_pos] = symbols[(int)buffer[part_pos]];
 		for (part_pos = buf_ptr - buffer - null_bytes ; part_pos < buf_ptr - buffer; part_pos++)
 			dest[part_pos] = '=';
+		dest[part_pos] = '\0';
 	}
 	else
 		retval = 0;
