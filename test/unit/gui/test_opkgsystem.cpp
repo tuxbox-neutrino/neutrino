@@ -209,10 +209,11 @@ TEST_CASE("the kernel is needed under each of its names, its other packages are 
 {
 	Packages box;
 	for (const char *name : { "kernel", "kernel-image", "kernel-image-4.10.12", "kernel-image-uimage",
-		"kernel-base", "kernel-4.10.12", "kernel-module-dummy", "kernel-dev", "kernel-" })
+		"kernel-devicetree", "kernel-base", "kernel-4.10.12", "kernel-module-dummy", "kernel-dev", "kernel-" })
 		add(box, name, kByName);
 	const System system(box);
-	for (const char *name : { "kernel", "kernel-image", "kernel-image-4.10.12", "kernel-image-uimage" })
+	for (const char *name : { "kernel", "kernel-image", "kernel-image-4.10.12", "kernel-image-uimage",
+		"kernel-devicetree" })
 	{
 		INFO(name);
 		CHECK(system.needs(name));
@@ -221,6 +222,42 @@ TEST_CASE("the kernel is needed under each of its names, its other packages are 
 	{
 		INFO(name);
 		CHECK_FALSE(system.needs(name));
+	}
+}
+
+TEST_CASE("the last driver can go again, with the lists of modules that came with it", "[gui][opkgsystem]")
+{
+	/* a build names the package of the lists in one of these ways and lets it provide the other name */
+	const char * const names[] = { "kernel-base", "kernel-4.10.12" };
+	for (size_t i = 0; i < 2; i++)
+	{
+		const std::string lists = names[i];
+		INFO(lists);
+
+		/* the image has its kernel, but no package of it; what a removal without a clean-up left behind
+		   does not keep the next clean-up from running */
+		Packages box = image();
+		add(box, lists, kAuto, "", "kernel-image (>= 4.10.12-3r0)", names[1 - i]);
+		CHECK_FALSE(System(box).hasUnneeded());
+
+		add(box, "kernel-module-stick-4.10.12", kByName, "kernel-4.10.12, kernel-module-usbnet-4.10.12", "", "kernel-module-stick");
+		add(box, "kernel-module-usbnet-4.10.12", kAuto, "kernel-4.10.12", "", "kernel-module-usbnet");
+		const Names driver(1, "kernel-module-stick-4.10.12");
+		CHECK_FALSE(System(box).needs(lists));
+		CHECK(System(box).takenAlong(driver).empty());
+
+		/* a driver the box needs keeps them */
+		CHECK(System(box, Names(1, "stick")).needs(lists));
+		at(box, "kernel-module-video").depends = "kernel-4.10.12";
+		CHECK(System(box).needs(lists));
+		at(box, "kernel-module-video").depends.clear();
+
+		/* where the kernel is a package, it would go along */
+		add(box, "kernel-image", kAuto, "kernel-image-zimage-4.10.12", "", "kernel-image-4.10.12");
+		add(box, "kernel-image-zimage-4.10.12", kAuto, "", "", "kernel-image-zimage");
+		const Names kernel({ "kernel-image", "kernel-image-zimage-4.10.12" });
+		CHECK(sorted(System(box).takenAlong(driver)) == kernel);
+		CHECK(sorted(System(box).takenAlong(Names(1, lists))) == kernel);
 	}
 }
 
