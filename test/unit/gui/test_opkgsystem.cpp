@@ -205,20 +205,19 @@ TEST_CASE("a package installed on request is not needed for that", "[gui][opkgsy
 	}
 }
 
-TEST_CASE("the kernel is needed under each of its names, a module is not", "[gui][opkgsystem]")
+TEST_CASE("the kernel is needed under each of its names, its other packages are not", "[gui][opkgsystem]")
 {
 	Packages box;
-	for (const char *name : { "kernel", "kernel-base", "kernel-image", "kernel-image-4.10.12",
-		"kernel-image-uimage", "kernel-4.10.12", "kernel-module-dummy", "kernel-dev", "kernel-" })
+	for (const char *name : { "kernel", "kernel-image", "kernel-image-4.10.12", "kernel-image-uimage",
+		"kernel-base", "kernel-4.10.12", "kernel-module-dummy", "kernel-dev", "kernel-" })
 		add(box, name, kByName);
 	const System system(box);
-	for (const char *name : { "kernel", "kernel-base", "kernel-image", "kernel-image-4.10.12",
-		"kernel-image-uimage", "kernel-4.10.12" })
+	for (const char *name : { "kernel", "kernel-image", "kernel-image-4.10.12", "kernel-image-uimage" })
 	{
 		INFO(name);
 		CHECK(system.needs(name));
 	}
-	for (const char *name : { "kernel-module-dummy", "kernel-dev", "kernel-" })
+	for (const char *name : { "kernel-base", "kernel-4.10.12", "kernel-module-dummy", "kernel-dev", "kernel-" })
 	{
 		INFO(name);
 		CHECK_FALSE(system.needs(name));

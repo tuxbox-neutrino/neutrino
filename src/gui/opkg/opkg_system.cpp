@@ -45,7 +45,7 @@ const char * const kRoots[] =
 	// starting, next to the boot package group
 	"base-files", "base-passwd", "busybox", "netbase",
 	"systemd", "sysvinit", "initscripts", "modutils-initscripts", "udev", "eudev", "run-postinsts",
-	"kernel", "kernel-base", "kernel-devicetree",
+	"kernel", "kernel-devicetree",
 	// the program itself
 	"neutrino", "neutrino-mp", "virtual/neutrino",
 	// fetching a package: opkg, its feeds and the network over a cable
@@ -61,20 +61,17 @@ bool startsWith(const std::string &name, const std::string &start)
 	return name.compare(0, start.size(), start) == 0;
 }
 
-/* The kernel of a version has it in its name: kernel-image-4.10.12 or
-   kernel-4.10.12. A kernel module is no kernel. */
-bool isKernel(const std::string &name)
-{
-	return startsWith(name, "kernel-image")
-		|| (startsWith(name, "kernel-") && name.size() > 7 && isdigit((unsigned char)name[7]));
-}
-
+/* The package of the kernel can have a version or the kind of its file in its
+   name: kernel-image-4.10.12 or kernel-image-zimage. kernel-base, which some
+   builds name kernel-4.10.12, has no kernel, only lists of the modules. The
+   package of each driver depends on it, so that a box without a package of
+   its kernel gets it with the first driver and can lose it with the last. */
 bool isRoot(const std::string &name)
 {
 	for (size_t i = 0; i < sizeof(kRoots) / sizeof(kRoots[0]); i++)
 		if (name == kRoots[i])
 			return true;
-	return isKernel(name);
+	return startsWith(name, "kernel-image");
 }
 
 /* What fetching a package without a cable takes, given the modules that drive
