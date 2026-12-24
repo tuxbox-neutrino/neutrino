@@ -240,6 +240,7 @@ void CFfmpegDec::DeInit(void)
 		avc = NULL;
 	}
 	in = NULL;
+	meta_data_valid = false;
 }
 #if LIBAVCODEC_VERSION_INT > AV_VERSION_INT(58, 133, 100)
 static void get_packet_defaults(AVPacket *pkt)
@@ -341,6 +342,9 @@ CBaseDec::RetCode CFfmpegDec::Decoder(FILE *_in, int /*OutputFd*/, SharedState* 
 	av_opt_set_sample_fmt(swr, "out_sample_fmt",   	AV_SAMPLE_FMT_S16,      0);
 
 	if (( swr_init(swr)) < 0) {
+		swr_free(&swr);
+		audioDecoder->StopClip();
+		DeInit();
 		Status=DATA_ERR;
 		return Status;
 	}
@@ -488,7 +492,6 @@ CBaseDec::RetCode CFfmpegDec::Decoder(FILE *_in, int /*OutputFd*/, SharedState* 
 	} while (*state!=STOP_REQ && Status==OK);
 
 	audioDecoder->StopClip();
-	meta_data_valid = false;
 
 	swr_free(&swr);
 	av_free(outbuf);
