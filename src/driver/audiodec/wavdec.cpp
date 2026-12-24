@@ -128,16 +128,19 @@ CBaseDec::RetCode CWavDec::Decoder(FILE *in, int /*OutputFd*/, SharedState* stat
 		while(*state==PAUSE)
 			usleep(10000);
 
+		// read ahead of the direction, which the player sets after them
+		const unsigned int secs = *secondsToSkip;
 		if(*state==FF || *state==REV)
 		{
-			if (oldSecsToSkip != *secondsToSkip)
+			if (oldSecsToSkip != secs)
 			{
-				actSecsToSkip = (*secondsToSkip != 0) ? *secondsToSkip : MSECS_TO_SKIP / 1000;
+				actSecsToSkip = (secs != 0) ? secs : MSECS_TO_SKIP / 1000;
 				bytes_to_skip = actSecsToSkip * meta_data->bitrate / 8;
-				oldSecsToSkip = *secondsToSkip;
+				oldSecsToSkip = secs;
 			}
 			//printf("skipping %d secs and %d bytes\n",actSecsToSkip,bytes_to_skip);
-			if(std::abs(ftell(in)-jumppos) > bytes_to_play)
+			// a jump does not wait until the piece between two steps of a scan is played
+			if(secs != 0 || std::abs(ftell(in)-jumppos) > bytes_to_play)
 			{
 				if(*state==FF)
 				{
@@ -159,7 +162,7 @@ CBaseDec::RetCode CWavDec::Decoder(FILE *in, int /*OutputFd*/, SharedState* stat
 				}
 			}
 			// if a custom value was set we only jump once
-			if (*secondsToSkip != 0) {
+			if (secs != 0) {
 				*state=PLAY;
 			}
 		}

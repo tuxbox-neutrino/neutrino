@@ -467,7 +467,8 @@ CBaseDec::RetCode CFlacDec::Decoder(FILE *in, const int /*OutputFd*/, SharedStat
 				oldSecsToSkip = *secondsToSkip;
 			}
 			printf("skipping %d secs and %d bytes\n",actSecsToSkip,bytes_to_skip);
-			if(std::abs(ftell(in)-jumppos) > bytes_to_play)
+			// a jump does not wait until the piece between two steps of a scan is played
+			if(*secondsToSkip != 0 || std::abs(ftell(in)-jumppos) > bytes_to_play)
 			{
 				if(*state==FF)
 				{

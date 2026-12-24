@@ -526,10 +526,12 @@ q		 * next mad_frame_decode() invocation. (See the comments marked
 		 * this case one can call again mad_frame_decode() in order to
 		 * skip the faulty part and re-sync to the next frame.
 		 */
-		// decode 'FRAMES_TO_PLAY' frames each 'FRAMES_TO_SKIP' frames in ff/rev mode
+		// decode 'FRAMES_TO_PLAY' frames each 'FRAMES_TO_SKIP' frames in ff/rev mode,
+		// a jump does not wait for them but needs a first frame to tell the size of one
 		if( (*state!=FF &&
 			  *state!=REV) ||
-		    FrameCount % actFramesToSkip < FRAMES_TO_PLAY )
+		    (FrameCount % actFramesToSkip < FRAMES_TO_PLAY &&
+		     (secondsToJump == 0 || FrameCount == 0)) )
 			ret=mad_frame_decode(&Frame,&Stream);
 		else if(*state==FF) // in FF mode just decode the header, this sets bufferptr to next frame and also gives stats about the frame for totals
 			if (secondsToJump != 0 && !jumpDone)

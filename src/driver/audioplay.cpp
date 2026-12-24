@@ -87,18 +87,23 @@ void CAudioPlayer::pause()
 }
 void CAudioPlayer::ff(unsigned int seconds)
 {
+	// ends a scan the other way first, or the decoder could take the seconds for that way
+	CBaseDec::State scan = CBaseDec::REV;
+	state.compare_exchange_strong(scan, CBaseDec::PLAY);
 	m_SecondsToSkip = seconds;
-	if(state==CBaseDec::PLAY || state==CBaseDec::PAUSE || state==CBaseDec::REV)
+	if(state==CBaseDec::PLAY || state==CBaseDec::PAUSE)
 		state=CBaseDec::FF;
-	else if(state==CBaseDec::FF)
+	else if(state==CBaseDec::FF && !seconds)
 		state=CBaseDec::PLAY;
 }
 void CAudioPlayer::rev(unsigned int seconds)
 {
+	CBaseDec::State scan = CBaseDec::FF;
+	state.compare_exchange_strong(scan, CBaseDec::PLAY);
 	m_SecondsToSkip = seconds;
-	if(state==CBaseDec::PLAY || state==CBaseDec::PAUSE || state==CBaseDec::FF)
+	if(state==CBaseDec::PLAY || state==CBaseDec::PAUSE)
 		state=CBaseDec::REV;
-	else if(state==CBaseDec::REV)
+	else if(state==CBaseDec::REV && !seconds)
 		state=CBaseDec::PLAY;
 }
 CAudioPlayer* CAudioPlayer::getInstance()

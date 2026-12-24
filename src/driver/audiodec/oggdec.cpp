@@ -163,7 +163,8 @@ CBaseDec::RetCode COggDec::Decoder(FILE *in, const int OutputFd, SharedState* co
 	  int actMSecsToSkip = (*secondsToSkip != 0) ? *secondsToSkip * 1000 : MSECS_TO_SKIP;
 	  if((*state==FF || *state==REV) && mSeekable )
 	  {
-		  if((std::abs((long int)( mSlotTime[mWriteSlot]-jumptime))) > MSECS_TO_PLAY)
+		  // a jump does not wait until the piece between two steps of a scan is played
+		  if(*secondsToSkip != 0 || (std::abs((long int)( mSlotTime[mWriteSlot]-jumptime))) > MSECS_TO_PLAY)
 		  {
 			  if(*state==FF)
 			  {
