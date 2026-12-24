@@ -248,11 +248,16 @@ int CBEChannelWidget::exec(CMenuTarget* parent, const std::string & /*actionKey*
 	if (parent)
 		parent->hide();
 
+	// radio only for a bouquet that has nothing but radio channels
 	mode = CZapitClient::MODE_TV;
 	if (g_bouquetManager->Bouquets[bouquet]->tvChannels.empty())
-		mode = CZapitClient::MODE_RADIO;
-	else if (g_bouquetManager->Bouquets[bouquet]->radioChannels.empty())
-		mode = CZapitClient::MODE_TV;
+	{
+		// an empty bouquet gets channels of the kind the user is in
+		int box_mode = CNeutrinoApp::getInstance()->getMode();
+		if (!g_bouquetManager->Bouquets[bouquet]->radioChannels.empty()
+				|| box_mode == NeutrinoModes::mode_radio || box_mode == NeutrinoModes::mode_webradio)
+			mode = CZapitClient::MODE_RADIO;
+	}
 
 	Channels = mode == CZapitClient::MODE_TV ? &(g_bouquetManager->Bouquets[bouquet]->tvChannels) : &(g_bouquetManager->Bouquets[bouquet]->radioChannels);
 
