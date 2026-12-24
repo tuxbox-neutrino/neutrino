@@ -1077,10 +1077,15 @@ bool CFEManager::isFBCAuto(CFrontend * fe)
 		fe->getMode() == CFrontend::FE_MODE_INDEPENDENT && !feIsUnicable(fe);
 }
 
-/* Whether a link is busy with something: locked by a recording, a stream or
- * PiP, or tuned as the live tuner, which is never locked for long. */
+/* Whether a link is busy with something: locked by a recording or a stream,
+ * tuned as the live tuner, or shown from by a PiP. A search for another
+ * frontend locks these last two, but only while it runs. */
 bool CFEManager::fbcInUse(CFrontend * fe)
 {
+#if ENABLE_PIP
+	if (CZapit::getInstance()->PipShowsFrom(fe))
+		return true;
+#endif
 	return fe->Locked() || (fe == livefe && fe->tuned);
 }
 

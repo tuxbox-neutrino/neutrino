@@ -460,6 +460,14 @@ class CZapit : public OpenThreads::Thread
 		NetworkFailure GetNetworkFailure(t_channel_id channel_id);
 #ifdef ENABLE_PIP
 		CFrontend * GetPipFrontend(int pip = 0) { return pip_fe[pip]; };
+		// Whether a PiP shows from fe; under the frontend manager's lock.
+		bool PipShowsFrom(const CFrontend * fe) const
+		{
+			for (size_t i = 0; i < sizeof(pip_fe) / sizeof(pip_fe[0]); i++)
+				if (pip_fe[i] == fe)
+					return true;
+			return false;
+		}
 #endif
 
 		int GetPidVolume(t_channel_id channel_id, int pid, bool ac3 = false);
