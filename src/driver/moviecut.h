@@ -47,6 +47,7 @@ class CMovieCut
 		int getInput();
 
 		void paintProgress(bool refresh);
+		void hideProgress();
 
 	public:
 		CMovieCut();

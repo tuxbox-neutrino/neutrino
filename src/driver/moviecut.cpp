@@ -110,6 +110,12 @@ void CMovieCut::paintProgress(bool refresh)
 	timescale->paint();
 }
 
+/* The screen was cleared for the bar: nothing else takes it away again. */
+void CMovieCut::hideProgress()
+{
+	frameBuffer->paintBackgroundBoxRel(x + 40, y + 12, 202, 15);
+}
+
 void CMovieCut::reset_atime(const char *path, time_t tt)
 {
 	struct utimbuf ut;
@@ -573,7 +579,7 @@ ret_err:
 	if (was_cancel)
 		g_RCInput->postMsg(CRCInput::RC_home, 0);
 
-	frameBuffer->paintBoxRel(x + 40, y + 12, 200, 15, COL_INFOBAR_PLUS_0); //TODO: remove unneeded box paints
+	hideProgress();
 	return retval;
 }
 
@@ -751,6 +757,6 @@ ret_err:
 	delete [] buf;
 	if (was_cancel)
 		g_RCInput->postMsg(CRCInput::RC_home, 0);
-	frameBuffer->paintBoxRel(x + 40, y + 12, 200, 15, COL_INFOBAR_PLUS_0); //TODO: remove unneeded box paints
+	hideProgress();
 	return retval;
 }
