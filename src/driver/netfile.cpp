@@ -106,6 +106,7 @@
 #include <algorithm>
 #include <global.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <poll.h>
 #include <sys/types.h>
 #include <driver/audioplay.h>
@@ -1689,44 +1690,35 @@ static int http_read_stream_all(STREAM_CACHE *scache, char *buf, int size)
 	return pos;
 }
 
-static bool getChunkSizeLine(STREAM_CACHE *scache,char *line,int size)
+/* the size of the next chunk, or 0 at the end of the stream. It stands on a */
+/* line of its own, behind the line end of the chunk before, and may have    */
+/* blanks or an extension behind it, which are of no use here                */
+static int getChunkSize(STREAM_CACHE *scache)
 {
-	char c = 0;
-	int pos = 0,rn = 0,rnc = 4;
-	int len = 0;
-	while((len = read(fileno(scache->fd), &c, 1)) != 0)
-	{
-		if(pos >= size)
-			break;
-		if(c == '\n' || c == '\r')
-		{
-			rn++;
-			if(rn == rnc)
-				break;
-			continue;
-		}
-		if(isxdigit(c)){
-			line[pos++] = c;
-			if(!rn)
-				rnc = 2;
-		}
-		else
-		{
-			break;
-		}
-	}
-	if (len <= 0)
-	{
-		scache->closed = 1;
-		return false;
-	}
-	if(c == '\n' || rn == 2)
-	{
-		line[pos++] = 0;
-		return true;
-	}
+	int size = 0;
+	bool begun = false, skip = false;
+	char c;
 
-	return false;
+	while(read(fileno(scache->fd), &c, 1) == 1)
+	{
+		if(c == '\n' && begun)
+			return size;
+
+		if(c == '\r' || c == '\n' || skip)
+			continue;
+
+		if(isxdigit((unsigned char)c) && size <= INT_MAX / 16)
+		{
+			const char digit[] = { c, '\0' };
+			size = 16 * size + strtol(digit, NULL, 16);
+			begun = true;
+		}
+		else if(begun && (c == ';' || c == ' ' || c == '\t'))
+			skip = true;
+		else
+			break;
+	}
+	return 0;
 }
 
 void *CacheFillThread(void *c)
@@ -1769,11 +1761,7 @@ void *CacheFillThread(void *c)
 			{
 				if(chunkSize <= 0)
 				{
-					chunkSize = 0;
-					char line[32];
-					if(getChunkSizeLine(scache,line,sizeof(line)))
-						chunkSize = strtol(line, NULL, 16);
-
+					chunkSize = getChunkSize(scache);
 					if(!chunkSize)
 					{
 						dprintf(stderr, "CacheFillThread: chunkSize 0\n");
