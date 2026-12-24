@@ -5539,7 +5539,10 @@ void CMoviePlayerGui::parsePlaylist(CFile *file)
 				if (illegalChars.find(*it) != std::string::npos)
 					*it = ' ';
 			}
-			tmp_file.Url = file_path + entry.target;
+			/* Taken as it is when there is such a file. Else it counts from the
+			   folder of the list, as in a list written for the top of a disk. */
+			const bool full = entry.target[0] == '/' && file_exists(entry.target.c_str());
+			tmp_file.Url = full ? entry.target : file_path + entry.target;
 		}
 		if (tmp_file.Name.empty())
 			tmp_file.Name = m3u::nameOf(tmp_file.Url);
