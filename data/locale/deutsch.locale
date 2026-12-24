@@ -1939,6 +1939,7 @@ menu.hint_standby Versetzt die Box sofort in den Standby. Schnelles Wiedereinsch
 menu.hint_start_tostandby Aktiviert den Standby-Modus direkt nach dem Starten der Box
 menu.hint_streaminfo Aktuelle Sender-Informationen über PIDs, SNR-Verhältnis, Bitrate usw.
 menu.hint_streaming_switch_picture Ohne freien Tuner schaltet ein Stream das Fernsehbild auf seinen Sender um. Nie bei Aufnahme oder Timeshift und nie, wenn einer der beiden Sender die PIN abfragt
+menu.hint_streaming_tv_priority Ohne freien Tuner holt sich das Fernsehbild beim Umschalten einen verliehenen zurück, auf Wunsch auch den eines Streams. Aufnahmen der anderen Box brechen dann ab
 menu.hint_subchannel_pos Wählen Sie die Anzeigeposition der Unterkanäle aus
 menu.hint_sw_update System aktualisieren, Image sichern und wiederherstellen
 menu.hint_theme Wählen Sie ein vordefiniertes Farbschema, speichern oder laden Sie Ihre eigenen Farbschemata
@@ -3038,6 +3039,9 @@ streaming.overflow Aufnahme-Puffer Überlauf! Bitte ggf. einige Aufnahmen beende
 streaming.port Streaming-Port
 streaming.slow System oder Datenträger zu langsam! Bitte ggf. einige Aufnahmen beenden.
 streaming.switch_picture Streams dürfen das Fernsehbild umschalten
+streaming.tv_priority Fernsehen hat Vorrang
+streaming.tv_priority_lends vor verliehenen Tunern
+streaming.tv_priority_streams auch vor Streams
 streaming.write_error Die Aufnahme wurde leider abgebrochen,\nda ein Fehler beim Schreiben der Daten auftrat.
 stringinput.backspace Rücklöschen
 stringinput.caps Groß/Klein

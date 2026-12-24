@@ -869,6 +869,11 @@ struct TunerSource
 	   a second one is offered by. Anything but Ok says the frontends could not
 	   be reached. */
 	virtual Status enabledCount(unsigned &own, unsigned &network) const = 0;
+
+	/* Whether a stream keeps the tuner it reads from a zap of the viewer,
+	   which is where the priority of the picture has a say. The build
+	   decides it: elsewhere a zap takes the tuner anyway. */
+	virtual bool streamsKeepTuner() const = 0;
 };
 
 TunerSource &tunerSource();

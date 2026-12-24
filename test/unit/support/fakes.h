@@ -1801,6 +1801,9 @@ struct FakeTunerSource : public coreapi::TunerSource
 	unsigned enabled_network;
 	coreapi::Status enabled_status;
 
+	// Whether a zap finds the tuner of a stream taken.
+	bool streams_keep;
+
 	// Counted, because a read refused before it got here and one that got here
 	// and found no tuner both leave an empty answer behind.
 	mutable unsigned list_reads;
@@ -1811,7 +1814,7 @@ struct FakeTunerSource : public coreapi::TunerSource
 		  live_status(coreapi::Status::NotSupported),
 		  reset_status(coreapi::Status::Ok), resets(0),
 		  enabled(1), enabled_network(0), enabled_status(coreapi::Status::Ok),
-		  list_reads(0), live_reads(0), signal_reads(0) {}
+		  streams_keep(false), list_reads(0), live_reads(0), signal_reads(0) {}
 
 	coreapi::Status frontends(coreapi::FrontendList &out) const
 	{
@@ -1861,6 +1864,8 @@ struct FakeTunerSource : public coreapi::TunerSource
 		network = enabled_network;
 		return enabled_status;
 	}
+
+	bool streamsKeepTuner() const { return streams_keep; }
 };
 
 struct InstalledTunerSource

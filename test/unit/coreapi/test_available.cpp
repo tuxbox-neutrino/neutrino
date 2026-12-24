@@ -82,6 +82,7 @@ const RowTest kRows[] =
 	{ "remote_control_hardware", canSelectRemote },
 	{ "shutdown_block_while_recording", canShutdown },
 	{ "standby_cpufreq", canCpufreq },
+	{ "streaming_tv_priority", streamsKeepTuner },
 	{ "video_dbdr", hasDbdr },
 	{ "zappingmode", takesZappingMode },
 };
@@ -150,8 +151,11 @@ TEST_CASE("a box that has everything has every row, and one that cannot say has 
 {
 	FakeSystemSource source;
 	source.hasEverything();
+	FakeTunerSource tuners;
+	tuners.streams_keep = true;
 	{
 		InstalledSystemSource installed(&source);
+		InstalledTunerSource with(&tuners);
 		for (size_t i = 0; i < kRowCount; ++i)
 		{
 			INFO(kRows[i].key);
@@ -161,6 +165,7 @@ TEST_CASE("a box that has everything has every row, and one that cannot say has 
 
 		source.caps_status = Status::Internal;
 		source.ci_slot_status = Status::Internal;
+		tuners.streams_keep = false;
 		for (size_t i = 0; i < kRowCount; ++i)
 		{
 			INFO(kRows[i].key);
@@ -261,6 +266,34 @@ TEST_CASE("a write of a row the box lacks is refused and changes nothing", "[ava
 	Result<std::string> read = settings::get("fan_speed");
 	REQUIRE(read.ok());
 	CHECK(read.value() == "3");
+}
+
+/* Declared in every build, so that this one can hold it: which box it is on is
+   the build's own affair (CZapit::StreamsKeepTuner). */
+TEST_CASE("the priority of the picture is on the box where a stream keeps a zap from its tuner", "[available]")
+{
+	FakeSettingsSource store;
+	setSettingsSource(&store);
+	struct Restore { ~Restore() { setSettingsSource(NULL); } } restore;
+	FakeTunerSource tuners;
+	InstalledTunerSource installed(&tuners);
+
+	CHECK_FALSE(onThisBox("streaming_tv_priority"));
+	Result<void> r = settings::set("streaming_tv_priority", "2");
+	REQUIRE_FALSE(r.ok());
+	CHECK(r.error().code == ErrorCode::SettingNotOnThisBox);
+	CHECK(store.ints.count("streaming_tv_priority") == 0);
+
+	tuners.streams_keep = true;
+	CHECK(onThisBox("streaming_tv_priority"));
+	for (int v = 0; v <= 2; ++v)
+	{
+		REQUIRE(settings::set("streaming_tv_priority", std::string(1, (char) ('0' + v))).ok());
+		CHECK(store.ints["streaming_tv_priority"] == v);
+	}
+	Result<void> bad = settings::set("streaming_tv_priority", "3");
+	REQUIRE_FALSE(bad.ok());
+	CHECK(bad.error().code == ErrorCode::NotAListedValue);
 }
 
 TEST_CASE("the parental lock holds its four rows while the box is locked, and the pin never", "[available]")

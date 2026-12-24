@@ -77,7 +77,7 @@ body 'void CZapit::run(' < "$tmp/zapit" > "$tmp/run"
 	bad "CZapit::giveNetworkBack is to be called once, in CZapit::run"
 
 body 'bool CZapit::StartPip(' < "$tmp/zapit" > "$tmp/pip"
-awk '/starting\(pip_starts\)/ { l = 1 } /allocateFE\(/ { ok = l } END { exit !ok }' "$tmp/pip" ||
+awk '/starting\(pip_starts\)/ { l = 1 } /TunerForPip\(/ { ok = l } END { exit !ok }' "$tmp/pip" ||
 	bad "CZapit::StartPip looks for a frontend before pip_starts counts it"
 awk '/->Lock\(\)/ { l = 1 } /->Unlock\(\)/ { l = 0 } /pip_fe\[pip\][ \t]*=[ \t]*frontend;/ { n++; ok = l }
      END { exit !(n == 1 && ok) }' "$tmp/pip" ||

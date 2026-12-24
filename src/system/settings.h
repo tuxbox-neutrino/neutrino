@@ -781,6 +781,7 @@ struct SNeutrinoSettings
 	int streaming_decryptmode;
 	int streaming_port;
 	int streaming_switch_picture;
+	int streaming_tv_priority; // picturetuner::Ends
 	int satip_server;
 	int satip_server_access;
 	int satip_server_announce;

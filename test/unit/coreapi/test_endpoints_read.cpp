@@ -2181,6 +2181,9 @@ TEST_CASE("the schema marks a row the box lacks unavailable and no other", "[end
 	FakeSystemSource box;
 	InstalledSystemSource installed(&box);
 	box.hasEverything();
+	FakeTunerSource tuners;
+	tuners.streams_keep = true;
+	InstalledTunerSource installed_tuners(&tuners);
 
 	::Json::Value items = parsed(get("/api/v1/settings/schema").body)["items"];
 	REQUIRE(items.size() > 0);

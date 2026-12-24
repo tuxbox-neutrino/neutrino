@@ -153,11 +153,16 @@ for w in 'NoDevice NO_DEVICE' 'Unreachable UNREACHABLE' 'NoSignal NO_SIGNAL' 'No
 		index($0, reason) { c = NR } c && NR == c + 1 && index($0, text) { ok = 1 } END { exit !ok }' "$tmp/zap_failure_message" ||
 		bad "a zap that failed for NetworkFailure::$1 is not told as such"
 done
+body 'class CZapit::PictureTunerOps' < "$tmp/zapit" > "$tmp/picture"
+body 'CFrontend * CZapit::TunerForZap(' < "$tmp/zapit" > "$tmp/forzap"
 all=`count "$tmp/zapit" 'allocateFE\([^;]*&left_out\)'`
-own=`count "$tmp/zap" 'allocateFE\([^;]*&left_out\)'`
-every=`count "$tmp/zap" 'allocateFE\('`
-[ "$own" = 3 ] && [ "$every" = 3 ] && [ "$all" = 3 ] ||
-	bad "zapit.cpp asks $all searches for the tuner they left out, $own of the $every in CZapit::ZapIt"
+own=`count "$tmp/picture" 'allocateFE\([^;]*&left_out\)'`
+every=`count "$tmp/picture" 'allocateFE\('`
+[ "$own" = 1 ] && [ "$every" = 1 ] && [ "$all" = 1 ] ||
+	bad "zapit.cpp asks $all searches for the tuner they left out, $own of the $every the picture's tuner is found by"
+[ "`count "$tmp/zap" 'allocateFE\('`" = 0 ] && grep -q -F '= TunerForZap(newchannel, forupdate, among, left_out);' "$tmp/zap" &&
+grep -q -F 'left_out = ops.left_out;' "$tmp/forzap" ||
+	bad "CZapit::ZapIt does not get told which tuner the search for its own left out"
 #    A frontend that is gone on this box goes before a box that does not answer,
 #    and that before what the tune or the tables tell: where one of them went
 #    since the last question, they only say no signal.

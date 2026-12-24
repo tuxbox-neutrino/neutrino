@@ -1467,3 +1467,71 @@ TEST_CASE("C4: a tune at will reaches the frontend itself and all that receive o
 	REQUIRE(fesearch::sharedInput(fes, 9).empty());
 	REQUIRE(fesearch::sharedInput(fes, -1).empty());
 }
+
+/* A zap of the viewer that found no frontend. The picture leaves its own, so
+   none is the live one; the frontend that stays, an open PiP's, is locked by
+   the zap for the length of the question. */
+
+TEST_CASE("Z1: a zap leaves an open PiP its frontend and ends the lend on another", "[zapit][fesearch][streamstoend][picture]")
+{
+	Box b;
+	b.add(0, fesearch::keptBy(1, 0, true), false);
+	b.add(1, fesearch::keptBy(1, 1, true), false);
+	const StreamsToEnd r = fesearch::streamsToEnd(b.fes, b.use, false, false);
+	CHECK(r.stage == 2);
+	CHECK(r.end == ints(1));
+
+	// Nobody locks the PiP's frontend: it counts as free, and no lend as in the way.
+	Box c;
+	c.add(0, fesearch::keptBy(0, 0, true), false);
+	c.add(1, fesearch::keptBy(1, 1, true), false);
+	CHECK(fesearch::streamsToEnd(c.fes, c.use, false, false).stage == 1);
+}
+
+TEST_CASE("Z2: where only the lends may end, the frontend of another stream is kept", "[zapit][fesearch][streamstoend][picture]")
+{
+	// Its hold is one of the use count, and not one of those that may end.
+	Box lends;
+	lends.add(0, fesearch::keptBy(1, 0, true), false);
+	CHECK(fesearch::streamsToEnd(lends.fes, lends.use, false, false).stage == 0);
+
+	Box all;
+	all.add(1, fesearch::keptBy(1, 1, true), false);
+	const StreamsToEnd r = fesearch::streamsToEnd(all.fes, all.use, false, false);
+	CHECK(r.stage == 2);
+	CHECK(r.end == ints(0));
+}
+
+TEST_CASE("Z3: a frontend a lend shares with another stream is not given up for the lend's end alone", "[zapit][fesearch][streamstoend][picture]")
+{
+	Box lends;
+	lends.add(1, fesearch::keptBy(2, 1, true), false);
+	CHECK(fesearch::streamsToEnd(lends.fes, lends.use, false, false).stage == 0);
+
+	lends.add(1, fesearch::keptBy(1, 1, true), false);
+	const StreamsToEnd r = fesearch::streamsToEnd(lends.fes, lends.use, false, false);
+	CHECK(r.stage == 2);
+	CHECK(r.end == ints(1));
+
+	Box all;
+	all.add(2, fesearch::keptBy(2, 2, true), false);
+	CHECK(fesearch::streamsToEnd(all.fes, all.use, false, false).stage == 2);
+}
+
+TEST_CASE("Z4: the frontends of the numbers to end, each once and on every adapter that has the number", "[zapit][fesearch][picture]")
+{
+	KeptFe own(0), second(1), usb(0);
+	std::vector<KeptFe *> streams;
+	CHECK(fesearch::withNumbers(streams, ints(0)).empty());
+	streams.push_back(&own);
+	streams.push_back(&second);
+	streams.push_back(&own);    // two streams share it
+	streams.push_back(&usb);
+	CHECK(fesearch::withNumbers(streams, std::vector<int>()).empty());
+	CHECK(fesearch::withNumbers(streams, ints(1)) == std::vector<KeptFe *>(1, &second));
+	std::vector<KeptFe *> both(1, &own);
+	both.push_back(&usb);
+	CHECK(fesearch::withNumbers(streams, ints(0)) == both);
+	CHECK(fesearch::withNumbers(streams, ints(0, 1)).size() == 3);
+	CHECK(fesearch::withNumbers(streams, ints(2)).empty());
+}

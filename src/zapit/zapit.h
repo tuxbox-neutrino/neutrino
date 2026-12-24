@@ -306,6 +306,19 @@ class CZapit : public OpenThreads::Thread
 		class StreamRecallOps;
 		bool TakeForScan(const std::vector<CFrontend *> &fes);
 
+		/* The frontend for a zap to channel, NULL where there is none. A zap
+		   of the viewer ends streams for it, as far as the setting
+		   streaming_tv_priority goes. left_out becomes what
+		   CFEManager::getFrontend tells there, else NULL. */
+		class PictureTunerOps;
+		CFrontend * TunerForZap(CZapitChannel * channel, bool forupdate, fenetwork::Among among,
+					CFrontend * &left_out);
+#ifdef ENABLE_PIP
+		/* The same for a PiP. keep_live: the picture's frontend is taken
+		   only where it need not be tuned to something else. */
+		CFrontend * TunerForPip(CZapitChannel * channel, bool keep_live);
+#endif
+
 		/* Holds or probes a frontend for a stream (CMD_STREAM_HOLD,
 		   CMD_STREAM_PROBE), on this thread. */
 		class StreamHoldOps;
@@ -361,6 +374,21 @@ class CZapit : public OpenThreads::Thread
 		// among: the tuners to choose from (CFEManager::getFrontend)
 		bool ZapIt(const t_channel_id channel_id, bool for_update = false, bool startplayback = true,
 			   fenetwork::Among among = fenetwork::AllTuners);
+		/* Whether a zap of the viewer to channel, which finds no tuner as
+		   things are, would find one once streams have ended for it. For any
+		   thread. */
+		bool StreamsGiveWay(CZapitChannel * channel);
+		/* Whether a stream keeps its tuner from a zap of the viewer, so that
+		   the setting streaming_tv_priority matters: a matter of the build. */
+		static bool StreamsKeepTuner();
+		/* Whether the picture takes the tuner of any stream where it needs
+		   one, as streaming_tv_priority may say. */
+		static bool PictureOutranksStreams();
+		/* Whether a stream that finds no tuner free may switch the picture
+		   to its channel: by streaming_switch_picture, and never where the
+		   picture outranks the streams. The two would take the channel from
+		   each other. */
+		static bool StreamsMaySwitchPicture();
 		bool ZapForRecord(const t_channel_id channel_id, fenetwork::Among among);
 		bool ZapForEpg(const t_channel_id channel_id, bool standby);
 		bool ChangeAudioPid(uint8_t index);

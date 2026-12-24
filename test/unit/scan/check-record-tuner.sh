@@ -222,16 +222,26 @@ body 'unsigned int CZapit::ZapTo(t_channel_id ' | grep -q -F 'ZapIt(channel_id, 
 	echo "$z: the zap for the second try does not hand on that it takes a tuner of the box" >&2
 	fail=1
 }
-for i in ZapIt ZapForRecord; do
-	body "bool CZapit::$i(" | awk '
-		/allocateFE\(/ { n++ }
-		/allocateFE\(newchannel, false, among[,)]/ { a++ }
-		END { exit !(n && n == a) }
-	' || {
-		echo "$z: CZapit::$i does not search among the tuners it is told" >&2
-		fail=1
-	}
-done
+body 'bool CZapit::ZapForRecord(' | awk '
+	/allocateFE\(/ { n++ }
+	/allocateFE\(newchannel, false, among[,)]/ { a++ }
+	END { exit !(n && n == a) }
+' || {
+	echo "$z: CZapit::ZapForRecord does not search among the tuners it is told" >&2
+	fail=1
+}
+#    The zap has its tuner found by steps that search in one place.
+body 'class CZapit::PictureTunerOps' > "$tmp/ops"
+body 'bool CZapit::ZapIt(' | grep -q -F '= TunerForZap(newchannel, forupdate, among, left_out);' &&
+body 'CFrontend * CZapit::TunerForZap(' | grep -q -E 'PictureTunerOps ops\(\*this, channel, [^;]*, among, ends\);' &&
+grep -q -F 'among(a)' "$tmp/ops" && awk '
+	/allocateFE\(/ { n++ }
+	/allocateFE\(channel, false, among, &left_out\)/ { a++ }
+	END { exit !(n == 1 && a == 1) }
+' "$tmp/ops" || {
+	echo "$z: CZapit::ZapIt does not search among the tuners it is told" >&2
+	fail=1
+}
 awk '
 	/^void CZapit::YieldStreams\(/ { y = 1 }
 	y && /StreamYieldOps ops\(\*this, connfd, msg\.own_only != 0\)/ { a = 1 }

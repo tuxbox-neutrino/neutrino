@@ -85,6 +85,8 @@ bool severalTunersFitted();
 bool canScanGuide();
 // And beside it a second one, here or in another box, for the picture.
 bool canScanGuideLive();
+// A stream keeps the tuner it reads from a zap of the viewer; elsewhere a zap takes it anyway.
+bool streamsKeepTuner();
 // The kernel knows the file system and a mkfs for it is there.
 bool formatsExt4();
 bool formatsExt3();

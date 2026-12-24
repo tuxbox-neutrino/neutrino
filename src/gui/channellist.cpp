@@ -2596,8 +2596,9 @@ bool CChannelList::SameTPWhileRecording(t_channel_id channel_id)
 	   recorder, whose lock a recording that starts holds while zapit
 	   reads its PMT under the channel lock. No string is copied: the
 	   GUI writes names without the lock. The fields are what
-	   CFEManager::getFrontend, loopCanTune, fbcLinksCanTune and
-	   findFBCRoot read of a channel, and the CI rule below. */
+	   CFEManager::getFrontend, streamsToEndFor, loopCanTune,
+	   fbcLinksCanTune and findFBCRoot read of a channel, and the CI rule
+	   below. */
 	t_channel_id id = 0;
 	t_satellite_position pos = 0;
 	freq_id_t freq = 0;
@@ -2648,7 +2649,8 @@ bool CChannelList::SameTPWhileRecording(CZapitChannel * channel)
 			return false; // No other CI channel
 	}
 
-	return CFEManager::getInstance()->canTune(channel);
+	// A tuner that a zap would take from a stream counts as well.
+	return CFEManager::getInstance()->canTune(channel) || CZapit::getInstance()->StreamsGiveWay(channel);
 }
 
 std::string CChannelList::MaxChanNr()

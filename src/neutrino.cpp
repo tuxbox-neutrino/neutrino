@@ -949,6 +949,9 @@ int CNeutrinoApp::loadSetup(const char *fname)
 	g_settings.streaming_decryptmode = configfile.getInt32("streaming_decryptmode", 1);
 	g_settings.streaming_port = configfile.getInt32("streaming_port", 31339);
 	g_settings.streaming_switch_picture = configfile.getInt32("streaming_switch_picture", 1);
+	g_settings.streaming_tv_priority = configfile.getInt32("streaming_tv_priority", 1);
+	if (!CZapit::StreamsKeepTuner()) // no choice on this box, so none that depends on it is locked
+		g_settings.streaming_tv_priority = 1;
 	g_settings.satip_server = configfile.getInt32("satip_server", 0);
 	g_settings.satip_server_access = configfile.getInt32("satip_server_access", 0);
 	g_settings.satip_server_announce = configfile.getInt32("satip_server_announce", 1);
@@ -2050,6 +2053,7 @@ bool CNeutrinoApp::saveSetup(const char *fname)
 	configfile.setInt32("streaming_decryptmode", g_settings.streaming_decryptmode);
 	configfile.setInt32("streaming_port", g_settings.streaming_port);
 	configfile.setInt32("streaming_switch_picture", g_settings.streaming_switch_picture);
+	configfile.setInt32("streaming_tv_priority", g_settings.streaming_tv_priority);
 	configfile.setInt32("satip_server", g_settings.satip_server);
 	configfile.setInt32("satip_server_access", g_settings.satip_server_access);
 	configfile.setInt32("satip_server_announce", g_settings.satip_server_announce);
@@ -5036,7 +5040,7 @@ bool CNeutrinoApp::wakeOnto(const t_channel_id channel_id, bool tv)
 	return held && !recordingstatus && mode != NeutrinoModes::mode_standby;
 }
 
-/* For a stream that found no tuner, where the setting allows it: zapit switches
+/* For a stream that found no tuner, where the settings allow it: zapit switches
    the picture to the channel and ends a PiP showing it, after the checks a
    stream's switch needs here: live television or radio of the channel's kind,
    no zap under way, nothing recording, no PIN to ask for the channel or the
@@ -5044,7 +5048,7 @@ bool CNeutrinoApp::wakeOnto(const t_channel_id channel_id, bool tv)
    no recording starts meanwhile; the zap turns no dish and takes seconds. */
 int CNeutrinoApp::switchPictureForStream(const t_channel_id channel_id)
 {
-	if (!g_settings.streaming_switch_picture || !channelList || !g_RemoteControl)
+	if (!CZapit::StreamsMaySwitchPicture() || !channelList || !g_RemoteControl)
 		return streamsetup::NotSwitched;
 	streamsetup::SwitchFacts s;
 	s.tv_mode = mode == NeutrinoModes::mode_tv;

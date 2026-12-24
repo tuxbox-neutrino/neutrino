@@ -49,6 +49,7 @@
 #include "getservices.h"
 #include "livetp.h"
 #include "pat.h"
+#include "picturetuner.h"
 #include "scanpmt.h"
 #include "scan.h"
 //#include "fastscan.h"
@@ -832,22 +833,7 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
 	}
 
 	CFrontend * left_out = NULL;
-#if ENABLE_PIP
-	/* executed async if zap NOWAIT, race possible with record lock/allocate */
-	CFEManager::getInstance()->Lock();
-	if (pip_fe[0])
-		CFEManager::getInstance()->lockFrontend(pip_fe[0]);
-	CFrontend * fe = CFEManager::getInstance()->allocateFE(newchannel, false, among, &left_out);
-	if (pip_fe[0])
-		CFEManager::getInstance()->unlockFrontend(pip_fe[0]);
-	if (fe == NULL && !zap_keeps_pip) {
-		StopPip();
-		fe = CFEManager::getInstance()->allocateFE(newchannel, false, among, &left_out);
-	}
-	CFEManager::getInstance()->Unlock();
-#else
-	CFrontend * fe = CFEManager::getInstance()->allocateFE(newchannel, false, among, &left_out);
-#endif
+	CFrontend * fe = TunerForZap(newchannel, forupdate, among, left_out);
 	if(fe == NULL) {
 		// Its box may be back since it was asked last.
 		if (left_out)
@@ -1119,14 +1105,7 @@ bool CZapit::StartPip(const t_channel_id channel_id, int pip)
 	}
 	INFO("[pip %d] zap to %s (%llx tp %llx)", pip, newchannel->getName().c_str(), newchannel->getChannelID(), newchannel->getTransponderId());
 
-	if (need_lock)
-		CFEManager::getInstance()->lockFrontend(live_fe);
-
-	CFrontend * frontend = CFEManager::getInstance()->allocateFE(newchannel);
-
-	if (need_lock)
-		CFEManager::getInstance()->unlockFrontend(live_fe);
-
+	CFrontend * frontend = TunerForPip(newchannel, need_lock);
 	if(frontend == NULL) {
 		ERROR("Cannot get frontend\n");
 		return false;
@@ -1280,11 +1259,12 @@ static void collectStreamHolds()
 	streamhold::collect(streamhold::nowMs(), &releaseStreamFrontend);
 }
 
-/* The frontend of every stream hold in the register, once per hold. */
-static void streamHoldFrontends(std::vector<CFrontend *> &out)
+/* The frontend of every stream hold in the register, once per hold.
+   lends_only: of those that lend it to another box. For any thread. */
+static void streamHoldFrontends(std::vector<CFrontend *> &out, bool lends_only = false)
 {
 	void *fes[16];
-	const size_t n = streamhold::held(fes, sizeof(fes) / sizeof(fes[0]));
+	const size_t n = streamhold::held(fes, sizeof(fes) / sizeof(fes[0]), lends_only);
 	for (size_t i = 0; i < n; ++i)
 		if (fes[i])
 			out.push_back(static_cast<CFrontend *>(fes[i]));
@@ -1545,7 +1525,7 @@ class CZapit::StreamHoldOps : public streamholdcmd::Ops
 		// The stream's CI service is promised to it with the hold.
 		uint32_t offer(void *fe)
 		{
-			return streamhold::offer(fe, streamhold::nowMs(), ciService(number(fe)));
+			return streamhold::offer(fe, streamhold::nowMs(), ciService(number(fe)), lend);
 		}
 		void drop(uint32_t id) { streamhold::drop(id); }
 
@@ -2301,6 +2281,175 @@ bool CZapit::TakeForScan(const std::vector<CFrontend *> &fes)
 	if (!streamrecall::run(ops, all, streamrecall::kBudgetMs))
 		WARN("a stream still reads a frontend that is tuned to something else now");
 	return ops.serving();
+}
+
+/* Not where a hold does not lock its frontend: a zap takes that one as it is.
+   Nor in a build that starts PiPs on the GUI's thread, which admits no
+   stream. */
+bool CZapit::StreamsKeepTuner()
+{
+#if ENABLE_QUADPIP
+	return false;
+#else
+	return kHoldLocksFrontend;
+#endif
+}
+
+// Which streams end where the viewer's picture needs their frontend.
+static picturetuner::Ends viewerEnds()
+{
+	return CZapit::StreamsKeepTuner() ? picturetuner::endsBy(g_settings.streaming_tv_priority) : picturetuner::Nothing;
+}
+
+bool CZapit::PictureOutranksStreams()
+{
+	return viewerEnds() == picturetuner::Streams;
+}
+
+bool CZapit::StreamsMaySwitchPicture()
+{
+	return g_settings.streaming_switch_picture != 0 && !PictureOutranksStreams();
+}
+
+/* The streams that have to end before a frontend for channel is found, out of
+   those that may: the lends, or all of them. streams becomes the frontends
+   these have, once per hold. A frontend that something else has locked as
+   well is not given up. For any thread. */
+static fesearch::StreamsToEnd streamsInTheWay(CZapitChannel *channel, picturetuner::Ends ends,
+					      bool no_same_fe, std::vector<CFrontend *> &streams)
+{
+	streamHoldFrontends(streams, ends == picturetuner::Lends);
+	return CFEManager::getInstance()->streamsToEndFor(channel, streams, NULL, std::vector<CFrontend *>(),
+							  kHoldLocksFrontend, no_same_fe, false);
+}
+
+class CZapit::PictureTunerOps : public picturetuner::Ops
+{
+	public:
+		/* k: where the frontend stands that is to keep what it receives, the
+		   open PiP's or the picture's; NULL for none. The GUI closes a PiP
+		   on its own thread, so it is read under the frontend manager's
+		   lock. */
+		PictureTunerOps(CZapit &z, CZapitChannel *c, CFrontend * const *k, fenetwork::Among a, picturetuner::Ends e)
+			: left_out(NULL), zapit(z), channel(c), keep(k), among(a), ends(e) {}
+
+		CFrontend *left_out; // as CFEManager::getFrontend tells, else NULL
+
+		void *choose() { return search(); }
+
+		void *closePipAndChoose()
+		{
+			CFEManager::getInstance()->Lock();
+#if ENABLE_PIP
+			zapit.StopPip();
+#endif
+			CFrontend *fe = search();
+			CFEManager::getInstance()->Unlock();
+			return fe;
+		}
+
+		/* A stream that has let go keeps its frontend locked until its hold
+		   is collected. */
+		bool inTheWay(std::vector<void *> &fes)
+		{
+			collectStreamHolds();
+			std::vector<CFrontend *> streams;
+			const Guard guard(keep);
+			const fesearch::StreamsToEnd r = streamsInTheWay(channel, ends, zapit.config.noSameFE, streams);
+			const std::vector<CFrontend *> end = fesearch::withNumbers(streams, r.end);
+			fes.assign(end.begin(), end.end());
+			return r.stage == 1 || r.stage == 2;
+		}
+
+		bool endStreams(const std::vector<void *> &fes)
+		{
+			for (size_t i = 0; i < fes.size(); ++i)
+				INFO("the streams on fe%d end for %s", static_cast<CFrontend *>(fes[i])->getNumber(),
+				     channel->getName().c_str());
+			StreamRecallOps ops(zapit);
+			const bool ended = streamrecall::run(ops, fes, streamrecall::kBudgetMs);
+			if (!ended)
+				WARN("a stream still reads a frontend the picture needs");
+			return ended;
+		}
+
+	private:
+		CZapit &zapit;
+		CZapitChannel *channel;
+		CFrontend * const *keep;
+		fenetwork::Among among;
+		picturetuner::Ends ends;
+
+		/* The frontend manager's lock, since a recording may start meanwhile,
+		   and in it the frontend that stays, locked once more: neither a PiP
+		   nor the picture holds a lock on its own, so it would count as
+		   free. */
+		class Guard
+		{
+			public:
+				explicit Guard(CFrontend * const *keep)
+				{
+					CFEManager::getInstance()->Lock();
+					stays = keep ? *keep : NULL;
+					if (stays)
+						CFEManager::getInstance()->lockFrontend(stays);
+				}
+
+				~Guard()
+				{
+					if (stays)
+						CFEManager::getInstance()->unlockFrontend(stays);
+					CFEManager::getInstance()->Unlock();
+				}
+
+			private:
+				CFrontend *stays;
+		};
+
+		CFrontend *search()
+		{
+			const Guard guard(keep);
+			return CFEManager::getInstance()->allocateFE(channel, false, among, &left_out);
+		}
+};
+
+/* Streams end only for a zap of the viewer. That is none a stream makes, for
+   which no PiP closes either, none after new tables of the channel shown,
+   none in standby, and none that searches only part of the tuners, as the
+   second try of a recording and the scan of the guide do. */
+CFrontend * CZapit::TunerForZap(CZapitChannel * channel, bool forupdate, fenetwork::Among among, CFrontend * &left_out)
+{
+	const bool viewer = !forupdate && !zap_keeps_pip && !standby && !box_standby && among == fenetwork::AllTuners;
+	const picturetuner::Ends ends = viewer ? viewerEnds() : picturetuner::Nothing;
+#if ENABLE_PIP
+	PictureTunerOps ops(*this, channel, &pip_fe[0], among, ends);
+	const bool may_close_pip = !zap_keeps_pip;
+#else
+	PictureTunerOps ops(*this, channel, NULL, among, ends);
+	const bool may_close_pip = false;
+#endif
+	void *fe = picturetuner::choose(ops, may_close_pip, ends != picturetuner::Nothing);
+	left_out = ops.left_out;
+	return static_cast<CFrontend *>(fe);
+}
+
+#if ENABLE_PIP
+CFrontend * CZapit::TunerForPip(CZapitChannel * channel, bool keep_live)
+{
+	const picturetuner::Ends ends = viewerEnds();
+	PictureTunerOps ops(*this, channel, keep_live ? &live_fe : NULL, fenetwork::AllTuners, ends);
+	return static_cast<CFrontend *>(picturetuner::choose(ops, false, ends != picturetuner::Nothing));
+}
+#endif
+
+// An open PiP does not count: a zap closes it where that helps.
+bool CZapit::StreamsGiveWay(CZapitChannel * channel)
+{
+	const picturetuner::Ends ends = viewerEnds();
+	if (ends == picturetuner::Nothing)
+		return false;
+	std::vector<CFrontend *> streams;
+	return streamsInTheWay(channel, ends, NoSameFE(), streams).stage != 0;
 }
 
 /* The scan's thread chooses the frontend of each satellite when it gets

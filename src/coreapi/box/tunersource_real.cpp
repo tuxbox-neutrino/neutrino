@@ -25,6 +25,7 @@
 #include <zapit/client/zapitclient.h>
 #include <zapit/femanager.h>
 #include <zapit/frontend_c.h>
+#include <zapit/zapit.h>
 
 extern CZapitClient *g_Zapit;
 
@@ -114,6 +115,11 @@ class RealTunerSource : public TunerSource
 			const int others = m->getEnabledCount() - n;
 			network = others > 0 ? (unsigned) others : 0;
 			return Status::Ok;
+		}
+
+		bool streamsKeepTuner() const
+		{
+			return CZapit::StreamsKeepTuner();
 		}
 
 		Status liveSignal(SignalInfo &out) const

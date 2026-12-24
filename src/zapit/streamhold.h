@@ -53,13 +53,13 @@
  * then drops the number. So a frontend recall has given back, at once or
  * after that drop, is read by nobody.
  *
- * offer, collect, shutdown, revoke, recall, held and ciServices run on
- * zapit's thread only.
- * adopt, stands and drop run on any thread; drop also in a signal handler,
- * so none of them takes a lock or reads a clock. Each of their loops ends
- * after at most four rounds, because a failed compare and swap means the
- * place moved on within the same generation, and a generation moves at most
- * through OFFERED, ADOPTED, RECALLED, DROPPED and FREE.
+ * offer, collect, shutdown, revoke, recall and ciServices run on zapit's
+ * thread only.
+ * adopt, stands, drop and held run on any thread; drop also in a signal
+ * handler, so none of them takes a lock or reads a clock. Each loop of adopt
+ * and drop ends after at most four rounds, because a failed compare and swap
+ * means the place moved on within the same generation, and a generation
+ * moves at most through OFFERED, ADOPTED, RECALLED, DROPPED and FREE.
  */
 
 #ifndef __zapit_streamhold_h__
@@ -87,8 +87,9 @@ uint32_t nowMs();
    ci_service: the service the stream has the CI module descramble, 0 for
    none. It counts (ciServices) for as long as the hold does: from before
    the stream asks the CA manager for it until the hold is given back,
-   whether the stream ended, failed to start or never came for it. */
-HoldId offer(void *fe, uint32_t now_ms, uint64_t ci_service = 0);
+   whether the stream ended, failed to start or never came for it.
+   lend: the frontend goes to another box, for held. */
+HoldId offer(void *fe, uint32_t now_ms, uint64_t ci_service = 0, bool lend = false);
 
 // Whether offer would find a place now.
 bool canOffer();
@@ -113,10 +114,6 @@ size_t revoke(void *fe, void (*release)(void *fe));
    0 no hold on fe is left. May be called again while waiting for them. */
 size_t recall(void *fe, void (*release)(void *fe));
 
-/* Writes the frontend of every place in use to out, at most max of them, and
-   answers how many. A dropped hold counts until it is collected. */
-size_t held(void **out, size_t max);
-
 /* The CI service of every place in use that has one, at most max of them,
    and how many. A dropped hold counts until it is collected. */
 size_t ciServices(uint64_t *out, size_t max);
@@ -134,6 +131,11 @@ void *adopt(HoldId id, uint32_t now_ms);
    once zapit has asked for it back, and for a number that is done with. */
 bool stands(HoldId id);
 
+/* Writes the frontend of every hold to out, or of every lend, at most max of
+   them, and answers how many. A dropped hold counts until it is collected.
+   On another thread than zapit's the answer may be past as it is given. */
+size_t held(void **out, size_t max, bool lends_only = false);
+
 /* Ends a hold, offered or adopted; zapit gives its frontend back after the
    command it is running. The caller has nothing open on the frontend any
    more. Does nothing for a number that is done with. Safe in a signal
@@ -148,7 +150,8 @@ enum TestPoint
 	AfterAdoptCas,
 	AfterDropLoad,
 	AfterCollectLoad,
-	AfterRecallLoad
+	AfterRecallLoad,
+	AfterHeldLoad
 };
 void setTestHook(void (*hook)(TestPoint, unsigned place));
 void setGenerationForTest(unsigned place, uint32_t gen);

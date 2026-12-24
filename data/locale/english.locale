@@ -1939,6 +1939,7 @@ menu.hint_standby Puts the box into standby immediately. Quick power-on possible
 menu.hint_start_tostandby Enter standby mode after boot
 menu.hint_streaminfo Current channel info: pids, signal and noise ratio.\nBitrate graphs
 menu.hint_streaming_switch_picture Without a free tuner, a stream switches the TV picture to its channel. Never during a recording or timeshift, nor when either channel asks for the PIN
+menu.hint_streaming_tv_priority Without a free tuner, the TV picture takes back a lent one on a zap, or if set so one that a stream uses. A recording the other box makes with it then breaks off
 menu.hint_subchannel_pos Select subchannels menu position
 menu.hint_sw_update Update software
 menu.hint_theme Select pre-defined color theme.\nSave or load theme from files
@@ -3038,6 +3039,9 @@ streaming.overflow Record buffer overflow, consider to stop some records
 streaming.port Streaming port
 streaming.slow System/hdd too slow, consider to stop some records
 streaming.switch_picture Streams may switch the TV picture
+streaming.tv_priority TV has priority
+streaming.tv_priority_lends over lent tuners
+streaming.tv_priority_streams over streams as well
 streaming.write_error The recording was aborted,\nsince an error occurred during the writing process.
 stringinput.backspace Backspace
 stringinput.caps Upper/lower

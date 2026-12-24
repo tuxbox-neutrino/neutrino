@@ -945,6 +945,173 @@ TEST_CASE("Q8: a hold called back counts for the CI module until it is given bac
 namespace
 {
 
+// How many holds on fe are listed, of all of them or of the lends only.
+int listed(void *fe, bool lends_only)
+{
+	void *fes[8];
+	const size_t n = held(fes, 8, lends_only);
+	int found = 0;
+	for (size_t i = 0; i < n; ++i)
+		if (fes[i] == fe)
+			found++;
+	return found;
+}
+
+// A look at the lends from a thread that is not zapit's.
+struct Look
+{
+	void *fes[8];
+	size_t n;
+	pthread_t thread;
+
+	Look() : n(99) { REQUIRE(pthread_create(&thread, 0, &run, this) == 0); }
+	void join() { pthread_join(thread, 0); }
+	static void *run(void *arg)
+	{
+		Look *l = static_cast<Look *>(arg);
+		l->n = held(l->fes, 8, true);
+		return 0;
+	}
+};
+
+} // namespace
+
+TEST_CASE("L1: a lend is listed as one for as long as its hold is", "[zapit][streamhold]")
+{
+	Fresh fresh;
+	const HoldId lend = offer(A, T0, 0, true);
+	const HoldId plain = offer(A, T0);
+	const HoldId other = offer(B, T0, kCiB);
+	REQUIRE(listed(A, false) == 2);
+	REQUIRE(listed(A, true) == 1);
+	REQUIRE(listed(B, false) == 1);
+	REQUIRE(listed(B, true) == 0);
+
+	REQUIRE(adopt(lend, InTime) == A);
+	REQUIRE(adopt(plain, InTime) == A);
+	REQUIRE(adopt(other, InTime) == B);
+	REQUIRE(listed(A, true) == 1);
+	REQUIRE(recall(A, &release) == 2);
+	REQUIRE(listed(A, true) == 1);          // its owner still reads
+	drop(lend);
+	REQUIRE(listed(A, true) == 1);          // dropped, not given back yet
+	collect(InTime, &release);
+	REQUIRE(listed(A, true) == 0);
+	REQUIRE(listed(A, false) == 1);
+
+	// The kind goes with the hold, not with its place.
+	REQUIRE(offer(B, T0) != 0);
+	REQUIRE(listed(B, true) == 0);
+	REQUIRE(listed(B, false) == 2);
+
+	// No more than there is room for, and only lends take it.
+	REQUIRE(offer(A, T0, 0, true) != 0);
+	REQUIRE(offer(B, T0, 0, true) != 0);
+	void *one = 0;
+	REQUIRE(held(&one, 1, true) == 1);
+	REQUIRE(one == A);
+}
+
+TEST_CASE("L2: a look from another thread takes no hold for the one before it", "[zapit][streamhold]")
+{
+	{
+		Fresh fresh;
+		const HoldId lend = offer(A, T0, 0, true);
+		fresh.stop.arm(AfterHeldLoad);
+		Look look;
+		fresh.stop.waitArrived();     // it read the lend's word
+		drop(lend);
+		collect(InTime, &release);
+		REQUIRE(offer(B, T0, 0, true) != 0);
+		fresh.stop.letGo();
+		look.join();
+		REQUIRE(look.n == 0);
+	}
+	{
+		Fresh fresh;
+		const HoldId lend = offer(A, T0, 0, true);
+		fresh.stop.arm(AfterHeldLoad);
+		Look look;
+		fresh.stop.waitArrived();
+		drop(lend);
+		collect(InTime, &release);
+		fresh.stop.letGo();
+		look.join();
+		REQUIRE(look.n == 0);
+	}
+	{
+		// One that only moved on is still listed.
+		Fresh fresh;
+		const HoldId lend = offer(A, T0, 0, true);
+		fresh.stop.arm(AfterHeldLoad);
+		Look look;
+		fresh.stop.waitArrived();
+		REQUIRE(adopt(lend, InTime) == A);
+		REQUIRE(recall(A, &release) == 1);
+		fresh.stop.letGo();
+		look.join();
+		REQUIRE(look.n == 1);
+		REQUIRE(look.fes[0] == A);
+	}
+}
+
+namespace
+{
+
+struct Looker
+{
+	std::atomic<bool> done;
+	long looks;
+	int wrong;      // a frontend that never was lent
+	pthread_t thread;
+};
+
+void *lookOn(void *arg)
+{
+	Looker *me = static_cast<Looker *>(arg);
+	while (!me->done.load())
+	{
+		void *fes[8];
+		const size_t n = held(fes, 8, true);
+		for (size_t i = 0; i < n; ++i)
+			if (fes[i] != A)
+				me->wrong++;
+		me->looks++;
+	}
+	return 0;
+}
+
+} // namespace
+
+TEST_CASE("L3: under load no other stream is taken for a lend", "[zapit][streamhold]")
+{
+	Fresh fresh;
+	setTestHook(0);
+	Looker looker;
+	looker.done = false;
+	looker.looks = 0;
+	looker.wrong = 0;
+	REQUIRE(pthread_create(&looker.thread, 0, &lookOn, &looker) == 0);
+
+	// The lends are all on A, the other streams on B, in the same place in turn.
+	for (int round = 0; round < 200000; ++round)
+	{
+		const bool lend = round & 1;
+		const HoldId id = offer(lend ? A : B, T0, 0, lend);
+		if (id == 0)
+			break;
+		drop(id);
+		collect(InTime, 0);
+	}
+	looker.done = true;
+	pthread_join(looker.thread, 0);
+	REQUIRE(looker.wrong == 0);
+	REQUIRE(looker.looks > 0);
+}
+
+namespace
+{
+
 /* A frontend and how many owners read it: each from its adopt to right before
    its drop. */
 struct Read

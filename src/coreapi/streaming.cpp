@@ -25,6 +25,7 @@
 #include "coreapi/settings/settings.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 #include <neutrinoMessages.h>
@@ -380,6 +381,20 @@ bool shownPinFirst()
 	return channelSource().currentChannel(shown) != Status::Ok || pinFirst(shown);
 }
 
+/* What the box runs on: a write that still waits for the main loop does not
+   count. A key the store does not hold has the value the setting declares. */
+bool runningNumber(const char *key, long &out)
+{
+	const Status s = settingsSource().readAppliedInt(key, out);
+	if (s != Status::NotFound)
+		return s == Status::Ok;
+	const Result<std::string> declared = settings::get(key);
+	if (!declared.ok())
+		return false;
+	out = std::atol(declared.value().c_str());
+	return true;
+}
+
 } // namespace
 
 Result<StreamTuner> tunerFor(ChannelId id)
@@ -431,8 +446,11 @@ Result<StreamTuner> tunerFor(ChannelId id)
 		return ok(StreamTuner::NoAnswer);
 	if (t == StreamTuner::NoneFreeUnlessSwitched)
 	{
-		Result<std::string> allowed = settings::get("streaming_switch_picture");
-		if (allowed.ok() && allowed.value() == "1")
+		/* CZapit::StreamsMaySwitchPicture, by the settings' keys. One that
+		   cannot be read forbids the switch. */
+		long priority = 0, allowed = 0;
+		if (runningNumber("streaming_tv_priority", priority) && priority != 2 &&
+		    runningNumber("streaming_switch_picture", allowed) && allowed != 0)
 			return ok(StreamTuner::FreeBySwitch);
 	}
 	return ok(t);

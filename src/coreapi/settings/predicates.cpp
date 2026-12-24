@@ -249,6 +249,11 @@ bool canScanGuideLive()
 	return enabledTuners(own, network) && own > 0 && own + network > 1;
 }
 
+bool streamsKeepTuner()
+{
+	return tunerSourceInstalled() && tunerSource().streamsKeepTuner();
+}
+
 bool formatsExt4() { return formats("ext4"); }
 bool formatsExt3() { return formats("ext3"); }
 bool formatsExt2() { return formats("ext2"); }

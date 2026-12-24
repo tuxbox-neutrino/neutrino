@@ -120,7 +120,7 @@ strip "$SRC/src/zapit/zapit.cpp" | awk '
 #    itself; zapit's switch zaps through ZapTo with the kept frontends and
 #    nothing of its own; the prediction leaves the frontends as it found them.
 grep -q -F 'EVT_STREAM_SWITCH' "$tmp/streamts" || { echo "check-stream-keeps-picture.sh: src/driver/streamts.cpp posts no EVT_STREAM_SWITCH" >&2; exit 1; }
-grep -q -F 'bool settingOn() { return g_settings.streaming_switch_picture != 0; }' "$tmp/streamts" || { echo "src/driver/streamts.cpp: the hold's steps do not ask for a switch exactly where streaming_switch_picture is on" >&2; fail=1; }
+grep -q -F 'bool settingOn() { return CZapit::StreamsMaySwitchPicture(); }' "$tmp/streamts" || { echo "src/driver/streamts.cpp: the hold's steps do not ask for a switch exactly where the settings let a stream switch the picture (CZapit::StreamsMaySwitchPicture)" >&2; fail=1; }
 grep -q -F 'bool clientGone() { return streamsetup::peerGone(fd); }' "$tmp/streamts" || { echo "src/driver/streamts.cpp: the hold's steps do not look whether the client hung up before a switch" >&2; fail=1; }
 # ... asks only while its setup may still publish, and every stop that takes
 # setups back cancels a request still pending as well.
@@ -153,7 +153,7 @@ strip "$SRC/src/neutrino.cpp" | awk '
 	f && /^}/ { exit }
 ' > "$tmp/gui"
 grep -q -F 'switchForStream(' "$tmp/gui" || { echo "check-stream-keeps-picture.sh: no CNeutrinoApp::switchPictureForStream asking zapit in src/neutrino.cpp" >&2; exit 1; }
-grep -q -F 'g_settings.streaming_switch_picture' "$tmp/gui" || { echo "src/neutrino.cpp: switchPictureForStream does not look at streaming_switch_picture" >&2; fail=1; }
+grep -q -F 'if (!CZapit::StreamsMaySwitchPicture() || !channelList || !g_RemoteControl)' "$tmp/gui" || { echo "src/neutrino.cpp: switchPictureForStream does not leave the picture alone where the settings keep a stream from switching it (CZapit::StreamsMaySwitchPicture)" >&2; fail=1; }
 for word in 'zapTo_' 'zapTo(' 'stopPip' 'StopPip'; do
 	if grep -n -F -- "$word" "$tmp/gui" > "$tmp/hits"; then
 		echo "src/neutrino.cpp: switchPictureForStream uses $word; zapit switches the picture for a stream:" >&2
@@ -212,7 +212,7 @@ for word in 'allocateFE' 'setLiveFE' 'lockFrontend' 'unlockFrontend' 'ZapIt(' 't
 		fail=1
 	fi
 done
-strip "$SRC/src/zapit/zapit.cpp" | grep -q -E 'if \(fe == NULL && !zap_keeps_pip\)' || { echo "src/zapit/zapit.cpp: ZapIt stops a PiP to find a frontend also for a stream's switch" >&2; fail=1; }
+strip "$SRC/src/zapit/zapit.cpp" | grep -q -F 'may_close_pip = !zap_keeps_pip;' || { echo "src/zapit/zapit.cpp: ZapIt stops a PiP to find a frontend also for a stream's switch" >&2; fail=1; }
 strip "$SRC/src/zapit/femanager.cpp" | awk '
 	/^CFrontend \* CFEManager::zapFrontendFor\(/ { f = 1 }
 	f { print }

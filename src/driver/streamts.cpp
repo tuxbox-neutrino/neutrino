@@ -688,7 +688,7 @@ class CStreamManager::SetupOps : public streamsetup::Ops
 
 			int64_t nowMs() { return CZapitMessages::streamHoldClockMs(); }
 			bool eligible() { return CStreamManager::SwitchEligible(channel); }
-			bool settingOn() { return g_settings.streaming_switch_picture != 0; }
+			bool settingOn() { return CZapit::StreamsMaySwitchPicture(); }
 			/* Bounds the exchange; zapit has what is left of the time to tune. */
 			bool ask(int64_t until, bool ask_switch, Answer &a)
 			{

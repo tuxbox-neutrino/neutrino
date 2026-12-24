@@ -1526,6 +1526,28 @@ TEST_CASE("the setting turns a switch that would free a tuner into a stream", "[
 	REQUIRE(coreapi::streaming::tunerFor(0x1001).value() == coreapi::StreamTuner::Free);
 }
 
+TEST_CASE("no stream switches the picture where the picture comes before every stream", "[streaming][tuner][switch]")
+{
+	Fixture fx;
+	fx.deps.channels.mode = NeutrinoModes::mode_tv;
+	fx.deps.channels.stream_tuner = coreapi::StreamTuner::NoneFreeUnlessSwitched;
+	fx.settings.ints["streaming_switch_picture"] = 1;
+
+	// Before no stream, or before the tuners lent alone: the other setting decides.
+	for (int v = 0; v <= 1; ++v)
+	{
+		INFO("streaming_tv_priority " << v);
+		fx.settings.ints["streaming_tv_priority"] = v;
+		CHECK(coreapi::streaming::tunerFor(0x1001).value() == coreapi::StreamTuner::FreeBySwitch);
+	}
+	fx.settings.ints["streaming_tv_priority"] = 2;
+	CHECK(coreapi::streaming::tunerFor(0x1001).value() == coreapi::StreamTuner::NoneFreeUnlessSwitched);
+
+	// The stream server goes by what the box runs on, not by a write that waits.
+	fx.settings.applied_ints["streaming_tv_priority"] = 1;
+	CHECK(coreapi::streaming::tunerFor(0x1001).value() == coreapi::StreamTuner::FreeBySwitch);
+}
+
 TEST_CASE("a box with no line for the setting lets a stream switch the picture", "[streaming][tuner][switch]")
 {
 	Fixture fx;

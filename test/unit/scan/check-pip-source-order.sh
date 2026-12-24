@@ -208,7 +208,7 @@ grep -q -F 'f.channel_ci = ciService(-1) != 0;' "$tmp/opsfacts" ||
 	{ echo "zapit.cpp: StreamHoldOps::facts does not read whether the module would descramble the stream" >&2; fail=1; }
 grep -q -F 'return ca && ciDescrambles(channel_obj, source, ciModuleReady()) ? channel_obj->getChannelID() : 0;' "$tmp/ops" ||
 	{ echo "zapit.cpp: StreamHoldOps::ciService is not the CA manager's rule for a stream the box descrambles" >&2; fail=1; }
-grep -q -F 'return streamhold::offer(fe, streamhold::nowMs(), ciService(number(fe)));' "$tmp/ops" ||
+grep -q -F 'return streamhold::offer(fe, streamhold::nowMs(), ciService(number(fe)), lend);' "$tmp/ops" ||
 	{ echo "zapit.cpp: StreamHoldOps::offer does not reserve the stream's CI service with its hold" >&2; fail=1; }
 awk -v keepstrings=1 -f "$HERE/strip-comments.awk" "$SRC/src/zapit/capmt.cpp" |
 	awk '/^void CCamManager::GetServices\(/ { f = 1 } f { print } f && /^}/ { exit }' |

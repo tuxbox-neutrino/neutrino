@@ -47,6 +47,14 @@ constexpr EnumValue kShutdownReal[] =
 	option(1).label("options.off")
 };
 
+// src/zapit/picturetuner.h
+constexpr EnumValue kTvPriority[] =
+{
+	option(0).label("options.off"),
+	option(1).label("streaming.tv_priority_lends"),
+	option(2).label("streaming.tv_priority_streams")
+};
+
 #ifndef DYNAMIC_DEMUX
 // src/gui/satip_setup.cpp
 constexpr EnumValue kSatipAccess[] =
@@ -659,6 +667,16 @@ constexpr Descriptor kMisc[] =
 		.hint("menu.hint_streaming_switch_picture")
 		.defaultValue(1)
 		.field(COREAPI_NUMBER_FIELD(streaming_switch_picture)),
+	/* Which streams end where the viewer zaps and no tuner is free: none,
+	   the tuners lent to other boxes, or every stream. On the box where a
+	   stream keeps its tuner from a zap; elsewhere a zap takes it anyway. */
+	enumRow("streaming_tv_priority")
+		.section("misc")
+		.label("streaming.tv_priority")
+		.hint("menu.hint_streaming_tv_priority")
+		.defaultValue(1)
+		.values(kTvPriority)
+		.field(COREAPI_NUMBER_FIELD_ON(streaming_tv_priority, streamsKeepTuner, NULL)),
 #ifndef DYNAMIC_DEMUX
 	// The SAT>IP server's rows; a build with dynamic demux does not lend (satip::startServer).
 	/* Off unless switched on: other devices of the home network may take a

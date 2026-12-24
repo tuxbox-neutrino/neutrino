@@ -61,6 +61,7 @@ struct Place
 	std::atomic<uint32_t> word;     // generation << kStateBits | state
 	std::atomic<void *>   fe;
 	std::atomic<uint32_t> adopt_by; // nowMs() by which the owner has to come
+	std::atomic<bool>     lend;     // the frontend goes to another box
 	uint64_t              ci_service; // written and read on zapit's thread only
 };
 
@@ -113,7 +114,7 @@ uint32_t nowMs()
 	return (uint32_t) ts.tv_sec * 1000u + (uint32_t) (ts.tv_nsec / 1000000L);
 }
 
-HoldId offer(void *fe, uint32_t now_ms, uint64_t ci_service)
+HoldId offer(void *fe, uint32_t now_ms, uint64_t ci_service, bool lend)
 {
 	if (closed.load(std::memory_order_acquire))
 		return 0;
@@ -129,10 +130,12 @@ HoldId offer(void *fe, uint32_t now_ms, uint64_t ci_service)
 			continue;
 
 		const uint32_t gen = generationOf(w) + 1;
-		p.fe.store(fe, std::memory_order_relaxed);
+		// Released, so that who reads one of them finds the place FREE or later (held).
+		p.fe.store(fe, std::memory_order_release);
+		p.lend.store(lend, std::memory_order_release);
 		p.adopt_by.store(now_ms + kAdoptWithinMs, std::memory_order_relaxed);
 		p.ci_service = ci_service;
-		// Published together with the two fields above.
+		// Published together with the fields above.
 		p.word.store(wordOf(gen, Offered), std::memory_order_release);
 		return (gen << kPlaceBits) | i;
 	}
@@ -335,14 +338,26 @@ size_t recall(void *fe, void (*release)(void *fe))
 	return n;
 }
 
-size_t held(void **out, size_t max)
+size_t held(void **out, size_t max, bool lends_only)
 {
 	size_t n = 0;
 	for (unsigned i = 0; i < kPlaces && n < max; ++i)
 	{
-		const uint32_t w = places[i].word.load(std::memory_order_acquire);
-		if (stateOf(w) != Free)
-			out[n++] = places[i].fe.load(std::memory_order_relaxed);
+		const Place &p = places[i];
+		const uint32_t w = p.word.load(std::memory_order_acquire);
+		TEST_POINT(AfterHeldLoad, i);
+		if (stateOf(w) == Free)
+			continue;
+		void *fe = p.fe.load(std::memory_order_acquire);
+		const bool lend = p.lend.load(std::memory_order_acquire);
+		/* zapit may have given the hold back meanwhile, and offered the
+		   place again: what was read is of one hold only while the
+		   generation stands. */
+		const uint32_t now = p.word.load(std::memory_order_acquire);
+		if (generationOf(now) != generationOf(w) || stateOf(now) == Free)
+			continue;
+		if (lend || !lends_only)
+			out[n++] = fe;
 	}
 	return n;
 }
@@ -379,6 +394,7 @@ void resetForTest()
 		places[i].word.store(0);
 		places[i].fe.store(0);
 		places[i].adopt_by.store(0);
+		places[i].lend.store(false);
 		places[i].ci_service = 0;
 	}
 }

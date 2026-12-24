@@ -28,13 +28,14 @@
  * such a frontend shares it, and the next zap of whoever holds it retunes the
  * stream away. A change to the walk in getFrontend has to be checked against
  * this one, and against streamsToEnd, which walks the same way for a
- * recording that found no frontend and names the streams whose frontends it
- * may have instead.
+ * recording or a zap that found no frontend and names the streams whose
+ * frontends it may have instead.
  */
 
 #ifndef __zapit_fesearch_h__
 #define __zapit_fesearch_h__
 
+#include <algorithm>
 #include <cstddef>
 #include <stdint.h>
 #include <vector>
@@ -133,9 +134,9 @@ Fe *boundTo(int demux, Fe *chosen, const std::vector<Fe *> &fes)
 	return chosen;
 }
 
-/* What uses one frontend, beside its view, as a recording of a channel
-   sees it. The adapter in CFEManager fills one per view, in the same
-   order. */
+/* What uses one frontend, beside its view, as a recording of a channel or a
+   zap to it sees it. The adapter in CFEManager fills one per view, in the
+   same order. */
 struct Use
 {
 	int  streams;       // stream holds the register has on it
@@ -197,6 +198,20 @@ struct StreamsToEnd
    service. */
 StreamsToEnd streamsToEnd(const std::vector<FeView> &fes, const std::vector<Use> &use,
 			  bool live_kept, bool no_same_fe);
+
+/* Those of the frontends the streams have, listed once per stream, whose
+   number is one of numbers: each once. A number is unique only within its
+   adapter, so there may be more of them than numbers. */
+template <typename Fe>
+std::vector<Fe *> withNumbers(const std::vector<Fe *> &streams, const std::vector<int> &numbers)
+{
+	std::vector<Fe *> r;
+	for (size_t i = 0; i < streams.size(); ++i)
+		if (std::find(numbers.begin(), numbers.end(), streams[i]->getNumber()) != numbers.end() &&
+		    std::find(r.begin(), r.end(), streams[i]) == r.end())
+			r.push_back(streams[i]);
+	return r;
+}
 
 /* The frontends that lose what they receive once frontend fe is tuned at
    will, as a scan or the signal test tunes: fe itself, on a loop-through

@@ -31,6 +31,7 @@ libzapit_a_SOURCES = \
 	livetp.cpp \
 	netdevice.cpp \
 	pat.cpp \
+	picturetuner.cpp \
 	scanbat.cpp \
 	scan.cpp \
 	scannit.cpp \
