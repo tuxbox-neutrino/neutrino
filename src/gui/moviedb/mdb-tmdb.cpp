@@ -52,7 +52,6 @@ CTMDB *CTMDB::getInstance()
 
 CTMDB::CTMDB()
 {
-	key = g_settings.tmdb_api_key;
 	posterfile = "/tmp/tmdb.jpg";
 	hintbox = NULL;
 }
@@ -65,6 +64,7 @@ CTMDB::~CTMDB()
 void CTMDB::setTitle(std::string epgtitle)
 {
 	minfo.epgtitle = epgtitle;
+	key = g_settings.tmdb_api_key; // may have been changed since the last search
 
 	hintbox = new CHintBox(LOCALE_MESSAGEBOX_INFO, LOCALE_TMDB_READ_DATA);
 	hintbox->paint();
