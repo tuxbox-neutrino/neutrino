@@ -38,21 +38,27 @@ enum State
 	Free = 0,
 	Offered = 1,
 	Adopted = 2,
-	Dropped = 3
+	Dropped = 3,
+	Recalled = 4
 };
 
 const unsigned kPlaces = 8;
 const unsigned kPlaceBits = 3;
-/* A number is the generation shifted over the place, in 32 bits: 29 bits of
-   generation. The state word has room for 30, so the number is the
-   narrower of the two and sets the top. */
+const unsigned kStateBits = 3;
+/* A number is the generation shifted over the place, a state word the
+   generation shifted over the state, each in 32 bits: that leaves 29 bits of
+   generation. */
 const uint32_t kTopGeneration = (1u << 29) - 1;
+static_assert(kPlaces == 1u << kPlaceBits, "a number names each place");
+static_assert(kTopGeneration == UINT32_MAX >> kPlaceBits
+	      && kTopGeneration == UINT32_MAX >> kStateBits,
+	      "the generation fits a number and a state word");
 
 /* Never destroyed and never moved, so a late drop from a signal handler, or
    an adopt after zapit has stopped, still reads a place that exists. */
 struct Place
 {
-	std::atomic<uint32_t> word;     // generation << 2 | state
+	std::atomic<uint32_t> word;     // generation << kStateBits | state
 	std::atomic<void *>   fe;
 	std::atomic<uint32_t> adopt_by; // nowMs() by which the owner has to come
 	uint64_t              ci_service; // written and read on zapit's thread only
@@ -70,17 +76,17 @@ void (*test_hook)(TestPoint, unsigned) = 0;
 
 inline uint32_t generationOf(uint32_t word)
 {
-	return word >> 2;
+	return word >> kStateBits;
 }
 
 inline State stateOf(uint32_t word)
 {
-	return (State) (word & 3u);
+	return (State) (word & ((1u << kStateBits) - 1));
 }
 
 inline uint32_t wordOf(uint32_t gen, State s)
 {
-	return (gen << 2) | (uint32_t) s;
+	return (gen << kStateBits) | (uint32_t) s;
 }
 
 inline bool late(uint32_t now_ms, uint32_t by_ms)
@@ -181,6 +187,16 @@ void *adopt(HoldId id, uint32_t now_ms)
 	}
 }
 
+bool stands(HoldId id)
+{
+	unsigned i;
+	uint32_t gen;
+	if (!split(id, i, gen))
+		return false;
+	const uint32_t w = places[i].word.load(std::memory_order_acquire);
+	return generationOf(w) == gen && (stateOf(w) == Offered || stateOf(w) == Adopted);
+}
+
 void drop(HoldId id)
 {
 	unsigned i;
@@ -196,7 +212,7 @@ void drop(HoldId id)
 		if (generationOf(w) != gen)
 			return;
 		const State s = stateOf(w);
-		if (s != Offered && s != Adopted)
+		if (s != Offered && s != Adopted && s != Recalled)
 			return;
 		if (p.word.compare_exchange_strong(w, wordOf(gen, Dropped),
 						   std::memory_order_acq_rel,
@@ -276,6 +292,41 @@ size_t revoke(void *fe, void (*release)(void *fe))
 				if (release)
 					release(fe);
 				n++;
+				break;
+			}
+			// An owner adopted or dropped it in between: look again.
+		}
+	}
+	return n;
+}
+
+size_t recall(void *fe, void (*release)(void *fe))
+{
+	size_t n = 0;
+	for (unsigned i = 0; i < kPlaces; ++i)
+	{
+		Place &p = places[i];
+		for (;;)
+		{
+			uint32_t w = p.word.load(std::memory_order_acquire);
+			TEST_POINT(AfterRecallLoad, i);
+			const State s = stateOf(w);
+			if (s == Free || p.fe.load(std::memory_order_relaxed) != fe)
+				break;
+			if (s == Recalled)
+			{
+				n++;
+				break;
+			}
+			const State to = s == Adopted ? Recalled : Free;
+			if (p.word.compare_exchange_strong(w, wordOf(generationOf(w), to),
+							   std::memory_order_acq_rel,
+							   std::memory_order_acquire))
+			{
+				if (to == Recalled)
+					n++;
+				else if (release)
+					release(fe);
 				break;
 			}
 			// An owner adopted or dropped it in between: look again.

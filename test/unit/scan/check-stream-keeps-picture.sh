@@ -14,8 +14,8 @@
 # frontend the admission chose, or the picture's own without retuning it.
 # zapit's yield for a recording does none of these either: it takes stream
 # holds back, and the recording does the rest. Only zapit's thread enters,
-# collects, takes back and closes the hold register; any other thread only
-# adopts and drops.
+# collects, takes back, recalls and closes the hold register; any other
+# thread only adopts a hold, asks whether it still stands, and drops it.
 #
 # The unit cases drive the hold and the setup over models; this holds the
 # program's code to staying inside them. Neither the stream server nor zapit
@@ -246,9 +246,9 @@ fnbody 'void CFEManager::keepForZap(' | grep -q -F 'if (fesearch::raiseKept(useC
 fnbody 'void CFEManager::releaseKept(' | grep -q -F 'have_locked = fesearch::releaseKept(useCounts(keep),' || { echo "src/zapit/femanager.cpp: releaseKept does not work out have_locked again through fesearch::releaseKept" >&2; fail=1; }
 
 # 3. Only zapit's thread writes the register's places.
-( cd "$SRC" && grep -r -l -E 'streamhold::(offer|collect|shutdown|revoke)[ \t]*\(' src --include='*.cpp' --include='*.h' ) | sort > "$tmp/writers" || true
+( cd "$SRC" && grep -r -l -E 'streamhold::(offer|collect|shutdown|revoke|recall)[ \t]*\(' src --include='*.cpp' --include='*.h' ) | sort > "$tmp/writers" || true
 if [ "`cat "$tmp/writers"`" != "src/zapit/zapit.cpp" ]; then
-	echo "streamhold::offer, collect, revoke and shutdown belong to zapit's thread; called from:" >&2
+	echo "streamhold::offer, collect, revoke, recall and shutdown belong to zapit's thread; called from:" >&2
 	sed 's/^/  /' "$tmp/writers" >&2
 	fail=1
 fi

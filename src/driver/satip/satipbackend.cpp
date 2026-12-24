@@ -133,6 +133,8 @@ Backend::State ZapitBackend::state(const Lend &l)
 		return Failed;
 	case CStreamManager::LendDisplaced:
 		return Displaced;
+	case CStreamManager::LendRecalled:
+		return Recalled;
 	case CStreamManager::LendGone:
 	default:
 		return Gone;

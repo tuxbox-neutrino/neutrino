@@ -176,7 +176,7 @@ body 'CFrontend * CFEManager::getFrontend(' < "$tmp/femanager" > "$tmp/search"
 # A scan and the signal test tune one no more than a zap does, and the test
 # says why it has no tuner.
 body 'CFrontend * CFEManager::getScanFrontend(' < "$tmp/femanager" > "$tmp/scanfe"
-awk '/views\[n\]\.usable = scans\(fes\[n\], satellitePosition\);/ { u = 1 }
+awk '/views\[n\]\.usable = scans\(fes\[n\], satellitePosition\) &&$/ { u = 1 }
      u && /if \(views\[n\]\.usable && !views\[n\]\.tunable && !silent\)/ { c = NR } c && NR == c + 1 && /silent = fes\[n\];/ { s = 1 }
      s && /fesearch::pickScan\(views\)/ { p = 1 }
      p && /if \(!frontend && silent && left_out\)/ { l = NR } l && NR == l + 1 && /\*left_out = silent;/ { out = 1 } END { exit !out }' "$tmp/scanfe" ||
@@ -186,7 +186,7 @@ awk '/views\[n\]\.usable = scans\(fes\[n\], satellitePosition\);/ { u = 1 }
 # with the next satellite.
 awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/src/zapit/scan.cpp" > "$tmp/scan"
 body 'bool CServiceScan::SetFrontend(' < "$tmp/scan" > "$tmp/setfe"
-awk '/getScanFrontend\(satellitePosition, &left_out\)/ { l = 1 } l && /if \(fe == NULL && for_test\)/ { c = NR }
+awk '/getScanFrontend\(satellitePosition, &left_out,$/ { l = 1 } l && /if \(fe == NULL && for_test\)/ { c = NR }
      c && NR == c + 1 && /fe = left_out;/ { ok = 1 } END { exit !ok }' "$tmp/setfe" &&
 [ "`count "$tmp/zapit" 'SetFrontend\(sat\.position, true\)'`" = 1 ] && [ "`count "$tmp/zapit" 'SetFrontend\(sat'`" = 1 ] ||
 	bad "the signal test tunes another tuner once the box of its network tuner does not answer any more"

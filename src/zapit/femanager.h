@@ -163,7 +163,7 @@ class CFEManager
 		   used and linked. */
 		void		linkViews(std::vector<CFrontend *> &fes, std::vector<fesearch::FeView> &views);
 		void		streamViews(CZapitChannel * channel, std::vector<CFrontend *> &fes,
-					    std::vector<fesearch::FeView> &views);
+					    std::vector<fesearch::FeView> &views, const std::vector<int> &scanned);
 		// Whether a scan of the satellite can tune fe: it has it, and an input of its own.
 		bool		scans(CFrontend * fe, t_satellite_position satellitePosition);
 		void		copySettings(CFrontend * from, CFrontend * to);
@@ -176,7 +176,7 @@ class CFEManager
 		CFrontend *	fbcRootOf(CFrontend * link);
 		bool		fbcLinksCanTune(CFrontend * root, CZapitChannel * channel);
 		void		routeFBC();
-		void		fbcTie(CFrontend * fe, CZapitChannel * channel);
+		void		fbcTie(CFrontend * fe, CZapitChannel * channel, const std::vector<int> &scanned = std::vector<int>());
 		void		fbcUntie(CFrontend * fe);
 
 		static CFEManager * manager;
@@ -208,9 +208,11 @@ class CFEManager
 		   demux reads from it; with no_same_fe the frontend carries the
 		   channel, and with lock it is locked, an automatic FBC link tied
 		   to its root first as allocateFE ties it. own_only: a tuner of the
-		   box only, for a stream that lends it. For fixed demux numbers
-		   only. */
+		   box only, for a stream that lends it. scanned: the frontends a
+		   scan or the signal test tunes, by number, which no FBC link is
+		   tied to. For fixed demux numbers only. */
 		CFrontend *	pickIdleForStream(CZapitChannel * channel, const std::vector<int> &held,
+						  const std::vector<int> &scanned,
 					  bool bind, bool lock, bool no_same_fe, bool own_only);
 		// Whether a network tuner receives the channel's transponder now.
 		bool		networkReceives(CZapitChannel * channel);
@@ -303,14 +305,20 @@ class CFEManager
 		 * - the same transponder, or a transponder the same input carries.
 		 * That is what lets one input serve several demodulators. Answers
 		 * NULL where there is none, and the link is tied to the root of its
-		 * set then, which tunes for the link itself. */
-		CFrontend *	findFBCRoot(CFrontend * link, CZapitChannel * channel);
+		 * set then, which tunes for the link itself. A root out of scanned, by
+		 * its number, is none: a scan tunes it to something else next. */
+		CFrontend *	findFBCRoot(CFrontend * link, CZapitChannel * channel,
+					    const std::vector<int> &scanned = std::vector<int>());
 
 		/* The tuner a scan of the satellite or its signal test takes, of
 		   the box before one over the network, and one nobody uses before
-		   one in use (fesearch::pickScan); left_out: as getFrontend
-		   takes it. */
-		CFrontend *	getScanFrontend(t_satellite_position satellitePosition, CFrontend ** left_out = NULL);
+		   one in use (fesearch::pickScan), by a stream as well; left_out: as
+		   getFrontend takes it. among: one of these only. */
+		CFrontend *	getScanFrontend(t_satellite_position satellitePosition, CFrontend ** left_out = NULL,
+						const std::vector<CFrontend *> * among = NULL);
+		/* The tuners that lose what they receive once a scan or the signal
+		   test tunes fe, fe among them (fesearch::sharedInput). */
+		std::vector<CFrontend *> scanTakes(CFrontend * fe);
 		bool		canTune(CZapitChannel * channel, fenetwork::Among among = fenetwork::AllTuners);
 
 		bool		configExist() { return config_exist; };

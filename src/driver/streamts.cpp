@@ -292,7 +292,7 @@ void CStreamInstance::run()
 	if (uses_ca)
 		CCamManager::getInstance()->Start(channel_id, CCamManager::STREAM);
 
-	while (running) {
+	while (running && streamhold::stands(hold_id)) {
 		/* A read need not end on a packet: the part of one it ends in
 		   waits at the front of buf, and the next read goes behind it. */
 		ssize_t r = dmx->Read(buf + grid.carry(), IN_SIZE - grid.carry(), 100);
@@ -309,9 +309,39 @@ void CStreamInstance::run()
 
 	printf("CStreamInstance::run: exiting %" PRIx64 " (%d fds)\n", channel_id, (int)fds.size());
 
-	Close();
+	/* The descrambling and the demux end before the hold does: with it zapit
+	   tunes the frontend to something else. */
 	delete dmx;
+	dmx = NULL;
+	if (running)
+		GiveBack();
+
+	Close();
 	delete []buf;
+	buf = NULL;
+}
+
+/* The manager removes a stream with its last client, and learns of that from
+   the client's socket: a client is hung up here as Send hangs up one that
+   stopped taking, and one that still joins the stream a round later. Until it
+   is removed the stream waits here, with nothing left to read. */
+void CStreamInstance::GiveBack()
+{
+	printf("CStreamInstance: %" PRIx64 " ends, zapit needs its frontend\n", channel_id);
+	streamhold::drop(hold_id);
+	while (running) {
+		{
+			OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
+			for (stream_fds_t::iterator it = fds.begin(); it != fds.end(); ++it)
+				::shutdown(*it, SHUT_RDWR);
+		}
+		usleep(100000);
+	}
+}
+
+bool CStreamInstance::Ends() const
+{
+	return hold_id != 0 && !streamhold::stands(hold_id);
 }
 
 bool CStreamInstance::HasFd(int fd)
@@ -552,7 +582,7 @@ class CStreamManager::SetupOps : public streamsetup::Ops
 
 		bool joinableLocked(uint64_t channel)
 		{
-			return !sm.streams[channel]->IsLend();
+			return !sm.streams[channel]->IsLend() && !sm.streams[channel]->Ends();
 		}
 
 		void joinLocked(uint64_t channel, int fd)
@@ -1322,9 +1352,10 @@ bool CStreamManager::StreamStatus(t_channel_id channel_id)
 {
 	bool ret;
 	mutex.lock();
-	if (channel_id)
-		ret = (streams.find(channel_id) != streams.end());
-	else
+	if (channel_id) {
+		streammap_iterator_t it = streams.find(channel_id);
+		ret = it != streams.end() && !it->second->Ends();
+	} else
 		ret = !streams.empty() || gate.pendingLocked() > 0;
 	mutex.unlock();
 	return ret;

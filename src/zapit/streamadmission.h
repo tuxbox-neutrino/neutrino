@@ -109,6 +109,10 @@ struct Facts
 	   channel, until a zap sets one again. A reload of the channels clears
 	   it as well. */
 	bool     scanning;
+	/* The frontends a channel scan or the signal test tunes from one
+	   transponder to the next, with those that share their input. No stream
+	   gets one. */
+	std::vector<int> scanned;
 	/* Descrambled by the CI module: the channel the picture shows, and the
 	   one asked for, where the stream has the box descramble it. A channel
 	   that is not scrambled, or one an e2 stream passes on scrambled, is
@@ -160,8 +164,8 @@ bool liveRuns(const Facts &f);
 
 /* Whether switching the picture to a channel may be weighed for a stream that
    found no frontend: the picture runs and nothing is under way that a zap would
-   disturb or race, a recording starting or a channel scan. Not with PiPs the GUI
-   starts past zapit, and not on a Cst box while a PiP runs. */
+   disturb or race, a recording starting, a channel scan or the signal test. Not
+   with PiPs the GUI starts past zapit, and not on a Cst box while a PiP runs. */
 bool switchable(const Facts &f);
 
 /* What the admission decides for a stream of channel once the picture shows it
@@ -170,9 +174,10 @@ bool switchable(const Facts &f);
 Way afterSwitch(const Facts &f, uint64_t channel, int zap_fe);
 
 /* The frontends an idle frontend must not be: the picture's while it runs,
-   every PiP slot's frontend, frontend number i for every active slot i, and
-   frontend 0 while the AV-input PiP reads demux 1. Frontends that streams
-   hold come on top of these. */
+   every PiP slot's frontend, frontend number i for every active slot i,
+   frontend 0 while the AV-input PiP reads demux 1, and those a channel scan
+   or the signal test tunes. Frontends that streams hold come on top of
+   these. */
 void held(const Facts &f, std::vector<int> &out);
 
 } // namespace streamadmission

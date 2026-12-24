@@ -177,8 +177,9 @@ class Backend
 		virtual bool update(const Lend &l, const std::set<uint16_t> &pids, bool play) = 0;
 		/* Gone: the box took the tuner, and the lend's thread has
 		   ended. Failed: its filter could not be set. Displaced: its
-		   demux went to something else. */
-		enum State { Runs, Gone, Failed, Displaced };
+		   demux went to something else. Recalled: the box asked for the
+		   tuner back, and the lend has let go of it. */
+		enum State { Runs, Gone, Failed, Displaced, Recalled };
 		virtual State state(const Lend &l) = 0;
 		virtual void end(const Lend &l) = 0;
 		/* The lines of the channel list, a copy of those the last

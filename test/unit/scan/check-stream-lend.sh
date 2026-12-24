@@ -29,8 +29,9 @@
 #
 # A lend's thread reads its demux and sends; it does not touch a frontend,
 # the frontend manager, the channel list or the GUI's queue. The signal it
-# tells is read off the frontend by a thread of its own, which ends with the
-# lend's and asks the frontend for nothing else. A lend gives its session's
+# tells is read off the frontend by a thread of its own, which ends before
+# the lend gives the frontend back, at the latest with the lend's, and asks
+# the frontend for nothing else. A lend gives its session's
 # turn to the server before it closes its demux, so that the server sends
 # while the demux is gone. A change of its pids costs no packet of a pid that
 # stays. What its socket tells of a packet goes into the session's count,
@@ -428,10 +429,10 @@ if [ "$5" != 1 ] || [ "$6" != 1 ] || [ "$7" != 1 ]; then
 	fail=1
 fi
 
-# 3d. The signal a lend tells comes from the gauge its thread holds from
-#     before its first round to its end, and is taken once a round, with the
-#     pids. Beyond the gauge the thread uses neither the frontend nor what
-#     reads it.
+# 3d. The signal a lend tells comes from the gauge its thread has from
+#     before its first round for as long as it reads, and is taken once a
+#     round, with the pids. Beyond the gauge the thread uses neither the
+#     frontend nor what reads it.
 body 'void CSatipStream::run(' < "$tmp/stream" > "$tmp/fn"
 set -- `awk '
 	!/^[ \t]*$/ { l[++k] = $0 }
@@ -439,13 +440,13 @@ set -- `awk '
 		for (i = 1; i <= k; i++) {
 			if (l[i] ~ /(^|[^[:alnum:]_])(read|frontend)([^[:alnum:]_]|$)/)
 				uses++
-			if (l[i] ~ /^\tconst satip::SignalGauge gauge\(read, frontend\);[ \t]*$/ && !loop)
+			if (l[i] ~ /^\tstd::unique_ptr<const satip::SignalGauge> gauge\(new satip::SignalGauge\(read, frontend\)\);[ \t]*$/ && !loop)
 				gauges++
 			if (l[i] ~ /(^|[^[:alnum:]_])while[ \t]*\(running\)/)
 				loop = 1
 			if (l[i] ~ /(^|[^[:alnum:]_])setSignal[ \t]*\(/) {
 				told++
-				if (i > 1 && l[i] ~ /^[ \t]*out[.]setSignal\(gauge[.]last\(\)\);[ \t]*$/ &&
+				if (i > 1 && l[i] ~ /^[ \t]*out[.]setSignal\(gauge->last\(\)\);[ \t]*$/ &&
 				    l[i - 1] ~ /^[ \t]*out[.]setPids\(gets\);[ \t]*$/)
 					last++
 			}
@@ -453,7 +454,7 @@ set -- `awk '
 		print uses + 0, gauges + 0, told + 0, last + 0
 	}' "$tmp/fn"`
 if [ "$1" != 1 ] || [ "$2" != 1 ]; then
-	echo "src/driver/satip/satipstream.cpp: CSatipStream::run uses its frontend or what reads it in $1 statements, $2 of them a gauge it holds from before its loop to its end; one, so" >&2
+	echo "src/driver/satip/satipstream.cpp: CSatipStream::run uses its frontend or what reads it in $1 statements, $2 of them a gauge it has from before its loop on; one, so" >&2
 	fail=1
 fi
 if [ "$3" != 1 ] || [ "$4" != 1 ]; then

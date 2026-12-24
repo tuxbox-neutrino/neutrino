@@ -43,6 +43,7 @@
 #include "femanager.h"
 #include "fbc.h"
 #include "fesearch.h"
+#include "streamhold.h"
 #include "capmt.h"
 #include <dmx_hal.h>
 #include <OpenThreads/ScopedLock>
@@ -1149,7 +1150,7 @@ void CFEManager::routeFBC()
  * tunes it: a link tied only when it is locked has tuned on the wrong input
  * by then, and the live tuner is never locked at all. A link still tied to a
  * root that carries the channel stays where it is. */
-void CFEManager::fbcTie(CFrontend * fe, CZapitChannel * channel)
+void CFEManager::fbcTie(CFrontend * fe, CZapitChannel * channel, const std::vector<int> &scanned)
 {
 	if (!isFBCAuto(fe) || fe->Locked())
 		return;
@@ -1159,7 +1160,7 @@ void CFEManager::fbcTie(CFrontend * fe, CZapitChannel * channel)
 	    (cur->sameTsidOnid(channel->getTransponderId()) || loopCanTune(cur, channel)))
 		return;
 
-	CFrontend * root = findFBCRoot(fe, channel);
+	CFrontend * root = findFBCRoot(fe, channel, scanned);
 	if (root) {
 		CFBCTunerManager::getInstance()->Connect(fe->fenumber, root->fenumber, true);
 	} else {
@@ -1182,7 +1183,7 @@ void CFEManager::fbcUntie(CFrontend * fe)
  * share it. What the root is tuned to has to be something the link can
  * share, which is the same transponder, or a transponder the same input
  * carries - the same satellite, polarisation and band. */
-CFrontend * CFEManager::findFBCRoot(CFrontend * link, CZapitChannel * channel)
+CFrontend * CFEManager::findFBCRoot(CFrontend * link, CZapitChannel * channel, const std::vector<int> &scanned)
 {
 	CFBCTunerManager *fbc = CFBCTunerManager::getInstance();
 	CFrontend * best = NULL;
@@ -1199,6 +1200,8 @@ CFrontend * CFEManager::findFBCRoot(CFrontend * link, CZapitChannel * channel)
 			continue;
 		/* a root with its input to itself has nothing to share yet */
 		if (!root->tuned)
+			continue;
+		if (std::find(scanned.begin(), scanned.end(), root->fenumber) != scanned.end())
 			continue;
 		/* a unicable root serves each tuner at an address of its own, and
 		 * has nothing to share either */
@@ -1536,7 +1539,7 @@ void CFEManager::linkViews(std::vector<CFrontend *> &fes, std::vector<fesearch::
    of an automatic link; the band of the links tied to a root fesearch weighs
    as fbcLinksCanTune does. */
 void CFEManager::streamViews(CZapitChannel * channel, std::vector<CFrontend *> &fes,
-			     std::vector<fesearch::FeView> &views)
+			     std::vector<fesearch::FeView> &views, const std::vector<int> &scanned)
 {
 	linkViews(fes, views);
 
@@ -1557,18 +1560,19 @@ void CFEManager::streamViews(CZapitChannel * channel, std::vector<CFrontend *> &
 		v.same_pos = fe->getCurrentSatellitePosition() == pos;
 		v.loop_can_tune = loopCanTune(fe, channel);
 		if (v.mode != fesearch::FeView::Other)
-			v.root_carries = !(isFBCAuto(fe) && !findFBCRoot(fe, channel));
+			v.root_carries = !(isFBCAuto(fe) && !findFBCRoot(fe, channel, scanned));
 	}
 }
 
 CFrontend * CFEManager::pickIdleForStream(CZapitChannel * channel, const std::vector<int> &held,
+					  const std::vector<int> &scanned,
 					  bool bind, bool lock, bool no_same_fe, bool own_only)
 {
 	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
 
 	std::vector<CFrontend *> fes;
 	std::vector<fesearch::FeView> views;
-	streamViews(channel, fes, views);
+	streamViews(channel, fes, views, scanned);
 	for (size_t i = 0; i < fes.size(); i++) {
 		if (std::find(held.begin(), held.end(), fes[i]->fenumber) != held.end())
 			views[i].locked = true;
@@ -1599,7 +1603,7 @@ CFrontend * CFEManager::pickIdleForStream(CZapitChannel * channel, const std::ve
 	if (lock) {
 		/* Tied before zapit tunes, as allocateFE ties it: a locked
 		   frontend is never tied, and the last unlock unties it. */
-		fbcTie(frontend, channel);
+		fbcTie(frontend, channel, scanned);
 		lockFrontend(frontend);
 	}
 	return frontend;
@@ -1666,7 +1670,7 @@ fesearch::StreamsToEnd CFEManager::streamsToEndFor(CZapitChannel * channel,
 
 	std::vector<CFrontend *> fes;
 	std::vector<fesearch::FeView> views;
-	streamViews(channel, fes, views);
+	streamViews(channel, fes, views, std::vector<int>());
 
 	std::vector<fesearch::Use> use(fes.size());
 	for (size_t i = 0; i < fes.size(); i++) {
@@ -1854,8 +1858,14 @@ bool CFEManager::scans(CFrontend * fe, t_satellite_position satellitePosition)
 	return (sit != satmap.end()) && sit->second.configured;
 }
 
-CFrontend * CFEManager::getScanFrontend(t_satellite_position satellitePosition, CFrontend ** left_out)
+CFrontend * CFEManager::getScanFrontend(t_satellite_position satellitePosition, CFrontend ** left_out,
+					const std::vector<CFrontend *> * among)
 {
+	/* Not every build counts a stream's hold as a use of its frontend
+	   (kHoldLocksFrontend in zapit.cpp). */
+	void *streams[16];
+	const size_t held = streamhold::held(streams, sizeof(streams) / sizeof(streams[0]));
+
 	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
 
 	std::vector<CFrontend *> fes;
@@ -1863,7 +1873,10 @@ CFrontend * CFEManager::getScanFrontend(t_satellite_position satellitePosition, 
 	linkViews(fes, views);
 	CFrontend * silent = NULL;
 	for (size_t n = 0; n < fes.size(); n++) {
-		views[n].usable = scans(fes[n], satellitePosition);
+		views[n].usable = scans(fes[n], satellitePosition) &&
+				  (!among || std::find(among->begin(), among->end(), fes[n]) != among->end());
+		if (std::find(streams, streams + held, (void *) fes[n]) != streams + held)
+			views[n].locked = true;
 		// where nobody answers for a network tuner, every tune would run into its timeout
 		if (views[n].usable && !views[n].tunable && !silent)
 			silent = fes[n];
@@ -1874,6 +1887,19 @@ CFrontend * CFEManager::getScanFrontend(t_satellite_position satellitePosition, 
 	if (!frontend && silent && left_out)
 		*left_out = silent;
 	return frontend;
+}
+
+std::vector<CFrontend *> CFEManager::scanTakes(CFrontend * fe)
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
+
+	std::vector<CFrontend *> fes, taken;
+	std::vector<fesearch::FeView> views;
+	linkViews(fes, views);
+	const std::vector<int> on = fesearch::sharedInput(views, std::find(fes.begin(), fes.end(), fe) - fes.begin());
+	for (size_t i = 0; i < on.size(); i++)
+		taken.push_back(fes[on[i]]);
+	return taken;
 }
 
 void CFEManager::beginRecordingStart()

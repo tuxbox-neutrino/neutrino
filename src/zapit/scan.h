@@ -29,6 +29,7 @@
 #include <map>
 #include <list>
 #include <string>
+#include <vector>
 
 #include "femanager.h"
 #include "getservices.h"
@@ -127,6 +128,9 @@ class CServiceScan : public OpenThreads::Thread
 		void run();
 
 		CFrontend * frontend;
+		// What Start() was given. Written there, before the thread runs.
+		std::vector<CFrontend *> scan_among;
+		bool choose_among;
 		static CServiceScan * scan;
 		CServiceScan();
 
@@ -134,7 +138,9 @@ class CServiceScan : public OpenThreads::Thread
 		~CServiceScan();
 		static CServiceScan * getInstance();
 
-		bool Start(scan_type_t mode, void * arg);
+		/* reserved: the frontends zapit took for the scan; its thread chooses
+		   among them only. Not named: among all. */
+		bool Start(scan_type_t mode, void * arg, const std::vector<CFrontend *> * reserved = NULL);
 		bool Stop();
 
 		bool AddTransponder(transponder_id_t TsidOnid, FrontendParameters *feparams, bool fromnit = false);

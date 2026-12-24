@@ -1396,6 +1396,7 @@ void CSatipServer::watchLends(int64_t now)
 			continue;
 		printf("[satip] stream %d: %s\n", held[i],
 		       state == satip::Backend::Gone ? "the box took the tuner" :
+		       state == satip::Backend::Recalled ? "the box asked for the tuner back" :
 		       state == satip::Backend::Failed ? "the filter could not be set" : "the demux went to something else");
 		if (state == satip::Backend::Gone)
 		{

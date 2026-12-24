@@ -18,6 +18,8 @@
 
 #include "streamadmission.h"
 
+#include <algorithm>
+
 namespace streamadmission
 {
 
@@ -61,6 +63,13 @@ bool anyPip(const Facts &f)
 		if (f.slot[i].active)
 			return true;
 	return false;
+}
+
+/* The live frontend shows what the facts say of it: the picture runs from it,
+   and neither a channel scan nor the signal test tunes it meanwhile. */
+bool liveStays(const Facts &f)
+{
+	return liveRuns(f) && std::find(f.scanned.begin(), f.scanned.end(), f.live_fe) == f.scanned.end();
 }
 
 /* The stream reads demux live + 1 and sets its source to the live frontend.
@@ -191,6 +200,10 @@ Way decide(const Facts &f, uint64_t channel)
 	if (f.variant == QuadPip || f.recording_starting)
 		return Refuse;
 
+	// A scan tunes what the stream was given to something else next.
+	if (f.stream_fe >= 0 && std::find(f.scanned.begin(), f.scanned.end(), f.stream_fe) != f.scanned.end())
+		return Refuse;
+
 	// The PiP shows it: a stream on its frontend could only share or retune.
 	for (int i = 0; i < slotsOf(f); ++i)
 		if (f.slot[i].active && f.slot[i].channel == channel)
@@ -206,11 +219,12 @@ Way decide(const Facts &f, uint64_t channel)
 	const CiJoin on_live = ciJoin(f, channel, true, f.live_fe);
 	const CiJoin on_own = ciJoin(f, channel, true, f.stream_fe);
 
-	if (liveRuns(f) && channel == f.live_channel)
+	if (liveStays(f) && channel == f.live_channel)
 	{
 		/* The scan menu sets the frontend of its signal test as the live
-		   one and leaves the live channel as it is: a frontend on another
-		   transponder does not carry the channel. */
+		   one and leaves the live channel as it is. The test over, that
+		   stays so until the next zap: a frontend on another transponder
+		   does not carry the channel. */
 		if (f.live_tp != f.channel_tp)
 			return Refuse;
 		if (on_live == CiNever)
@@ -236,7 +250,7 @@ Way decide(const Facts &f, uint64_t channel)
 	   refuses until the next zap). Where it may not share, the channel is
 	   any other channel and goes on below, as it binds only its own
 	   demuxes. */
-	if (liveRuns(f) && f.live_tp != 0 && f.channel_tp == f.live_tp && !f.scanning &&
+	if (liveStays(f) && f.live_tp != 0 && f.channel_tp == f.live_tp && !f.scanning &&
 	    f.variant != DynamicDemux && !f.no_same_fe && liveDemuxFree(f))
 		return on_live == CiNever ? Refuse : Shared;
 
@@ -252,7 +266,7 @@ Way decide(const Facts &f, uint64_t channel)
 
 bool switchable(const Facts &f)
 {
-	if (f.variant == QuadPip || f.recording_starting || f.scanning)
+	if (f.variant == QuadPip || f.recording_starting || f.scanning || !f.scanned.empty())
 		return false;
 	if (f.variant == Cst && anyPip(f))
 		return false;
@@ -310,6 +324,7 @@ void held(const Facts &f, std::vector<int> &out)
 	}
 	if (f.avinput_pip)
 		out.push_back(0);
+	out.insert(out.end(), f.scanned.begin(), f.scanned.end());
 }
 
 } // namespace streamadmission

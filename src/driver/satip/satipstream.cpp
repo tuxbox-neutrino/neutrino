@@ -36,6 +36,7 @@
 #include <driver/signalhold.h>
 #include <driver/tsgrid.h>
 #include <system/set_threadname.h>
+#include <zapit/streamhold.h>
 
 namespace
 {
@@ -164,6 +165,7 @@ satip::Datagrams::Sent CSatipStream::rtcp(const unsigned char *p, size_t n)
 void CSatipStream::Ended(CStreamManager::LendState why)
 {
 	printf("CSatipStream: lend %u on demux %d ends: %s\n", serial, demux,
+	       why == CStreamManager::LendRecalled ? "zapit needs its frontend" :
 	       why == CStreamManager::LendDisplaced ? "the demux has another input" : "the demux could not be set up");
 	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
 	state = why;
@@ -215,9 +217,10 @@ void CSatipStream::run()
 	   on from. */
 	satip::RtpOut out(*this, ssrc, tuned, satip::wallMinusMonoMs(), count->reportEveryMs());
 
-	/* Its thread ends with this one: once the lend is stopped, nothing
-	   reads the frontend for it. */
-	const satip::SignalGauge gauge(read, frontend);
+	/* Its thread ends with this one, or before the hold is dropped: once
+	   the lend is stopped or has given the frontend back, nothing reads the
+	   frontend for it. */
+	std::unique_ptr<const satip::SignalGauge> gauge(new satip::SignalGauge(read, frontend));
 
 	/* The pids the filter was brought to, empty for no filter. */
 	std::set<uint16_t> installed;
@@ -233,7 +236,12 @@ void CSatipStream::run()
 		}
 		/* Looked at every round, and so before every change to the
 		   filter. A change of the input between this and the driver's
-		   next use of it is seen a round later. */
+		   next use of it is seen a round later; the frontend stays as it
+		   is until the hold is dropped. */
+		if (alive && !streamhold::stands(hold_id)) {
+			Ended(CStreamManager::LendRecalled);
+			alive = false;
+		}
 		if (alive)
 			alive = Sourced();
 		if (alive && wanted != installed) {
@@ -253,12 +261,15 @@ void CSatipStream::run()
 		}
 		/* A lend that cannot go on leaves the session to the server,
 		   sends nothing more and waits for its end. Its demux is closed
-		   once the server has the turn. */
+		   once the server has the turn, and the frontend given back once
+		   nothing of the lend reads it. */
 		if (!alive) {
 			out.drop();
 			count->lendYield();
 			delete dmx;
 			dmx = NULL;
+			gauge.reset();
+			streamhold::drop(hold_id);
 			usleep(100000);
 			continue;
 		}
@@ -308,7 +319,7 @@ void CSatipStream::run()
 			std::set_intersection(installed.begin(), installed.end(), want.begin(), want.end(),
 					      std::inserter(gets, gets.end()));
 			out.setPids(gets);
-			out.setSignal(gauge.last());
+			out.setSignal(gauge->last());
 			if (play)
 				out.ts(buf, satip::pickPids(buf, whole, gets), now);
 			out.tick(now, play);

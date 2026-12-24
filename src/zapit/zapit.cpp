@@ -62,6 +62,7 @@
 #include "streamadmission.h"
 #include "streamhold.h"
 #include "streamholdcmd.h"
+#include "streamrecall.h"
 #include "streamyield.h"
 #include "waitslice.h"
 
@@ -1340,6 +1341,18 @@ void CZapit::StreamFacts(streamadmission::Facts &f)
 	f.live_tp = live_fe ? live_fe->getTsidOnid() : 0;
 	f.no_same_fe = config.noSameFE;
 	f.scanning = current_channel == NULL || CServiceScan::getInstance()->Scanning();
+	const bool scan_runs = CServiceScan::getInstance()->Active();
+	if (test_fe || scan_runs) {
+		for (size_t i = 0; i < scan_fes.size(); ++i)
+			f.scanned.push_back(scan_fes[i]->getNumber());
+	}
+	/* A fast scan begins on the GUI's thread, and zapit takes nothing for it
+	   beforehand: what is live for the frontend manager counts as well. */
+	if (scan_runs) {
+		const std::vector<CFrontend *> now = CFEManager::getInstance()->scanTakes(CFEManager::getInstance()->getLiveFE());
+		for (size_t i = 0; i < now.size(); ++i)
+			f.scanned.push_back(now[i]->getNumber());
+	}
 	const bool module = ciModuleReady();
 	f.live_ci = current_channel != NULL && current_channel->getChannelID() == live_channel_id &&
 		    ciDescrambles(current_channel, live_fe ? live_fe->getNumber() : -1, module);
@@ -1422,6 +1435,7 @@ class CZapit::StreamHoldOps : public streamholdcmd::Ops
 		void facts(streamadmission::Facts &f)
 		{
 			zapit.StreamFacts(f);
+			scanned = f.scanned;
 			f.channel_tp = channel_obj ? channel_obj->getTransponderId() : 0;
 			f.lend = lend;
 			/* The live tuner beside it: after a channel scan it can be a
@@ -1452,7 +1466,7 @@ class CZapit::StreamHoldOps : public streamholdcmd::Ops
 
 		void *pickIdle(const std::vector<int> &held, bool bind, bool lock)
 		{
-			return CFEManager::getInstance()->pickIdleForStream(channel_obj, held, bind, lock,
+			return CFEManager::getInstance()->pickIdleForStream(channel_obj, held, scanned, bind, lock,
 									     zapit.config.noSameFE, lend);
 		}
 
@@ -1548,6 +1562,8 @@ class CZapit::StreamHoldOps : public streamholdcmd::Ops
 		bool ca;
 		bool pids;
 		bool lend;
+		// The frontends a scan or the signal test tunes, as facts() read them last.
+		std::vector<int> scanned;
 
 		bool onTransponder(CFrontend *fe)
 		{
@@ -2253,20 +2269,71 @@ void CZapit::PrepareScan()
 	current_channel = 0;
 }
 
+class CZapit::StreamRecallOps : public streamrecall::Ops
+{
+	public:
+		StreamRecallOps(CZapit &z) : zapit(z) {}
+
+		int64_t nowMs() { return CZapitMessages::streamHoldClockMs(); }
+		bool serving() { return zapit.started && !zapit.stopping; }
+		size_t recall(void *fe) { return streamhold::recall(fe, &releaseStreamFrontend); }
+		void pause(unsigned ms) { usleep(ms * 1000); }
+
+	private:
+		CZapit &zapit;
+};
+
+/* A scan that runs keeps what it took: a test tune beside it only adds to
+   that. False: zapit stops, and nothing is to be tuned any more. */
+bool CZapit::TakeForScan(const std::vector<CFrontend *> &fes)
+{
+	if (!CServiceScan::getInstance()->Active())
+		scan_fes.clear();
+	for (size_t i = 0; i < fes.size(); ++i) {
+		const std::vector<CFrontend *> taken = CFEManager::getInstance()->scanTakes(fes[i]);
+		for (size_t k = 0; k < taken.size(); ++k)
+			if (std::find(scan_fes.begin(), scan_fes.end(), taken[k]) == scan_fes.end())
+				scan_fes.push_back(taken[k]);
+	}
+
+	StreamRecallOps ops(*this);
+	const std::vector<void *> all(scan_fes.begin(), scan_fes.end());
+	if (!streamrecall::run(ops, all, streamrecall::kBudgetMs))
+		WARN("a stream still reads a frontend that is tuned to something else now");
+	return ops.serving();
+}
+
+/* The scan's thread chooses the frontend of each satellite when it gets
+   there, among those taken here. One scan at a time: nothing ends for one
+   that would not start. */
 bool CZapit::StartScan(int scan_mode)
 {
+	if (CServiceScan::getInstance()->Started())
+		return false;
 	PrepareScan();
 
-	CServiceScan::getInstance()->Start(CServiceScan::SCAN_PROVIDER, &scan_mode);
-	return true;
+	std::vector<CFrontend *> fes;
+	for (scan_list_iterator_t it = scanProviders.begin(); it != scanProviders.end(); ++it)
+		fes.push_back(CFEManager::getInstance()->getScanFrontend(it->first));
+	if (!TakeForScan(fes))
+		return false;
+
+	return CServiceScan::getInstance()->Start(CServiceScan::SCAN_PROVIDER, &scan_mode, &fes);
 }
 
 bool CZapit::StartScanTP(TP_params * TPparams)
 {
+	if (CServiceScan::getInstance()->Started())
+		return false;
 	PrepareScan();
 
-	CServiceScan::getInstance()->Start(CServiceScan::SCAN_TRANSPONDER, (void *) TPparams);
-	return true;
+	std::vector<CFrontend *> fes;
+	if (!scanProviders.empty())
+		fes.push_back(CFEManager::getInstance()->getScanFrontend(scanProviders.begin()->first));
+	if (!TakeForScan(fes))
+		return false;
+
+	return CServiceScan::getInstance()->Start(CServiceScan::SCAN_TRANSPONDER, (void *) TPparams, &fes);
 }
 
 bool CZapit::StartFastScan(int scan_mode, int opid)
@@ -2620,7 +2687,8 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
 		int scan_mode;
 		CBasicServer::receive_data(connfd, &scan_mode, sizeof(scan_mode));
 
-		if (!StartScan(scan_mode))
+		// Who waits for the end of a scan that runs would take this for it.
+		if (!StartScan(scan_mode) && !CServiceScan::getInstance()->Active())
 			SendEvent(CZapitClient::EVT_SCAN_FAILED);
 		break;
 	}
@@ -2652,6 +2720,14 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
 		break;
 	case CZapitMessages::CMD_TUNE_TP: {
 			CBasicServer::receive_data(connfd, &TP, sizeof(TP));
+			if (!CFrontend::isSat(TP.feparams.delsys) && !CFrontend::isCable(TP.feparams.delsys) &&
+			    !CFrontend::isTerr(TP.feparams.delsys)) {
+				WARN("Unknown type %d", TP.feparams.delsys);
+				break;
+			}
+			test_fe = live_fe;
+			if (!TakeForScan(std::vector<CFrontend *>(1, live_fe)))
+				break;
 			sig_delay = 0;
 			TP.feparams.inversion = INVERSION_AUTO;
 			const char *name = scanProviders.empty() ? "unknown" : scanProviders.begin()->second.c_str();
@@ -2668,20 +2744,17 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
 				live_fe->driveToSatellitePosition(satellitePosition);
 			} else if (CFrontend::isCable(TP.feparams.delsys)) {
 				printf("[zapit] tune to cable %s freq %d rate %d fec %d\n", name, TP.feparams.frequency, TP.feparams.symbol_rate, TP.feparams.fec_inner);
-			} else if (CFrontend::isTerr(TP.feparams.delsys)) {
-				printf("[zapit] tune to terr %s freq %d bw %d fec %d\n", name, TP.feparams.frequency, TP.feparams.bandwidth, TP.feparams.modulation);
 			} else {
-				WARN("Unknown type %d", TP.feparams.delsys);
-				break;
+				printf("[zapit] tune to terr %s freq %d bw %d fec %d\n", name, TP.feparams.frequency, TP.feparams.bandwidth, TP.feparams.modulation);
 			}
 
-			test_fe = live_fe;
 			live_fe->tuneFrequency(&TP.feparams, true);
 		}
 		break;
         case CZapitMessages::CMD_SCAN_TP: {
                 CBasicServer::receive_data(connfd, &TP, sizeof(TP));
-		StartScanTP(&TP);
+		if (!StartScanTP(&TP) && !CServiceScan::getInstance()->Active())
+			SendEvent(CZapitClient::EVT_SCAN_FAILED);
                 break;
         }
 

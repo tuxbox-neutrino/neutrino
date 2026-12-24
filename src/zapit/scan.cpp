@@ -64,6 +64,7 @@ CServiceScan::CServiceScan()
 	active = false;
 	abort_scan = false;
 	bouquets_reloaded = false;
+	choose_among = false;
 
 	cable_nid = 0;
 	fst_version = 0;
@@ -75,7 +76,7 @@ CServiceScan::~CServiceScan()
 {
 }
 
-bool CServiceScan::Start(scan_type_t mode, void * arg)
+bool CServiceScan::Start(scan_type_t mode, void * arg, const std::vector<CFrontend *> * reserved)
 {
 	if(started)
 		return false;
@@ -86,6 +87,9 @@ bool CServiceScan::Start(scan_type_t mode, void * arg)
 	   have returned by the time the thread runs. */
 	if (mode == SCAN_PROVIDER)
 		flags = *((int *)arg);
+	choose_among = reserved != NULL;
+	if (reserved)
+		scan_among = *reserved;
 	abort_scan = false;
 	bouquets_reloaded = false;
 	// not the count of the scan before, should the thread not start
@@ -95,7 +99,7 @@ bool CServiceScan::Start(scan_type_t mode, void * arg)
         active = true;
         int ret = start();
         if (ret != 0)
-                active = false;
+                started = active = false;
         return (ret == 0);
 }
 
@@ -535,7 +539,10 @@ void CServiceScan::Cleanup(const bool success)
 bool CServiceScan::SetFrontend(t_satellite_position satellitePosition, bool for_test)
 {
 	CFrontend * left_out = NULL;
-	CFrontend * fe = CFEManager::getInstance()->getScanFrontend(satellitePosition, &left_out);
+	/* Another one than those zapit took may be read by a stream: a satellite
+	   whose tuner is gone since is left out. */
+	CFrontend * fe = CFEManager::getInstance()->getScanFrontend(satellitePosition, &left_out,
+								    for_test || !choose_among ? NULL : &scan_among);
 	/* The test was offered it while its box answered, and shows no signal
 	   on it now, instead of the values of another tuner. */
 	if (fe == NULL && for_test)

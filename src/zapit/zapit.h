@@ -195,6 +195,10 @@ class CZapit : public OpenThreads::Thread
 		std::atomic<bool> picture_in;
 		// The frontend the signal test tuned last, NULL once that has ended.
 		CFrontend * test_fe;
+		/* The frontends the last channel scan or signal test took from the
+		   streams (TakeForScan), which get none of them for as long as it
+		   runs. On this thread only. */
+		std::vector<CFrontend *> scan_fes;
 		/* PiPs being started, from before they look for a frontend until
 		   pip_fe names it. */
 		std::atomic<int> pip_starts;
@@ -296,6 +300,11 @@ class CZapit : public OpenThreads::Thread
 				   fenetwork::Among among = fenetwork::AllTuners);
 		unsigned int ZapTo(const unsigned int pchannel);
 		void PrepareScan();
+		/* Ends the streams on the frontends a channel scan or the signal
+		   test is about to tune, and on those that share their input, and
+		   waits for that; on this thread, before the first tune. */
+		class StreamRecallOps;
+		bool TakeForScan(const std::vector<CFrontend *> &fes);
 
 		/* Holds or probes a frontend for a stream (CMD_STREAM_HOLD,
 		   CMD_STREAM_PROBE), on this thread. */

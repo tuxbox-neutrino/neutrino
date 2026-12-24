@@ -25,10 +25,13 @@
  *
  * Eight places, each a word with a generation and a state:
  *
- *   FREE --offer--> OFFERED --adopt--> ADOPTED
- *                      |                  |
- *                      +------drop--------+--> DROPPED --collect--> FREE
+ *   FREE --offer--> OFFERED --adopt--> ADOPTED --recall--> RECALLED
+ *                      |                  |                   |
+ *                      +------drop--------+-------------------+
+ *                                         |
+ *                                      DROPPED --collect or recall--> FREE
  *   OFFERED past its time --collect--> FREE
+ *   OFFERED --recall--> FREE
  *   anything but FREE --shutdown--> FREE
  *   anything but FREE on a frontend --revoke--> FREE
  *
@@ -40,17 +43,23 @@
  * with a new generation: so each generation reaches FREE once, and its
  * frontend is given back once.
  *
- * A recording that needs a frontend only streams hold takes the holds back
- * with revoke. The owner of such a number finds it done with: adopt answers
- * NULL, drop does nothing.
+ * zapit takes a frontend back before its stream ends in one of two ways.
+ * revoke ends the holds at once; whoever calls it has made sure that nobody
+ * reads the frontend any more. The owner of such a number finds it done
+ * with: adopt answers NULL, drop does nothing.
+ * recall leaves an adopted hold in place and asks its owner to let go. The
+ * owner looks with stands() between its reads; once that answers false it
+ * stops reading, lets go of everything it has open on the frontend and only
+ * then drops the number. So a frontend recall has given back, at once or
+ * after that drop, is read by nobody.
  *
- * offer, collect, shutdown, revoke, held and ciServices run on zapit's
- * thread only.
- * adopt and drop run on any thread; drop also in a signal handler, so
- * neither takes a lock nor reads a clock. Each of their loops ends after at most three
- * rounds, because a failed compare and swap means the place moved on within
- * the same generation, and a generation moves at most through OFFERED,
- * ADOPTED, DROPPED and FREE.
+ * offer, collect, shutdown, revoke, recall, held and ciServices run on
+ * zapit's thread only.
+ * adopt, stands and drop run on any thread; drop also in a signal handler,
+ * so none of them takes a lock or reads a clock. Each of their loops ends
+ * after at most four rounds, because a failed compare and swap means the
+ * place moved on within the same generation, and a generation moves at most
+ * through OFFERED, ADOPTED, RECALLED, DROPPED and FREE.
  */
 
 #ifndef __zapit_streamhold_h__
@@ -97,6 +106,13 @@ void shutdown(void (*release)(void *fe));
    many. Holds on other frontends are left as they are. */
 size_t revoke(void *fe, void (*release)(void *fe));
 
+/* Asks for fe back. Holds on it that nobody reads, offered or dropped ones,
+   are given back at once, each through release; an adopted one no longer
+   stands and is given back by collect or by the next recall after its owner
+   has dropped it. Answers how many of those owners have not done so yet: at
+   0 no hold on fe is left. May be called again while waiting for them. */
+size_t recall(void *fe, void (*release)(void *fe));
+
 /* Writes the frontend of every place in use to out, at most max of them, and
    answers how many. A dropped hold counts until it is collected. */
 size_t held(void **out, size_t max);
@@ -114,9 +130,14 @@ size_t ciServices(uint64_t *out, size_t max);
    before it uses it. */
 void *adopt(HoldId id, uint32_t now_ms);
 
+/* Whether the owner of an adopted hold may go on reading its frontend: false
+   once zapit has asked for it back, and for a number that is done with. */
+bool stands(HoldId id);
+
 /* Ends a hold, offered or adopted; zapit gives its frontend back after the
-   command it is running. Does nothing for a number that is done with. Safe
-   in a signal handler. */
+   command it is running. The caller has nothing open on the frontend any
+   more. Does nothing for a number that is done with. Safe in a signal
+   handler. */
 void drop(HoldId id);
 
 #ifdef STREAMHOLD_TEST_POINTS
@@ -126,7 +147,8 @@ enum TestPoint
 	AfterAdoptLoad,
 	AfterAdoptCas,
 	AfterDropLoad,
-	AfterCollectLoad
+	AfterCollectLoad,
+	AfterRecallLoad
 };
 void setTestHook(void (*hook)(TestPoint, unsigned place));
 void setGenerationForTest(unsigned place, uint32_t gen);

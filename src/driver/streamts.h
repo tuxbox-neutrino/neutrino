@@ -62,7 +62,9 @@ class CStreamInstance : public OpenThreads::Thread
 
 		t_channel_id channel_id;
 		/* The hold zapit keeps the frontend under for this stream, dropped
-		   when the stream is deleted; 0 for a web channel. */
+		   when the stream is deleted, or by its own thread once zapit has
+		   asked for the frontend back (streamhold::stands); 0 for a web
+		   channel. */
 		uint32_t hold_id;
 		stream_pids_t pids;
 		stream_fds_t fds;
@@ -77,6 +79,10 @@ class CStreamInstance : public OpenThreads::Thread
 		void Expire();
 		virtual void Close();
 		virtual void run();
+		/* Gives the frontend back, after zapit has asked for it and once
+		   nothing of the stream is open on it, and then keeps its
+		   clients hung up until the manager has removed the stream. */
+		void GiveBack();
 		/* The buffer a stream asks its demux for, and the size of buf. */
 		static const int kDemuxBuffer;
 		static const size_t kReadSize;
@@ -91,6 +97,9 @@ class CStreamInstance : public OpenThreads::Thread
 		/* Whether the stream is a lend: it has no client of the stream
 		   server and takes none. */
 		virtual bool IsLend() const { return false; }
+		/* Whether zapit has its frontend back, or has asked for it: the
+		   stream ends, takes no client any more and hands nothing out. */
+		bool Ends() const;
 		virtual bool Open();
 		virtual bool Start();
 		virtual bool Stop();
@@ -262,7 +271,8 @@ class CStreamManager : public OpenThreads::Thread
 			LendRuns,
 			LendGone,       // no such lend: the box ended it
 			LendFailed,     // its demux could not be set up
-			LendDisplaced   // its demux was given another input
+			LendDisplaced,  // its demux was given another input
+			LendRecalled    // zapit asked for the frontend, and it let go
 		};
 		/* Holds a frontend for one of the candidates that have no stream
 		   and no recording, as lendask::pick chooses it, and starts the

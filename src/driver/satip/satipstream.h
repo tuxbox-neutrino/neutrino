@@ -29,12 +29,17 @@
  * without the turn, it takes it back in the same round, also after a failed
  * read.
  *
+ * It looks at every round whether zapit still leaves it the frontend
+ * (streamhold::stands). Asked for it, it cannot go on: it closes its demux,
+ * ends the readings of the signal and drops the hold, in that order, and
+ * waits for its own end.
+ *
  * Its RTCP says "lock" for as long as it runs: the frontend locked when the
  * lend was set up. A signal lost since shows in level and quality, which a
  * thread of its own reads off the frontend (satipsignal.h).
  *
- * The thread touches its demux, its two sockets and the instance's lock, and
- * nothing else of the box.
+ * The thread touches its demux, its hold, its two sockets and the instance's
+ * lock, and nothing else of the box.
  */
 
 #ifndef __satipstream_h__
