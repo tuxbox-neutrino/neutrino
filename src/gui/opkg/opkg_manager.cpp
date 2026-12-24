@@ -799,6 +799,11 @@ void COPKGManager::reloadPackages(const std::string &pkg_name, int selected)
 	setCursor(pkg_name, selected);
 
 	loadBox->hide();
+
+	/* Not every caller has taken the menu off the screen. It is painted
+	   over itself then, and a shorter list would leave parts of the longer
+	   one around it. */
+	menu->hide();
 }
 
 void COPKGManager::doUpdate(bool show_error)
