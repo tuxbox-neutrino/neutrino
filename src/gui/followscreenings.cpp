@@ -69,6 +69,9 @@ CChannelEventList *CFollowScreenings::getFollowScreenings(void)
 				continue;
 			if (e->description != title)
 				continue;
+			// a search result lists other channels too, but the timers are for this one
+			if (epg_id && GET_CHANNEL_ID_FROM_EVENT_ID(e->eventID) != GET_CHANNEL_ID_FROM_EVENT_ID(epg_id))
+				continue;
 			followlist.push_back(*e);
 
 			if (followlist.size() == 1 && g_settings.timer_followscreenings == FOLLOWSCREENINGS_OFF)
