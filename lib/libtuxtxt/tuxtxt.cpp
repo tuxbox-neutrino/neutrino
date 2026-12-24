@@ -22,7 +22,9 @@
 #include <video_hal.h>
 #include <sys/stat.h>
 #include <global.h>
+#include <neutrino.h>
 #include <system/set_threadname.h>
+#include <zapit/zapit.h>
 
 /* same as in rcinput.h... */
 #define KEY_TTTV	KEY_FN_1
@@ -40,6 +42,10 @@ static int ttx_req_pause;
 static int sub_pid, sub_page;
 static bool use_gui;
 static int cfg_national_subset;
+
+/* The teletext was asked to close. Its settings and the choice of a page number
+   on the page read keys in loops of their own, so this lasts until all are left. */
+static bool asked_to_close;
 
 static int screen_x, screen_y, screen_w, screen_h;
 static CFrameBuffer *fbp;
@@ -1645,6 +1651,7 @@ int tuxtx_main(int pid, int page, int source)
 
 	fbp = CFrameBuffer::getInstance();
 	use_gui = 1;
+	asked_to_close = false;
 	boxed = 0;
 	oldboxed = boxed;
 //printf("to init tuxtxt\n");fflush(stdout);
@@ -6232,22 +6239,102 @@ void DecodePage()
 }
 
 /******************************************************************************
+ * ClosesTeletext                                                             *
+ ******************************************************************************/
+/* Whether a message has to wait until the teletext is closed: the teletext shows
+   the channel it was opened on and is laid out for the resolution it found, so what
+   changes the channel, the mode or the settings, or opens a screen of its own, is
+   left to whoever opened the teletext. All others are handled over it, as over any
+   other window; a recording changes the channel only where it needs the tuner. */
+static bool ClosesTeletext(const neutrino_msg_t msg)
+{
+	switch (msg)
+	{
+	case NeutrinoMessages::SHOW_INFOBAR:
+	case NeutrinoMessages::EVT_TIMERLIST_CHANGED:
+	case NeutrinoMessages::RECORD_START:
+	case NeutrinoMessages::RECORD_STOP:
+	case NeutrinoMessages::REMIND:
+	case NeutrinoMessages::ANNOUNCE_ZAPTO:
+	case NeutrinoMessages::ANNOUNCE_SLEEPTIMER:
+	case NeutrinoMessages::ANNOUNCE_SHUTDOWN:
+		return false;
+	case NeutrinoMessages::ANNOUNCE_RECORD:
+		return g_settings.recording_zap_on_announce;
+	case NeutrinoMessages::EVT_AUTO_SET_VIDEOSYSTEM:
+	case NeutrinoMessages::EVT_SET_VIDEO_SYSTEM:
+	case NeutrinoMessages::EVT_SET_OSD_RES:
+	case NeutrinoMessages::EVT_START_TIMESHIFT:
+	case NeutrinoMessages::EVT_STOP_TIMESHIFT:
+	case NeutrinoMessages::EVT_ADZAP:
+	case NeutrinoMessages::EVT_TUNER_BACK:
+	case NeutrinoMessages::EVT_START_PLUGIN:
+	case NeutrinoMessages::EVT_PLAY_RECORDING:
+	case NeutrinoMessages::EVT_STOP_PLAYBACK:
+	case NeutrinoMessages::EVT_STREAM_SWITCH:
+		return true;
+	default:
+		return msg >= CRCInput::RC_Messages && msg < CRCInput::RC_WithData;
+	}
+}
+
+/******************************************************************************
+ * HandleMessage                                                              *
+ ******************************************************************************/
+/* Hands on what is no key; true when the teletext has to close. */
+static bool HandleMessage(const neutrino_msg_t msg, const neutrino_msg_data_t data)
+{
+	if (ClosesTeletext(msg)) {
+		g_RCInput->putMsgBack(msg, data);
+		return true;
+	}
+
+	CNeutrinoApp *neutrino = CNeutrinoApp::getInstance();
+	CZapit *zapit = CZapit::getInstance();
+	const int mode = neutrino->getMode();
+	const t_channel_id channel = zapit->GetCurrentChannelID();
+
+	if (neutrino->handleMsg(msg, data) & messages_return::cancel_all)
+		return true;
+
+	/* A window opened for this message handles those that arrive meanwhile. */
+	if (neutrino->getMode() != mode || zapit->GetCurrentChannelID() != channel)
+		return true;
+
+	/* The end of a zap that was still running when the teletext was opened stops the
+	   reader, and only a teletext cache that is switched on starts it again. */
+	if ((msg == NeutrinoMessages::EVT_ZAP_COMPLETE || msg == NeutrinoMessages::EVT_ZAP_SUB_COMPLETE) &&
+	    tuxtxt_cache.vtxtpid > 0)
+		tuxtxt_start(tuxtxt_cache.vtxtpid);
+
+	return false;
+}
+
+/******************************************************************************
  * GetRCCode                                                                  *
  ******************************************************************************/
 int GetRCCode()
 {
-	neutrino_msg_t msg;
-	neutrino_msg_data_t data;
-	g_RCInput->getMsg_ms(&msg, &data, 40);
 	RCCode = -1;
 
-	if (msg <= CRCInput::RC_MaxRC) {
-		RCCode = msg;
-		return 1;
+	if (!asked_to_close) {
+		neutrino_msg_t msg;
+		neutrino_msg_data_t data;
+		g_RCInput->getMsg_ms(&msg, &data, 40);
+
+		if (msg <= CRCInput::RC_MaxRC) {
+			RCCode = msg;
+			return 1;
+		}
+		if (msg == CRCInput::RC_timeout)
+			return 0;
+
+		asked_to_close = HandleMessage(msg, data);
+		if (!asked_to_close)
+			return 0;
 	}
 
-	if( ( msg>= CRCInput::RC_WithData ) && ( msg< CRCInput::RC_WithData+ 0x10000000 ) )
-		delete[] (unsigned char*) data;
-
-	return 0;
+	/* as for the exit key */
+	RCCode = RC_HOME;
+	return 1;
 }
