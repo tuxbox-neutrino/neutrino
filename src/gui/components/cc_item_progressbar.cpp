@@ -442,7 +442,7 @@ void CProgressBar::paintProgress(const bool &do_save_bg)
 	if (cc_allow_paint){
 		if (!is_painted || (pb_active_width != pb_last_width)) {
 			std::lock_guard<std::recursive_mutex> lock(CProgressBarCache::pbc_mutex);
-			CProgressBarCache *pbc = CProgressBarCache::pbcLookup(pb_height, pb_max_width, pb_active_col, pb_passive_col, *pb_design, pb_invert, *pb_gradient, pb_red, pb_yellow, pb_green);
+			CProgressBarCache *pbc = CProgressBarCache::pbcLookup(pb_height, pb_max_width, pb_active_col, pb_passive_col, *pb_design, pb_invert, *pb_gradient, pb_red, pb_green, pb_yellow);
 			if (pbc)
 				pbc->pbcPaint(pb_x, pb_y, pb_active_width, pb_passive_width);
 			is_painted = true;
