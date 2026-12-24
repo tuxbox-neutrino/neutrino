@@ -916,6 +916,28 @@ TEST_CASE("the clock of a station does not start anew with each title", "[audiop
 	CHECK(player->getTimePlayed() == 42);
 }
 
+TEST_CASE("the tags of Ogg and FLAC files go by their whole names", "[audioplay]")
+{
+	CAudioMetaData data;
+	const auto take = [&data](const std::string &comment)
+	{
+		// just as much memory as it needs, for the address sanitizer
+		std::vector<char> exact(comment.c_str(), comment.c_str() + comment.size() + 1);
+		data.setComment(exact.data());
+	};
+	for (const char *comment : { "ARTIST=Nena", "title=99 Luftballons", "Album=Nena", "genre=Pop", "DATE=1983", "TrackNumber=3" })
+		take(comment);
+	// other names with a known one in them, a known one within a value, and names without a value
+	for (const char *comment : { "ALBUMARTIST=Various", "SUBTITLE=live", "COMMENT=ends with TITLE", "RELEASEDATE=2002", "ARTIST", "DATE", "" })
+		take(comment);
+	CHECK(data.artist == "Nena");
+	CHECK(data.title == "99 Luftballons");
+	CHECK(data.album == "Nena");
+	CHECK(data.genre == "Pop");
+	CHECK(data.date == "1983");
+	CHECK(data.track == "3");
+}
+
 TEST_CASE("the audio player is out of its decoder before the program goes on to end", "[audioplay]")
 {
 	CHECK(inChild([](CAudioPlayer *player, const CAudiofile *file) {
