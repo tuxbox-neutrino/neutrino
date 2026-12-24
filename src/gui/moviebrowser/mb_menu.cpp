@@ -636,14 +636,7 @@ int CFileChooser::exec(CMenuTarget* parent, const std::string & /*actionKey*/)
 	if (parent != NULL)
 		parent->hide();
 
-	CFileBrowser browser;
-	browser.Dir_Mode=true;
-	std::string oldPath = *dirPath;
-	if (browser.exec(dirPath->c_str())) {
-		*dirPath = browser.getSelectedFile()->Name;
-		if (check_dir(dirPath->c_str(), true))
-			*dirPath = oldPath;
-	}
+	chooserDir(*dirPath, true, "movie", true);
 
 	return menu_return::RETURN_REPAINT;
 }

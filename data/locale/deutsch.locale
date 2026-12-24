@@ -698,6 +698,7 @@ filebrowser.sort.name Name
 filebrowser.sort.namedirsfirst Name, Verz. zuerst
 filebrowser.sort.size Größe
 filebrowser.sort.type Typ
+filebrowser.wrong_dir Dieses Verzeichnis ist dafür nicht geeignet.\nBitte wählen Sie eines auf einem Datenträger oder im Netzwerk.
 filesystem.is.utf8 Dateisystem
 filesystem.is.utf8.option.iso8859.1 ISO-8859-1
 filesystem.is.utf8.option.utf8 UTF-8

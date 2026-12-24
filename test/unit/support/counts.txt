@@ -46,7 +46,7 @@ labels compared against a stated field	82
 labels compared against the locale names	344
 labels stated beside a field	102
 listed keys compared against the table	34
-locale names the program has	3333
+locale names the program has	3334
 memory backed folders tried	1
 options an applier or its notifier branches on	63
 parameters the document describes	206

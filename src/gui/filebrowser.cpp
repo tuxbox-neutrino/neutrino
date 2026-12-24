@@ -1415,6 +1415,7 @@ bool chooserDir(std::string &setting_dir, bool test_dir, const char *action_str,
 		const char * newdir = b.getSelectedFile()->Name.c_str();
 		if(test_dir && check_dir(newdir,allow_tmp)) {
 			printf("%s %s dir %s\n",wrong_str ,action_str, newdir);
+			ShowMsg(LOCALE_MESSAGEBOX_ERROR, g_Locale->getText(LOCALE_FILEBROWSER_WRONG_DIR), CMsgBox::mbrBack, CMsgBox::mbBack, NEUTRINO_ICON_ERROR);
 			return false;
 		} else {
 			setSettingsText(setting_dir, b.getSelectedFile()->Name);

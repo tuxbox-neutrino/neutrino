@@ -112,34 +112,20 @@ int CRecordSetup::exec(CMenuTarget* parent, const std::string &actionKey)
 	else if(actionKey == "timeshiftdir")
 	{
 		//parent->hide();
-		CFileBrowser b;
-		b.Dir_Mode=true;
-		if (b.exec(g_settings.timeshiftdir.c_str()))
+		std::string newdir = g_settings.timeshiftdir;
+		if (chooserDir(newdir, true, "timeshift"))
 		{
-			const char * newdir = b.getSelectedFile()->Name.c_str();
-			printf("New timeshift: selected %s\n", newdir);
-			if(check_dir(newdir))
-				printf("Wrong/unsupported recording dir %s\n", newdir);
-			else
+			printf("New timeshift dir: old %s (record %s)\n", g_settings.timeshiftdir.c_str(), g_settings.network_nfs_recordingdir.c_str());
+			setSettingsText(g_settings.timeshiftdir, newdir);
+			timeshiftDir = newdir;
+			if (newdir == g_settings.network_nfs_recordingdir)
 			{
-				printf("New timeshift dir: old %s (record %s)\n", g_settings.timeshiftdir.c_str(), g_settings.network_nfs_recordingdir.c_str());
-				if(newdir != g_settings.network_nfs_recordingdir)
-				{
-					printf("New timeshift != rec dir\n");
-					setSettingsText(g_settings.timeshiftdir, b.getSelectedFile()->Name);
-					timeshiftDir = g_settings.timeshiftdir;
-				}
-				else
-				{
-					timeshiftDir = g_settings.network_nfs_recordingdir + "/.timeshift";
-					setSettingsText(g_settings.timeshiftdir, newdir);
-					if (!dir_on_root_disk(timeshiftDir.c_str()))
-						safe_mkdir(timeshiftDir.c_str());
-					printf("New timeshift == rec dir\n");
-				}
-				printf("New timeshift dir: %s\n", timeshiftDir.c_str());
-				CRecordManager::getInstance()->SetTimeshiftDirectory(timeshiftDir);
+				timeshiftDir += "/.timeshift";
+				if (!dir_on_root_disk(timeshiftDir.c_str()))
+					safe_mkdir(timeshiftDir.c_str());
 			}
+			printf("New timeshift dir: %s\n", timeshiftDir.c_str());
+			CRecordManager::getInstance()->SetTimeshiftDirectory(timeshiftDir);
 		}
 		return res;
 	}

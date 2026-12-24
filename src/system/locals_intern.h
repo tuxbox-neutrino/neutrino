@@ -725,6 +725,7 @@ const char * locale_real_names[] =
 	"filebrowser.sort.namedirsfirst",
 	"filebrowser.sort.size",
 	"filebrowser.sort.type",
+	"filebrowser.wrong_dir",
 	"filesystem.is.utf8",
 	"filesystem.is.utf8.option.iso8859.1",
 	"filesystem.is.utf8.option.utf8",
