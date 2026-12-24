@@ -2554,33 +2554,33 @@ CMenuForwarder::CMenuForwarder(	const neutrino_locale_t Text, const bool Active,
 					neutrino_msg_t DirectKey, const char * const IconName, const char * const IconName_Info_right, bool IsStatic)
 					: CMenuItem(Active, DirectKey, IconName, IconName_Info_right, IsStatic)
 {
-	init("", Text, Option, NULL, Target, ActionKey);
+	init("", Text, &Option, NULL, Target, ActionKey);
 }
 
 CMenuForwarder::CMenuForwarder(	const std::string& Text, const bool Active, const std::string &Option, CMenuTarget* Target, const char * const ActionKey,
 					neutrino_msg_t DirectKey, const char * const IconName, const char * const IconName_Info_right, bool IsStatic)
 					: CMenuItem(Active, DirectKey, IconName, IconName_Info_right, IsStatic)
 {
-	init(Text, NONEXISTANT_LOCALE, Option, NULL, Target, ActionKey);
+	init(Text, NONEXISTANT_LOCALE, &Option, NULL, Target, ActionKey);
 }
 
 CMenuForwarder::CMenuForwarder(	const neutrino_locale_t Text, const bool Active, const char * const Option, CMenuTarget* Target, const char * const ActionKey,
 					neutrino_msg_t DirectKey, const char * const IconName, const char * const IconName_Info_right, bool IsStatic)
 					: CMenuItem(Active, DirectKey, IconName, IconName_Info_right, IsStatic)
 {
-	init("", Text, "", Option, Target, ActionKey);
+	init("", Text, NULL, Option, Target, ActionKey);
 }
 
 CMenuForwarder::CMenuForwarder(	const std::string& Text, const bool Active, const char * const Option, CMenuTarget* Target, const char * const ActionKey,
 					neutrino_msg_t DirectKey, const char * const IconName, const char * const IconName_Info_right, bool IsStatic)
 					: CMenuItem(Active, DirectKey, IconName, IconName_Info_right, IsStatic)
 {
-	init(Text, NONEXISTANT_LOCALE, "", Option, Target, ActionKey);
+	init(Text, NONEXISTANT_LOCALE, NULL, Option, Target, ActionKey);
 }
 
 void CMenuForwarder::init(	const std::string &Text,
 				const neutrino_locale_t Name,
-				const std::string &sOption,
+				const std::string *sOption,
 				const char * const cOption,
 				CMenuTarget* Target,
 				const char * const ActionKey)
@@ -2588,13 +2588,10 @@ void CMenuForwarder::init(	const std::string &Text,
 	nameString = Text;
 	name = Name;
 
-	if (sOption.empty())
-	{
-		option_string = cOption ? cOption : "";
-		option_string_ptr = &option_string;
-	}
-	else
-		option_string_ptr = &sOption;
+	/* The caller's string is read again whenever the row is painted, also
+	   when it is empty now: what the row opens may be what fills it. */
+	option_string = cOption ? cOption : "";
+	option_string_ptr = sOption ? sOption : &option_string;
 
 	jumpTarget = Target;
 	actionKey = ActionKey ? ActionKey : "";

@@ -97,12 +97,9 @@ std::string CNFSMountGui::getEntryString(int i)
 /*
 	Rebuild the visible state of list item i from the settings.
 
-	The text goes through setOption() on purpose. CMenuForwarder::init() keeps a
-	pointer to the caller's string when it is not empty, but copies it when it
-	is. An item that was built from an empty string therefore never looks at
-	that string again, so exactly the entry the user has just filled in stays
-	blank until the list is rebuilt. setOption() always copies and behaves the
-	same in both cases.
+	The text goes through setOption() on purpose: it is put together here, and
+	setOption() keeps a copy. A string given to the constructor is read again
+	whenever the item is painted, so it would have to live as long as the item.
 
 	The items themselves belong to the CMenuWidget in menu(), which lives on the
 	stack and deletes them when it returns. mountMenuEntry[] is therefore only

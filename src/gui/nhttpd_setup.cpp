@@ -396,8 +396,7 @@ int CNhttpdSetup::showSetup()
 
 	CKeyboardInput pass_input(LOCALE_NETWORKMENU_HTTPD_PASS, &password, 0, this);
 	pass_input.setMasked(true);
-	// masked copy as option: CMenuForwarder binds empty options by value,
-	// so updates go through setOption() in changeNotify()
+	// a masked text as option, never the password; changeNotify() renews it
 	pass_fwd = new CMenuForwarder(LOCALE_NETWORKMENU_HTTPD_PASS, auth_enabled != 0, password_mask, &pass_input);
 	pass_fwd->setOption(password_mask);
 	pass_fwd->setHint("", LOCALE_MENU_HINT_NET_HTTPD_PASS);

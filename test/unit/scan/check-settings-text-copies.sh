@@ -1,10 +1,10 @@
 #!/bin/sh
 # settingsText() hands back a copy, and the copy dies with the statement it was
 # read in. A reader that uses the value at once is fine with that. A menu item
-# is not: CMenuForwarder and CMenuDForwarder keep the address of a non-empty
-# option string they are given and paint through that address every time the
-# menu is drawn, so an item built on a settingsText() result paints through a
-# pointer to freed memory from its first frame on.
+# is not: CMenuForwarder and CMenuDForwarder keep the address of the option
+# string they are given and paint through that address every time the menu is
+# drawn, so an item built on a settingsText() result paints through a pointer
+# to freed memory from its first frame on.
 #
 # So no settingsText() result may be an argument of a menu item constructor. A
 # page that shows a text setting another thread writes keeps a copy of its own,

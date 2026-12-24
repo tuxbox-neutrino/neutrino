@@ -33,8 +33,7 @@
 CKeyChooser::CKeyChooser(unsigned int * const Key, const neutrino_locale_t title, const std::string & Icon) : CMenuWidget(title, Icon)
 {
 	key = Key;
-	/* CMenuForwarder keeps a reference to keyName only if it is not empty
-	   when the item below is made */
+	// the row of the current key below reads it whenever it is painted
 	keyName = CRCInput::getKeyName(*key);
 	keyItem = NULL;
 
