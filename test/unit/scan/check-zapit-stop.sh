@@ -9,6 +9,9 @@
 # The unit cases drive the hold's order and the slices; this holds the
 # program's shutdown to calling the stop first. Neither can be linked into
 # the test binary, so it is checked as text.
+#
+# zapit's loop ends when a command answers false. No command but the shutdown
+# does: whatever else one cannot carry out, zapit goes on with the next.
 set -e
 LC_ALL=C
 export LC_ALL
@@ -66,5 +69,25 @@ for what in 'waitslice::nextSliceMs(' 'abortWaits'; do
 		fail=1
 	}
 done
+
+# 4. No command but the shutdown ends zapit's loop.
+strip "$SRC/src/zapit/zapit.cpp" | body 'bool CZapit::ParseCommand(' > "$tmp/parse"
+[ -s "$tmp/parse" ] || { echo "check-zapit-stop.sh: no CZapit::ParseCommand in src/zapit/zapit.cpp" >&2; exit 1; }
+awk '
+	/case CZapitMessages::/ { c = $0 }
+	/(^|[^[:alnum:]_])return[ \t(]+false/ {
+		sub(/^[ \t]+/, "", c)
+		if (c ~ /CMD_SHUTDOWN:/)
+			n++
+		else
+			print c
+	}
+	END { if (n != 1) print "CMD_SHUTDOWN " n + 0 " times" }
+' "$tmp/parse" > "$tmp/ends"
+if [ -s "$tmp/ends" ]; then
+	echo "CZapit::ParseCommand: false ends zapit's loop, which CMD_SHUTDOWN alone answers, once; found:" >&2
+	sed 's/^/  /' "$tmp/ends" >&2
+	fail=1
+fi
 
 exit $fail
