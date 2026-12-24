@@ -5673,6 +5673,13 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 	}
 
 	/* ================================== KEYS ================================================ */
+	/* RC_nokey is not a key: a window puts it in place of one it has used up
+	   or ignores. The settings store the same value for a function without a
+	   key, and the comparisons below would take the message for that
+	   function. */
+	if (msg == CRCInput::RC_nokey)
+		return messages_return::handled;
+
 	if (msg == (neutrino_msg_t) g_settings.key_standby_off_add && mode == NeutrinoModes::mode_standby)
 		msg = CRCInput::RC_standby_off;
 
