@@ -949,10 +949,9 @@ fb_pixel_t * CPictureViewer::int_getImage(const std::string & name, int *width, 
 			dprintf(DEBUG_NORMAL,  "[CPictureViewer] [%s - %d] mode %s: Error: malloc\n", __func__, __LINE__, mode_str.c_str());
 			return NULL;
 		}
+		/* the handler fh_getsize() chose for the size decides, not the name;
+		   these three give RGBA where the picture has alpha */
 #ifdef FBV_SUPPORT_WEBP
-		/* known by its content, whatever the name: RGBA where it has alpha;
-		   the handler fh_getsize() chose for the size decides, ahead of the
-		   PNG check by name, which would decode into the same buffer */
 		if (fh->get_pic == fh_webp_load)
 			load_ret = webp_load_ext(name.c_str(), &buffer, &x, &y, &bpp);
 		else
@@ -963,7 +962,7 @@ fb_pixel_t * CPictureViewer::int_getImage(const std::string & name, int *width, 
 		else
 #endif
 #ifdef FBV_SUPPORT_PNG
-		if ((name.find(".png") == (name.length() - 4)) && (fh_png_id(name.c_str())))
+		if (fh->get_pic == fh_png_load)
 			load_ret = png_load_ext(name.c_str(), &buffer, &x, &y, &bpp);
 		else
 #endif
