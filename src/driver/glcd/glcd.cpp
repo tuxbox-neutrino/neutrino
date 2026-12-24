@@ -1758,7 +1758,10 @@ bool cGLCD::showImage(fb_pixel_t *s, uint32_t sw, uint32_t sh, uint32_t dx, uint
 			for (u_int x = 0; x < dw; x++)
 			{
 				uint32_t pix = *(s + (y * bb_h / dh + bb_y) * sw + x * bb_w / dw + bb_x);
-				if (!transp || pixelShows(pix))
+				// zero leaves what is there, a color without alpha can come out opaque
+				if (!pixelShows(pix))
+					pix = 0;
+				if (!transp || pix)
 					cglcd->bitmap->DrawPixel(x + dx, y + dy, pix);
 			}
 		}
