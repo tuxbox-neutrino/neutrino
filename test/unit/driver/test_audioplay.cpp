@@ -58,7 +58,8 @@ enum Manner
 	Ends,		// at once, as at the end of a track
 	Jumps,		// as Plays, but is in the middle of a jump at the first stop
 	Reads,		// what it is given to play, until there is no more
-	Listens		// as Reads, and to what a station says about itself
+	Listens,	// as Reads, and to what a station says about itself
+	ListensLate	// as Listens, but not before it has read everything
 };
 
 std::atomic<Manner> decoder(Plays);
@@ -283,19 +284,22 @@ CBaseDec::RetCode CBaseDec::DecoderBase(CAudiofile * const in, const int, Shared
 {
 	entered++;
 	const Manner how = decoder;
-	if (how == Reads || how == Listens)
+	if (how == Reads || how == Listens || how == ListensLate)
 	{
 		soilTheStack();
 		*played = 42;
 		// as the player does it
 		FILE *f = f_open(in->Filename.c_str(), in->Filename.find(".flv") == std::string::npos ? "r" : "rc");
+		const auto listen = [f] { f_status(f, [](void *said) { CAudioPlayer::getInstance()->sc_callback(said); }); };
 		if (f != NULL && how == Listens)
-			f_status(f, [](void *said) { CAudioPlayer::getInstance()->sc_callback(said); });
+			listen();
 		listening = true;
 		heard.clear();
 		char c;
 		while (f != NULL && *state != STOP_REQ && f_read(&c, 1, 1, f) == 1)
 			heard += c;
+		if (f != NULL && how == ListensLate)
+			listen();
 		if (f != NULL)
 			f_close(f);
 		listening = false;
@@ -833,6 +837,21 @@ TEST_CASE("a station has the name and the genre it says and else none", "[audiop
 	CHECK(player->getMetaData().title == "Innuendo");
 	CHECK(player->getMetaData().sc_station == (named ? "Radio Eins" : ""));
 	CHECK(player->getMetaData().genre == (named ? "Schlager" : ""));
+}
+
+TEST_CASE("the title a station says before the player listens is not lost", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	Station station("HTTP/1.0 200 OK\r\nicy-metaint: 500\r\nicy-name: Radio Eins\r\n\r\n" +
+			withTitles(std::string(1000, '.'), 500, { "StreamTitle='a - b';", "StreamTitle='Queen - Innuendo';" }), true);
+	const CAudiofile file(station.url(), CFile::STREAM_AUDIO);
+
+	decoder = ListensLate;
+	REQUIRE(player->play(&file));
+	REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK(player->getMetaData().artist == "Queen");
+	CHECK(player->getMetaData().title == "Innuendo");
+	CHECK(player->getMetaData().sc_station == "Radio Eins");
 }
 
 TEST_CASE("a new title is new until the screen has seen it", "[audioplay]")
