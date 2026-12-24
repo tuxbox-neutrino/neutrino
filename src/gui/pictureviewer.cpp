@@ -69,8 +69,13 @@
 
 #include <system/settings.h>
 #include <system/helpers.h>
+#include <system/set_threadname.h>
+#include <system/stopsignal.h>
 
 #include <algorithm>
+#include <atomic>
+#include <mutex>
+#include <pthread.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -99,6 +104,29 @@ bool comparePictureByFilename (const CPicture& a, const CPicture& b)
 }
 //------------------------------------------------------------------------
 
+/* What the GUI thread shares with the thread that decodes a picture. The viewer
+   is that thread's while it decodes, and the GUI thread's otherwise.
+
+   The decode thread is neither cancelled nor waited for: cancelled, it can hold
+   the lock of the memory allocator, which nobody gets any more then, and a
+   decode takes its time. A picture left before it is there is decoded to its
+   end and thrown away together with the viewer, while the GUI thread goes on
+   with a new one. It waits only for one that is just being brought to the
+   screen, which would paint over what comes next. */
+struct CPictureViewerGui::SharedViewer
+{
+	SharedViewer() : unscaled(false), decoding(false), wanted(true) {}
+
+	CPictureViewer viewer;
+	std::string name;	// the file to decode
+	bool unscaled;
+	std::atomic<bool> decoding;
+	std::atomic<bool> wanted;	// false once the picture is given up
+	std::mutex screen;	// held to show the picture, and to give it up
+};
+
+//------------------------------------------------------------------------
+
 CPictureViewerGui::CPictureViewerGui()
 {
 	frameBuffer = CFrameBuffer::getInstance();
@@ -106,7 +134,6 @@ CPictureViewerGui::CPictureViewerGui()
 	visible = false;
 	selected = 0;
 	m_sort = FILENAME;
-	m_viewer = new CPictureViewer();
 	if (g_settings.network_nfs_picturedir.empty())
 		Path = "/";
 	else
@@ -121,23 +148,13 @@ CPictureViewerGui::CPictureViewerGui()
 #ifdef ENABLE_WEBP
 	picture_filter.addFilter("webp");
 #endif
-
-	decodeT		= 0;
-	decodeTflag	= false;
 }
 
 //------------------------------------------------------------------------
 
 CPictureViewerGui::~CPictureViewerGui()
 {
-	playlist.clear();
-	delete m_viewer;
-
-	if (decodeT)
-	{
-		pthread_cancel(decodeT);
-		decodeT = 0;
-	}
+	dropPicture();
 }
 
 //------------------------------------------------------------------------
@@ -193,13 +210,7 @@ int CPictureViewerGui::exec(CMenuTarget* parent, const std::string & actionKey)
 	x=getScreenStartX(width);
 	y=getScreenStartY(height);
 
-	m_viewer->SetScaling((CPictureViewer::ScalingMode)g_settings.picviewer_scaling);
-	m_viewer->SetVisible(g_settings.screen_StartX, g_settings.screen_EndX, g_settings.screen_StartY, g_settings.screen_EndY);
-
-	if (g_settings.video_Format == 3)
-		m_viewer->SetAspectRatio(16.0/9);
-	else
-		m_viewer->SetAspectRatio(4.0/3);
+	newViewer();
 
 	if (parent)
 		parent->hide();
@@ -228,7 +239,7 @@ int CPictureViewerGui::exec(CMenuTarget* parent, const std::string & actionKey)
 	show();
 
 	// free picviewer mem
-	m_viewer->Cleanup();
+	m_shared.reset();
 
 	if (!audioplayer) { // !!! why? !!!
 		//g_Zapit->unlockPlayBack();
@@ -523,32 +534,32 @@ int CPictureViewerGui::show()
 		}
 		else if ( msg == CRCInput::RC_1 )
 		{
-			if (m_state != MENU && !playlist.empty())
+			if (m_state != MENU && !playlist.empty() && !decoding())
 			{
-				m_viewer->Zoom(2.0/3);
+				m_shared->viewer.Zoom(2.0/3);
 			}
 
 		}
 		else if ( msg == CRCInput::RC_2 )
 		{
-			if (m_state != MENU && !playlist.empty())
+			if (m_state != MENU && !playlist.empty() && !decoding())
 			{
-				m_viewer->Move(0,-50);
+				m_shared->viewer.Move(0,-50);
 			}
 		}
 		else if ( msg == CRCInput::RC_3 )
 		{
-			if (m_state != MENU && !playlist.empty())
+			if (m_state != MENU && !playlist.empty() && !decoding())
 			{
-				m_viewer->Zoom(1.5);
+				m_shared->viewer.Zoom(1.5);
 			}
 
 		}
 		else if ( msg == CRCInput::RC_4 )
 		{
-			if (m_state != MENU && !playlist.empty())
+			if (m_state != MENU && !playlist.empty() && !decoding())
 			{
-				m_viewer->Move(-50,0);
+				m_shared->viewer.Move(-50,0);
 			}
 		}
 		else if ( msg == CRCInput::RC_5 )
@@ -573,16 +584,16 @@ int CPictureViewerGui::show()
 		}
 		else if ( msg == CRCInput::RC_6 )
 		{
-			if (m_state != MENU && !playlist.empty())
+			if (m_state != MENU && !playlist.empty() && !decoding())
 			{
-				m_viewer->Move(50,0);
+				m_shared->viewer.Move(50,0);
 			}
 		}
 		else if ( msg == CRCInput::RC_8 )
 		{
-			if (m_state != MENU && !playlist.empty())
+			if (m_state != MENU && !playlist.empty() && !decoding())
 			{
-				m_viewer->Move(0,50);
+				m_shared->viewer.Move(0,50);
 			}
 		}
 		else if (msg==CRCInput::RC_0)
@@ -606,7 +617,7 @@ int CPictureViewerGui::show()
 			}
 		}
 #endif
-		else if (((msg==CRCInput::RC_plus) || (msg==CRCInput::RC_minus)) && decodeTflag)
+		else if (((msg==CRCInput::RC_plus) || (msg==CRCInput::RC_minus)) && decoding())
 		{
 			// FIXME: do not accept volume-keys while decoding
 		}
@@ -678,6 +689,7 @@ int CPictureViewerGui::show()
 			}
 		}
 	}
+	dropPicture();
 	hide();
 
 	CAudioMute::getInstance()->enableMuteIcon(true);
@@ -809,10 +821,9 @@ void CPictureViewerGui::paint()
 
 void CPictureViewerGui::view(unsigned int index, bool unscaled)
 {
-	if (decodeTflag)
+	if (decoding())
 		return;
 
-	m_unscaled = unscaled;
 	selected=index;
 
 #ifdef ENABLE_GRAPHLCD
@@ -828,43 +839,101 @@ void CPictureViewerGui::view(unsigned int index, bool unscaled)
 		m_state=VIEW;
 
 	//decode and view in a seperate thread
-	if (!decodeTflag) {
-		decodeTflag=true;
-		pthread_create(&decodeT, NULL, decodeThread, (void*) this);
-		pthread_detach(decodeT);
+	m_shared->name = playlist[index].Filename;
+	m_shared->unscaled = unscaled;
+	m_shared->decoding = true;
+	// the memory of the old picture is for the new one
+	m_shared->viewer.Cleanup();
+	m_shared->viewer.showBusy(g_settings.screen_StartX + 3, g_settings.screen_StartY + 3, 10, 0xff, 00, 00);
+
+	pthread_t thread;
+	std::shared_ptr<SharedViewer> *arg = new std::shared_ptr<SharedViewer>(m_shared);
+	if (pthread_create(&thread, NULL, decodeThread, arg) == 0)
+		pthread_detach(thread);
+	else
+	{
+		delete arg;
+		m_shared->viewer.hideBusy();
+		m_shared->decoding = false;
 	}
+}
+
+/* An empty viewer with the user's settings */
+void CPictureViewerGui::newViewer()
+{
+	m_shared.reset(new SharedViewer);
+	m_shared->viewer.SetScaling((CPictureViewer::ScalingMode)g_settings.picviewer_scaling);
+	m_shared->viewer.SetVisible(g_settings.screen_StartX, g_settings.screen_EndX, g_settings.screen_StartY, g_settings.screen_EndY);
+	if (g_settings.video_Format == 3)
+		m_shared->viewer.SetAspectRatio(16.0/9);
+	else
+		m_shared->viewer.SetAspectRatio(4.0/3);
+}
+
+bool CPictureViewerGui::decoding() const
+{
+	return m_shared && m_shared->decoding;
+}
+
+/* Gives up the picture being decoded: it is not shown any more, and the viewer
+   stays with the thread. False if there is none. */
+bool CPictureViewerGui::dropPicture()
+{
+	if (!m_shared)
+		return false;
+	std::lock_guard<std::mutex> lock(m_shared->screen);
+	if (!m_shared->decoding)
+		return false;
+	m_shared->wanted = false;
+	return true;
+}
+
+// The pictures being decoded, those that were given up among them.
+static std::atomic<int> at_work(0);
+
+// Counts one more, unless there are that many already.
+static bool startWork(int most)
+{
+	int now = at_work;
+	while (now < most)
+		if (at_work.compare_exchange_weak(now, now + 1))
+			return true;
+	return false;
 }
 
 void* CPictureViewerGui::decodeThread(void *arg)
 {
-	CPictureViewerGui *PictureViewerGui = (CPictureViewerGui*) arg;
+	std::shared_ptr<SharedViewer> *mine = (std::shared_ptr<SharedViewer> *) arg;
+	const std::shared_ptr<SharedViewer> shared(*mine);
+	delete mine;
 
-	pthread_setcancelstate (PTHREAD_CANCEL_ENABLE, NULL);
-	pthread_setcanceltype (PTHREAD_CANCEL_ASYNCHRONOUS, NULL);
+	set_threadname("n:picdecode");
 
-	PictureViewerGui->thrView();
+	/* One that was given up still takes its memory, so the next one waits for
+	   it. After five seconds it starts beside it, as the file of the other may be
+	   on a server that is gone, but there are never more than three at work. */
+	bool started = false;
+	for (int i = 0; shared->wanted && !(started = startWork(i < 250 ? 1 : 3)); i++)
+		usleep(20000);
 
-	PictureViewerGui->decodeTflag=false;
-	pthread_exit(NULL);
-}
+	bool decoded = false;
+	if (started)
+	{
+		decoded = shared->viewer.DecodeImage(shared->name, false, shared->unscaled);
+		at_work--;
+	}
 
-void CPictureViewerGui::thrView()
-{
-	if (m_unscaled)
-		m_viewer->DecodeImage(playlist[selected].Filename, true, m_unscaled);
-
-	m_viewer->ShowImage(playlist[selected].Filename, m_unscaled);
-
-#if 0
-	//Decode next
-	unsigned int next=selected+1;
-	if (next > playlist.size()-1)
-		next=0;
-	if (m_state==VIEW)
-		m_viewer->DecodeImage(playlist[next].Filename,true);
-	else
-		m_viewer->DecodeImage(playlist[next].Filename,false);
-#endif
+	// not onto a screen the end of the program takes away
+	stopsignal::Guest guest;
+	std::lock_guard<std::mutex> lock(shared->screen);
+	if (shared->wanted)
+	{
+		shared->viewer.hideBusy();
+		if (decoded)
+			shared->viewer.DisplayNextImage();
+	}
+	shared->decoding = false;
+	return NULL;
 }
 
 void CPictureViewerGui::endView()
@@ -877,11 +946,8 @@ void CPictureViewerGui::endView()
 	if (m_state != MENU)
 		m_state=MENU;
 
-	if (decodeTflag)
-	{
-		decodeTflag=false;
-		pthread_cancel(decodeT);
-	}
+	if (dropPicture())
+		newViewer();
 }
 
 void CPictureViewerGui::deletePicFile(unsigned int index, bool mode)

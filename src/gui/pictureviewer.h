@@ -38,6 +38,7 @@
 #include <gui/filebrowser.h>
 #include <gui/audioplayer.h>
 
+#include <memory>
 #include <string>
 
 class CFrameBuffer;
@@ -70,7 +71,6 @@ class CPictureViewerGui : public CMenuTarget
 		};
 	private:
 		CFrameBuffer		*frameBuffer;
-		CPictureViewer		*m_viewer;
 		unsigned int		selected;
 		unsigned int		liststart;
 		unsigned int		listmaxshow;
@@ -119,12 +119,12 @@ class CPictureViewerGui : public CMenuTarget
 		bool audioplayer;
 		int m_currentTitle;
 
-		pthread_t	decodeT;
+		struct SharedViewer;
+		std::shared_ptr<SharedViewer> m_shared;
+		void newViewer();
+		bool decoding() const;
+		bool dropPicture();
 		static void*	decodeThread(void *arg);
-		bool		decodeTflag;
-
-		void thrView();
-		bool m_unscaled;
 
 	public:
 		CPictureViewerGui();

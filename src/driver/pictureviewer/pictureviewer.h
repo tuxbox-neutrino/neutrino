@@ -69,7 +69,6 @@ class CPictureViewer
 	void Move(int dx, int dy);
 	void Cleanup();
 	void SetVisible(int startx, int endx, int starty, int endy);
-	static double m_aspect_ratio_correction;
 	bool DisplayImage (const std::string & name, int posx, int posy, int width, int height, int transp=0 /*CFrameBuffer::TM_EMPTY*/);
 // 	bool DisplayLogo (uint64_t channel_id, int posx, int posy, int width, int height);
 	bool GetLogoName(const uint64_t &ChannelID, const std::string &ChannelName, std::string &name, int *width = NULL, int *height = NULL, int enable_special_logo = NOPE, bool enable_event_logo = false);
@@ -85,6 +84,7 @@ class CPictureViewer
 	CFormathandler *fh_root;
 	ScalingMode m_scaling;
 	float m_aspect;
+	double m_aspect_ratio_correction;
 	std::string m_NextPic_Name;
 	unsigned char* m_NextPic_Buffer;
 	int m_NextPic_X;
