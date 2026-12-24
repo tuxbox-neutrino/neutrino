@@ -822,7 +822,7 @@ bool CFileBrowser::exec(const char * const dirname)
 					question = std::string(g_Locale->getText(LOCALE_FILEBROWSER_DODELETE1)) + " " + shown + " " +
 					           g_Locale->getText(LOCALE_FILEBROWSER_DODELETE2);
 				// No first: one OK too many must not delete anything
-				if (ShowMsg(LOCALE_FILEBROWSER_DELETE, question, CMsgBox::mbrNo, CMsgBox::mbNoYes)==CMsgBox::mbrYes)
+				if (ShowMsg(LOCALE_FILEBROWSER_DELETE, question, CMsgBox::mbrNo, CMsgBox::mbYesNo)==CMsgBox::mbrYes)
 				{
 					std::string n = filelist[selected].Name;
 					recursiveDelete(n.c_str());
