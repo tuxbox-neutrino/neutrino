@@ -1854,24 +1854,31 @@ void CAudioPlayerGui::paintCover()
 		std::size_t found_url = meta.logo.find("://");
 		if (found_url != std::string::npos)
 		{
-			mkdir(COVERDIR_TMP, 0755);
-
-			std::string filename(meta.logo);
-			const size_t last_slash_idx = filename.find_last_of("/");
-			if (last_slash_idx != std::string::npos)
-				filename.erase(0, last_slash_idx + 1);
-
-			std::string fullname(COVERDIR_TMP);
-			fullname += "/" + filename;
-
-			CHTTPTool httptool;
-			if (httptool.downloadFile(meta.logo, fullname.c_str()))
+			// once for each station, as this comes again with every title,
+			// and only for some seconds, as no key is answered meanwhile
+			if (m_logo_url != meta.logo)
 			{
-				m_cover = fullname;
-				m_stationlogo = true;
+				m_logo_url = meta.logo;
+				m_logo_file.clear();
+
+				mkdir(COVERDIR_TMP, 0755);
+
+				std::string filename(meta.logo);
+				const size_t last_slash_idx = filename.find_last_of("/");
+				if (last_slash_idx != std::string::npos)
+					filename.erase(0, last_slash_idx + 1);
+
+				std::string fullname(COVERDIR_TMP);
+				fullname += "/" + filename;
+
+				CHTTPTool httptool;
+				if (httptool.downloadFile(meta.logo, fullname.c_str(), -1, 3000, 5))
+					m_logo_file = fullname;
+				else
+					unlink(fullname.c_str());
 			}
-			else
-				m_cover.clear();
+			m_cover = m_logo_file;
+			m_stationlogo = !m_cover.empty();
 		}
 	}
 
@@ -3053,4 +3060,6 @@ void CAudioPlayerGui::cleanupCovers()
 
 	m_cover.clear();
 	m_stationlogo = false;
+	m_logo_url.clear();
+	m_logo_file.clear();
 }

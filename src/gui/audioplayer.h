@@ -111,6 +111,8 @@ class CAudioPlayerGui : public CMenuTarget
 		bool		m_playlistHasChanged;
 		std::string	m_cover;
 		bool		m_stationlogo;
+		std::string	m_logo_url;	// the logo asked for last
+		std::string	m_logo_file;	// and where it is, empty if it did not come
 		bool		m_streamripper_available;
 		bool		m_streamripper_active;
 
