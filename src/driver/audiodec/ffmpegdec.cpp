@@ -316,7 +316,11 @@ CBaseDec::RetCode CFfmpegDec::Decoder(FILE *_in, int /*OutputFd*/, SharedState* 
 	get_packet_defaults(&rpacket);
 #endif
 #if LIBSWRESAMPLE_VERSION_INT < AV_VERSION_INT(4, 5, 100)
-	c->channel_layout = c->channel_layout ? c->channel_layout : AV_CH_LAYOUT_STEREO;
+	// a WAV file tells the number of its channels, but not always their layout
+	if (!c->channel_layout)
+		c->channel_layout = av_get_default_channel_layout(c->channels);
+	if (!c->channel_layout)
+		c->channel_layout = AV_CH_LAYOUT_STEREO;
 
 	av_opt_set_int(swr, "in_channel_layout",	c->channel_layout,	0);
 	//av_opt_set_int(swr, "out_channel_layout",	c->channel_layout,	0);
@@ -555,13 +559,13 @@ bool CFfmpegDec::SetMetaData(FILE *_in, CAudioMetaData* m, bool save_cover)
 		if (!codec)
 			codec = avcodec_find_decoder(avc->streams[best_stream]->codec->codec_id);
 		samplerate = avc->streams[best_stream]->codec->sample_rate;
-		mChannels = av_get_channel_layout_nb_channels(avc->streams[best_stream]->codec->channel_layout);
+		mChannels = avc->streams[best_stream]->codec->channels;
 #else
 		if (!codec)
 			codec = avcodec_find_decoder(avc->streams[best_stream]->codecpar->codec_id);
 		samplerate = avc->streams[best_stream]->codecpar->sample_rate;
 #if LIBAVCODEC_VERSION_INT < AV_VERSION_INT(59, 24, 100)
-		mChannels = av_get_channel_layout_nb_channels(avc->streams[best_stream]->codecpar->channel_layout);
+		mChannels = avc->streams[best_stream]->codecpar->channels;
 #else
 		mChannels = avc->streams[best_stream]->codecpar->ch_layout.nb_channels;
 #endif
