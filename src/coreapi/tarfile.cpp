@@ -192,14 +192,30 @@ bool writeAll(int fd, const char *buf, size_t n)
 	return true;
 }
 
+// Longer than kMaxName, or with a part between two slashes longer than kMaxPart.
+bool tooLong(const std::string &name)
+{
+	if (name.size() > kMaxName)
+		return true;
+	size_t from = 0;
+	for (size_t end = name.find('/'); end != std::string::npos; end = name.find('/', from))
+	{
+		if (end - from > kMaxPart)
+			return true;
+		from = end + 1;
+	}
+	return name.size() - from > kMaxPart;
+}
+
 } // namespace
 
 class Reader::Impl
 {
 	public:
 		Impl(const std::string &path, size_t max_extended)
-			: f(gzopen(path.c_str(), "rb")), has_long(false), has_pax_path(false),
-			  pax_size(0), has_pax_size(false), extended_(0), max_extended_(max_extended)
+			: f(gzopen(path.c_str(), "rb")), has_long(false), has_pax(false), has_pax_path(false),
+			  pax_size(0), has_pax_size(false), extended_(0), extended_bytes_(0),
+			  max_extended_(max_extended)
 		{
 		}
 
@@ -214,15 +230,22 @@ class Reader::Impl
 			return f != NULL;
 		}
 
-		// The extended headers read so far.
+		// The extended headers read so far, and the bytes in them.
 		size_t extended() const
 		{
 			return extended_;
 		}
 
+		unsigned long long extendedBytes() const
+		{
+			return extended_bytes_;
+		}
+
 		/* The next entry, its data still to be read or skipped: End at the two
-		   zero blocks an archive ends with, Broken for anything that is not an
-		   entry this reads the way tar does. */
+		   zero blocks an archive ends with, LongName for a name of more than
+		   kMaxName bytes or with a part of more than kMaxPart, whichever header
+		   carries it, Broken for anything else that is not an entry this reads
+		   the way tar does. */
 		Got next(Member &m)
 		{
 			for (;;)
@@ -242,7 +265,7 @@ class Reader::Impl
 					bool second = readFull(f, after, 512) == 512;
 					for (int i = 0; i < 512 && second; ++i)
 						second = after[i] == '\0';
-					return second && !has_long && !has_pax_path && !has_pax_size ? End : Broken;
+					return second && !has_long && !has_pax ? End : Broken;
 				}
 				if (!checksumOk(h))
 					return Broken;
@@ -259,18 +282,27 @@ class Reader::Impl
 					if (++extended_ > max_extended_)
 						return Broken;
 					// two of a kind before one entry: which a tar takes is that tar's guess
-					if ((type == 'L' && has_long) || (type == 'x' && (has_pax_path || has_pax_size)))
+					if (type == 'L' ? has_long : has_pax)
 						return Broken;
 					std::string data;
 					if (!readData(f, size, data))
 						return Broken;
+					extended_bytes_ += size;
 					if (type == 'L')
 					{
 						long_name = field(data.data(), data.size());
 						has_long = true;
+						if (tooLong(long_name))
+							return LongName;
 					}
-					else if (!paxRecords(data, pax_path, has_pax_path, pax_size, has_pax_size))
-						return Broken;
+					else
+					{
+						has_pax = true;
+						if (!paxRecords(data, pax_path, has_pax_path, pax_size, has_pax_size))
+							return Broken;
+						if (has_pax_path && tooLong(pax_path))
+							return LongName;
+					}
 					continue;
 				}
 
@@ -311,7 +343,7 @@ class Reader::Impl
 				m.type = type;
 				m.size = size;
 				m.mode = mode;
-				has_long = has_pax_path = has_pax_size = false;
+				has_long = has_pax = has_pax_path = has_pax_size = false;
 				return Entry;
 			}
 		}
@@ -345,11 +377,13 @@ class Reader::Impl
 		gzFile f;
 		std::string long_name;
 		bool has_long;
+		bool has_pax;
 		std::string pax_path;
 		bool has_pax_path;
 		unsigned long long pax_size;
 		bool has_pax_size;
 		size_t extended_;
+		unsigned long long extended_bytes_;
 		size_t max_extended_;
 };
 
@@ -387,42 +421,59 @@ size_t Reader::extended() const
 	return impl->extended();
 }
 
-bool readMembers(const std::string &path, size_t max_members, unsigned long long max_unpacked,
-		 const std::string &what, std::vector<Member> &out, std::string &why)
+unsigned long long Reader::extendedBytes() const
 {
-	why = "the archive cannot be read";
-	Reader tar(path, max_members);
-	if (!tar.opened())
-		return false;
+	return impl->extendedBytes();
+}
+
+namespace
+{
+
+enum class Read { Whole, Unread, TooMany, TooMuch, LongName };
+
+Read readAll(Reader &tar, size_t max_members, unsigned long long max_unpacked, std::vector<Member> &out)
+{
 	unsigned long long unpacked = 0;
 	for (;;)
 	{
 		Member m;
 		const Reader::Got got = tar.next(m);
 		if (got == Reader::End)
-			return !out.empty();
+			return out.empty() ? Read::Unread : Read::Whole;
+		if (got == Reader::LongName)
+			return Read::LongName;
 		if (got != Reader::Entry)
-		{
-			if (tar.extended() > max_members)
-				why = "the archive holds more names than " + what + " come to";
-			return false;
-		}
+			return tar.extended() > max_members ? Read::TooMany : Read::Unread;
 		// told by the header, before anything of the data is unpacked
 		if (out.size() + 1 > max_members)
-		{
-			why = "the archive holds more names than " + what + " come to";
-			return false;
-		}
-		if (m.size > max_unpacked - unpacked)
-		{
-			why = "the archive unpacks to more than " + what + " come to";
-			return false;
-		}
+			return Read::TooMany;
+		const unsigned long long before = unpacked + tar.extendedBytes();
+		if (before > max_unpacked || m.size > max_unpacked - before)
+			return Read::TooMuch;
 		if (!tar.skip(m))
-			return false;
+			return Read::Unread;
 		out.push_back(m);
 		unpacked += m.size;
 	}
+}
+
+} // namespace
+
+bool readMembers(const std::string &path, size_t max_members, unsigned long long max_unpacked,
+		 const std::string &what, std::vector<Member> &out, std::string &why)
+{
+	Reader tar(path, max_members);
+	const Read read = tar.opened() ? readAll(tar, max_members, max_unpacked, out) : Read::Unread;
+	if (read == Read::TooMany)
+		why = "the archive holds more names than " + what + " come to";
+	else if (read == Read::TooMuch)
+		why = "the archive unpacks to more than " + what + " come to";
+	else if (read == Read::LongName)
+		why = "the archive holds a name of more than " + std::to_string(kMaxName) +
+		      " bytes or with a part of more than " + std::to_string(kMaxPart);
+	else
+		why = "the archive cannot be read";
+	return read == Read::Whole;
 }
 
 } // namespace tarfile

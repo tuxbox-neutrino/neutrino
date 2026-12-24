@@ -57,13 +57,14 @@ Result<Archive> make();
    any of them begins with config/, and below / otherwise, as restore.sh unpacks
    them for the menu. A name that climbs with .., an absolute name, one with a .
    or an empty part, one beginning with .restore-, a name with a control
-   character, a link of either kind or a device in the archive, a link already on
-   the box below where a name lands, a file where the box has a directory or the
-   other way round, and an archive that holds one name as a file and as a
-   directory or puts an entry below one of its files are refused, and so is an
-   archive larger than kMaxBytes, one whose headers say it unpacks to more than
-   internal::max_unpacked, or one of more than internal::max_members names,
-   extended headers counted.
+   character, of more than 1024 bytes or with a part of more than 255, a link of
+   either kind or a device in the archive, a link already on the box below where
+   a name lands, a file where the box has a directory or the other way round, and
+   an archive that holds one name as a file and as a directory or puts an entry
+   below one of its files are refused, and so is an archive larger than
+   kMaxBytes, one whose headers say it unpacks to more than
+   internal::max_unpacked, or one of more than internal::max_members names or of
+   more extended headers than that.
 
    The archive is then unpacked by this program and not by tar, with the reader
    that checked it, so nothing is unpacked as another name than the one that

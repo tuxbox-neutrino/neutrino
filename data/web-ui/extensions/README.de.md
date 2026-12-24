@@ -351,8 +351,9 @@ openssl pkeyutl -sign -rawin -inkey index-key.pem -in index.json | base64 -w0 > 
   der Erweiterungs-Schlüssel (`^[a-zA-Z0-9][a-zA-Z0-9_-]*$`) und er
   muss `manifest.json` enthalten.
 - Nur Verzeichnisse und normale Dateien: keine Links, keine Geräte,
-  kein absoluter Name und keiner, der mit `..` aufsteigt; höchstens
-  16 MiB gepackt, 2000 Namen und 64 MiB entpackt.
+  kein absoluter Name, keiner, der mit `..` aufsteigt, und keiner über
+  1024 Byte, je Ordner oder Datei darin 255; höchstens 16 MiB gepackt,
+  2000 Namen und 64 MiB entpackt.
 - Es entpackt nach `<webroot>/extensions/<ordner>/`, Dateien für alle
   lesbar (0644), Verzeichnisse 0755.
 - Das Index-Repository hält das Archiv jeder Version als

@@ -745,7 +745,8 @@ Result<Extension> install(const std::string &file, const Origin &origin)
 
 	std::vector<tarfile::Member> members;
 	std::string why;
-	if (!tarfile::readMembers(archive, internal::max_members, internal::max_unpacked, "an extension", members, why))
+	if (!tarfile::readMembers(archive, internal::max_members, internal::max_unpacked, "the files of an extension",
+				  members, why))
 		return refused(why);
 	if (members.empty())
 		return refused("the archive is empty");

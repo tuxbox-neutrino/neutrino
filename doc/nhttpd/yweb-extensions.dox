@@ -112,8 +112,9 @@ Die Installation (`POST /api/v1/webui/extensions`) erzwingt:
   `^[a-zA-Z0-9][a-zA-Z0-9_-]*$`;
 - `manifest.json` im Ordner ist Pflicht;
 - absolute Pfade oder `..`-Komponenten im Archiv werden abgewiesen, ebenso
-  Links und Geraete; hoechstens 16 MiB gepackt, 2000 Namen, 64 MiB
-  entpackt; Dateien 0644, Verzeichnisse 0755;
+  Links, Geraete und Namen ueber 1024 Byte, je Ordner oder Datei darin
+  255; hoechstens 16 MiB gepackt, 2000 Namen, 64 MiB entpackt; Dateien
+  0644, Verzeichnisse 0755;
 - ein Archiv enthaelt `<ordner>/`; das Index-Repo haelt das Archiv jeder
   Version als `archives/<ordner>-<version>.tar.gz` und aendert es nie; ein
   Update behaelt den Ordnernamen, die Verwaltung nennt ihn (`"dir"`), und
@@ -306,7 +307,8 @@ The install (`POST /api/v1/webui/extensions`) enforces:
   `^[a-zA-Z0-9][a-zA-Z0-9_-]*$`;
 - `manifest.json` inside the folder is mandatory;
 - archives with absolute paths or `..` components are rejected, and so
-  are links and devices; at most 16 MiB packed, 2000 names, 64 MiB
+  are links, devices and names of more than 1024 bytes, 255 for each
+  folder or file in them; at most 16 MiB packed, 2000 names, 64 MiB
   unpacked; files 0644, directories 0755;
 - an archive holds `<folder>/`; the index repo keeps the archive of each
   version as `archives/<folder>-<version>.tar.gz` and never changes it; an

@@ -78,8 +78,9 @@ Result<std::vector<Extension> > list();
    headers (coreapi::tarfile) and has to hold exactly one top-level directory,
    named as above, with a manifest.json in it; only directories and regular
    files, no name that climbs, is absolute, has a . or an empty part or a
-   control character, no more than 2000 names and 64 MiB unpacked:
-   InvalidArgument ExtensionRefused naming why otherwise.
+   control character, is longer than 1024 bytes or has a part longer than 255, no
+   more than 2000 names and 64 MiB unpacked: InvalidArgument ExtensionRefused
+   naming why otherwise.
 
    The manifest is a JSON object; what it names under "scripts" is a list of
    names of letters, digits, dots, dashes and underscores, not beginning with a

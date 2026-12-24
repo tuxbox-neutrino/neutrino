@@ -19,6 +19,11 @@ namespace coreapi
 namespace tarfile
 {
 
+// The longest name taken, and the longest part of one between two slashes, which
+// is the longest file name ext4 and most other file systems have.
+const size_t kMaxName = 1024;
+const size_t kMaxPart = 255;
+
 /* One entry of the archive as its headers state it: every name a tar could
    unpack it as - the header's name field alone, that field behind the ustar
    prefix field, and a GNU long name or a pax path - since which of them a tar
@@ -44,7 +49,7 @@ struct Member
 class Reader
 {
 	public:
-		enum Got { Entry, End, Broken };
+		enum Got { Entry, End, Broken, LongName };
 
 		// Extended headers (GNU long names, pax records) past max_extended are Broken.
 		Reader(const std::string &path, size_t max_extended);
@@ -53,8 +58,10 @@ class Reader
 		bool opened() const;
 
 		/* The next entry, its data still to be read or skipped: End at the two
-		   zero blocks an archive ends with, Broken for anything that is not an
-		   entry this reads the way tar does. */
+		   zero blocks an archive ends with, LongName for a name of more than
+		   kMaxName bytes or with a part of more than kMaxPart, whichever header
+		   carries it, Broken for anything else that is not an entry this reads
+		   the way tar does. */
 		Got next(Member &m);
 
 		// Past the data of the entry next() answered.
@@ -63,8 +70,9 @@ class Reader
 		// The data of the entry next() answered, written to fd, and past its padding.
 		bool copy(const Member &m, int fd);
 
-		// The extended headers read so far.
+		// The extended headers read so far, and the bytes in them.
 		size_t extended() const;
+		unsigned long long extendedBytes() const;
 
 	private:
 		class Impl;
@@ -75,10 +83,12 @@ class Reader
 };
 
 /* Every entry of the archive. False, with why, for anything that is not a whole
-   archive the reader takes, and for more entries (extended headers counted) or
-   more bytes, as the headers state them before any data is read, than the
-   limits; what names what the limits are for, as a sentence ends with it ("the
-   archive holds more names than <what> come to"). */
+   archive the reader takes, for more than max_members entries, for more extended
+   headers than that, and for more than max_unpacked bytes in the two. The bytes
+   of an entry count by what its header states, before any of them is read, and
+   those of an extended header, 64 KiB at most, once it was read. what names what
+   the limits are for, as a sentence ends with it ("the archive holds more names
+   than <what> come to"). */
 bool readMembers(const std::string &path, size_t max_members, unsigned long long max_unpacked,
 		 const std::string &what, std::vector<Member> &out, std::string &why);
 
