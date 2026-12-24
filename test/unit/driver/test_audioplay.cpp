@@ -291,6 +291,25 @@ TEST_CASE("a stop in the middle of a jump stops the player", "[audioplay]")
 	CHECK(left == entered);
 }
 
+TEST_CASE("a jump goes the way it was asked for in the middle of a scan", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const CAudiofile file("/media/a.mp3", CFile::FILE_MP3);
+
+	decoder = Plays;
+	REQUIRE(player->play(&file));
+	player->rev();
+	player->rev(30);
+	CHECK(player->getState() == CBaseDec::REV);
+	player->ff();
+	player->ff(30);
+	CHECK(player->getState() == CBaseDec::FF);
+	// without the seconds it is the same key again, which ends the scan
+	player->ff();
+	CHECK(player->getState() == CBaseDec::PLAY);
+	player->stop();
+}
+
 TEST_CASE("a station that goes silent lets the player stop", "[audioplay]")
 {
 	const std::string start = "HTTP/1.0", answer = start + " 200 OK\r\nContent-Type: audio/mpeg\r\n";
