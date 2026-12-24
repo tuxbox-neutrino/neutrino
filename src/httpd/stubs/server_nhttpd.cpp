@@ -184,6 +184,12 @@ bool canListenAt(int port, const std::string &bind_address)
 			return false;
 		std::memcpy(&at, found->ai_addr, sizeof(at));
 		freeaddrinfo(found);
+		/* bind() takes a multicast address, the broadcast address and, before
+		   Linux 5.3, one below 1.0.0.0, but no connection comes in on any of
+		   them. "80" is one of the last, short for 0.0.0.80. */
+		const in_addr_t ip = ntohl(at.sin_addr.s_addr);
+		if (IN_MULTICAST(ip) || ip == INADDR_BROADCAST || (ip != INADDR_ANY && ip < 0x01000000))
+			return false;
 	}
 	at.sin_port = htons(port);
 
