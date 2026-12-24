@@ -46,13 +46,17 @@ static inline int picScaled(int i, int from, int to)
 	return (unsigned) i * from / to;
 }
 
-/* A pixel of a picture scaled down is the mean of the pixels it stands for. Their
-   colors are summed up in 32 bits, which hold those of 2^24 pixels. Where it
-   stands for more, only every so many of their lines count: 1 for all of them,
-   2 for every other one and so on. */
-static inline int picLineStep(int from_w, int from_h, int to_w, int to_h)
+/* A pixel of a picture scaled down is the mean of the pixels it stands for. What
+   is summed up of each is at most largest, and the sum has 32 bits. Where they do
+   not hold that of all the pixels, only every so many of their lines count: 1 for
+   all of them, 2 for every other one and so on. They always hold one line, as
+   largest goes up to a color times its alpha. */
+static_assert(UINT_MAX / (255 * 255) >= picMaxSide + 2u, "a line of the longest picture has to fit the sum");
+static inline int picLineStep(int from_w, int from_h, int to_w, int to_h, unsigned largest)
 {
-	return 1 + (int64_t) (from_w / to_w + 2) * (from_h / to_h + 2) / (1 << 24);
+	const unsigned lines = from_h / to_h + 2;
+	const unsigned most = UINT_MAX / largest / (from_w / to_w + 2);
+	return (lines + most - 1) / most;
 }
 
 /* How many bytes the system can give without taking them from a program. */

@@ -1073,7 +1073,7 @@ unsigned char * CPictureViewer::int_Resize(unsigned char *orgin, int ox, int oy,
 	{
 		unsigned char *p,*q;
 		int i,j,k,l,ya,yb;
-		const int step = picLineStep(ox, oy, dx, dy);
+		const int step = picLineStep(ox, oy, dx, dy, alpha ? 255 * 255 : 255);
 		int sq;
 		unsigned r,g,b,a;
 
@@ -1103,13 +1103,15 @@ unsigned char * CPictureViewer::int_Resize(unsigned char *orgin, int ox, int oy,
 						q=orgin+((l*ox+xa_v[i])*4);
 						for(k=xa_v[i];k<=xb_v[i];k++,q+=4,sq++)
 						{
-							r+=q[0]; g+=q[1]; b+=q[2]; a+=q[3];
+							// a color counts as much as its pixel covers
+							r+=q[0]*q[3]; g+=q[1]*q[3]; b+=q[2]*q[3]; a+=q[3];
 						}
 					}
 					int sq_tmp = sq ? sq : 1;//avoid division by zero
-					p[0]= uint8_t(r/sq_tmp);
-					p[1]= uint8_t(g/sq_tmp);
-					p[2]= uint8_t(b/sq_tmp);
+					unsigned a_tmp = a ? a : 1;
+					p[0]= uint8_t(r/a_tmp);
+					p[1]= uint8_t(g/a_tmp);
+					p[2]= uint8_t(b/a_tmp);
 					p[3]= uint8_t(a/sq_tmp);
 				}
 			}
