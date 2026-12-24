@@ -50,6 +50,13 @@ extern cAudio * audioDecoder;
 // nr of msecs to play in ff/rev mode
 #define MSECS_TO_PLAY 200
 
+// libvorbisidec counts the time in msecs, libvorbisfile in seconds
+#ifdef USE_TREMOR
+#define MSECS_TO_OV_TIME(x) (x)
+#else
+#define MSECS_TO_OV_TIME(x) ((x) / 1000.0)
+#endif
+
 /* at first, define our own callback functions used in */
 /* tremor to access the data. These functions are simple mappers */
 size_t ogg_read(void *buf, size_t size, size_t nmemb, void *data)
@@ -160,32 +167,31 @@ CBaseDec::RetCode COggDec::Decoder(FILE *in, const int OutputFd, SharedState* co
 //printf("Ogg: read buf 0x%x size %d / %d done %d\n", mPcmSlots[mWriteSlot]+bytes, rval, mSlotSize, bytes);
 	  } while (rval > 0 && bytes !=mSlotSize);
 //printf("\n");
-	  int actMSecsToSkip = (*secondsToSkip != 0) ? *secondsToSkip * 1000 : MSECS_TO_SKIP;
+	  // read ahead of the direction, which the player sets after them
+	  const unsigned int secs = *secondsToSkip;
+	  int actMSecsToSkip = (secs != 0) ? secs * 1000 : MSECS_TO_SKIP;
 	  if((*state==FF || *state==REV) && mSeekable )
 	  {
 		  // a jump does not wait until the piece between two steps of a scan is played
-		  if(*secondsToSkip != 0 || (std::abs((long int)( mSlotTime[mWriteSlot]-jumptime))) > MSECS_TO_PLAY)
+		  if(secs != 0 || (std::abs((long int)( mSlotTime[mWriteSlot]-jumptime))) > MSECS_TO_PLAY)
 		  {
 			  if(*state==FF)
-			  {
-				  ov_time_seek_page(&vf, mSlotTime[mWriteSlot] + actMSecsToSkip);
 				  jumptime=mSlotTime[mWriteSlot]+actMSecsToSkip;
-			  }
+			  else if(mSlotTime[mWriteSlot] >= actMSecsToSkip)
+				  jumptime=mSlotTime[mWriteSlot]-actMSecsToSkip;
 			  else
 			  {
-				  if(mSlotTime[mWriteSlot] < actMSecsToSkip)
-				  {
-					  ov_time_seek(&vf, 0);
-					  *state=PLAY;
-				  }
-				  else
-				  {
-					  ov_time_seek_page(&vf, mSlotTime[mWriteSlot] - actMSecsToSkip);
-					  jumptime=mSlotTime[mWriteSlot]-actMSecsToSkip;
-				  }
+				  jumptime=0;
+				  *state=PLAY;
 			  }
+			  // a step of a scan may end at any page, which is quicker, a jump may not
+			  const int result = (secs != 0) ? ov_time_seek(&vf, MSECS_TO_OV_TIME(jumptime))
+				  : ov_time_seek_page(&vf, MSECS_TO_OV_TIME(jumptime));
+			  // there is something to read again, even if the end was reached
+			  if(result == 0)
+				  rval = 1;
 		  }
-		  if (*secondsToSkip != 0) {
+		  if (secs != 0) {
 			  *state=PLAY;
 		  }
 	  }
