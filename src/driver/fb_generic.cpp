@@ -8,6 +8,8 @@
 	mute icon & info clock handling
 	Copyright (C) 2013 M. Liebmann (micha-bbg)
 
+	Copyright (C) 2026 Tuxbox-Project (fixes)
+
 	License: GPL
 
 	This program is free software; you can redistribute it and/or
@@ -891,21 +893,11 @@ void CFrameBuffer::getIconSize(const char * const filename, int* width, int *hei
 		return;
 	}
 
-	std::map<std::string, rawIcon>::iterator it;
-
-
-	/* if code ask for size, lets cache it. assume we have enough ram for cache */
 	/* FIXME offset seems never used in code, always default = 1 ? */
-
-	it = icon_cache.find(filename);
-	if(it == icon_cache.end()) {
-		if(paintIcon(filename, 0, 0, 0, 1, false)) {
-			it = icon_cache.find(filename);
-		}
-	}
-	if(it != icon_cache.end()) {
-		*width = it->second.width;
-		*height = it->second.height;
+	rawIcon icon;
+	if(loadIcon(filename, 1, icon)) {
+		*width = icon.width;
+		*height = icon.height;
 	}
 }
 
@@ -971,48 +963,50 @@ bool CFrameBuffer::paintIcon8(const std::string & filename, const int x, const i
 	return true;
 }
 
-/* paint icon at position x/y,
-   if height h is given, center vertically between y and y+h
-   offset is a color offset (probably only useful with palette) */
-bool CFrameBuffer::paintIcon(const std::string & filename, const int x, const int y,
-			     const int h, const unsigned char offset, bool paint, bool paintBg, const fb_pixel_t colBg)
+/* Keeps an icon for the next time, as long as the cache has room for it. */
+void CFrameBuffer::cacheIcon(const std::string & filename, const rawIcon & icon)
 {
-	if (!getActive())
-		return false;
+	const int dsize = icon.width*icon.height*sizeof(fb_pixel_t);
 
+	if(cache_size+dsize < ICON_CACHE_SIZE) {
+		cache_size += dsize;
+		icon_cache.insert(std::pair <std::string, rawIcon> (filename, icon));
+		//printf("Cached %s, cache size %d\n", filename.c_str(), cache_size);
+	}
+}
+
+/* Gives an icon out of the cache or loads it. The pixels stay as long as somebody
+   holds the icon, so one that found no room in the cache has its size and can be
+   painted like any other.
+   offset is a color offset (probably only useful with palette) */
+bool CFrameBuffer::loadIcon(const std::string & filename, const unsigned char offset, rawIcon & icon)
+{
 	struct rawHeader header;
 	int	 width = 0, height = 0;
 	fb_pixel_t * data;
-	struct rawIcon tmpIcon;
 	std::map<std::string, rawIcon>::iterator it;
-
-	int  yy = y;
-	bool freeicondata = false;
-	//printf("CFrameBuffer::paintIcon: load %s\n", filename.c_str());fflush(stdout);
 
 	/* we cache and check original name */
 	it = icon_cache.find(filename);
 	if(it == icon_cache.end()) {
+		if (!getActive())
+			return false;
+
 		std::string newname = getIconPath(filename);
-		//printf("CFrameBuffer::paintIcon: check for %s\n", newname.c_str());fflush(stdout);
+		//printf("CFrameBuffer::loadIcon: check for %s\n", newname.c_str());fflush(stdout);
 
 		data = g_PicViewer->getIcon(newname, &width, &height);
 		if (width < 1 || height < 1){
 			return false;
 		}
 
-		if(data) { //TODO: intercepting of possible full icon cache, that could cause strange behavior while painting of uncached icons
-			int dsize = width*height*sizeof(fb_pixel_t);
-			//printf("CFrameBuffer::paintIcon: %s found, data %x size %d x %d\n", newname.c_str(), data, width, height);fflush(stdout);
-			if(cache_size+dsize < ICON_CACHE_SIZE) {
-				cache_size += dsize;
-				tmpIcon.width = width;
-				tmpIcon.height = height;
-				tmpIcon.data = data;
-				icon_cache.insert(std::pair <std::string, rawIcon> (filename, tmpIcon));
-				//printf("Cached %s, cache size %d\n", newname.c_str(), cache_size);
-			}
-			goto _display;
+		if(data) {
+			//printf("CFrameBuffer::loadIcon: %s found, data %x size %d x %d\n", newname.c_str(), data, width, height);fflush(stdout);
+			icon.width = width;
+			icon.height = height;
+			icon.data.reset(data, cs_free_uncached);
+			cacheIcon(filename, icon);
+			return true;
 		}
 
 		newname = getIconPath(filename, "raw");
@@ -1038,8 +1032,8 @@ bool CFrameBuffer::paintIcon(const std::string & filename, const int x, const in
 		}
 
 
-		tmpIcon.width = width  = (header.width_hi  << 8) | header.width_lo;
-		tmpIcon.height = height = (header.height_hi << 8) | header.height_lo;
+		icon.width = width  = (header.width_hi  << 8) | header.width_lo;
+		icon.height = height = (header.height_hi << 8) | header.height_lo;
 		if (!width || !height) {
 			printf("paintIcon: error while loading icon: %s, wrong dimensions (%dHx%dW)\n", newname.c_str(), height, width);
 			close(lfd);
@@ -1048,8 +1042,8 @@ bool CFrameBuffer::paintIcon(const std::string & filename, const int x, const in
 
 		int dsize = width*height*sizeof(fb_pixel_t);
 
-		tmpIcon.data = (fb_pixel_t*) cs_malloc_uncached(dsize);
-		data = tmpIcon.data;
+		data = (fb_pixel_t*) cs_malloc_uncached(dsize);
+		icon.data.reset(data, cs_free_uncached);
 
 		unsigned char pixbuf[768];
 		for (int count = 0; count < height; count ++ ) {
@@ -1076,48 +1070,45 @@ bool CFrameBuffer::paintIcon(const std::string & filename, const int x, const in
 		}
 		close(lfd);
 
-		data = tmpIcon.data;
-
-		if(cache_size+dsize < ICON_CACHE_SIZE) {
-			cache_size += dsize;
-			icon_cache.insert(std::pair <std::string, rawIcon> (filename, tmpIcon));
-			//printf("Cached %s, cache size %d\n", newname.c_str(), cache_size);
-		}else{
-			freeicondata = true;
-		}
+		cacheIcon(filename, icon);
 	} else {
-		data = it->second.data;
-		width = it->second.width;
-		height = it->second.height;
-		//printf("paintIcon: already cached %s %d x %d\n", newname.c_str(), width, height);
+		icon = it->second;
+		//printf("loadIcon: already cached %s %d x %d\n", filename.c_str(), icon.width, icon.height);
 	}
-_display:
-	if(!paint){
-		if(freeicondata){
-			free(data);
-			data = NULL;
-		}
+	return true;
+}
+
+/* paint icon at position x/y,
+   if height h is given, center vertically between y and y+h
+   offset is a color offset (probably only useful with palette) */
+bool CFrameBuffer::paintIcon(const std::string & filename, const int x, const int y,
+			     const int h, const unsigned char offset, bool paint, bool paintBg, const fb_pixel_t colBg)
+{
+	if (!getActive())
+		return false;
+
+	rawIcon icon;
+	if(!loadIcon(filename, offset, icon))
+		return false;
+
+	if(!paint)
 		return true;
-	}
+
+	const int width = icon.width, height = icon.height;
+	int  yy = y;
 	if (h != 0)
 		yy += (h - height) / 2;
 
 	checkFbArea(x, yy, width, height, true);
 	if (paintBg)
 		paintBoxRel(x, yy, width, height, colBg);
-	blit2FB(data, width, height, x, yy);
+	blit2FB(icon.data.get(), width, height, x, yy);
 	checkFbArea(x, yy, width, height, false);
 	return true;
 }
 
 void CFrameBuffer::clearIconCache()
 {
-	std::map<std::string, rawIcon>::iterator it;
-
-	for(it = icon_cache.begin(); it != icon_cache.end(); ++it) {
-		/* printf("FB: delete cached icon %s: %x\n", it->first.c_str(), (int) it->second.data); */
-		cs_free_uncached(it->second.data);
-	}
 	icon_cache.clear();
 	/* The accounted bytes go with the entries. Without this the counter kept
 	 * the bytes of everything it had just freed, so it only ever climbed while

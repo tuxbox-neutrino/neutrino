@@ -34,6 +34,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <OpenThreads/Mutex>
 #include <OpenThreads/ScopedLock>
@@ -118,10 +119,10 @@ class CFrameBuffer : public sigc::trackable
 
 		struct rawIcon
 		{
-			uint16_t width;
-			uint16_t height;
+			int width;
+			int height;
 			uint8_t transp;
-			fb_pixel_t * data;
+			std::shared_ptr<fb_pixel_t> data; // held by the cache and by whoever uses the icon
 		};
 
 		std::string     iconBasePath;
@@ -151,6 +152,8 @@ class CFrameBuffer : public sigc::trackable
 		bool locked;
 		std::map<std::string, rawIcon> icon_cache;
 		int cache_size;
+		bool loadIcon(const std::string & filename, const unsigned char offset, rawIcon & icon);
+		void cacheIcon(const std::string & filename, const rawIcon & icon);
 
 		int *q_circle;
 		bool corner_tl, corner_tr, corner_bl, corner_br;
