@@ -780,28 +780,30 @@ Result<Extension> install(const std::string &file, const Origin &origin)
 	}
 	/* The archive at odds with itself: a file given twice, one name a file and
 	   a directory, or an entry below one of its files. Refused here and not
-	   found half way through the unpacking. */
+	   found half way through the unpacking. The directories above an entry are
+	   looked up among the names of the entries. */
 	std::map<std::string, bool> kinds;
 	for (size_t i = 0; i < members.size(); ++i)
 	{
 		const bool directory = members[i].type == '5';
-		std::vector<std::string> p;
-		parts(members[i].path, directory, p);
-		std::string at;
-		for (size_t k = 0; k < p.size(); ++k)
+		std::string at = members[i].path;
+		if (directory && endsWith(at, "/"))
+			at.erase(at.size() - 1);
+		const std::pair<std::map<std::string, bool>::iterator, bool> put = kinds.insert(std::make_pair(at, directory));
+		if (put.second)
+			continue;
+		if (put.first->second != directory)
+			return refused("the archive holds " + at + " as a file and as a directory");
+		if (!directory)
+			return refused("the archive holds " + at + " twice");
+	}
+	for (std::map<std::string, bool>::const_iterator k = kinds.begin(); k != kinds.end(); ++k)
+	{
+		for (size_t cut = k->first.rfind('/'); cut != std::string::npos && cut > 0; cut = k->first.rfind('/', cut - 1))
 		{
-			at += (k ? "/" : "") + p[k];
-			const bool here_dir = directory || k + 1 < p.size();
-			std::map<std::string, bool>::iterator known = kinds.find(at);
-			if (known == kinds.end())
-			{
-				kinds[at] = here_dir;
-				continue;
-			}
-			if (known->second != here_dir)
-				return refused("the archive holds " + at + " as a file and as a directory");
-			if (!here_dir)
-				return refused("the archive holds " + at + " twice");
+			const std::map<std::string, bool>::const_iterator above = kinds.find(k->first.substr(0, cut));
+			if (above != kinds.end() && !above->second)
+				return refused("the archive holds " + above->first + " as a file and as a directory");
 		}
 	}
 	if (!extensionName(name))
