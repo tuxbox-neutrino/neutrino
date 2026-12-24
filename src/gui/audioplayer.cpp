@@ -2239,6 +2239,7 @@ void CAudioPlayerGui::play(unsigned int pos)
 	m_time_total = m_playlist[m_current].MetaData.total_time;
 	m_state = CAudioPlayerGui::PLAY;
 	m_curr_audiofile = m_playlist[m_current];
+	m_station_name = m_curr_audiofile.MetaData.title;
 
 	if (CScreenSaver::getInstance()->isActive() && g_settings.audioplayer_cover_as_screensaver)
 		CScreenSaver::getInstance()->forceRefresh();
@@ -2302,18 +2303,26 @@ void CAudioPlayerGui::updateMetaData()
 		m_metainfo = meta.type_info + info.str();
 		updateMeta = !CScreenSaver::getInstance()->isActive();
 
-		if (!meta.artist.empty() && meta.artist != m_curr_audiofile.MetaData.artist)
+		std::string artist = meta.artist;
+		std::string title = meta.title;
+		if (m_curr_audiofile.FileType == CFile::STREAM_AUDIO)
 		{
-			m_curr_audiofile.MetaData.artist = meta.artist;
-
-			if (!CScreenSaver::getInstance()->isActive())
-				updateScreen = true;
-			updateLcd = true;
+			// a station names both anew, so what it leaves out is over
+			if (artist.empty() && title.empty())
+				title = m_station_name;
+		}
+		else
+		{
+			if (artist.empty())
+				artist = m_curr_audiofile.MetaData.artist;
+			if (title.empty())
+				title = m_curr_audiofile.MetaData.title;
 		}
 
-		if (!meta.title.empty() && meta.title != m_curr_audiofile.MetaData.title)
+		if (artist != m_curr_audiofile.MetaData.artist || title != m_curr_audiofile.MetaData.title)
 		{
-			m_curr_audiofile.MetaData.title = meta.title;
+			m_curr_audiofile.MetaData.artist = artist;
+			m_curr_audiofile.MetaData.title = title;
 
 			if (!CScreenSaver::getInstance()->isActive())
 				updateScreen = true;
@@ -2329,8 +2338,6 @@ void CAudioPlayerGui::updateMetaData()
 		if (!CScreenSaver::getInstance()->isActive())
 			paintCover();
 	}
-	if (CAudioPlayer::getInstance()->hasMetaDataChanged() != 0)
-		updateLcd = true;
 
 	//printf("CAudioPlayerGui::updateMetaData: updateLcd %d\n", updateLcd);
 	if (updateLcd)

@@ -247,7 +247,9 @@ void CAudioPlayer::sc_callback(void *arg)
 	  m_played_time = 0;
   }
   m_sc_buffered = stat->buffered;
-  m_Audiofile.MetaData.changed = changed;
+  // stays until hasMetaDataChanged(), as some stations say the same again before
+  if(changed)
+	  m_Audiofile.MetaData.changed = true;
   //printf("Callback %s %s %s %d\n",stat->artist, stat->title, stat->station, stat->buffered);
 }
 
@@ -261,14 +263,16 @@ void CAudioPlayer::clearFileData()
 
 CAudioMetaData CAudioPlayer::getMetaData()
 {
-	CAudioMetaData m = m_Audiofile.MetaData;
-	m_Audiofile.MetaData.changed=false;
-	return m;
+	return m_Audiofile.MetaData;
 }
 
+/* true once for each change, no matter who has read the data meanwhile */
 bool CAudioPlayer::hasMetaDataChanged()
 {
-	return m_Audiofile.MetaData.changed;
+	if (!m_Audiofile.MetaData.changed)
+		return false;
+	m_Audiofile.MetaData.changed = false;
+	return true;
 }
 
 bool CAudioPlayer::readMetaData(CAudiofile* const file, const bool nice)
