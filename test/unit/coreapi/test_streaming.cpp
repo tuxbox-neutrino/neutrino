@@ -1325,6 +1325,13 @@ TEST_CASE("whether a stream gets a tuner is asked of the box for a tuner channel
 	REQUIRE(fx.deps.channels.carried_asked.size() == 1);
 	REQUIRE(fx.deps.channels.carried_asked[0] == 0x1001u);
 	REQUIRE(fx.deps.channels.tuner_asked.empty());
+	// Carried by a stream that takes no reader: refused at the port, whatever zapit would grant.
+	fx.deps.channels.stream_tuner = coreapi::StreamTuner::Free;
+	fx.deps.channels.stream_takes_clients = false;
+	REQUIRE(coreapi::streaming::tunerFor(0x1001).value() == coreapi::StreamTuner::NoneFree);
+	REQUIRE(fx.deps.channels.tuner_asked.empty());
+	fx.deps.channels.stream_takes_clients = true;
+	fx.deps.channels.stream_tuner = coreapi::StreamTuner::NoneFree;
 	// Not carried: zapit decides, as for any other channel.
 	fx.deps.channels.stream_carried = false;
 	REQUIRE(coreapi::streaming::tunerFor(0x1001).value() == coreapi::StreamTuner::NoneFree);
