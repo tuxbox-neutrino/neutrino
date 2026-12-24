@@ -15,6 +15,7 @@
 #endif
 #include <setjmp.h>
 #include "pictureviewer.h"
+#include "picsize.h"
 
 #undef HAVE_STDLIB_H // -Werror complain
 extern "C" {
@@ -166,14 +167,14 @@ void crw_cb_error_exit(j_common_ptr cinfo)
 //	 dbout("crw_cb_error_exit }\n");
 }
 
-int fh_crw_load(const char *filename,unsigned char **buffer,int* xp,int* /*yp*/)
+int fh_crw_load(const char *filename,unsigned char **buffer,int* xp,int* yp)
 {
 //	dbout("fh_crw_load (%d/%d) {\n",x,y);
 	struct jpeg_decompress_struct cinfo;
 	struct jpeg_decompress_struct *ciptr;
 	struct r_crw_jpeg_error_mgr emgr;
 	unsigned char *bp;
-	int px/*,py*/,c,x=*xp, ix;
+	int px,py,c,x=*xp, ix;
 	FILE *fh;
 	JSAMPLE *lb;
 
@@ -218,9 +219,17 @@ int fh_crw_load(const char *filename,unsigned char **buffer,int* xp,int* /*yp*/)
 
 	jpeg_start_decompress(ciptr);
 
-	px=ciptr->output_width; //py=ciptr->output_height;
+	px=ciptr->output_width; py=ciptr->output_height;
 	c=ciptr->output_components;
-
+	// scaled down by another factor than for the size read before
+	if ((px > *xp || py > *yp) && !picNewBuffer(buffer, px, py, 3))
+	{
+		jpeg_destroy_decompress(ciptr);
+		fclose(fh);
+		return(FH_ERROR_MALLOC);
+	}
+	*xp = px;
+	*yp = py;
 
 	if(c==3)
 	{
@@ -283,7 +292,7 @@ int fh_crw_getsize(const char *filename,int *x,int *y, int wanted_width, int wan
 	else
 		ciptr->scale_denom=1;
 
-	jpeg_start_decompress(ciptr);
+	jpeg_calc_output_dimensions(ciptr);
 	px=ciptr->output_width; py=ciptr->output_height;
 //	c=ciptr->output_components;
 	*x=px; *y=py;

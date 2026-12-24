@@ -49,6 +49,8 @@
 
 #include <config.h>
 #include "pv_config.h"
+#include "pictureviewer.h"
+#include "picsize.h"
 
 int fh_svg_id(const char *name)
 {
@@ -59,128 +61,98 @@ int fh_svg_id(const char *name)
 		return(0);
 }
 
+/* The drawing in the file and its size in pixels. NULL without one, or for a
+   size that is not decoded: the file can name any number, also one an int does
+   not hold. */
+static NSVGimage *svg_open(const char *name, int *w, int *h)
+{
+	//printf("[SVG] parsing %s\n", name);
+	NSVGimage *image = nsvgParseFromFile(name, "px", 96.0f);
+	if (image == NULL)
+	{
+		printf("[SVG] Could not open SVG image.\n");
+		return NULL;
+	}
+	*w = (image->width >= 1 && image->width <= picMaxSide) ? (int)image->width : 0;
+	*h = (image->height >= 1 && image->height <= picMaxSide) ? (int)image->height : 0;
+	if (!picSizeOk(*w, *h))
+	{
+		printf("[SVG] No size to draw: %g x %g\n", image->width, image->height);
+		nsvgDelete(image);
+		return NULL;
+	}
+	return image;
+}
+
+/* draws w x h pixels of RGBA */
+static int svg_draw(NSVGimage *image, float scale_w, float scale_h, unsigned char *buffer, int w, int h)
+{
+	NSVGrasterizer *rast = nsvgCreateRasterizer();
+	if (rast == NULL)
+	{
+		printf("[SVG] Could not init rasterizer.\n");
+		return FH_ERROR_MALLOC;
+	}
+	//printf("[SVG] rasterizing image %d x %d\n", w, h);
+	nsvgRasterizeFull(rast, image, 0, 0, scale_w, scale_h, buffer, w, h, w*4);
+	// without the memory for a line it leaves the buffer as it was
+	const bool drawn = rast->scanline != NULL;
+	nsvgDeleteRasterizer(rast);
+	return drawn ? FH_ERROR_OK : FH_ERROR_MALLOC;
+}
+
 int fh_svg_load(const char *name, unsigned char **buffer, int* xp, int* yp);
 
 int fh_svg_load(const char *name, unsigned char **buffer, int* xp, int* yp)
 {
-	NSVGimage *image = NULL;
-	NSVGrasterizer *rast = NULL;
-	int w, h;
-
-	//printf("[SVG] parsing load %s\n", name);
-	image = nsvgParseFromFile(name, "px", 96.0f);
+	int w, h, ret = FH_ERROR_FORMAT;
+	NSVGimage *image = svg_open(name, &w, &h);
 	if (image == NULL)
-	{
-		printf("[SVG] Could not open SVG image.\n");
-		goto error;
-	}
-	w = (int)image->width;
-	h = (int)image->height;
-
-	rast = nsvgCreateRasterizer();
-	if (rast == NULL)
-	{
-		printf("[SVG] Could not init rasterizer.\n");
-		goto error;
-	}
-
-	if(w > *xp || h > *yp)
-	{
-		free(*buffer);
-		*buffer = (unsigned char*) malloc(w*h*4);
-	}
-	*xp = w;
-	*yp = h;
-
-	if (buffer == NULL)
-	{
-		printf("[SVG] Could not alloc image buffer.\n");
-		goto error;
-	}
-
-	//printf("[SVG] rasterizing image %d x %d\n", w, h);
-	nsvgRasterize(rast, image, 0,0,1, *buffer, w, h, w*4);
-
-error:
-	nsvgDeleteRasterizer(rast);
+		return ret;
+	// the buffer was made for the size read before, and the file may be another by now
+	if (w == *xp && h == *yp)
+		ret = svg_draw(image, 1, 1, *buffer, w, h);
 	nsvgDelete(image);
-
-	return 0;
+	return ret;
 }
 
 int svg_load_resize(const char *name, unsigned char **buffer, int* ox, int* oy, int dx, int dy);
 
+/* RGBA drawn at dx x dy instead of scaled to it, in a buffer of its own; where
+   that fails, *buffer, *ox and *oy stay as they are */
 int svg_load_resize(const char *name, unsigned char **buffer, int* ox, int* oy, int dx, int dy)
 {
-	NSVGimage *image = NULL;
-	NSVGrasterizer *rast = NULL;
-	int w, h;
-
-	//printf("[SVG] parsing load %s\n", name);
-	image = nsvgParseFromFile(name, "px", 96.0f);
+	int w, h, ret;
+	unsigned char *resized = NULL;
+	NSVGimage *image = svg_open(name, &w, &h);
 	if (image == NULL)
-	{
-		printf("[SVG] Could not open SVG image.\n");
-		goto error;
-	}
-	w = (int)image->width;
-	h = (int)image->height;
+		return FH_ERROR_FORMAT;
 
-	rast = nsvgCreateRasterizer();
-	if (rast == NULL)
-	{
-		printf("[SVG] Could not init rasterizer.\n");
-		goto error;
-	}
-
-	float scale_w,scale_h;
-	scale_w = (float)dx/(float)w;
-	scale_h = (float)dy/(float)h;
-
-	w = (int)(w*scale_w);
-	h = (int)(h*scale_h);
-
-	free(*buffer);
-	*buffer = (unsigned char*) malloc(w*h*4);
-
-	*ox = w;
-	*oy = h;
-
-	if (buffer == NULL)
+	if (picNewBuffer(&resized, dx, dy, 4))
+		ret = svg_draw(image, (float)dx/(float)w, (float)dy/(float)h, resized, dx, dy);
+	else
 	{
 		printf("[SVG] Could not alloc image buffer.\n");
-		goto error;
+		ret = FH_ERROR_MALLOC;
 	}
-
-	//printf("[SVG] rasterizing image %d x %d\n", w, h);
-	nsvgRasterizeFull(rast, image, 0, 0, scale_w, scale_h, *buffer, w, h, w*4);
-
-error:
-	nsvgDeleteRasterizer(rast);
 	nsvgDelete(image);
-
-	return 0;
+	if (ret != FH_ERROR_OK)
+	{
+		free(resized);
+		return ret;
+	}
+	free(*buffer);
+	*buffer = resized;
+	*ox = dx;
+	*oy = dy;
+	return FH_ERROR_OK;
 }
 
 int fh_svg_getsize(const char *name,int *x,int *y, int /*wanted_width*/, int /*wanted_height*/)
 {
-	NSVGimage *image = NULL;
-	int w, h;
-
-	//printf("[SVG] parsing getsize %s\n", name);
-	image = nsvgParseFromFile(name, "px", 96.0f);
+	NSVGimage *image = svg_open(name, x, y);
 	if (image == NULL)
-	{
-		printf("[SVG] Could not open SVG image.\n");
-		goto error;
-	}
-	w = (int)image->width;
-	h = (int)image->height;
-
-	*x = w;
-	*y = h;
-
-error:
+		return FH_ERROR_FORMAT;
 	nsvgDelete(image);
-	return 0;
+	return FH_ERROR_OK;
 }

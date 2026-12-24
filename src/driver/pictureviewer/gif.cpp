@@ -53,7 +53,8 @@ inline void m_rend_gif_decodecolormap(unsigned char *cmb,unsigned char *rgbb,Col
 		*(rgbb++)=cmentry->Blue;
 	}
 }
-int fh_gif_load(const char *name,unsigned char **buffer,int* /*xp*/,int* /*yp*/)
+// The first image of the file, as fh_gif_getsize() measures that one.
+int fh_gif_load(const char *name,unsigned char **buffer,int* xp,int* yp)
 {
 	int px,py,i/*,ibxs*/;
 	int j;
@@ -84,18 +85,31 @@ int fh_gif_load(const char *name,unsigned char **buffer,int* /*xp*/,int* /*yp*/)
 				if(DGifGetImageDesc(gft)==GIF_ERROR) grflush;
 				px=gft->Image.Width;
 				py=gft->Image.Height;
+				// the buffer was made for the size read before, and the file may be another by now
+				if(px!=*xp || py!=*yp) grflush;
 				lb=(unsigned char*)malloc(px*3);
 				slb=(unsigned char*) malloc(px);
 //		printf("reading...\n");
-				if(lb!=NULL && slb!=NULL)
-				{
-					cmap=(gft->Image.ColorMap ? gft->Image.ColorMap : gft->SColorMap);
-					cmaps=cmap->ColorCount;
+				if(lb==NULL || slb==NULL) mgrflush;
+				cmap=(gft->Image.ColorMap ? gft->Image.ColorMap : gft->SColorMap);
+				cmaps=cmap->ColorCount;
 
-//					ibxs=ibxs*3;
-					fbptr=*buffer;
-					if(!(gft->Image.Interlace))
+//				ibxs=ibxs*3;
+				fbptr=*buffer;
+				if(!(gft->Image.Interlace))
+				{
+					for(i=0;i<py;i++,fbptr+=px*3)
 					{
+						if(DGifGetLine(gft,slb,px)==GIF_ERROR)	mgrflush;
+						m_rend_gif_decodecolormap(slb,lb,cmap,cmaps,px);
+						memmove(fbptr,lb,px*3);
+					}
+				}
+				else
+				{
+					for(j=0;j<4;j++)
+					{
+						fbptr=*buffer;
 						for(i=0;i<py;i++,fbptr+=px*3)
 						{
 							if(DGifGetLine(gft,slb,px)==GIF_ERROR)	mgrflush;
@@ -103,23 +117,11 @@ int fh_gif_load(const char *name,unsigned char **buffer,int* /*xp*/,int* /*yp*/)
 							memmove(fbptr,lb,px*3);
 						}
 					}
-					else
-					{
-						for(j=0;j<4;j++)
-						{
-							fbptr=*buffer;
-							for(i=0;i<py;i++,fbptr+=px*3)
-							{
-								if(DGifGetLine(gft,slb,px)==GIF_ERROR)	mgrflush;
-								m_rend_gif_decodecolormap(slb,lb,cmap,cmaps,px);
-								memmove(fbptr,lb,px*3);
-							}
-						}
-					}
 				}
-				if(lb) free(lb);
-				if(slb) free(slb);
-				break;
+				free(lb);
+				free(slb);
+				DGIFCLOSEFILE(gft);
+				return(FH_ERROR_OK);
 			case EXTENSION_RECORD_TYPE:
 				if(DGifGetExtension(gft,&extcode,&extension)==GIF_ERROR)	grflush;
 				while(extension!=NULL)
@@ -131,7 +133,7 @@ int fh_gif_load(const char *name,unsigned char **buffer,int* /*xp*/,int* /*yp*/)
 	}
 	while( rt!= TERMINATE_RECORD_TYPE );
 	DGIFCLOSEFILE(gft);
-	return(FH_ERROR_OK);
+	return(FH_ERROR_FORMAT);
 }
 int fh_gif_getsize(const char *name,int *x,int *y, int /*wanted_width*/, int /*wanted_height*/)
 {

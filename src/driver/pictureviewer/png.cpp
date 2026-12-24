@@ -61,6 +61,13 @@ int int_png_load(const char *name, unsigned char **buffer, int* xp, int* yp, int
 	png_init_io(png_ptr,fh);
 	png_read_info(png_ptr, info_ptr);
 	png_get_IHDR(png_ptr, info_ptr, &width, &height, &bit_depth, &color_type, &interlace_type, NULL, NULL);
+	// the buffer was made for the size read before, and the file may be another by now
+	if (width != (png_uint_32) *xp || height != (png_uint_32) *yp)
+	{
+		png_destroy_read_struct(&png_ptr, &info_ptr, (png_infopp)NULL);
+		fclose(fh);
+		return(FH_ERROR_FORMAT);
+	}
 	updateInfo_alreadyRead = false;
 	if (alpha) // 24bit or gray scale PNGs with alpha-channel
 	{
@@ -143,6 +150,7 @@ int int_png_load(const char *name, unsigned char **buffer, int* xp, int* yp, int
 	{
 		printf("[png.cpp]: Error processing %s - please report (including image).\n", name);
 		printf("           width: %lu rowbytes: %lu\n", (unsigned long)width, (unsigned long)rowbytes);
+		png_destroy_read_struct(&png_ptr, &info_ptr, (png_infopp)NULL);
 		fclose(fh);
 		return(FH_ERROR_FORMAT);
 	}
