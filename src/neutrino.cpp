@@ -34,6 +34,7 @@
 #include <stdio.h>
 #include <unistd.h>
 #include <stdlib.h>
+#include <fcntl.h>
 #include <sys/time.h>
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -7846,8 +7847,10 @@ int CNeutrinoApp::exec(CMenuTarget* parent, const std::string & actionKey)
 			delete g_Timerd;
 			delete g_Zapit; //do we really need this?
 
+			/* Closed by the exec, once the other threads have ended: one of
+			   them may still use its file up to then. */
 			for(int i = 3; i < 256; i++)
-				close(i);
+				fcntl(i, F_SETFD, FD_CLOEXEC);
 
 #if !HAVE_CST_HARDWARE
 			/* The new image does not pass through the script that starts
