@@ -78,6 +78,7 @@ extern std::string font_file_monospace;
  * a command but don't display anything */
 YaFT_p::YaFT_p(bool Paint)
 {
+	fd = -1;
 	txt.push("");
 	nlseen = false;
 	paint = Paint;
@@ -100,6 +101,9 @@ YaFT_p::YaFT_p(bool Paint)
 
 YaFT_p::~YaFT_p()
 {
+	/* the master side that forkpty() opened for this one command */
+	if (fd >= 0)
+		close(fd);
 	if (fb.buf) {
 		cs_free_uncached(fb.buf);
 		fb.buf = NULL;
