@@ -3058,6 +3058,7 @@ timerlist.apids Audio PIDs
 timerlist.apids_dflt record default audio streams
 timerlist.ask_to_delete Deletion of timer stops current recording!\n%sContinue anyway?
 timerlist.bouquetselect choose bouquet
+timerlist.cannot_save The timer cannot be saved like this. Please check:
 timerlist.channel Channel
 timerlist.channelselect choose channel
 timerlist.delete Delete

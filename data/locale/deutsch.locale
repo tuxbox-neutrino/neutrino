@@ -3058,6 +3058,7 @@ timerlist.apids Audio PIDs
 timerlist.apids_dflt Voreingestellte Tonspuren aufn.
 timerlist.ask_to_delete Das Löschen des Timers beendet auch die laufende Aufnahme!\n%sTrotzdem fortsetzen?
 timerlist.bouquetselect Bouquet wählen
+timerlist.cannot_save So kann der Timer nicht gespeichert werden. Bitte prüfen:
 timerlist.channel Kanal
 timerlist.channelselect Kanal wählen
 timerlist.delete Löschen

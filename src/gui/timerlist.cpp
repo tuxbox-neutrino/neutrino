@@ -296,6 +296,17 @@ CTimerList::~CTimerList()
 	delete Timer;
 }
 
+/* A timer without a channel, a text or a plugin, or one that ends before it
+   starts, would never do anything: names the row to look at. */
+static int cannotSave(neutrino_locale_t row)
+{
+	std::string text = g_Locale->getText(LOCALE_TIMERLIST_CANNOT_SAVE);
+	text += "\n";
+	text += g_Locale->getText(row);
+	ShowMsg(LOCALE_MESSAGEBOX_INFO, text, CMsgBox::mbrBack, CMsgBox::mbBack, NEUTRINO_ICON_INFO);
+	return menu_return::RETURN_REPAINT;
+}
+
 int CTimerList::exec(CMenuTarget *parent, const std::string &actionKey)
 {
 	const char *key = actionKey.c_str();
@@ -598,9 +609,11 @@ int CTimerList::exec(CMenuTarget *parent, const std::string &actionKey)
 			timerNew.eventType == CTimerd::TIMER_RECORD)
 		{
 			if (timerNew_channel_name == "---")
-				return menu_return::RETURN_REPAINT;
+				return cannotSave(LOCALE_TIMERLIST_CHANNEL);
 			if (timerNew.eventType == CTimerd::TIMER_RECORD)
 			{
+				if (timerNew.stopTime <= timerNew.alarmTime)
+					return cannotSave(LOCALE_TIMERLIST_STOPTIME);
 				recinfo.epg_id = 0;
 				recinfo.epg_starttime = 0;
 				recinfo.channel_id = timerNew.channel_id;
@@ -617,14 +630,14 @@ int CTimerList::exec(CMenuTarget *parent, const std::string &actionKey)
 		}
 		else if (timerNew.eventType == CTimerd::TIMER_REMIND)
 		{
-			if (timerNew_message == "---")
-				return menu_return::RETURN_REPAINT;
+			if (timerNew_message.empty() || timerNew_message == "---")
+				return cannotSave(LOCALE_TIMERLIST_MESSAGE);
 			data = (void *)timerNew_message.c_str();
 		}
 		else if (timerNew.eventType == CTimerd::TIMER_EXEC_PLUGIN)
 		{
 			if (timerNew_pluginName == "---")
-				return menu_return::RETURN_REPAINT;
+				return cannotSave(LOCALE_TIMERLIST_PLUGIN);
 			data = (void *)timerNew_pluginName.c_str();
 		}
 		if (timerNew.eventRepeat >= CTimerd::TIMERREPEAT_WEEKDAYS)
@@ -1750,7 +1763,10 @@ int CTimerList::modifyTimer()
 					|| t_old_apids_alt  != timer_apids_alt
 				);
 	}
-	if (modified)
+	// without a stop time there is no row for it either
+	if (modified && timer->eventType == CTimerd::TIMER_RECORD && timer->stopTime != 0 && timer->stopTime <= timer->alarmTime)
+		cannotSave(LOCALE_TIMERLIST_STOPTIME);
+	else if (modified)
 	{
 		if (ShowMsg(LOCALE_TIMERLIST_SAVE, LOCALE_PERSONALIZE_APPLY_SETTINGS, CMsgBox::mbrYes, CMsgBox::mbYes | CMsgBox::mbNo, NULL, 450, 20, true) == CMsgBox::mbrYes)
 			exec(NULL, "modifytimer");

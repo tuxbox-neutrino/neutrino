@@ -3085,6 +3085,7 @@ const char * locale_real_names[] =
 	"timerlist.apids_dflt",
 	"timerlist.ask_to_delete",
 	"timerlist.bouquetselect",
+	"timerlist.cannot_save",
 	"timerlist.channel",
 	"timerlist.channelselect",
 	"timerlist.delete",
