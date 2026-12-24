@@ -380,7 +380,15 @@ int CBouquetList::doMenu()
 		{
 			old_selected = select;
 
-			int result = ShowMsg(LOCALE_BOUQUETEDITOR_DELETE, Bouquets[selected]->channelList->getName(), CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo);
+			// a satellite takes its channels along, a bouquet only refers to them
+			std::string question = Bouquets[selected]->channelList->getName();
+			if (!zapitBouquet)
+			{
+				const std::string satellite = question;
+				question = g_Locale->getText(LOCALE_BOUQUETLIST_DELETE_SATELLITE);
+				str_replace("%s", satellite, question);
+			}
+			int result = ShowMsg(LOCALE_BOUQUETEDITOR_DELETE, question, CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo);
 			if (result != CMsgBox::mbrYes)
 				return 0;
 

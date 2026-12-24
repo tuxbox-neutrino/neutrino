@@ -247,6 +247,7 @@ bouqueteditor.switch add/remove
 bouqueteditor.switchmode TV/Radio
 bouqueteditor.unlock_bouquet Unlock bouquet
 bouqueteditor.unlock_channel Unlock channel
+bouquetlist.delete_satellite Delete all channels of %s?\nOnly a new channel scan brings them back.
 bouquetlist.head Bouquets
 bouquetname.hdtv HD channels
 bouquetname.new New channels

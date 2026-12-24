@@ -247,6 +247,7 @@ bouqueteditor.switch Kanal aufnehmen/entfernen
 bouqueteditor.switchmode TV/Radio
 bouqueteditor.unlock_bouquet Bouquet entsperren
 bouqueteditor.unlock_channel Sender entsperren
+bouquetlist.delete_satellite Alle Sender von %s löschen?\nZurück kommen sie nur mit einer neuen Kanalsuche.
 bouquetlist.head Bouquets
 bouquetname.hdtv HD-Kanäle
 bouquetname.new Neue Kanäle

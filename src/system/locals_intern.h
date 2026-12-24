@@ -274,6 +274,7 @@ const char * locale_real_names[] =
 	"bouqueteditor.switchmode",
 	"bouqueteditor.unlock_bouquet",
 	"bouqueteditor.unlock_channel",
+	"bouquetlist.delete_satellite",
 	"bouquetlist.head",
 	"bouquetname.hdtv",
 	"bouquetname.new",
