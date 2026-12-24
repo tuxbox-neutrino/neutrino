@@ -544,6 +544,9 @@ if test "$enable_giflib" = "yes"; then
 	AC_DEFINE(ENABLE_GIFLIB, 1, [use giflib instead of libungif])
 fi
 AM_CONDITIONAL(ENABLE_GIFLIB, test "$enable_giflib" = "yes")
+# the unit tests read GIF pictures with the one of the two that is there
+AC_CHECK_LIB(gif, DGifOpenFileName, [TEST_GIF_LIBS=-lgif], [TEST_GIF_LIBS=-lungif])
+AC_SUBST(TEST_GIF_LIBS)
 
 AC_ARG_ENABLE(pugixml,
 	AS_HELP_STRING([--enable-pugixml], [use pugixml instead of xmltree @<:@default=no@:>@]))

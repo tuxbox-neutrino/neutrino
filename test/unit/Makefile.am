@@ -37,7 +37,8 @@ AM_CPPFLAGS = \
 	-DCOREAPI_ANSWERS_ACTUAL='"$(abs_builddir)/answers.actual"' \
 	-DSERVER_CONF_TEMPLATE='"$(top_srcdir)/src/httpd/nhttpd.conf.in"' \
 	-DCOREAPI_SETTINGS_DIR='"$(top_srcdir)/src/coreapi/settings"' \
-	@HWLIB_CFLAGS@
+	@HWLIB_CFLAGS@ \
+	@PNG_CFLAGS@
 
 AUTOMAKE_OPTIONS = subdir-objects
 
@@ -191,6 +192,7 @@ coreapi_tests_SOURCES = \
 	driver/test_keyrepeat.cpp \
 	driver/test_inputahead.cpp \
 	driver/test_streamformat.cpp \
+	driver/test_picsize.cpp \
 	driver/test_lendask.cpp \
 	driver/test_lockwait.cpp \
 	driver/test_acceptcloexec.cpp \
@@ -353,6 +355,8 @@ coreapi_tests_SOURCES = \
 # nothing. Both are linked so the cases drive the objects the program runs.
 # cc_picture_size.o gives the size a picture component takes and needs
 # nothing either; it is linked alone, as the components around it are not.
+# The picture loaders, bmp.o to svg.o, read a file and need nothing but the
+# library of its format; for GIF that is the one configure finds.
 # opkg_deps.o reads what opkg reports about dependencies it cannot satisfy and
 # needs nothing but the C++ library; it is linked alone as well, without the
 # package manager beside it. So is opkg_failure.o, which reads why opkg failed,
@@ -444,6 +448,12 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/driver/listenport.o \
 	$(top_builddir)/src/driver/tsgrid.o \
 	$(top_builddir)/src/driver/captureguard.o \
+	$(top_builddir)/src/driver/pictureviewer/bmp.o \
+	$(top_builddir)/src/driver/pictureviewer/crw.o \
+	$(top_builddir)/src/driver/pictureviewer/gif.o \
+	$(top_builddir)/src/driver/pictureviewer/jpeg.o \
+	$(top_builddir)/src/driver/pictureviewer/png.o \
+	$(top_builddir)/src/driver/pictureviewer/svg.o \
 	$(top_builddir)/src/driver/satip/satipmatch.o \
 	$(top_builddir)/src/driver/satip/satiprtsp.o \
 	$(top_builddir)/src/driver/satip/satipquery.o \
@@ -471,6 +481,8 @@ coreapi_tests_LDADD = \
 	-lcurl \
 	$(PUGIXML_LIBS) \
 	-lcrypto \
+	@PNG_LIBS@ \
+	@TEST_GIF_LIBS@ \
 	-ljpeg \
 	-lz \
 	-lutil \
