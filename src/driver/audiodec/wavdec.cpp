@@ -120,7 +120,7 @@ CBaseDec::RetCode CWavDec::Decoder(FILE *in, int /*OutputFd*/, SharedState* stat
 	int jumppos=0;
 	int bytes;
 	int bytes_to_play = MSECS_TO_PLAY * meta_data->bitrate / 8000;
-	int bytes_to_skip = actSecsToSkip * meta_data->bitrate / 8;
+	off_t bytes_to_skip = (off_t) actSecsToSkip * meta_data->bitrate / 8;	// an int ends at some 50 minutes
 	int buffersize = MAX_OUTPUT_SAMPLES * mChannels * mBitsPerSample / 8;
 	buffer = (char*) malloc (buffersize);
 	do
@@ -135,7 +135,7 @@ CBaseDec::RetCode CWavDec::Decoder(FILE *in, int /*OutputFd*/, SharedState* stat
 			if (oldSecsToSkip != secs)
 			{
 				actSecsToSkip = (secs != 0) ? secs : MSECS_TO_SKIP / 1000;
-				bytes_to_skip = actSecsToSkip * meta_data->bitrate / 8;
+				bytes_to_skip = (off_t) actSecsToSkip * meta_data->bitrate / 8;
 				oldSecsToSkip = secs;
 			}
 			//printf("skipping %d secs and %d bytes\n",actSecsToSkip,bytes_to_skip);
@@ -144,7 +144,7 @@ CBaseDec::RetCode CWavDec::Decoder(FILE *in, int /*OutputFd*/, SharedState* stat
 			{
 				if(*state==FF)
 				{
-					fseek(in, bytes_to_skip, SEEK_CUR);
+					fseeko(in, bytes_to_skip, SEEK_CUR);
 					jumppos=ftell(in);
 				}
 				else
@@ -156,7 +156,7 @@ CBaseDec::RetCode CWavDec::Decoder(FILE *in, int /*OutputFd*/, SharedState* stat
 					}
 					else
 					{
-						fseek(in, -bytes_to_skip, SEEK_CUR);
+						fseeko(in, -bytes_to_skip, SEEK_CUR);
 						jumppos=ftell(in);
 					}
 				}
@@ -174,7 +174,7 @@ CBaseDec::RetCode CWavDec::Decoder(FILE *in, int /*OutputFd*/, SharedState* stat
 			fprintf(stderr,"%s: PCM write error (%s).\n", ProgName, strerror(errno));
 			Status=WRITE_ERR;
 		}
-		*time_played = (meta_data->bitrate!=0) ? (ftell(in)-header_size)*8/meta_data->bitrate : 0;
+		*time_played = (meta_data->bitrate!=0) ? (ftello(in)-header_size)*8/meta_data->bitrate : 0;
 	} while (bytes > 0 && *state!=STOP_REQ && Status==OK);
 	audioDecoder->StopClip();
 	free(buffer);
@@ -204,7 +204,7 @@ bool CWavDec::SetMetaData(FILE* in, CAudioMetaData* m)
 	header_size = 44;
 
 	fseek(in, 0, SEEK_END);
-	int filesize = ftell(in);
+	const off_t filesize = ftello(in);
 	fseek(in, 0, SEEK_SET);
 	if(fread(&wh, sizeof(wh), 1, in)!=1)
 		return false;
