@@ -52,6 +52,10 @@ class CTimerEvent
 	time_t                     stopTime;      // 0 = one time shot
 	time_t                     announceTime;  // when should event be announced (0=none)
 
+	/* The alarmTime of a turn that was cancelled when it was announced: it
+	   passes in silence. 0 = none; a new alarmTime is a turn of its own. */
+	time_t                     calledOff = 0;
+
 //	CTimerEvent();
 	CTimerEvent( CTimerd::CTimerEventTypes evtype, int mon = 0, int day = 0, int hour = 0, int min = 0, CTimerd::CTimerEventRepeat evrepeat = CTimerd::TIMERREPEAT_ONCE, uint32_t repeatcount = 1);
 	CTimerEvent( CTimerd::CTimerEventTypes evtype, time_t announcetime, time_t alarmtime, time_t stoptime, CTimerd::CTimerEventRepeat evrepeat = CTimerd::TIMERREPEAT_ONCE, uint32_t repeatcount = 1);
@@ -252,6 +256,10 @@ public:
 	int addEvent(CTimerEvent*,bool save = true);
 	bool removeEvent(int eventID);
 	bool stopEvent(int eventID);
+	/* Lets the coming turn of every announced event of this type pass without
+	   firing it; a repeated one stays for its next turn. False if none is
+	   announced, or if it fired already. */
+	bool callOff(CTimerd::CTimerEventTypes type);
 	CTimerEvent* getNextEvent();
 	int lockEvents();
 	int unlockEvents();

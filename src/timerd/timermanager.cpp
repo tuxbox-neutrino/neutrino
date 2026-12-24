@@ -190,7 +190,8 @@ void* CTimerManager::timerThread(void *arg)
 					{
 						event->setState(CTimerd::TIMERSTATE_ISRUNNING);
 						dprintf("firing event\n");
-						event->fireEvent();										// fire event specific handler
+						if (event->calledOff != event->alarmTime)
+							event->fireEvent();									// fire event specific handler
 						if(event->stopTime == 0)					// if event needs no stop event
 							event->setState(CTimerd::TIMERSTATE_HASFINISHED);
 						timerManager->m_saveEvents = true;
@@ -342,6 +343,24 @@ bool CTimerManager::stopEvent(int peventID)
 	}
 	else
 		res = false;
+	pthread_mutex_unlock(&tm_eventsMutex);
+	return res;
+}
+
+//------------------------------------------------------------
+bool CTimerManager::callOff(CTimerd::CTimerEventTypes type)
+{
+	bool res = false;
+	pthread_mutex_lock(&tm_eventsMutex);
+	for (CTimerEventMap::iterator it = events.begin(); it != events.end(); ++it)
+	{
+		CTimerEvent *event = it->second;
+		if (event->eventType == type && event->eventState == CTimerd::TIMERSTATE_PREANNOUNCE)
+		{
+			event->calledOff = event->alarmTime;
+			res = true;
+		}
+	}
 	pthread_mutex_unlock(&tm_eventsMutex);
 	return res;
 }
