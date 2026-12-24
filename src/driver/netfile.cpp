@@ -878,7 +878,7 @@ FILE *f_open(const char *filename, const char *acctype)
 	for (ptr = url.url; (ptr != NULL) && ((*ptr == ' ') || (*ptr == '	')); ptr++){} ;
 
 	if(ptr != url.url)
-		strcpy(url.url, ptr);
+		memmove(url.url, ptr, strlen(ptr) + 1);
 
 	/* did we get an URL file as argument ? If so, then open */
 	/* this file, read out the url and open the url instead */
