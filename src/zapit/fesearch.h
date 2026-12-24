@@ -198,6 +198,19 @@ struct StreamsToEnd
 StreamsToEnd streamsToEnd(const std::vector<FeView> &fes, const std::vector<Use> &use,
 			  bool live_kept, bool no_same_fe);
 
+/* The frontends that lose what they receive once frontend fe is tuned at
+   will, as a scan or the signal test tunes: fe itself, on a loop-through
+   master every member that is no twin, behind a rotor every member, and the
+   FBC links tied to it. Indices into fes, fe first; none for an index outside
+   of it. */
+std::vector<int> sharedInput(const std::vector<FeView> &fes, int fe);
+
+/* The index of the frontend a scan takes: of those that are usable, which
+   here says that it has the satellite and an input of its own, and tunable,
+   the first that is not locked and shares its input with none that is; where
+   there is none, the first of them. -1 when there is none at all. */
+int pickScan(const std::vector<FeView> &fes);
+
 /* A zap that must take none of the frontends a stream switch kept: each of
    their use counts one higher for its length. raiseKept says whether it
    raised any, which leaves a frontend locked; releaseKept lowers them again,

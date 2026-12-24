@@ -159,8 +159,13 @@ class CFEManager
 		   takes no tune. One of the box says so too while its transponder is
 		   not known (sameTsidOnid), a network tuner does not. */
 		static bool	onTransponder(CFrontend * fe, CZapitChannel * channel);
+		/* What a view of a frontend says for whatever is searched: how it is
+		   used and linked. */
+		void		linkViews(std::vector<CFrontend *> &fes, std::vector<fesearch::FeView> &views);
 		void		streamViews(CZapitChannel * channel, std::vector<CFrontend *> &fes,
 					    std::vector<fesearch::FeView> &views);
+		// Whether a scan of the satellite can tune fe: it has it, and an input of its own.
+		bool		scans(CFrontend * fe, t_satellite_position satellitePosition);
 		void		copySettings(CFrontend * from, CFrontend * to);
 		/* A unicable setup gives each tuner an address of its own on the one
 		 * cable, so a link does not share its root's input: each of them
@@ -302,7 +307,8 @@ class CFEManager
 		CFrontend *	findFBCRoot(CFrontend * link, CZapitChannel * channel);
 
 		/* The tuner a scan of the satellite or its signal test takes, of
-		   the box before one over the network; left_out: as getFrontend
+		   the box before one over the network, and one nobody uses before
+		   one in use (fesearch::pickScan); left_out: as getFrontend
 		   takes it. */
 		CFrontend *	getScanFrontend(t_satellite_position satellitePosition, CFrontend ** left_out = NULL);
 		bool		canTune(CZapitChannel * channel, fenetwork::Among among = fenetwork::AllTuners);

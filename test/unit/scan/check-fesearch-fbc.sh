@@ -2,7 +2,8 @@
 # A stream gets its frontend from fesearch::pickIdle, and a recording that
 # found none learns from fesearch::streamsToEnd which streams to end. Both
 # walk the frontends as CFEManager::getFrontend does, on views that
-# CFEManager::streamViews fills in. Where the box has FBC tuners, getFrontend
+# CFEManager::streamViews fills in, with what linkViews says of a frontend
+# whatever is searched. Where the box has FBC tuners, getFrontend
 # also asks the tuner manager whether an automatic link has a root that
 # carries the channel's input (isFBCAuto, findFBCRoot), and whether a root
 # may tune without moving the input from under a locked link tied to it
@@ -59,11 +60,17 @@ body 'CFrontend * CFEManager::getFrontend(CZapitChannel * channel, fenetwork::Am
 body 'bool CFEManager::fbcLinksCanTune(CFrontend * root, CZapitChannel * channel)' linkscantune
 body 'bool CFEManager::setUpFor(CFrontend * fe, CZapitChannel * channel)' setupfor
 body 'std::vector<CFrontend *> CFEManager::searchOrder(' searchorder
+body 'void CFEManager::linkViews(' linkviews
 body 'void CFEManager::streamViews(' streamviews
 body 'std::vector<CFrontend *> CFEManager::frontends()' frontends
 body 'CFrontend * CFEManager::pickIdleForStream(' pickidle
 body 'fesearch::StreamsToEnd CFEManager::streamsToEndFor(' streamstoend
 [ $fail -eq 0 ] || exit 1
+grep -q -F 'linkViews(fes, views);' "$tmp/streamviews" || {
+	echo "$f: streamViews does not begin with what linkViews fills in" >&2
+	fail=1
+}
+cat "$tmp/linkviews" "$tmp/streamviews" > "$tmp/views"
 
 # 2. Every FBC call getFrontend makes is mirrored in the views.
 grep -o -E '(^|[^A-Za-z0-9_])(isFBC[A-Za-z]*|fbc[A-Z][A-Za-z]*|find[A-Za-z]*FBC[A-Za-z]*|IsLinkedTo|IsRoot|IsFBC[A-Za-z]*|IsSameSet)\(' \
@@ -84,16 +91,16 @@ while read call; do
 		continue
 		;;
 	esac
-	grep -q -F "$want" "$tmp/streamviews" || {
+	grep -q -F "$want" "$tmp/views" || {
 		echo "$f: getFrontend uses $call, and streamViews does not call $want to mirror it" >&2
 		fail=1
 	}
 done < "$tmp/calls"
-grep -q -E '\.root_carries[ \t]*=' "$tmp/streamviews" || {
+grep -q -E '\.root_carries[ \t]*=' "$tmp/views" || {
 	echo "$f: streamViews does not set root_carries" >&2
 	fail=1
 }
-grep -q -F '.fbc_links.push_back(' "$tmp/streamviews" || {
+grep -q -F '.fbc_links.push_back(' "$tmp/views" || {
 	echo "$f: streamViews does not fill fbc_links" >&2
 	fail=1
 }
@@ -143,7 +150,7 @@ grep -q -F 'fenetwork::order(' "$tmp/searchorder" && grep -q -F '.reachable = fe
 	echo "$f: searchOrder does not sort through fenetwork::order by what reachable() says" >&2
 	fail=1
 }
-grep -q -F 'fes = frontends()' "$tmp/streamviews" && grep -q -F '.tunable = fe->reachable()' "$tmp/streamviews" || {
+grep -q -F 'fes = frontends()' "$tmp/views" && grep -q -F '.tunable = fe->reachable()' "$tmp/views" || {
 	echo "$f: streamViews does not list the frontends as frontends() orders them, tunable by what reachable() says" >&2
 	fail=1
 }

@@ -410,6 +410,50 @@ StreamsToEnd streamsToEnd(const std::vector<FeView> &fes, const std::vector<Use>
 	return r;
 }
 
+std::vector<int> sharedInput(const std::vector<FeView> &fes, int fe)
+{
+	std::vector<int> r;
+	if (!valid(fes, fe))
+		return r;
+	r.push_back(fe);
+	const FeView &m = fes[fe];
+	if (m.mode == FeView::Master)
+	{
+		for (size_t k = 0; k < m.links.size(); ++k)
+		{
+			const int t = m.links[k];
+			if (valid(fes, t) && t != fe && (m.have_rotor || (m.have_loop && !fes[t].is_twin)))
+				r.push_back(t);
+		}
+	}
+	for (size_t k = 0; k < m.fbc_links.size(); ++k)
+	{
+		const int t = m.fbc_links[k];
+		if (valid(fes, t) && std::find(r.begin(), r.end(), t) == r.end())
+			r.push_back(t);
+	}
+	return r;
+}
+
+int pickScan(const std::vector<FeView> &fes)
+{
+	int first = -1;
+	for (size_t i = 0; i < fes.size(); ++i)
+	{
+		if (!fes[i].usable || !fes[i].tunable)
+			continue;
+		const std::vector<int> on = sharedInput(fes, (int) i);
+		bool in_use = false;
+		for (size_t k = 0; k < on.size(); ++k)
+			in_use = in_use || fes[on[k]].locked;
+		if (!in_use)
+			return (int) i;
+		if (first < 0)
+			first = (int) i;
+	}
+	return first;
+}
+
 bool raiseKept(const std::vector<int *> &kept)
 {
 	for (size_t i = 0; i < kept.size(); ++i)

@@ -1487,12 +1487,9 @@ CFrontend * CFEManager::allocateFE(CZapitChannel * channel, bool forrecord, fene
 
 /* One view per frontend, in the order of frontends(), so the walk visits them
    as getFrontend does; a master lists the views of its links. A view is locked
-   when the frontend's use count is above zero. What getFrontend asks the FBC
-   tuner manager is in the views as well: whether a root carries the input of
-   an automatic link, and for a root the links tied to it with the link flag,
-   whose band fesearch weighs as fbcLinksCanTune does. */
-void CFEManager::streamViews(CZapitChannel * channel, std::vector<CFrontend *> &fes,
-			     std::vector<fesearch::FeView> &views)
+   when the frontend's use count is above zero. For an FBC root the links tied
+   to it with the link flag are in its view as well. */
+void CFEManager::linkViews(std::vector<CFrontend *> &fes, std::vector<fesearch::FeView> &views)
 {
 	fes = frontends();
 	std::map<CFrontend *, int> index;
@@ -1500,7 +1497,6 @@ void CFEManager::streamViews(CZapitChannel * channel, std::vector<CFrontend *> &
 		index[fes[i]] = (int) i;
 
 	CFBCTunerManager *fbc = CFBCTunerManager::getInstance();
-	const t_satellite_position pos = channel->getSatellitePosition();
 	views.assign(fes.size(), fesearch::FeView());
 	for (size_t i = 0; i < fes.size(); i++) {
 		CFrontend * fe = fes[i];
@@ -1515,19 +1511,8 @@ void CFEManager::streamViews(CZapitChannel * channel, std::vector<CFrontend *> &
 		else
 			v.mode = fesearch::FeView::Other;
 
-		v.usable = v.mode != fesearch::FeView::Other &&
-			   fe->supportsDelivery(channel->delsys) &&
-			   !(fe->isHybrid() && fe->forcedDelivery(channel->delsys));
-		if (v.usable && fe->hasSat() && !SAT_POSITION_CABLE(pos) && !SAT_POSITION_TERR(pos)) {
-			satellite_map_t & satmap = fe->getSatellites();
-			sat_iterator_t sit = satmap.find(pos);
-			v.usable = (sit != satmap.end()) && sit->second.configured;
-		}
-
 		v.tunable = fe->reachable();
 		v.locked = fe->Locked();
-		v.same_pos = fe->getCurrentSatellitePosition() == pos;
-		v.loop_can_tune = loopCanTune(fe, channel);
 		v.is_twin = femode == CFrontend::FE_MODE_LINK_TWIN;
 		v.have_loop = fe->have_loop;
 		v.have_rotor = fe->have_rotor;
@@ -1538,13 +1523,41 @@ void CFEManager::streamViews(CZapitChannel * channel, std::vector<CFrontend *> &
 					v.links.push_back(li->second);
 			}
 		}
-		if (v.mode != fesearch::FeView::Other)
-			v.root_carries = !(isFBCAuto(fe) && !findFBCRoot(fe, channel));
 		if (fbc->IsRoot(fe->fenumber)) {
 			for (size_t j = 0; j < fes.size(); j++)
 				if (j != i && fbc->IsLinkedTo(fes[j]->fenumber, fe->fenumber))
 					v.fbc_links.push_back((int) j);
 		}
+	}
+}
+
+/* The same views with what the channel adds to them. What getFrontend asks
+   the FBC tuner manager is in them as well: whether a root carries the input
+   of an automatic link; the band of the links tied to a root fesearch weighs
+   as fbcLinksCanTune does. */
+void CFEManager::streamViews(CZapitChannel * channel, std::vector<CFrontend *> &fes,
+			     std::vector<fesearch::FeView> &views)
+{
+	linkViews(fes, views);
+
+	const t_satellite_position pos = channel->getSatellitePosition();
+	for (size_t i = 0; i < fes.size(); i++) {
+		CFrontend * fe = fes[i];
+		fesearch::FeView &v = views[i];
+
+		v.usable = v.mode != fesearch::FeView::Other &&
+			   fe->supportsDelivery(channel->delsys) &&
+			   !(fe->isHybrid() && fe->forcedDelivery(channel->delsys));
+		if (v.usable && fe->hasSat() && !SAT_POSITION_CABLE(pos) && !SAT_POSITION_TERR(pos)) {
+			satellite_map_t & satmap = fe->getSatellites();
+			sat_iterator_t sit = satmap.find(pos);
+			v.usable = (sit != satmap.end()) && sit->second.configured;
+		}
+
+		v.same_pos = fe->getCurrentSatellitePosition() == pos;
+		v.loop_can_tune = loopCanTune(fe, channel);
+		if (v.mode != fesearch::FeView::Other)
+			v.root_carries = !(isFBCAuto(fe) && !findFBCRoot(fe, channel));
 	}
 }
 
@@ -1816,53 +1829,47 @@ bool CFEManager::canTune(CZapitChannel * channel, fenetwork::Among among)
 	return (fe != NULL);
 }
 
-CFrontend * CFEManager::getScanFrontend(t_satellite_position satellitePosition, CFrontend ** left_out)
+bool CFEManager::scans(CFrontend * fe, t_satellite_position satellitePosition)
 {
 	delivery_system_t delsys = UNKNOWN_DS;
 	if (SAT_POSITION_CABLE(satellitePosition))
 		delsys = ALL_CABLE;
 	if (SAT_POSITION_TERR(satellitePosition))
 		delsys = ALL_TERR;
-	CFrontend * frontend = NULL;
-	CFrontend * silent = NULL;
+
+	if ((fe->hasCable() && SAT_POSITION_CABLE(satellitePosition) && !fe->forcedDelivery(delsys)) ||
+	    (fe->hasTerr() && SAT_POSITION_TERR(satellitePosition) && !fe->forcedDelivery(delsys)))
+		return fe->getMode() != CFrontend::FE_MODE_UNUSED;
+	if (!fe->hasSat() || fe->getMode() == CFrontend::FE_MODE_UNUSED || CFrontend::linked(fe->getMode()))
+		return false;
+	/* a scan tunes for itself, and nothing is tuned to share from
+	 * yet: only a root has an input of its own to scan with */
 	CFBCTunerManager *fbc = CFBCTunerManager::getInstance();
-	// a network tuner only where no tuner of the box has the satellite
-	const std::vector<CFrontend *> fes = frontends();
-	for (size_t n = 0; n < fes.size(); n++) {
-		CFrontend * mfe = fes[n];
-		if (mfe->hasCable() && SAT_POSITION_CABLE(satellitePosition) && !mfe->forcedDelivery(delsys)) {
-			if (mfe->getMode() != CFrontend::FE_MODE_UNUSED) {
-				frontend = mfe;
-				break;
-			}
-		} else if (mfe->hasTerr() && SAT_POSITION_TERR(satellitePosition) && !mfe->forcedDelivery(delsys)) {
-			if (mfe->getMode() != CFrontend::FE_MODE_UNUSED) {
-				frontend = mfe;
-				break;
-			}
-		} else if (mfe->hasSat()) {
-			if (mfe->getMode() == CFrontend::FE_MODE_UNUSED || CFrontend::linked(mfe->getMode()))
-				continue;
-			/* a scan tunes for itself, and nothing is tuned to share from
-			 * yet: only a root has an input of its own to scan with */
-			if (fbc->IsFBCTuner(mfe->fenumber) && !fbc->IsRoot(mfe->fenumber)) {
-				INFO("frontend %d: FBC link, no input of its own to scan with", mfe->fenumber);
-				continue;
-			}
-			satellite_map_t & satmap = mfe->getSatellites();
-			sat_iterator_t sit = satmap.find(satellitePosition);
-			if ((sit != satmap.end()) && sit->second.configured) {
-				// where nobody answers for a network tuner, every tune would run into its timeout
-				if (!mfe->reachable()) {
-					if (!silent)
-						silent = mfe;
-					continue;
-				}
-				frontend = mfe;
-				break;
-			}
-		}
+	if (fbc->IsFBCTuner(fe->fenumber) && !fbc->IsRoot(fe->fenumber)) {
+		INFO("frontend %d: FBC link, no input of its own to scan with", fe->fenumber);
+		return false;
 	}
+	satellite_map_t & satmap = fe->getSatellites();
+	sat_iterator_t sit = satmap.find(satellitePosition);
+	return (sit != satmap.end()) && sit->second.configured;
+}
+
+CFrontend * CFEManager::getScanFrontend(t_satellite_position satellitePosition, CFrontend ** left_out)
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
+
+	std::vector<CFrontend *> fes;
+	std::vector<fesearch::FeView> views;
+	linkViews(fes, views);
+	CFrontend * silent = NULL;
+	for (size_t n = 0; n < fes.size(); n++) {
+		views[n].usable = scans(fes[n], satellitePosition);
+		// where nobody answers for a network tuner, every tune would run into its timeout
+		if (views[n].usable && !views[n].tunable && !silent)
+			silent = fes[n];
+	}
+	const int got = fesearch::pickScan(views);
+	CFrontend * frontend = got < 0 ? NULL : fes[got];
 	INFO("Selected fe: %d", frontend ? frontend->fenumber : -1);
 	if (!frontend && silent && left_out)
 		*left_out = silent;

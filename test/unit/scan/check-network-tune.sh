@@ -176,8 +176,10 @@ body 'CFrontend * CFEManager::getFrontend(' < "$tmp/femanager" > "$tmp/search"
 # A scan and the signal test tune one no more than a zap does, and the test
 # says why it has no tuner.
 body 'CFrontend * CFEManager::getScanFrontend(' < "$tmp/femanager" > "$tmp/scanfe"
-awk '/if \(!mfe->reachable\(\)\) \{/ { r = 1 } r && /silent = mfe;/ { s = 1 } s && /continue;/ { c = 1 }
-     /frontend = mfe;/ { last = c } /\*left_out = silent;/ { out = 1 } END { exit !(last && out) }' "$tmp/scanfe" ||
+awk '/views\[n\]\.usable = scans\(fes\[n\], satellitePosition\);/ { u = 1 }
+     u && /if \(views\[n\]\.usable && !views\[n\]\.tunable && !silent\)/ { c = NR } c && NR == c + 1 && /silent = fes\[n\];/ { s = 1 }
+     s && /fesearch::pickScan\(views\)/ { p = 1 }
+     p && /if \(!frontend && silent && left_out\)/ { l = NR } l && NR == l + 1 && /\*left_out = silent;/ { out = 1 } END { exit !out }' "$tmp/scanfe" ||
 	bad "CFEManager::getScanFrontend gives out a network tuner whose box does not answer, or does not say so"
 # The box may fall silent between that question and the tune: the test then
 # tunes the tuner it was offered, not the one zapit had before. A scan goes on
