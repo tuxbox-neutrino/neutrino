@@ -1378,6 +1378,11 @@ void CMenuWidget::calcSize()
 	if (current_page >= total_pages)
 		current_page = total_pages - 1;
 
+	/* All menus share one back item: its button is the key that leaves them,
+	   as the setting has it now. Not every menu adds the item by way of
+	   addIntroItems(). */
+	GenericMenuBack->setItemButton(g_settings.menu_left_exit ? NEUTRINO_ICON_BUTTON_LEFT : NEUTRINO_ICON_BUTTON_HOME);
+
 	iconOffset= 0;
 	for (unsigned int i= 0; i< items.size(); i++)
 		if (items[i]->iconName /*&& !g_settings.menu_numbers_as_icons*/)
@@ -1680,7 +1685,6 @@ void CMenuWidget::addIntroItems(const std::string &s_subhead_text, neutrino_loca
 	
 	switch (buttontype) {
 		case BTN_TYPE_BACK:
-			GenericMenuBack->setItemButton(!g_settings.menu_left_exit ? NEUTRINO_ICON_BUTTON_HOME : NEUTRINO_ICON_BUTTON_LEFT); 
 			addItem(GenericMenuBack);
 			break;
 		case BTN_TYPE_CANCEL:
