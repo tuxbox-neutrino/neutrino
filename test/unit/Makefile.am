@@ -181,6 +181,7 @@ coreapi_tests_SOURCES = \
 	system/test_proxyaddress.cpp \
 	system/test_stopsignal.cpp \
 	system/test_recordname.cpp \
+	system/test_m3u.cpp \
 	driver/test_audioplay.cpp \
 	driver/test_postmsg.cpp \
 	driver/test_eventframe.cpp \
@@ -411,6 +412,7 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/lib/xmltree/libxmltree.a \
 	$(top_builddir)/src/system/helpers.o \
 	$(top_builddir)/src/system/recordname.o \
+	$(top_builddir)/src/system/m3u.o \
 	$(top_builddir)/src/gui/widget/yaft/reap.o \
 	$(top_builddir)/src/gui/cam/cam_text.o \
 	$(top_builddir)/src/gui/cam/cam_mmi.o \
