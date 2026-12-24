@@ -40,6 +40,7 @@
 #include <config.h>
 #endif
 
+#include <mutex>
 #include <string>
 
 #ifndef ENABLE_FFMPEGDEC
@@ -100,5 +101,10 @@ public:
 	std::string url;
 	bool cover_temporary;
 	bool changed;
+
+	/* Held by whoever writes or copies the data about what plays, as its
+	   decoder, the thread that reads a station and the screen do that at the
+	   same time. A copy has one of its own. */
+	std::mutex lock;
 };
 #endif /* __AUDIO_METADATA__ */

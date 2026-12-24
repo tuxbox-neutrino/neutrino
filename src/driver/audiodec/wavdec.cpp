@@ -215,6 +215,7 @@ bool CWavDec::SetMetaData(FILE* in, CAudioMetaData* m)
 		printf("%s: wrong format (header)\n", ProgName);
 		return false;
 	}
+	std::lock_guard<std::mutex> guard(m->lock);
 	m->type = CAudioMetaData::WAV;
 	m->bitrate = Swap32IfBE(wh.ByteRate)*8;
 	m->samplerate = Swap32IfBE(wh.SampleRate);

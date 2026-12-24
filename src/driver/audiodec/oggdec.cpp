@@ -296,6 +296,7 @@ void COggDec::ParseUserComments(vorbis_comment* vc, CAudioMetaData* m)
 void COggDec::SetMetaData(OggVorbis_File* vf, CAudioMetaData* m)
 {
 	/* Set Metadata */
+	std::lock_guard<std::mutex> guard(m->lock);
 	m->type = CAudioMetaData::OGG;
 	m->bitrate = ov_info(vf,0)->bitrate_nominal;
 	m->samplerate = ov_info(vf,0)->rate;

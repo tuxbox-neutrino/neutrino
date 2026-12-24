@@ -665,6 +665,7 @@ q		 * next mad_frame_decode() invocation. (See the comments marked
 			{
 				meta_data = new CAudioMetaData;
 			}
+			std::lock_guard<std::mutex> guard(meta_data->lock);
 			meta_data->samplerate = Frame.header.samplerate;
 			meta_data->bitrate = Frame.header.bitrate;
 			meta_data->mode = Frame.header.mode;
@@ -675,6 +676,7 @@ q		 * next mad_frame_decode() invocation. (See the comments marked
 		{
 			if ( meta_data->bitrate != Frame.header.bitrate )
 			{
+				std::lock_guard<std::mutex> guard(meta_data->lock);
 				/* bitrate of actual frame */
 				meta_data->vbr = true;
 				meta_data->bitrate = Frame.header.bitrate;
@@ -1403,6 +1405,7 @@ bool CMP3Dec::SaveCover(FILE * in, CAudioMetaData * const m)
 								{
 									fwrite (data , 1 , size , pFile );
 									fclose (pFile);
+									std::lock_guard<std::mutex> guard(m->lock);
 									m->cover = cover.str().c_str();
 									m->changed = true;
 								}

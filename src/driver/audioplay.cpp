@@ -150,6 +150,8 @@ bool CAudioPlayer::play(const CAudiofile* file, const bool highPrio)
 	// a thread that came to its end by itself is still to be joined
 	if (state != CBaseDec::STOP || thrPlay)
 		stop();
+	// not before the stop(), as the threads that end there may wait for this
+	std::unique_lock<std::mutex> guard(m_Audiofile.MetaData.lock);
 	getInstance()->clearFileData();
 
 	/* + transfer information from CAudiofile to member variable,
@@ -159,6 +161,7 @@ bool CAudioPlayer::play(const CAudiofile* file, const bool highPrio)
 		 playlist
 	*/
 	m_Audiofile = *file;
+	guard.unlock();
 
 	/* Counted and set to PLAY before the check, so that either this sees the
 	   shutdown() or shutdown() sees this decoder, and its request to stop is
@@ -222,6 +225,7 @@ void CAudioPlayer::sc_callback(void *arg)
   const std::string station	= isUTF8(stat->station)	? stat->station	: convertLatin1UTF8(stat->station);
   const std::string genre	= isUTF8(stat->genre)	? stat->genre	: convertLatin1UTF8(stat->genre);
 
+  std::lock_guard<std::mutex> guard(m_Audiofile.MetaData.lock);
   if(m_Audiofile.MetaData.artist != artist)
   {
 	  m_Audiofile.MetaData.artist = artist;
@@ -259,16 +263,24 @@ void CAudioPlayer::clearFileData()
 
 CAudioMetaData CAudioPlayer::getMetaData()
 {
+	std::lock_guard<std::mutex> guard(m_Audiofile.MetaData.lock);
 	return m_Audiofile.MetaData;
 }
 
 /* true once for each change, no matter who has read the data meanwhile */
 bool CAudioPlayer::hasMetaDataChanged()
 {
+	std::lock_guard<std::mutex> guard(m_Audiofile.MetaData.lock);
 	if (!m_Audiofile.MetaData.changed)
 		return false;
 	m_Audiofile.MetaData.changed = false;
 	return true;
+}
+
+time_t CAudioPlayer::getTimeTotal()
+{
+	std::lock_guard<std::mutex> guard(m_Audiofile.MetaData.lock);
+	return m_Audiofile.MetaData.total_time;
 }
 
 bool CAudioPlayer::readMetaData(CAudiofile* const file, const bool nice)

@@ -51,6 +51,7 @@ bool CCdrDec::SetMetaData(FILE* in, CAudioMetaData* m)
 	fseek(in, 0, SEEK_END);
 	int filesize = ftell(in);
 
+	std::lock_guard<std::mutex> guard(m->lock);
 	m->type = CAudioMetaData::CDR;
 	m->bitrate = 44100 * 2 * 2 * 8;
 	m->samplerate = 44100;

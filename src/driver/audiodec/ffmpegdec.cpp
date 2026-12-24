@@ -499,6 +499,7 @@ CBaseDec::RetCode CFfmpegDec::Decoder(FILE *_in, int /*OutputFd*/, SharedState* 
 	av_frame_free(&frame);
 
 	DeInit();
+	std::lock_guard<std::mutex> guard(_meta_data->lock);
 	if (_meta_data->cover_temporary && !_meta_data->cover.empty()) {
 		_meta_data->cover_temporary = false;
 		unlink(_meta_data->cover.c_str());
@@ -611,6 +612,7 @@ bool CFfmpegDec::SetMetaData(FILE *_in, CAudioMetaData* m, bool save_cover)
 					AVPacket *pkt = &avc->streams[i]->attached_pic;
 					fwrite(pkt->data, pkt->size, 1, f);
 					fclose(f);
+					std::lock_guard<std::mutex> guard(m->lock);
 					m->cover = cover;
 					m->cover_temporary = true;
 				}
@@ -623,8 +625,8 @@ bool CFfmpegDec::SetMetaData(FILE *_in, CAudioMetaData* m, bool save_cover)
 			total_time = 8 * m->filesize / bitrate;
 
 		meta_data_valid = true;
-		m->changed = true;
 	}
+	std::lock_guard<std::mutex> guard(m->lock);
 	if (!is_stream) {
 		m->title = title;
 		m->artist = artist;
@@ -637,6 +639,7 @@ bool CFfmpegDec::SetMetaData(FILE *_in, CAudioMetaData* m, bool save_cover)
 	// make sure bitrate is set to prevent refresh metadata from gui, its a flag
 	m->bitrate = bitrate ? bitrate : 1; 
 	m->samplerate = samplerate;
+	m->changed = true;
 
 	return true;
 }

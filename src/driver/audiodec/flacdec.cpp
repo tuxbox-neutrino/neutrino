@@ -592,6 +592,7 @@ void CFlacDec::ParseUserComments(FLAC__StreamMetadata_VorbisComment* vc, CAudioM
 void CFlacDec::SetMetaData(FLAC__StreamMetadata *metadata, CAudioMetaData* m)
 {
 	/* Set Metadata */
+	std::lock_guard<std::mutex> guard(m->lock);
 	m->type = CAudioMetaData::FLAC;
 	m->bitrate = mBps * mSampleRate;
 	m->samplerate = mSampleRate;

@@ -110,6 +110,7 @@ CBaseDec::RetCode CBaseDec::DecoderBase(CAudiofile* const in,
 				Status = CFfmpegDec::getInstance()->Decoder(fp, OutputFd, state,
 						&in->MetaData, t,
 						secondsToSkip );
+				std::lock_guard<std::mutex> guard(in->MetaData.lock);
 				in->MetaData.type = CFile::FILE_UNKNOWN;
 			}
 			else
@@ -143,6 +144,7 @@ CBaseDec::RetCode CBaseDec::DecoderBase(CAudiofile* const in,
 			Status = CFfmpegDec::getInstance()->Decoder(fp, OutputFd, state,
 					&in->MetaData, t,
 					secondsToSkip );
+			std::lock_guard<std::mutex> guard(in->MetaData.lock);
 			in->MetaData.type = CFile::FILE_UNKNOWN;
 		}
 		else
@@ -170,10 +172,14 @@ CBaseDec::RetCode CBaseDec::DecoderBase(CAudiofile* const in,
 		{
 			struct stat st;
 			if (!fstat(fileno(fp), &st))
+			{
+				std::lock_guard<std::mutex> guard(in->MetaData.lock);
 				in->MetaData.filesize = st.st_size;
-
+			}
 		}
+		std::unique_lock<std::mutex> guard(in->MetaData.lock);
 		in->MetaData.type = ft;
+		guard.unlock();
 
 		Status = CFfmpegDec::getInstance()->Decoder(fp, OutputFd, state, &in->MetaData, t, secondsToSkip );
 #endif
