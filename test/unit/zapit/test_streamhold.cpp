@@ -25,6 +25,7 @@
 #include <vector>
 
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <time.h>
 
@@ -723,4 +724,326 @@ TEST_CASE("C2: a hold nobody came for, a revoked one and one shutdown ended stop
 	shutdown(&release);
 	REQUIRE(ciServices(out, 8) == 0);
 	REQUIRE(adopt(on_b, InTime) == 0);
+}
+
+TEST_CASE("Q1: a hold called back is given back only once its owner has dropped it", "[zapit][streamhold]")
+{
+	Fresh fresh;
+	const HoldId id = offer(A, T0);
+	REQUIRE(stands(id));
+	REQUIRE(adopt(id, InTime) == A);
+	REQUIRE(stands(id));
+
+	REQUIRE(recall(A, &release) == 1);
+	REQUIRE_FALSE(stands(id));
+	// Its owner may still be reading: nothing is given back, however late it is.
+	collect(TooLate, &release);
+	REQUIRE(givenBack(A) == 0);
+	void *in_use[8];
+	REQUIRE(held(in_use, 8) == 1);
+	REQUIRE(in_use[0] == A);
+	// Asked for once more, it is still the one held.
+	REQUIRE(recall(A, &release) == 1);
+	REQUIRE(adopt(id, InTime) == 0);
+
+	drop(id);
+	collect(InTime, &release);
+	REQUIRE(givenBack(A) == 1);
+	REQUIRE(held(in_use, 8) == 0);
+	REQUIRE(recall(A, &release) == 0);
+	drop(id);
+	collect(InTime, &release);
+	REQUIRE(givenBack(A) == 1);
+}
+
+TEST_CASE("Q2: a recall gives back at once what nobody reads, and leaves other frontends alone", "[zapit][streamhold]")
+{
+	Fresh fresh;
+	const HoldId offered = offer(A, T0);
+	const HoldId dropped = offer(A, T0);
+	const HoldId first = offer(A, T0);
+	const HoldId second = offer(A, T0);
+	const HoldId other = offer(B, T0);
+	REQUIRE(adopt(dropped, InTime) == A);
+	REQUIRE(adopt(first, InTime) == A);
+	REQUIRE(adopt(second, InTime) == A);
+	REQUIRE(adopt(other, InTime) == B);
+	drop(dropped);
+
+	REQUIRE(recall(A, &release) == 2);
+	REQUIRE(givenBack(A) == 2);
+	REQUIRE(adopt(offered, InTime) == 0);   // came too late for it
+	REQUIRE_FALSE(stands(offered));
+	REQUIRE_FALSE(stands(first));
+	REQUIRE_FALSE(stands(second));
+	REQUIRE(stands(other));
+
+	drop(first);
+	collect(InTime, &release);
+	REQUIRE(givenBack(A) == 3);
+	REQUIRE(recall(A, &release) == 1);      // the second one still reads
+	drop(second);
+	collect(InTime, &release);
+	REQUIRE(givenBack(A) == 4);
+	REQUIRE(givenBack(B) == 0);
+}
+
+TEST_CASE("Q3: a hold called back ends once with a revoke or a shutdown", "[zapit][streamhold]")
+{
+	Fresh fresh;
+	const HoldId on_a = offer(A, T0);
+	const HoldId on_b = offer(B, T0);
+	REQUIRE(adopt(on_a, InTime) == A);
+	REQUIRE(adopt(on_b, InTime) == B);
+	REQUIRE(recall(A, &release) == 1);
+	REQUIRE(recall(B, &release) == 1);
+
+	REQUIRE(revoke(A, &release) == 1);
+	REQUIRE(givenBack(A) == 1);
+	shutdown(&release);
+	REQUIRE(givenBack(A) == 1);
+	REQUIRE(givenBack(B) == 1);
+
+	drop(on_a);
+	drop(on_b);
+	collect(TooLate, &release);
+	REQUIRE(givenBack(A) == 1);
+	REQUIRE(givenBack(B) == 1);
+}
+
+TEST_CASE("Q4: a hold stands until it is dropped, called back, revoked or shut down", "[zapit][streamhold]")
+{
+	Fresh fresh;
+	REQUIRE_FALSE(stands(0));
+	REQUIRE_FALSE(stands(7));               // no offer answers a generation of nothing
+
+	const HoldId dropped = offer(A, T0);
+	REQUIRE(adopt(dropped, InTime) == A);
+	drop(dropped);
+	REQUIRE_FALSE(stands(dropped));
+	collect(InTime, &release);
+	REQUIRE_FALSE(stands(dropped));
+
+	// The number of before does not stand for the hold offered in its place.
+	const HoldId next = offer(B, T0);
+	REQUIRE((next & 7u) == (dropped & 7u));
+	REQUIRE(stands(next));
+	REQUIRE_FALSE(stands(dropped));
+
+	REQUIRE(adopt(next, InTime) == B);
+	REQUIRE(revoke(B, &release) == 1);
+	REQUIRE_FALSE(stands(next));
+
+	const HoldId last = offer(A, T0);
+	REQUIRE(adopt(last, InTime) == A);
+	shutdown(&release);
+	REQUIRE_FALSE(stands(last));
+}
+
+TEST_CASE("Q5: an adopt that lost its swap to a recall answers nothing", "[zapit][streamhold]")
+{
+	Fresh fresh;
+	const HoldId id = offer(A, T0);
+
+	fresh.stop.arm(AfterAdoptLoad);
+	Call adopter(Call::Adopt, id, InTime);
+	fresh.stop.waitArrived();     // it read OFFERED
+
+	REQUIRE(recall(A, &release) == 0);
+	REQUIRE(givenBack(A) == 1);
+	fresh.stop.letGo();
+	adopter.join();
+	REQUIRE(adopter.got == 0);
+	collect(TooLate, &release);
+	REQUIRE(givenBack(A) == 1);
+}
+
+TEST_CASE("Q6: a drop that lost its swap to a recall tries again and the hold ends", "[zapit][streamhold]")
+{
+	Fresh fresh;
+	const HoldId id = offer(A, T0);
+	REQUIRE(adopt(id, InTime) == A);
+
+	fresh.stop.arm(AfterDropLoad);
+	Call dropper(Call::Drop, id, 0);
+	fresh.stop.waitArrived();     // it read ADOPTED
+
+	REQUIRE(recall(A, &release) == 1);
+	REQUIRE(givenBack(A) == 0);
+	fresh.stop.letGo();           // its swap from ADOPTED fails
+	dropper.join();
+
+	collect(InTime, &release);
+	REQUIRE(givenBack(A) == 1);
+}
+
+namespace
+{
+
+// zapit's side of a recall on a thread of its own, for a stop within it.
+struct Recall
+{
+	size_t left;
+	pthread_t thread;
+
+	Recall() : left(99) { REQUIRE(pthread_create(&thread, 0, &run, this) == 0); }
+	void join() { pthread_join(thread, 0); }
+	static void *run(void *arg)
+	{
+		static_cast<Recall *>(arg)->left = recall(A, &release);
+		return 0;
+	}
+};
+
+} // namespace
+
+TEST_CASE("Q7: a recall that lost its swap looks again: to an adopt it waits, to a drop it gives back", "[zapit][streamhold]")
+{
+	{
+		Fresh fresh;
+		const HoldId id = offer(A, T0);
+		fresh.stop.arm(AfterRecallLoad);
+		Recall zapit;
+		fresh.stop.waitArrived();     // it read OFFERED
+		REQUIRE(adopt(id, InTime) == A);
+		fresh.stop.letGo();
+		zapit.join();
+		REQUIRE(zapit.left == 1);
+		REQUIRE(givenBack(A) == 0);
+		REQUIRE_FALSE(stands(id));
+		drop(id);
+		collect(InTime, &release);
+		REQUIRE(givenBack(A) == 1);
+	}
+	{
+		Fresh fresh;
+		const HoldId id = offer(A, T0);
+		REQUIRE(adopt(id, InTime) == A);
+		fresh.stop.arm(AfterRecallLoad);
+		Recall zapit;
+		fresh.stop.waitArrived();     // it read ADOPTED
+		drop(id);
+		fresh.stop.letGo();
+		zapit.join();
+		REQUIRE(zapit.left == 0);
+		REQUIRE(givenBack(A) == 1);
+	}
+}
+
+TEST_CASE("Q8: a hold called back counts for the CI module until it is given back", "[zapit][streamhold][ci]")
+{
+	Fresh fresh;
+	const HoldId id = offer(A, T0, kCiA);
+	REQUIRE(adopt(id, InTime) == A);
+	REQUIRE(recall(A, &release) == 1);
+	REQUIRE(ciListed(kCiA) == 1);           // its owner may not have stopped the CA manager yet
+	drop(id);
+	collect(InTime, &release);
+	REQUIRE(ciListed(kCiA) == 0);
+}
+
+namespace
+{
+
+/* A frontend and how many owners read it: each from its adopt to right before
+   its drop. */
+struct Read
+{
+	std::atomic<int> readers;
+};
+
+Read reads[2];
+
+struct Reader
+{
+	std::atomic<HoldId> id;
+	std::atomic<bool> done;
+	std::atomic<int> rounds;
+	pthread_t thread;
+};
+
+Reader readers[4];
+
+void *readUntilCalled(void *arg)
+{
+	Reader *me = static_cast<Reader *>(arg);
+	while (!me->done.load())
+	{
+		const HoldId id = me->id.exchange(0);
+		if (!id)
+			continue;
+		void *fe = adopt(id, nowMs());
+		if (!fe)
+			continue;
+		Read *r = static_cast<Read *>(fe);
+		r->readers++;
+		while (stands(id))
+			;
+		r->readers--;
+		drop(id);
+		me->rounds++;
+	}
+	return 0;
+}
+
+} // namespace
+
+TEST_CASE("Q9: under load nobody reads a frontend any more once a recall answers 0", "[zapit][streamhold]")
+{
+	Fresh fresh;
+	setTestHook(0);
+	reads[0].readers = 0;
+	reads[1].readers = 0;
+	for (int i = 0; i < 4; ++i)
+	{
+		readers[i].id = 0;
+		readers[i].done = false;
+		readers[i].rounds = 0;
+		REQUIRE(pthread_create(&readers[i].thread, 0, &readUntilCalled, &readers[i]) == 0);
+	}
+
+	int offered[2] = { 0, 0 };
+	int stuck = 0;
+	int still_read = 0;
+	int waited_for = 0;
+	for (int round = 0; round < 2000 && !stuck; ++round)
+	{
+		const int f = round % 2;
+		for (int i = f; i < 4; i += 2)
+		{
+			const HoldId id = offer(&reads[f], nowMs());
+			REQUIRE(id != 0);
+			offered[f]++;
+			readers[i].id = id;
+		}
+		// Every other round at once, else once both read.
+		if (round & 2)
+			for (int i = 0; i < 100000 && reads[f].readers.load() < 2; ++i)
+				sched_yield();
+		const uint32_t until = nowMs() + 5000;
+		size_t left = recall(&reads[f], &release);
+		if (left != 0)
+			waited_for++;
+		while (left != 0 && !stuck)
+		{
+			left = recall(&reads[f], &release);
+			if ((int32_t) (nowMs() - until) > 0)
+				stuck++;
+		}
+		if (reads[f].readers.load() != 0)
+			still_read++;
+	}
+	for (int i = 0; i < 4; ++i)
+		readers[i].done = true;
+	shutdown(&release);
+	for (int i = 0; i < 4; ++i)
+		pthread_join(readers[i].thread, 0);
+
+	REQUIRE(stuck == 0);
+	REQUIRE(still_read == 0);
+	REQUIRE(givenBack(&reads[0]) == offered[0]);
+	REQUIRE(givenBack(&reads[1]) == offered[1]);
+	// Some of them were read, not all freed before their owner came.
+	REQUIRE(waited_for > 0);
+	REQUIRE(readers[0].rounds.load() + readers[1].rounds.load() + readers[2].rounds.load() + readers[3].rounds.load() > 0);
 }

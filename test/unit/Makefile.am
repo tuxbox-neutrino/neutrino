@@ -159,6 +159,7 @@ coreapi_tests_SOURCES = \
 	zapit/test_streamholdcmd.cpp \
 	zapit/test_zapitclient_streamhold.cpp \
 	zapit/test_streamyield.cpp \
+	zapit/test_streamrecall.cpp \
 	zapit/test_waitslice.cpp \
 	zapit/test_snrscale.cpp \
 	zapit/test_bouquetfreq.cpp \
@@ -390,9 +391,10 @@ coreapi_tests_SOURCES = \
 # likewise; streamadmission.o,
 # the rule a stream is admitted by, and streamholdcmd.o, the order zapit holds
 # a frontend for a stream in, and streamyield.o, the order zapit takes stream
-# holds back for a recording in, and waitslice.o, the slices zapit waits in,
-# likewise; livetp.o, whether a stream holds the live frontend away from the
-# live channel, likewise. The register of stream holds is
+# holds back for a recording in, and streamrecall.o, zapit's wait for the
+# streams it asks for their frontends, and waitslice.o, the slices zapit waits
+# in, likewise; livetp.o, whether a stream holds the live frontend away from
+# the live channel, likewise. The register of stream holds is
 # not linked: test_streamhold.cpp compiles its source with the test points the
 # program's build leaves out.
 # The zapit client archive is what getPIDS lives in, so the case that pins what it
@@ -438,6 +440,7 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/zapit/streamadmission.o \
 	$(top_builddir)/src/zapit/streamholdcmd.o \
 	$(top_builddir)/src/zapit/streamyield.o \
+	$(top_builddir)/src/zapit/streamrecall.o \
 	$(top_builddir)/src/zapit/waitslice.o \
 	$(top_builddir)/src/zapit/livetp.o \
 	$(top_builddir)/src/zapit/client/libzapitclient.a \
@@ -616,6 +619,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-stream-send.sh \
 	scan/check-network-setup.sh \
 	scan/check-stream-lend.sh \
+	scan/check-stream-recall.sh \
 	scan/check-network-release.sh \
 	scan/check-network-tune.sh \
 	scan/check-network-device.sh \
@@ -857,6 +861,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-stream-send.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-network-setup.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-stream-lend.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-stream-recall.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-network-release.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-network-tune.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-network-device.sh $(top_srcdir)

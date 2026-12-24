@@ -301,6 +301,24 @@ TEST_CASE("held: the picture's frontend while live runs, also untuned", "[zapit]
 	REQUIRE(h.empty());
 }
 
+TEST_CASE("held: the frontends a channel scan or the signal test tunes, with or without a picture", "[zapit][admission]")
+{
+	Facts f = liveOn(0);
+	f.scanned.push_back(1);
+	f.scanned.push_back(2);
+	std::vector<int> h;
+	held(f, h);
+	REQUIRE(has(h, 0));
+	REQUIRE(has(h, 1));
+	REQUIRE(has(h, 2));
+	REQUIRE_FALSE(has(h, 3));
+
+	f.live_dvb = false;   // the scan has cleared the channel, or it came from the web
+	h.clear();
+	held(f, h);
+	REQUIRE(h == f.scanned);
+}
+
 TEST_CASE("held: a PiP slot's frontend and the frontend with the slot's number", "[zapit][admission]")
 {
 	Facts f = liveOn(0);
@@ -436,6 +454,35 @@ TEST_CASE("while a channel scan may tune the live frontend its transponder is no
 	f.scanning = true;
 	f.variant = DynamicDemux;
 	REQUIRE(decide(f, kOther) == Refuse);
+}
+
+TEST_CASE("no stream gets a frontend that a channel scan or the signal test tunes", "[zapit][admission][shared]")
+{
+	/* Both tune it from one transponder to the next while its transponder id
+	   still names the one of the live channel. */
+	Facts f = sharingOn(0, kLiveTp);
+	f.scanned.push_back(0);
+	REQUIRE(decide(f, kOther) == Idle);   // as any other channel
+	REQUIRE(decide(f, kLive) == Idle);    // the picture does not have it now
+
+	f.variant = DynamicDemux;
+	REQUIRE(decide(f, kLive) == Refuse);
+	REQUIRE(decide(f, kOther) == Refuse);
+
+	// Nor does it keep one a scan has come to by the time it was tuned.
+	f = sharingOn(0, kLiveTp);
+	f.scanned.push_back(1);
+	f.channel_tp = kOtherTp;
+	f.stream_fe = 2;
+	REQUIRE(decide(f, kOther) == Idle);
+	f.stream_fe = 1;
+	REQUIRE(decide(f, kOther) == Refuse);
+
+	// The signal test of another tuner leaves the picture's as it is.
+	f = sharingOn(0, kLiveTp);
+	f.scanned.push_back(1);
+	REQUIRE(decide(f, kOther) == Shared);
+	REQUIRE(decide(f, kLive) == Live);
 }
 
 TEST_CASE("where no other CI channel may join, a second CI channel takes no frontend at all", "[zapit][admission][shared][ci]")
@@ -1192,6 +1239,9 @@ TEST_CASE("the picture may be switched for a stream only while live television r
 	REQUIRE_FALSE(switchable(s));
 	s = f;
 	s.scanning = true;
+	REQUIRE_FALSE(switchable(s));
+	s = f;
+	s.scanned.push_back(1);   // the signal test: a zap would end it
 	REQUIRE_FALSE(switchable(s));
 	s = f;
 	s.variant = QuadPip;

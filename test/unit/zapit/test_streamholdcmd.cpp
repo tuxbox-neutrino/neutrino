@@ -371,6 +371,23 @@ TEST_CASE("while a channel scan runs a channel on the live transponder takes an 
 	REQUIRE(box.fe[0].use == 0);
 }
 
+TEST_CASE("a frontend a channel scan or the signal test tunes is passed over", "[zapit][streamholdcmd]")
+{
+	Box box;
+	box.f.scanned.push_back(1);
+	const Reply r = run(box, kOther, 5000, false, true);
+	REQUIRE(r.verdict == Granted);
+	REQUIRE(r.fenumber == 2);
+	REQUIRE(box.fe[1].use == 0);
+
+	Box full;
+	full.f.scanned.push_back(1);
+	full.f.scanned.push_back(2);
+	REQUIRE(run(full, kOther, 5000, false, true).verdict == Busy);
+	REQUIRE(full.uses() == 0);
+	REQUIRE(full.tunes == 0);
+}
+
 TEST_CASE("a probe of a shared channel binds, locks and reads nothing", "[zapit][streamholdcmd][shared]")
 {
 	Box box;

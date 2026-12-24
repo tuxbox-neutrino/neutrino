@@ -495,8 +495,9 @@ struct FakeBackend : public satip::Backend
 	}
 
 	/* Gone: the box took the lend, which ends with its thread and its
-	   sockets before the server can see the state. Failed and Displaced:
-	   it cannot go on, gives the turn up and sends nothing more. */
+	   sockets before the server can see the state. Failed, Displaced and
+	   Recalled: it cannot go on, gives the turn up and sends nothing
+	   more. */
 	void set(uint32_t serial, State s)
 	{
 		std::lock_guard<std::mutex> g(m);
@@ -2206,6 +2207,25 @@ TEST_CASE("a lend whose demux went elsewhere is given back and asked for again",
 	r.backend.set(1, satip::Backend::Displaced);
 	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
 	REQUIRE(r.backend.waitCount("ask ", 2, 2000));
+	REQUIRE(r.backend.count("end 1") == 1);
+}
+
+TEST_CASE("a lend whose tuner the box asked back is given back and asked for again", "[driver][satipserver]")
+{
+	Running r;
+	r.backend.fallback = satip::AskGranted;
+	Client c(r.server.Port());
+	REQUIRE(c.setup(kTune) == 200);
+	REQUIRE(c.play() == 200);
+	REQUIRE(r.backend.waitLast("update 1", "update 1 play=1 pids=0,17", 1000) == "update 1 play=1 pids=0,17");
+	c.drain(c.rtcp);
+
+	r.backend.set(1, satip::Backend::Recalled);
+	REQUIRE(r.backend.waitCount("end 1", 1, 1000));
+	// Told it has no tuner, and it stays the session it was.
+	REQUIRE(c.serverLock(1000) == 0);
+	REQUIRE(r.backend.waitCount("ask ", 2, 2000));
+	REQUIRE(r.backend.waitCount("update 2", 1, 2000));
 	REQUIRE(r.backend.count("end 1") == 1);
 }
 
