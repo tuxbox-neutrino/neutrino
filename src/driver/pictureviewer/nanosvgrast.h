@@ -925,7 +925,10 @@ static void nsvg__flattenShapeStroke(NSVGrasterizer* r, NSVGshape* shape, float 
 			}
 			// Stroke any leftover path
 			if (r->npoints > 1 && dashState)
+			{
+				nsvg__prepareStroke(r, miterLimit, lineJoin);
 				nsvg__expandStroke(r, r->points, r->npoints, 0, lineJoin, lineCap, lineWidth);
+			}
 		}
 		else
 		{
@@ -1068,9 +1071,10 @@ static void nsvg__fillActiveEdges(unsigned char* scanline, int len, NSVGactiveEd
 	}
 }
 
+// mn for NaN as well
 static float nsvg__clampf(float a, float mn, float mx)
 {
-	return a < mn ? mn : (a > mx ? mx : a);
+	return a >= mn ? (a > mx ? mx : a) : mn;
 }
 
 static unsigned int nsvg__RGBA(unsigned char r, unsigned char g, unsigned char b, unsigned char a)
@@ -1438,10 +1442,10 @@ static void nsvg__initPaint(NSVGcachedPaint* cache, NSVGpaint* paint, float opac
 		for (i = 0; i < 256; i++)
 			cache->colors[i] = 0;
 	}
-	if (grad->nstops == 1)
+	else if (grad->nstops == 1)
 	{
 		for (i = 0; i < 256; i++)
-			cache->colors[i] = nsvg__applyOpacity(grad->stops[i].color, opacity);
+			cache->colors[i] = nsvg__applyOpacity(grad->stops[0].color, opacity);
 	}
 	else
 	{

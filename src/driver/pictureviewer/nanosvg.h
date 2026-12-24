@@ -1841,9 +1841,9 @@ static void nsvg__parseUrl(char* id, const char* str)
 {
 	int i = 0;
 	str += 4; // "url(";
-	if (*str == '#')
+	if (*str && *str == '#')
 		str++;
-	while (i < 63 && *str != ')')
+	while (i < 63 && *str && *str != ')')
 	{
 		id[i] = *str++;
 		i++;
@@ -3406,9 +3406,10 @@ NSVGimage* nsvgParseFromFile(const char* filename, const char* units, float dpi)
 
 	fp = fopen(filename, "rb");
 	if (!fp) goto error;
-	fseek(fp, 0, SEEK_END);
+	if (fseek(fp, 0, SEEK_END)) goto error;
 	size = ftell(fp);
-	fseek(fp, 0, SEEK_SET);
+	if (size == (size_t)-1) goto error;
+	if (fseek(fp, 0, SEEK_SET)) goto error;
 	data = (char*)malloc(size+1);
 	if (data == NULL) goto error;
 	if (fread(data, 1, size, fp) != size) goto error;
