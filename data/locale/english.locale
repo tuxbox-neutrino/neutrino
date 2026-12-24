@@ -147,10 +147,10 @@ audiomenu.hdmi_dd_auto auto
 audiomenu.hdmi_dd_force force
 audiomenu.monoleft mono left
 audiomenu.monoright mono right
-audiomenu.pref_lang Prefered language
+audiomenu.pref_lang Preferred language
 audiomenu.pref_lang_head Audio/EPG language preferences
 audiomenu.pref_languages Language preferences
-audiomenu.pref_subs Prefered subtitle language
+audiomenu.pref_subs Preferred subtitle language
 audiomenu.pref_subs_head Subtitle language preferences
 audiomenu.spdif_dd Encoded DD on SPDIF
 audiomenu.stereo stereo
@@ -540,7 +540,7 @@ extra.key_pip_swap PiP/Live swap
 extra.key_record Record
 extra.key_screenshot Screenshot
 extra.key_sleep Sleeptimer
-extra.key_switchformat Next resolution
+extra.key_switchformat Next screen format
 extra.key_timeshift Timeshift
 extra.key_unlock Unlock
 extra.ladirection LaDirection
@@ -572,12 +572,12 @@ extra.timeshift_delete Automatic deletion
 extra.timeshift_pause Paused recording
 extra.timeshift_temp Temporary timeshift
 extra.tp_bandwidth Bandwidth
-extra.tp_bandwidth_10mhz 10Mhz
-extra.tp_bandwidth_1_712mhz 1.712Mhz
-extra.tp_bandwidth_5mhz 5Mhz
-extra.tp_bandwidth_6mhz 6Mhz
-extra.tp_bandwidth_7mhz 7Mhz
-extra.tp_bandwidth_8mhz 8Mhz
+extra.tp_bandwidth_10mhz 10 MHz
+extra.tp_bandwidth_1_712mhz 1.712 MHz
+extra.tp_bandwidth_5mhz 5 MHz
+extra.tp_bandwidth_6mhz 6 MHz
+extra.tp_bandwidth_7mhz 7 MHz
+extra.tp_bandwidth_8mhz 8 MHz
 extra.tp_bandwidth_auto Auto
 extra.tp_coderate_hp Coderate(HP)
 extra.tp_coderate_lp Coderate(LP)
@@ -787,7 +787,7 @@ flashupdate.getupdatefileerror Can't get update!
 flashupdate.head Software update
 flashupdate.install Installing update
 flashupdate.install_image Flash downloaded image?
-flashupdate.install_package Install downloadad pack?
+flashupdate.install_package Install downloaded pack?
 flashupdate.md5check checking image
 flashupdate.md5sumerror image has errors
 flashupdate.menu_apply_kernel Flashing kernel
@@ -1046,7 +1046,7 @@ hdd_check_failed Filesystem-check failed!
 hdd_extended_settings Extended settings
 hdd_fast Fast
 hdd_format Format device
-hdd_format_failed Formating failed! Make sure device not in use, reboot and try again
+hdd_format_failed Formatting failed! Make sure device not in use, reboot and try again
 hdd_format_on_mount_failed Format device when mount failed
 hdd_format_warn All data on device will be lost! Continue with formatting?
 hdd_fs Filesystem used to format
@@ -1239,8 +1239,8 @@ lcd_info_line_clock Clock
 lcdcontroler.brightness Normal mode
 lcdcontroler.brightnessdeepstandby Deep-standby
 lcdcontroler.brightnessstandby Standby
-lcdmenu.dim_brightness Brightness after dimm timeout
-lcdmenu.dim_time Dimm timeout
+lcdmenu.dim_brightness Brightness after dim timeout
+lcdmenu.dim_time Dim timeout
 lcdmenu.head VFD/LED Settings
 lcdmenu.lcdcontroler Brightness
 lcdmenu.notify_rclock Notify when RC is locked
@@ -1424,7 +1424,7 @@ menu.hint_content_back Change GUI window background color
 menu.hint_content_textcolor Change GUI window text color
 menu.hint_dboxinfo Information about box cpu and storage
 menu.hint_delete_channels Remove all channels
-menu.hint_delete_removed Delete the channels in the 'Removed channels' boquet
+menu.hint_delete_removed Delete the channels in the 'Removed channels' bouquet
 menu.hint_epg_cache Maximum days to cache for future events
 menu.hint_epg_dir Select directory on harddisk or usb flash\nto save EPG.
 menu.hint_epg_extendedcache Maximum hours to cache extended\nevents descriptions
@@ -1491,7 +1491,7 @@ menu.hint_inetradio_autostart Start play of first entry from favorites automatic
 menu.hint_info Show system informations.
 menu.hint_infobar_back Change infobar background color
 menu.hint_infobar_buttons_usertitle Forces userdefined titles for the color keys
-menu.hint_infobar_casys On: display all CA systems, descreet: display active CA systems; mini: single symbol in footer
+menu.hint_infobar_casys On: display all CA systems, discreet: display active CA systems; mini: single symbol in footer
 menu.hint_infobar_casys_color Change CA-System background color
 menu.hint_infobar_casys_dotmatrix On: CA-System with dot matrix in background
 menu.hint_infobar_casys_frame On: CA-System with frame
@@ -1518,7 +1518,7 @@ menu.hint_key_bouquetdown Assign button to switch channel list\nto previous bouq
 menu.hint_key_bouquetup Assign button to switch channel list\nto next bouquet
 menu.hint_key_cancel Assign button to close GUI window
 menu.hint_key_channeldown Assign button for fast switch to previous\nchannel in channel list
-menu.hint_key_channellist Configure keybingdings for channel list
+menu.hint_key_channellist Configure keybindings for channel list
 menu.hint_key_channelup Assign button for fast switch to next\nchannel in channel list
 menu.hint_key_favorites Assign button to show favorites
 menu.hint_key_format_mode_active Disable/enable key for the video format conversion
@@ -1526,12 +1526,12 @@ menu.hint_key_hardware Change remote control type
 menu.hint_key_history Assign button to show channel\nchannel switch history
 menu.hint_key_lastchannel Assign button for fast zap to\nprevious channel in history
 menu.hint_key_left_exit Allow return to previous menu with 'left' key
-menu.hint_key_list_end Assign button to go do list end
+menu.hint_key_list_end Assign button to go to list end
 menu.hint_key_list_start Assign button to go to list start
 menu.hint_key_load Load keybindings from file
 menu.hint_key_modechange Change TV/Radio mode and standby keys
-menu.hint_key_moviebrowser Configure keybingdings for movie browser
-menu.hint_key_movieplayer Configure keybingdings for movie player
+menu.hint_key_moviebrowser Configure keybindings for movie browser
+menu.hint_key_movieplayer Configure keybindings for movie player
 menu.hint_key_mpaudio Assign button to show audio selection\nin record/file playback mode
 menu.hint_key_mpbookmark Assign button to create bookmark\nwhile playing record
 menu.hint_key_mpforward Assign button to fast forward record playback
@@ -1551,7 +1551,7 @@ menu.hint_key_pip_rotate_ccw Assign button to move PiP counter clockwise
 menu.hint_key_pip_rotate_cw Assign button to move PiP clockwise
 menu.hint_key_pip_setup Assign button to configure PiP
 menu.hint_key_poweroff Assign button to switch power state\n(Standby/Deep-standby <-> Running)
-menu.hint_key_quickzap Configure keybingdings for quick\nchannel switch
+menu.hint_key_quickzap Configure keybindings for quick\nchannel switch
 menu.hint_key_record Assign button to start a recording
 menu.hint_key_repeatblock Delay after button press and before\nfirst key repeat
 menu.hint_key_repeatblockgeneric Delay between key repeats\nwhile button pressed
@@ -1810,12 +1810,12 @@ menu.hint_sc_module Opens the menu of the card. What it shows is up to the card
 menu.hint_scan_auto Auto-scan selected provider
 menu.hint_scan_autoall Scan several selected providers at once
 menu.hint_scan_autoall_select Add selected satellites to scan
-menu.hint_scan_bouquet Update: add to current bouquets, erase:\nremove old bouquets, leave: dont add or change
+menu.hint_scan_bouquet Update: add to current bouquets, erase:\nremove old bouquets, leave: don't add or change
 menu.hint_scan_bouquet_writenames Write service names to bouquets:\nnever > favourites only > providers only > both
 menu.hint_scan_bw Select the channel bandwidth
 menu.hint_scan_cable Select cable network to scan
 menu.hint_scan_cable_simple Cable scan with optional\nprovider channel numbering
-menu.hint_scan_commited Select commited input for\nthis satellite
+menu.hint_scan_commited Select committed input for\nthis satellite
 menu.hint_scan_delsys Select delivery system for this channel/TP.
 menu.hint_scan_diseqc Select diseqc switch input for\nthis satellite
 menu.hint_scan_diseqcorder Diseqc command order for cascaded switches
@@ -1840,13 +1840,13 @@ menu.hint_scan_hierarchy Select the hierarchy for this terrestrial channel
 menu.hint_scan_ladirection Select latitude direction
 menu.hint_scan_latitude Enter your latitude
 menu.hint_scan_lnbconfig Configure LNB parameters for this satellite
-menu.hint_scan_lodirection Select longtitude direction
-menu.hint_scan_lofh High banb LNB frequency
+menu.hint_scan_lodirection Select longitude direction
+menu.hint_scan_lofh High band LNB frequency
 menu.hint_scan_lofl Low band LNB frequency
 menu.hint_scan_lofs Band switch LNB frequency
 menu.hint_scan_logical Use provider's channel numbering
 menu.hint_scan_logical_hd If both SD and HD channel versions present\nput HD to the top of list
-menu.hint_scan_longitude Enter your longtitude
+menu.hint_scan_longitude Enter your longitude
 menu.hint_scan_manual Manual transponder scan using\nselected parameters
 menu.hint_scan_mod Select transponder modulation
 menu.hint_scan_motor Rotor options, satellite finder
@@ -1854,12 +1854,12 @@ menu.hint_scan_motor_18v Use 18V when moving rotor
 menu.hint_scan_motor_speed Rotor moving speed in 1/10 degree\nper second
 menu.hint_scan_motorpos Select stored position number for this satellite,\nignored, if USALS enabled
 menu.hint_scan_nid Enter decimal network ID
-menu.hint_scan_nit Add transpoders from network information
+menu.hint_scan_nit Add transponders from network information
 menu.hint_scan_pids Scan and save audio/video/PMT PIDs
 menu.hint_scan_pilot Select pilot parameter
 menu.hint_scan_pol Select transponder polarization
 menu.hint_scan_rate Enter transponder symbol rate
-menu.hint_scan_reset_numbers Reset exising channel numbers\nand re-number channels after scan
+menu.hint_scan_reset_numbers Reset existing channel numbers\nand re-number channels after scan
 menu.hint_scan_satadd Add satellites for this frontend
 menu.hint_scan_satellite Select satellite to scan
 menu.hint_scan_satenable Enable satellite for this frontend
@@ -1875,9 +1875,9 @@ menu.hint_scan_start Start scan. You can use 'exit' button to stop
 menu.hint_scan_test Test signal for this transponder
 menu.hint_scan_tpselect Select transponder to scan
 menu.hint_scan_transmit_mode Select the transmission mode for this terrestrial channel
-menu.hint_scan_uncommited Select uncommited input for\nthis satellite
+menu.hint_scan_uncommited Select uncommitted input for\nthis satellite
 menu.hint_scan_usals USALS options
-menu.hint_scan_usals_repeat Repeat usals move rotor commands\nif you expirience unstable rotor move
+menu.hint_scan_usals_repeat Repeat usals move rotor commands\nif you experience unstable rotor move
 menu.hint_scan_usalsall Use USALS for all satellites on this frontend
 menu.hint_scan_useusals Use USALS for this satellite,\nif ON, rotor position ignored
 menu.hint_scart_osd_fix Screen-fix for some older TVs:\nPAL/PAL widescreen resolution
@@ -1891,7 +1891,7 @@ menu.hint_screensaver_random Enable/disable random image selection.
 menu.hint_screensaver_setup Configure screensaver options for audioplayer and radio mode
 menu.hint_screensaver_timeout Select the timeout to changes in screensavers
 menu.hint_screensetup Configure screen margins
-menu.hint_screenshot_count When no GUI on screen, you can save 1-5\nscreenshot serie
+menu.hint_screenshot_count When no GUI on screen, you can save a series\nof 1-5 screenshots
 menu.hint_screenshot_cover ON: When playing record, overwrite single\nscreenshot to show inside MovieBrowser
 menu.hint_screenshot_dir Select directory to save screenshots
 menu.hint_screenshot_format File format to save screenshot
@@ -1993,7 +1993,7 @@ menu.hint_window_size Channellist, EPG-infos and some other windows are scaled b
 menu.hint_xmltv_setup Configure XMLTV files with EPG data to describe TV listings
 menu.hint_youtube_api_key Type your YouTube API key. An empty input disables YouTube support
 menu.hint_youtube_enabled Enable or disable YouTube support (for plugins)
-menu.hint_zap_cycle When swithing channels, stay in current bouquet
+menu.hint_zap_cycle When switching channels, stay in current bouquet
 menu.next Next
 message.frame_enable Message and hint box frames
 message.frame_enable_hint Enable frames around message and hint boxes.
@@ -2205,7 +2205,7 @@ moviebrowser.edit_book_pos_info1 New position
 moviebrowser.edit_book_pos_info2 Enter new position in seconds
 moviebrowser.edit_book_type_info1 Enter new jump length (s)
 moviebrowser.edit_book_type_info2 <0: backward, >0: forward, 0: none
-moviebrowser.edit_serie Enter name of serie
+moviebrowser.edit_serie Enter name of series
 moviebrowser.filter_off Filter off
 moviebrowser.foot_filter Filter:
 moviebrowser.foot_focus Switch window
@@ -2235,8 +2235,8 @@ moviebrowser.hint_cut Cutting bookmarks from movie and creating one new movie
 moviebrowser.hint_jumpbackward Jump back in 5 seconds\n'0' to cancel
 moviebrowser.hint_jumpforward Jump forward in 5 seconds\n'0' to cancel
 moviebrowser.hint_movieend Film end in 5 seconds\n'0' to cancel
-moviebrowser.hint_newbook_backward New jump back started\n'%s' to define endposition, '0' to cancel
-moviebrowser.hint_newbook_forward New jump forward started\n'%s' to define endposition, '0' to cancel
+moviebrowser.hint_newbook_backward New jump back started\n'%s' to define end position, '0' to cancel
+moviebrowser.hint_newbook_forward New jump forward started\n'%s' to define end position, '0' to cancel
 moviebrowser.hint_truncate Truncating all data beyond the end-bookmark
 moviebrowser.info_audio Audio
 moviebrowser.info_channel Channel
@@ -2265,10 +2265,10 @@ moviebrowser.info_quality Quality
 moviebrowser.info_rating Rating
 moviebrowser.info_recorddate Record date
 moviebrowser.info_recordtime Record time
-moviebrowser.info_serie Serie
+moviebrowser.info_serie Series
 moviebrowser.info_size File size (MB)
 moviebrowser.info_spacer Spacer
-moviebrowser.info_title Titel
+moviebrowser.info_title Title
 moviebrowser.info_videoformat Picture
 moviebrowser.last_play_max_items Number of lines last play
 moviebrowser.last_record_max_items Number of lines last record
@@ -2298,8 +2298,8 @@ moviebrowser.option_browser Browser Options
 moviebrowser.reload_at_start Reload movie info at start
 moviebrowser.remount_at_start Remount at start
 moviebrowser.scan_for_movies Scan for recordings...
-moviebrowser.serie_auto_create Serie auto create
-moviebrowser.serie_head Serie
+moviebrowser.serie_auto_create Series auto create
+moviebrowser.serie_head Series
 moviebrowser.serie_name Change name
 moviebrowser.short_audio Audio
 moviebrowser.short_book Book
@@ -2321,7 +2321,7 @@ moviebrowser.short_quality * (quality)
 moviebrowser.short_rating Vote
 moviebrowser.short_recorddate Date
 moviebrowser.short_recordtime Time
-moviebrowser.short_serie Serie
+moviebrowser.short_serie Series
 moviebrowser.short_size MB
 moviebrowser.short_spacer 
 moviebrowser.short_title Title
@@ -2421,14 +2421,14 @@ networkmenu.mount Edit network shares
 networkmenu.nameserver Name server
 networkmenu.netmask Netmask
 networkmenu.no_interface No network interface found!
-networkmenu.ntpenable Syncronisation via
+networkmenu.ntpenable Synchronisation via
 networkmenu.ntprefresh NTP/DVB refresh (min)
 networkmenu.ntprefresh_hint1 NTP/DVB time sync in minutes
 networkmenu.ntprefresh_hint2 Need reboot or EPG reset
 networkmenu.ntpserver NTP-Server
 networkmenu.ntpserver_hint1 NTP-Server example: ntp1.ptb.de
 networkmenu.ntpserver_hint2 Need reboot or epg-reset
-networkmenu.ntptitle Time syncronisation
+networkmenu.ntptitle Time synchronisation
 networkmenu.password Pre-shared key (PSK)
 networkmenu.reset_settings_now Do you want restore the previous settings?
 networkmenu.select_if Interface
@@ -2810,16 +2810,16 @@ satsetup.auto_scan Auto-Scan selected %s
 satsetup.auto_scan_all Auto-Scan multiple Satellites
 satsetup.cable Cable scan
 satsetup.cable_nid Network ID
-satsetup.comm_input Commited input
+satsetup.comm_input Committed input
 satsetup.diseqc DiSEqC / Unicable
 satsetup.diseqc10 DiSEqC 1.0
 satsetup.diseqc11 DiSEqC 1.1
 satsetup.diseqc12 DiSEqC 1.2
 satsetup.diseqc_advanced Advanced
-satsetup.diseqc_com_uncom Commited/Uncommited
+satsetup.diseqc_com_uncom Committed/Uncommitted
 satsetup.diseqc_input DiSEqC input
 satsetup.diseqc_order DiSEqC command order
-satsetup.diseqc_uncom_com Uncommited/Commited
+satsetup.diseqc_uncom_com Uncommitted/Committed
 satsetup.diseqcrepeat DiSEqC-repeats
 satsetup.extended DiSEqC-Settings
 satsetup.extended_motor Motor-Settings
@@ -2868,7 +2868,7 @@ satsetup.sat_setup Setup satellites input and LNB
 satsetup.satellite Satellite
 satsetup.select_sat Select satellites
 satsetup.smatvremote SMATV Remote Tuning
-satsetup.uncomm_input Uncommited input
+satsetup.uncomm_input Uncommitted input
 satsetup.uni_settings Unicable Settings
 satsetup.unicable Unicable
 satsetup.unicable2 Unicable 2 (Jess)
@@ -2981,7 +2981,7 @@ settings.pos_bottom_right bottom right
 settings.pos_center center
 settings.pos_higher_center higher center
 settings.pos_left left
-settings.pos_right richt
+settings.pos_right right
 settings.pos_top_center top center
 settings.pos_top_left top left
 settings.pos_top_right top right
@@ -3026,7 +3026,7 @@ streaming.overflow Record buffer overflow, consider to stop some records
 streaming.port Streaming port
 streaming.slow System/hdd too slow, consider to stop some records
 streaming.switch_picture Streams may switch the TV picture
-streaming.write_error The recording was aborted,\nsince an error occured during the writing process.
+streaming.write_error The recording was aborted,\nsince an error occurred during the writing process.
 stringinput.backspace Backspace
 stringinput.caps Upper/lower
 stringinput.char_not_allowed Character not allowed here.
@@ -3179,7 +3179,7 @@ usermenu.item_vtxt Videotext
 usermenu.items Menu items
 usermenu.key Key
 usermenu.key_select Assign key
-usermenu.msg_info_is_empty You don't have definied a name for this menu!\nUsing default name:\n
+usermenu.msg_info_is_empty You have not defined a name for this menu!\nUsing default name:\n
 usermenu.msg_warning_no_items No items defined!\nThe menu name is reset!
 usermenu.name Name
 usermenu.title_blue Features
@@ -3305,7 +3305,7 @@ wizard.message_check_for_updates Update
 wizard.message_check_for_updates_ask_enable Should updates be checked automatically in future? The check up will run automatically at background on each startup. The check up can also be launched manually at any time and can be adjusted by the update settings.
 wizard.message_check_for_updates_ask_now Now check for updates?
 wizard.welcome_head Welcome to the Setup Wizard
-wizard.welcome_text Neutrino is designed for set-top boxes and is maintained by the Tuxbox community and lives from the support of users and many volontary contributors./nIf you need help or have  suggestions, found bugs, please feel free to contact us.\nSupport pages or Contact and / or Web addresses can be found in the main menu under "Information".\nNext steps will guide you through initial installation of the device.\nImportant: Your set-top box can be conveniently controlled\nwith the web interface for timer management or live TV on the Web browser.\nDo not make it accessible to untrusted networks!\nDo you want to continue?
+wizard.welcome_text Neutrino is designed for set-top boxes and is maintained by the Tuxbox community and lives from the support of users and many voluntary contributors.\nIf you need help or have suggestions, found bugs, please feel free to contact us.\nSupport pages or Contact and / or Web addresses can be found in the main menu under "Information".\nNext steps will guide you through initial installation of the device.\nImportant: Your set-top box can be conveniently controlled\nwith the web interface for timer management or live TV on the Web browser.\nDo not make it accessible to untrusted networks!\nDo you want to continue?
 word.after after
 word.from from
 word.in in

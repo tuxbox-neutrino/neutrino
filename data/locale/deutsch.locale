@@ -281,7 +281,7 @@ channellist.enablesdt_on_extended ein (mit PMT)
 channellist.epgtext_align_left_bottom links unten
 channellist.epgtext_align_left_middle links zentriert
 channellist.epgtext_align_right_bottom rechts unten
-channellist.epgtext_align_right_middle rechts zentiert
+channellist.epgtext_align_right_middle rechts zentriert
 channellist.extended Sendungsfortschritt anzeigen
 channellist.favs Favoriten
 channellist.foot Kanalinformationen
@@ -534,13 +534,13 @@ extra.key_pic_size 4:3 Anzeigeverhalten
 extra.key_pip_close PiP Start/Stopp
 extra.key_pip_close_avinput PiP Start/Stopp (HDMI)
 extra.key_pip_rotate_ccw PiP bewegen entgegen dem Uhrzeigersinn
-extra.key_pip_rotate_cw PiP bewegen im Uhrzeigensinn
+extra.key_pip_rotate_cw PiP bewegen im Uhrzeigersinn
 extra.key_pip_setup PiP Konfiguration
 extra.key_pip_swap PiP/Live umschalten
 extra.key_record Aufnahme
 extra.key_screenshot Screenshot
 extra.key_sleep Sleeptimer
-extra.key_switchformat Nächste Auflösung
+extra.key_switchformat Nächstes Bildschirmformat
 extra.key_timeshift Timeshift
 extra.key_unlock Entsperren
 extra.ladirection Breitengrad-Ausrichtung
@@ -572,12 +572,12 @@ extra.timeshift_delete Automatisches Löschen
 extra.timeshift_pause Pausierte Aufnahme
 extra.timeshift_temp Temporäres Timeshift
 extra.tp_bandwidth Bandbreite
-extra.tp_bandwidth_10mhz 10Mhz
-extra.tp_bandwidth_1_712mhz 1.712Mhz
-extra.tp_bandwidth_5mhz 5Mhz
-extra.tp_bandwidth_6mhz 6Mhz
-extra.tp_bandwidth_7mhz 7Mhz
-extra.tp_bandwidth_8mhz 8Mhz
+extra.tp_bandwidth_10mhz 10 MHz
+extra.tp_bandwidth_1_712mhz 1,712 MHz
+extra.tp_bandwidth_5mhz 5 MHz
+extra.tp_bandwidth_6mhz 6 MHz
+extra.tp_bandwidth_7mhz 7 MHz
+extra.tp_bandwidth_8mhz 8 MHz
 extra.tp_bandwidth_auto Auto
 extra.tp_coderate_hp Informationsrate (HP)
 extra.tp_coderate_lp Informationsrate (LP)
@@ -780,7 +780,7 @@ flashupdate.expertfunctions Experten-Funktionen
 flashupdate.fileis0bytes die Dateigröße ist 0 Byte
 flashupdate.fileselector Datei-Auswahl
 flashupdate.flashreadyreboot Das Image wurde erfolgreich geflasht.\nIhre Box wird jetzt neu gestartet.
-flashupdate.getinfofile lade Versioninfo
+flashupdate.getinfofile lade Versionsinfo
 flashupdate.getinfofileerror Kann Aktualisierungs-Info nicht laden!
 flashupdate.getupdatefile Lade Update
 flashupdate.getupdatefileerror Kann Aktualisierung nicht laden!
@@ -1337,7 +1337,7 @@ menu.hint_audio_adjust_vol_clear Alle gespeicherten Werte für AC3- und PCM-Tons
 menu.hint_audio_adjust_vol_pcm Lautstärkeanpassung für PCM-Tonspuren
 menu.hint_audio_analog_mode Wählen Sie den Modus des Ausgangssignals für den CINCH-Anschluss
 menu.hint_audio_avsync Diese Funktion synchronisiert Bild und Ton
-menu.hint_audio_dd Ist diese Option aktiviert, wird automatisch auf Dolby Digital Ton geschalten, sobald dieser verfügbar ist
+menu.hint_audio_dd Ist diese Option aktiviert, wird automatisch auf Dolby-Digital-Ton umgeschaltet, sobald dieser verfügbar ist
 menu.hint_audio_dts DTS Tonspuren unverändert durchleiten
 menu.hint_audio_hdmi_dd Bei aktiver Option wird über den HDMI-Ausgang der Dolby Digital Ton ausgegeben
 menu.hint_audio_spdif_dd Bei aktiver Option wird über den optischen Ausgang (S/PDIF) der Dolby Digital Ton ausgegeben
@@ -1437,7 +1437,7 @@ menu.hint_epg_read_now Liest die EPG-Daten von einem externen Datenträger und X
 menu.hint_epg_save Speichert die EPG-Daten beim Herunterfahren auf einem externen Datenträger
 menu.hint_epg_save_frequently Speichert die EPG-Daten in regelmäßigen Abständen auf einem externen Datenträger
 menu.hint_epg_save_mode Speichert die EPG-Daten nur für Sender, die in die Favoriten aufgenommen sind
-menu.hint_epg_save_standby Speichert die EPG-Daten auch, wenn in den Standby-Modus geschalten wird
+menu.hint_epg_save_standby Speichert die EPG-Daten auch, wenn in den Standby-Modus geschaltet wird
 menu.hint_epg_scan Zu scannende Bouquets wählen. Aktuelles Bouquet beim Umschalten, markierte Bouquets oder alle Favoriten
 menu.hint_epg_scan_mode Aktivieren Sie den Hintergrundscan der EPG-Daten, wenn ein freier Tuner vorhanden ist
 menu.hint_eventlist_additional Definiert, ob zusätzliche Informationen im Hauptfenster angezeigt werden sollen
@@ -1467,7 +1467,7 @@ menu.hint_hal_debug Schaltet die Debug-Ausgabe dieser Komponente von libstb-hal 
 menu.hint_hdd Formatierung und Prüfung der Datenträger
 menu.hint_hdd_allow_set_recdir Erlaubt das sofortige Einstellen des neuen Datenträgers als Aufnahmemedium
 menu.hint_hdd_apply Die veränderten Einstellungen zum Sleep- und Akustik-Modus werden übernommen
-menu.hint_hdd_check Überprüft das Dateisystem und führt gegebenfalls eine Reparatur durch (fsck)
+menu.hint_hdd_check Überprüft das Dateisystem und führt gegebenenfalls eine Reparatur durch (fsck)
 menu.hint_hdd_fmt Wählen Sie das Datenträgerformat aus
 menu.hint_hdd_format Erstellt eine Partition auf dem Datenträger und formatiert diese
 menu.hint_hdd_format_on_mount_failed Soll der Datenträger formatiert werden, wenn das Einhängen fehlschlägt?
@@ -1475,7 +1475,7 @@ menu.hint_hdd_info Datenträger-Informationen über Kapazität, Temperatur usw.
 menu.hint_hdd_label Geben Sie die Datenträger-Bezeichnung ein
 menu.hint_hdd_noise Setzen Sie Parameter für das Automatic Acoustic Management.\nNicht alle Datenträger unterstützen diese Funktion
 menu.hint_hdd_power Interne HDD-Stromversorgung für die Coolstream HD1 Boxen aktivieren.
-menu.hint_hdd_sleep Dieser Wert definiert, nach wieviel Minuten die Festplatte bei Inaktivität in den Sleep-Modus geschaltet wird
+menu.hint_hdd_sleep Dieser Wert definiert, nach wie vielen Minuten die Festplatte bei Inaktivität in den Sleep-Modus geschaltet wird
 menu.hint_hdd_statfs Legen Sie fest, wann die Aufnahmeverzeichnis-Füllstandsanzeige im InfoViewer (und ggf. am VFD-Display) aktualisiert werden darf
 menu.hint_hdd_tools Formatieren Sie die gefundenen Datenträger bzw. überprüfen Sie deren Dateisystem
 menu.hint_hdd_wakeup Schaltet die internen Aufweckfunktionen für Festplatten ein oder aus
@@ -1567,7 +1567,7 @@ menu.hint_key_subchannelup Weisen Sie eine Taste für das Weiterschalten in den 
 menu.hint_key_timeshift Weisen Sie eine Taste für das Starten von Timeshift zu
 menu.hint_key_transponder Weisen Sie eine Taste für das Anzeigen der Transponder in der Kanalliste zu
 menu.hint_key_tvradiomode Wählen Sie eine Taste für das Umschalten zwischen TV- und Radio-Modus
-menu.hint_key_unlock Weisen Sie eine Taste zum Entriegeln zu,\nbetätigen Sie die Taste 'Rot' für 5 Sekunden
+menu.hint_key_unlock Weisen Sie eine Taste zum Entriegeln zu.\nZum Entsperren 'Rot' drücken, dann innerhalb von 5 Sekunden diese Taste
 menu.hint_key_volumedown Weisen Sie eine Taste für die Reduzierung der Lautstärke zu
 menu.hint_key_volumeup Weisen Sie eine Taste für die Erhöhung der Lautstärke zu
 menu.hint_keys Tastenbelegungen und Fernbedienungs-Abstimmung bearbeiten
@@ -1596,11 +1596,11 @@ menu.hint_leds_tv Definiert den Status der Power-LEDs im TV-Modus
 menu.hint_load Laden der Einstellungen aus einer Datei
 menu.hint_longkeypress_duration Tasten, die länger als die angegebene Zeit betätigt werden, werden als "langer Tastendruck" behandelt.
 menu.hint_lua Plugins ausführen
-menu.hint_make_hdlist Bei aktiver Option werden Bouquets namens 'HD' und 'UHD' erzeugt, in denen alle HD- bzw. UHD-Sender zusammengefasst sind
+menu.hint_make_hdlist Bei aktiver Option werden Bouquets namens 'HD-Kanäle' und 'UHD-Kanäle' erzeugt, in denen alle HD- bzw. UHD-Sender zusammengefasst sind
 menu.hint_make_newlist Nach einer Kanalsuche wird ein Bouquet namens 'neue Kanäle' erzeugt
 menu.hint_make_removedlist Nach einer Kanalsuche wird ein Bouquet namens 'gelöschte Kanäle' erzeugt
-menu.hint_make_webradiolist Bei aktiver Option wird ein Bouquet namens 'WebRadio' erzeugt, in dem alle WebRadio-Sender zusammengefasst sind
-menu.hint_make_webtvlist Bei aktiver Option wird ein Bouquet namens 'WebTV' erzeugt, in dem alle WebTV-Sender zusammengefasst sind
+menu.hint_make_webradiolist Bei aktiver Option wird ein Bouquet namens 'WebRadio-Kanäle' erzeugt, in dem alle WebRadio-Sender zusammengefasst sind
+menu.hint_make_webtvlist Bei aktiver Option wird ein Bouquet namens 'WebTV-Kanäle' erzeugt, in dem alle WebTV-Sender zusammengefasst sind
 menu.hint_manage_settings Sichern, Wiederherstellen und Auslieferungszustand wiederherstellen
 menu.hint_mb Ihre Aufnahmen
 menu.hint_mbkey_cover Weisen Sie eine Taste zu, um Filmcover während der Wiedergabe zu erzeugen oder sie im Moviebrowser zu löschen
@@ -1624,7 +1624,7 @@ menu.hint_misc_zapit Verwaltung der Start-Kanäle für den TV/Radio-Modus
 menu.hint_movie Wiedergabe von Filmen
 menu.hint_moviebrowser_fonts Ändern Sie die Schriftgrößen im Moviebrowser (Meine Aufnahmen)
 menu.hint_moviebrowser_setup Auswahl- und Anzeigeoptionen einstellen.
-menu.hint_movieplayer_display_playtime Zeigt während der Wiedergabe die Spielzeit anstatt des Fimtitels im VFD
+menu.hint_movieplayer_display_playtime Zeigt während der Wiedergabe die Spielzeit anstatt des Filmtitels im VFD
 menu.hint_movieplayer_plugin Wählen Sie ein Plugin, das mit einer Schnellstart-Taste im Movieplayer-Modus gestartet wird
 menu.hint_net_broadcast Ändern Sie die Broadcast-Adresse.\nWenn Sie unsicher sind, verwenden Sie zuletzt .255
 menu.hint_net_dhcp Verwenden Sie einen DHCP-Server für die automatische Vergabe einer IP-Adresse im Netzwerk
@@ -1674,7 +1674,7 @@ menu.hint_net_test Testet die Netzwerkverbindung:\nPing auf Gateway, Name-Server
 menu.hint_net_ushare Freigabe verbundener Datenträger über UPnP
 menu.hint_net_xupnpd Freigabe von Live Channels über UPNP
 menu.hint_network IP-Adresse, Gateway, DNS, Zeit-Sync, Netzwerk-Freigaben, Dienste usw.
-menu.hint_new_zap_mode Aktiviert Quickzap in der Kanalliste. Nach Betätigen der Mute-Taste wird mit den Hoch/Runter-Tasten direkt umgeschalten
+menu.hint_new_zap_mode Aktiviert Quickzap in der Kanalliste. Nach Betätigen der Mute-Taste wird mit den Hoch/Runter-Tasten direkt umgeschaltet
 menu.hint_next Weiter zum nächsten Menü.\nDie Taste 'Menü' schließt alle Menüs
 menu.hint_next_brief Weiter zum nächsten Menü
 menu.hint_numeric_adjust Bei numerischer Programmwahl die Kanalliste am neu gewählten Programm ausrichten
@@ -1725,7 +1725,7 @@ menu.hint_personalize Personalisieren Sie Ihre Menüs und konfigurieren Sie Ihre
 menu.hint_pictureviewer_defdir Wählen Sie das Startverzeichnis für den Bildbetrachter
 menu.hint_pictureviewer_scaling Stellen Sie die Bildauflösung ein
 menu.hint_pictureviewer_setup Konfigurieren Sie die Bildbetrachter-Optionen
-menu.hint_pictureviewer_slide_time Ändern Sie den Diashow-Intervall.\nStandardmäßig sind 10 Sekunden eingstellt
+menu.hint_pictureviewer_slide_time Ändern Sie das Diashow-Intervall.\nStandardmäßig sind 10 Sekunden eingestellt
 menu.hint_picview Bilder anzeigen
 menu.hint_plugin_type_games Legt fest, ob Spiele im Benutzermenü unter der Rubrik 'Plugin-Typen' gezeigt werden sollen
 menu.hint_plugin_type_lua Legt fest, ob Plugins im Benutzermenü unter der Rubrik 'Plugin-Typen' gezeigt werden sollen
@@ -1753,7 +1753,7 @@ menu.hint_python Python-Plugins ausführen
 menu.hint_quadpip QuadPiP aktivieren
 menu.hint_radiomode Schaltet zum Radio-Modus
 menu.hint_reboot Startet die Box neu.\nDer Neustart erfolgt ohne Bestätigung!
-menu.hint_record_already_found_check Prüft vor dem Setzen eines neues Aufnahmetimers, ob ein gleichnamiger Titel bereits vorhanden ist
+menu.hint_record_already_found_check Prüft vor dem Setzen eines neuen Aufnahmetimers, ob ein gleichnamiger Titel bereits vorhanden ist
 menu.hint_record_apid_ac3 Schließt bei einer Aufnahme die durch den Sender definierte Tonspur 'Dolby Digital' in die Aufnahme ein, sofern diese vorhanden ist
 menu.hint_record_apid_alt Sind weitere Tonspuren verfügbar, dann können diese hiermit bei einer Aufnahme entsprechend ein- bzw. ausgeschlossen werden
 menu.hint_record_apid_std Schließt bei einer Aufnahme die durch den Sender definierte Tonspur 'Standard' in die Aufnahme ein bzw. aus
@@ -1780,7 +1780,7 @@ menu.hint_record_timeshift_auto Stellen Sie die Zeit in Sekunden ein, nach der T
 menu.hint_record_timeshift_delete Wählen Sie, ob nach Beenden von Timeshift die Timeshift-Aufnahmen gelöscht werden
 menu.hint_record_timeshift_pause Wenn diese Option aktiviert ist, pausiert eine Timeshift-Aufnahme direkt nach dem Start
 menu.hint_record_timeshift_temp Wenn diese Option deaktiviert ist, wird Timeshift direkt als Aufnahme gestartet
-menu.hint_record_zap Bei aktiver Option wird bereits mit der Ankündigung der Aufnahme auf den aufzunehmenden Sender umgeschalten
+menu.hint_record_zap Bei aktiver Option wird bereits mit der Ankündigung der Aufnahme auf den aufzunehmenden Sender umgeschaltet
 menu.hint_record_zap_pre_time Stellen Sie eine Vorlaufzeit in Minuten für den Umschalt-Timer ein
 menu.hint_recording Aufnahme-, Timeshift- und Timer-Optionen, Einstellung von aufzunehmenden Tonspuren
 menu.hint_reload_channels Kanallisten neu laden, um Änderungen wirksam zu machen
@@ -1827,7 +1827,7 @@ menu.hint_scan_fastprov Wählen Sie einen Anbieter (Provider) für den Suchlauf
 menu.hint_scan_fasttype Wählen Sie das Sendeformat
 menu.hint_scan_fastupdate Aktivieren/Deaktivieren Fastscan Auto-Update
 menu.hint_scan_fec Wählen Sie eine Transponder-FEC
-menu.hint_scan_felink Select tuner to link tuner to
+menu.hint_scan_felink Wählen Sie den Tuner, mit dem dieser Tuner verbunden ist
 menu.hint_scan_femode Wählen Sie den Verbindungstyp für den zweiten Tuner
 menu.hint_scan_fenosame Für zwei gleiche CI Module:\nGleichen Tuner nur nutzen bei gleicher Service-ID
 menu.hint_scan_feretries Wiederholungen bei fehlgeschlagenem Tuning
@@ -1852,14 +1852,14 @@ menu.hint_scan_mod Wählen Sie eine Transponder-Modulation
 menu.hint_scan_motor Rotor Optionen, Satfinder
 menu.hint_scan_motor_18v Benutze 18V für Motorbewegungen
 menu.hint_scan_motor_speed Rotor-Bewegungsgeschwindigkeit in 1/10 Grad pro Sekunde
-menu.hint_scan_motorpos Wählen Sie eine gespeicherten Positions-Nummer für diesen Satelliten,\nwird ignoriert, wenn USALS aktiv
+menu.hint_scan_motorpos Wählen Sie eine gespeicherte Positions-Nummer für diesen Satelliten,\nwird ignoriert, wenn USALS aktiv
 menu.hint_scan_nid Geben Sie Ihre Kabelnetzwerk-ID in dezimal ein
 menu.hint_scan_nit Lassen Sie Transponder über gesendete NIT-Daten (Network Information Table) hinzufügen
-menu.hint_scan_pids Duchsucht und speichert auch die Audio-, Video- und PMT-PIDs
+menu.hint_scan_pids Durchsucht und speichert auch die Audio-, Video- und PMT-PIDs
 menu.hint_scan_pilot Wählen Sie den Pilot-Parameter
 menu.hint_scan_pol Wählen Sie eine Transponder-Polarisation
 menu.hint_scan_rate Geben Sie eine Transponder-Symbolrate ein
-menu.hint_scan_reset_numbers Zurücksetzen der existierender Kanal-Nummern und Umnummerierung nach einen Suchlauf
+menu.hint_scan_reset_numbers Zurücksetzen der existierenden Kanal-Nummern und Umnummerierung nach einem Suchlauf
 menu.hint_scan_satadd Wählen Sie Ihre verfügbaren Satelliten aus
 menu.hint_scan_satellite Wählen Sie die Satelliten für den Suchlauf
 menu.hint_scan_satenable Aktivieren Sie diesen Satelliten für den Suchlauf
@@ -1886,8 +1886,8 @@ menu.hint_screen Konfigurieren Sie Bildschirme und Bildschirmbereiche
 menu.hint_screensaver_delay Legen sie die Zeit (in Minuten) fest, nach der der Bildschirmschoner starten soll oder schaltet ihn aus
 menu.hint_screensaver_dir Wählen Sie das Verzeichnis, in dem die Bilder für Ihren Bildschirmschoner gespeichert sind
 menu.hint_screensaver_enable_text_info Zeige zusätzliche Textinformationen an falls verfügbar.
-menu.hint_screensaver_mode Modus des Bilschirmschoners wählen.
-menu.hint_screensaver_random Aktviere/deaktiviere zufällige Bilderauswahl.
+menu.hint_screensaver_mode Modus des Bildschirmschoners wählen.
+menu.hint_screensaver_random Aktiviere/deaktiviere zufällige Bilderauswahl.
 menu.hint_screensaver_setup Konfigurieren Sie die Optionen des Bildschirmschoners für den Audioplayer und den Radio-Modus
 menu.hint_screensaver_timeout Wechselintervall des Bildschirmschoners
 menu.hint_screensetup Konfigurieren Sie den Bildschirmbereich für die Menüanzeige
@@ -1985,9 +1985,9 @@ menu.hint_weather_api_version Wählen Sie die OpenWeather API Version
 menu.hint_weather_enabled Schaltet die Wetter-Unterstützung (openweathermap.org) ein bzw. aus
 menu.hint_weather_location Wählen Sie eine Stadt in Ihrer Nähe zur Anzeige der Wetterdaten aus
 menu.hint_weather_postalcode Geben Sie Ihre Postleitzahl zur Anzeige der Wetterdaten an
-menu.hint_webradio_setup Hier konfigurierte WebRadio-Kanäle finden Sie in der Kanalverwaltung.
+menu.hint_webradio_setup Hier konfigurierte WebRadio-Kanäle finden Sie in den Kanallisten.
 menu.hint_webradio_xml_auto Lädt automatisch alle WebRadio-Dateien aus %s/ und %s/
-menu.hint_webtv_setup Hier konfigurierte WebTV-Kanäle finden Sie in der Kanalverwaltung.
+menu.hint_webtv_setup Hier konfigurierte WebTV-Kanäle finden Sie in den Kanallisten.
 menu.hint_webtv_xml_auto Lädt automatisch alle WebTV-Dateien aus %s/ und %s/
 menu.hint_window_size Kanalliste, EPG-Infos und einige andere Fenster werden mit diesem Faktor skaliert
 menu.hint_xmltv_setup Hier konfigurieren Sie XMLTV-Dateien, die EPG-Daten enthalten
@@ -2030,7 +2030,7 @@ miscsettings.epg_extendedcache_hint1 Dauer für die Zwischenspeicherung der
 miscsettings.epg_extendedcache_hint2 Sendungsbeschreibung (Angabe in Stunden)
 miscsettings.epg_head EPG
 miscsettings.epg_max_events Max. Events
-miscsettings.epg_max_events_hint1 Wieviele Events sollen max. gespeichert werden?
+miscsettings.epg_max_events_hint1 Wie viele Events sollen max. gespeichert werden?
 miscsettings.epg_max_events_hint2 Standard 30000, 0 (ohne Limit)
 miscsettings.epg_old_events EPG verwerfen nach (Std.)
 miscsettings.epg_old_events_hint1 Wie lange abgelaufene EPG-Daten aufheben?
@@ -2117,7 +2117,7 @@ miscsettings.radiotext Radiotext
 miscsettings.shutdown_block_recording Aufnahmen vor Deep-Standby schützen
 miscsettings.shutdown_count Komplett ausschalten nach
 miscsettings.shutdown_count_hint1 Zeit (in Minuten), nach der vom Standby in
-miscsettings.shutdown_count_hint2 den Deep-Standby geschalten wird (0 = aus)
+miscsettings.shutdown_count_hint2 den Deep-Standby geschaltet wird (0 = aus)
 miscsettings.shutdown_real Standby-Modus
 miscsettings.shutdown_real_rcdelay Verzögertes Ausschalten
 miscsettings.sleeptimer Ausschalten nach Inaktivität
@@ -2240,7 +2240,7 @@ moviebrowser.hint_newbook_forward Neuer Werbesprung gestartet.\n'%s' bestimmt di
 moviebrowser.hint_truncate Entfernt den Filmteil hinter der Filmende-Markierung
 moviebrowser.info_audio Audio
 moviebrowser.info_channel Kanal
-moviebrowser.info_elapsed Letzer Wiedergabe-Stopp
+moviebrowser.info_elapsed Letzter Wiedergabe-Stopp
 moviebrowser.info_file Datei
 moviebrowser.info_filename Dateiname
 moviebrowser.info_genre_major Genre
@@ -2270,8 +2270,8 @@ moviebrowser.info_size Dateigröße (MB)
 moviebrowser.info_spacer Abstandshalter
 moviebrowser.info_title Titel
 moviebrowser.info_videoformat Bildformat
-moviebrowser.last_play_max_items Zeilen 'zuletzt aufgenommen'
-moviebrowser.last_record_max_items Zeilen 'zuletzt gesehen'
+moviebrowser.last_play_max_items Zeilen 'zuletzt gesehen'
+moviebrowser.last_record_max_items Zeilen 'zuletzt aufgenommen'
 moviebrowser.load_default Lade Voreinstellung
 moviebrowser.menu_copy_onefile Film kopieren
 moviebrowser.menu_copy_several Film kopieren und teilen
@@ -2365,7 +2365,7 @@ movieplayer.help_button_stop Stopp
 movieplayer.plugin Movieplayer-Plugin
 movieplayer.starting Wiedergabe starten ...
 movieplayer.titles Titel
-movieplayer.toomanybookmarks Sie haben bereits zu viele Lesezeichen angelegt.\nEs muß erst ein anderes gelöscht werden.
+movieplayer.toomanybookmarks Sie haben bereits zu viele Lesezeichen angelegt.\nEs muss erst ein anderes gelöscht werden.
 movieplayer.tsplayback TS Abspielen
 movieplayer.zap Umschalten während der Film- oder Timeshift-Wiedergabe nicht möglich
 mpkey.audio Tonspuren
@@ -2670,7 +2670,7 @@ pinprotection.mismatch Die beiden Eingaben stimmen nicht überein. Bitte die neu
 pinprotection.repeat Neue PIN zur Bestätigung noch einmal eingeben.
 pinprotection.repeat_head Neue PIN wiederholen
 pinprotection.wrong Falsche PIN. Bitte noch einmal eingeben.
-pinprotection.wrongcode Geben Sie den Code nocheinmal ein!
+pinprotection.wrongcode Geben Sie den Code noch einmal ein!
 plugins.hdd_dir Externes Plugin-Verzeichnis
 plugins.no_plugin Kein Plugin
 plugins.result Pluginausgabe
@@ -3302,10 +3302,10 @@ window_size Fenstergröße in %
 wizard.initial_settings Grundeinstellungen gefunden
 wizard.install_settings Kanalliste für Astra 19.2°E installieren?
 wizard.message_check_for_updates Aktualisierung
-wizard.message_check_for_updates_ask_enable Soll zukünftig automatisch auf Aktualisierungen geprüft werden?\nDie Prüfung erfolgt dann automatisch bei jedem Start.\nDie Prüfung kann jederzeit auch manuell erfolgen und in den Aktualsierungseinstellungen angepasst werden.
+wizard.message_check_for_updates_ask_enable Soll zukünftig automatisch auf Aktualisierungen geprüft werden?\nDie Prüfung erfolgt dann automatisch bei jedem Start.\nDie Prüfung kann jederzeit auch manuell erfolgen und in den Aktualisierungseinstellungen angepasst werden.
 wizard.message_check_for_updates_ask_now Jetzt auf Aktualisierungen prüfen?
 wizard.welcome_head Willkommen zur Ersteinrichtung Ihres Receivers!
-wizard.welcome_text Neutrino ist eine von der Tuxbox-Community entwickelte und gepflegte Benutzeroberfläche für Set-Top-Boxen und lebt von der Unterstützung der Nutzer und vielen freiwilligen beitragenden Helfern.\nSollten Sie Hilfe benötigen, Anregungen, Verbesserungsvorschläge haben oder Fehler bemerken,\nkönnen Sie sich gerne auf unseren Supportseiten melden oder Kontakt aufnehmen. Kontakt- bzw. Webaddressen entnehmen Sie bitte hierfür im Hauptmenü unter "Informationen". \nIn den folgenden Schritten wird Sie Neutrino durch die Ersteinrichtung führen.\nSicherheitshinweis:\n Ihre Set-Top-Box lässt sich auch per Webinterface steuern, um zum Beispiel die Timer-Verwaltung zu nutzen oder Live-TV im Web-Browser zu schauen.\nAchten Sie bitte darauf, dass Ihr Gerät nicht von aussen zugänglich ist,\nda sonst ein unbefugter Zugriff über das Internet nicht ausgeschlossen werden kann!\nNächster Schritt?
+wizard.welcome_text Neutrino ist eine von der Tuxbox-Community entwickelte und gepflegte Benutzeroberfläche für Set-Top-Boxen und lebt von der Unterstützung der Nutzer und vielen freiwilligen beitragenden Helfern.\nSollten Sie Hilfe benötigen, Anregungen, Verbesserungsvorschläge haben oder Fehler bemerken,\nkönnen Sie sich gerne auf unseren Supportseiten melden oder Kontakt aufnehmen. Kontakt- bzw. Webadressen entnehmen Sie bitte hierfür im Hauptmenü unter "Informationen". \nIn den folgenden Schritten wird Sie Neutrino durch die Ersteinrichtung führen.\nSicherheitshinweis:\n Ihre Set-Top-Box lässt sich auch per Webinterface steuern, um zum Beispiel die Timer-Verwaltung zu nutzen oder Live-TV im Web-Browser zu schauen.\nAchten Sie bitte darauf, dass Ihr Gerät nicht von außen zugänglich ist,\nda sonst ein unbefugter Zugriff über das Internet nicht ausgeschlossen werden kann!\nNächster Schritt?
 word.after nach
 word.from ab
 word.in in
