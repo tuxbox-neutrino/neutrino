@@ -146,6 +146,7 @@ CFrameBuffer::CFrameBuffer()
 	iconBasePath = "";
 	available  = 0;
 	cache_size = 0;
+	icon_cache_clears = 0;
 	cmap.start = 0;
 	cmap.len = 256;
 	cmap.red = red;
@@ -963,14 +964,20 @@ bool CFrameBuffer::paintIcon8(const std::string & filename, const int x, const i
 	return true;
 }
 
-/* Keeps an icon for the next time, as long as the cache has room for it. */
-void CFrameBuffer::cacheIcon(const std::string & filename, const rawIcon & icon)
+/* Keeps an icon for the next time, as long as the cache has room for it.
+   clears is the value of icon_cache_clears from before the icon was loaded: if the
+   cache has been cleared since, the icon may be one of the previous theme. */
+void CFrameBuffer::cacheIcon(const std::string & filename, const rawIcon & icon, const unsigned int clears)
 {
 	const int dsize = icon.width*icon.height*sizeof(fb_pixel_t);
 
-	if(cache_size+dsize < ICON_CACHE_SIZE) {
+	std::lock_guard<std::mutex> lock(icon_cache_mutex);
+	if(clears != icon_cache_clears || cache_size+dsize >= ICON_CACHE_SIZE)
+		return;
+
+	/* another thread may have been faster with the same icon */
+	if(icon_cache.insert(std::pair <std::string, rawIcon> (filename, icon)).second) {
 		cache_size += dsize;
-		icon_cache.insert(std::pair <std::string, rawIcon> (filename, icon));
 		//printf("Cached %s, cache size %d\n", filename.c_str(), cache_size);
 	}
 }
@@ -984,11 +991,20 @@ bool CFrameBuffer::loadIcon(const std::string & filename, const unsigned char of
 	struct rawHeader header;
 	int	 width = 0, height = 0;
 	fb_pixel_t * data;
-	std::map<std::string, rawIcon>::iterator it;
+	bool cached;
+	unsigned int clears;
 
 	/* we cache and check original name */
-	it = icon_cache.find(filename);
-	if(it == icon_cache.end()) {
+	{
+		std::lock_guard<std::mutex> lock(icon_cache_mutex);
+		std::map<std::string, rawIcon>::iterator it = icon_cache.find(filename);
+		cached = it != icon_cache.end();
+		if(cached)
+			icon = it->second;
+		clears = icon_cache_clears;
+	}
+
+	if(!cached) {
 		if (!getActive())
 			return false;
 
@@ -1005,7 +1021,7 @@ bool CFrameBuffer::loadIcon(const std::string & filename, const unsigned char of
 			icon.width = width;
 			icon.height = height;
 			icon.data.reset(data, cs_free_uncached);
-			cacheIcon(filename, icon);
+			cacheIcon(filename, icon, clears);
 			return true;
 		}
 
@@ -1070,10 +1086,7 @@ bool CFrameBuffer::loadIcon(const std::string & filename, const unsigned char of
 		}
 		close(lfd);
 
-		cacheIcon(filename, icon);
-	} else {
-		icon = it->second;
-		//printf("loadIcon: already cached %s %d x %d\n", filename.c_str(), icon.width, icon.height);
+		cacheIcon(filename, icon, clears);
 	}
 	return true;
 }
@@ -1109,6 +1122,8 @@ bool CFrameBuffer::paintIcon(const std::string & filename, const int x, const in
 
 void CFrameBuffer::clearIconCache()
 {
+	std::lock_guard<std::mutex> lock(icon_cache_mutex);
+	icon_cache_clears++;
 	icon_cache.clear();
 	/* The accounted bytes go with the entries. Without this the counter kept
 	 * the bytes of everything it had just freed, so it only ever climbed while

@@ -152,8 +152,10 @@ class CFrameBuffer : public sigc::trackable
 		bool locked;
 		std::map<std::string, rawIcon> icon_cache;
 		int cache_size;
+		unsigned int icon_cache_clears;	// how often clearIconCache() has run
+		std::mutex icon_cache_mutex;	// for the three above, not held while an icon is loaded or painted
 		bool loadIcon(const std::string & filename, const unsigned char offset, rawIcon & icon);
-		void cacheIcon(const std::string & filename, const rawIcon & icon);
+		void cacheIcon(const std::string & filename, const rawIcon & icon, const unsigned int clears);
 
 		int *q_circle;
 		bool corner_tl, corner_tr, corner_bl, corner_br;
