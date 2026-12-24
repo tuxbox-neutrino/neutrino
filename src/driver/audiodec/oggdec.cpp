@@ -269,27 +269,7 @@ COggDec* COggDec::getInstance()
 void COggDec::ParseUserComments(vorbis_comment* vc, CAudioMetaData* m)
 {
 	for(int i=0; i < vc->comments ; i++)
-	{
-		char* search;
-		if((search=strstr(vc->user_comments[i],"Artist"))!=NULL ||
-		   (search=strstr(vc->user_comments[i],"ARTIST"))!=NULL)
-			m->artist = search+7;
-		else if((search=strstr(vc->user_comments[i],"Album"))!=NULL ||
-		        (search=strstr(vc->user_comments[i],"ALBUM"))!=NULL)
-			m->album = search+6;
-		else if((search=strstr(vc->user_comments[i],"Title"))!=NULL ||
-		        (search=strstr(vc->user_comments[i],"TITLE"))!=NULL)
-			m->title = search+6;
-		else if((search=strstr(vc->user_comments[i],"Genre"))!=NULL ||
-		        (search=strstr(vc->user_comments[i],"GENRE"))!=NULL)
-			m->genre = search+6;
-		else if((search=strstr(vc->user_comments[i],"Date"))!=NULL ||
-		        (search=strstr(vc->user_comments[i],"DATE"))!=NULL)
-			m->date = search+5;
-		else if((search=strstr(vc->user_comments[i],"TrackNumber"))!=NULL ||
-		        (search=strstr(vc->user_comments[i],"TRACKNUMBER"))!=NULL)
-			m->track = search+12;
-	}
+		m->setComment(vc->user_comments[i]);
 }
 
 

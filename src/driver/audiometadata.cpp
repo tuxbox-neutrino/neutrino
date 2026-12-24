@@ -33,6 +33,7 @@
 	Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 */
 
+#include <string.h>
 #include <unistd.h>
 #include <driver/audiometadata.h>
 
@@ -134,4 +135,25 @@ void CAudioMetaData::clear()
 	url.clear();
 	cover_temporary=false;
 	changed=false;
+}
+
+void CAudioMetaData::setComment( const char* comment )
+{
+	static const struct { const char* name; std::string CAudioMetaData::*value; } known[] =
+	{
+		{ "ARTIST=",      &CAudioMetaData::artist },
+		{ "ALBUM=",       &CAudioMetaData::album },
+		{ "TITLE=",       &CAudioMetaData::title },
+		{ "GENRE=",       &CAudioMetaData::genre },
+		{ "DATE=",        &CAudioMetaData::date },
+		{ "TRACKNUMBER=", &CAudioMetaData::track }
+	};
+
+	for ( const auto &tag : known )
+	{
+		// the names do not tell capitals from small letters
+		const size_t length = strlen( tag.name );
+		if ( strncasecmp( comment, tag.name, length ) == 0 )
+			this->*tag.value = comment + length;
+	}
 }

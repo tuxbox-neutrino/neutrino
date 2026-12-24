@@ -566,25 +566,7 @@ void CFlacDec::ParseUserComments(FLAC__StreamMetadata_VorbisComment* vc, CAudioM
 	for(unsigned int i = 0; i < vc->num_comments; i++) {
 		if(vc->comments[i].entry) {
 			printf("comments[%u] = %d: %s\n", i, vc->comments[i].length, vc->comments[i].entry);
-			const char *search;
-			if((search=strstr((const char*)vc->comments[i].entry,"Artist"))!=NULL ||
-			   (search=strstr((const char*)vc->comments[i].entry,"ARTIST"))!=NULL)
-				m->artist = search+7;
-			else if((search=strstr((const char*)vc->comments[i].entry,"Album"))!=NULL ||
-			        (search=strstr((const char*)vc->comments[i].entry,"ALBUM"))!=NULL)
-				m->album = search+6;
-			else if((search=strstr((const char*)vc->comments[i].entry,"Title"))!=NULL ||
-			        (search=strstr((const char*)vc->comments[i].entry,"TITLE"))!=NULL)
-				m->title = search+6;
-			else if((search=strstr((const char*)vc->comments[i].entry,"Genre"))!=NULL ||
-			        (search=strstr((const char*)vc->comments[i].entry,"GENRE"))!=NULL)
-				m->genre = search+6;
-			else if((search=strstr((const char*)vc->comments[i].entry,"Date"))!=NULL ||
-			        (search=strstr((const char*)vc->comments[i].entry,"DATE"))!=NULL)
-				m->date = search+5;
-			else if((search=strstr((const char*)vc->comments[i].entry,"TrackNumber"))!=NULL ||
-			        (search=strstr((const char*)vc->comments[i].entry,"TRACKNUMBER"))!=NULL)
-				m->track = search+12;
+			m->setComment((const char*)vc->comments[i].entry);
 		}
 	}
 }

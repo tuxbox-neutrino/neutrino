@@ -59,6 +59,8 @@ public:
 	// assignment operator
 	void operator=( const CAudioMetaData& src );
 	void clear();
+	// takes in one "NAME=value" of an Ogg or FLAC file
+	void setComment( const char* comment );
 
 	enum AudioType
 	{
