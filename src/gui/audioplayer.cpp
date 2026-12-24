@@ -427,8 +427,12 @@ int CAudioPlayerGui::show()
 
 		if (msg == CRCInput::RC_playpause)
 		{
-			// manipulate msg
-			if (m_state == CAudioPlayerGui::PAUSE)
+			// manipulate msg; a station that hung up plays only when it is started anew
+			if (
+				(m_state == CAudioPlayerGui::STOP) ||
+				((m_curr_audiofile.FileType == CFile::STREAM_AUDIO) &&
+				(CAudioPlayer::getInstance()->getState() == CBaseDec::STOP))
+			)
 				msg = CRCInput::RC_play;
 			else
 				msg = CRCInput::RC_pause;
@@ -680,7 +684,11 @@ int CAudioPlayerGui::show()
 				}
 			}
 		}
-		else if ((msg == CRCInput::RC_pause) || (msg == CRCInput::RC_yellow))
+		else if (msg == CRCInput::RC_pause)
+		{
+			pause();
+		}
+		else if (msg == CRCInput::RC_yellow)
 		{
 			if (m_key_level == 0)
 			{
