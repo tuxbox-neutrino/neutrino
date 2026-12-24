@@ -362,6 +362,12 @@ int CScanTs::exec(CMenuTarget* /*parent*/, const std::string & actionKey)
 
 	/* poll for messages */
 	istheend = !success;
+	if (!istheend && !test) {
+		/* The start is only a message to zapit. Its answer to a question
+		   sent after that says that the scan's thread was started. */
+		unsigned int unused[4];
+		g_Zapit->isScanReady(unused[0], unused[1], unused[2], unused[3]);
+	}
 	while (!istheend) {
 		paintRadar();
 
@@ -411,6 +417,13 @@ int CScanTs::exec(CMenuTarget* /*parent*/, const std::string & actionKey)
 		}
 		while (!(msg == CRCInput::RC_timeout));
 		showSNR();
+
+		/* The question whether to abort reads the messages while it is open,
+		   the one about the end of the scan among them. */
+		if (!test && !CServiceScan::getInstance()->Active()) {
+			success = CServiceScan::getInstance()->FoundChannels() != 0;
+			istheend = true;
+		}
 	}
 	/* to join scan thread */
 	g_Zapit->stopScan();

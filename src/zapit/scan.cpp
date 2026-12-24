@@ -86,6 +86,8 @@ bool CServiceScan::Start(scan_type_t mode, void * arg)
 	if (mode == SCAN_PROVIDER)
 		flags = *((int *)arg);
 	abort_scan = false;
+	// not the count of the scan before, should the thread not start
+	found_channels = 0;
 
         started = true;
         active = true;
