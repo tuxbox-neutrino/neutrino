@@ -107,6 +107,7 @@
 #include <global.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <mutex>
 #include <poll.h>
 #include <sys/types.h>
 #include <driver/audioplay.h>
@@ -194,6 +195,9 @@ static int cache_size = 196608;	/* default cache size; can be overridden at */
 
 STATIC STREAM_CACHE cache[CACHEENTMAX];
 STATIC STREAM_TYPE stream_type[CACHEENTMAX];
+
+/* held while a fill thread takes in what a station says, and by f_status() */
+static std::mutex status_lock;
 
 static bool waitReady(struct pollfd *pfd, int timeout_ms);
 static int  ConnectToServer(char *hostname, int port);
@@ -1830,7 +1834,13 @@ int f_status(FILE *stream, void (*cb)(void*))
 		{
 			if(cache[i].filter_arg->state)
 			{
-				cache[i].filter_arg->state->cb = cb;
+				CSTATE *state = cache[i].filter_arg->state;
+				std::lock_guard<std::mutex> guard(status_lock);
+
+				state->cb = cb;
+				/* the station may have said its title before */
+				if(cb && state->state == RUNNING)
+					cb(state);
 				rval = 0;
 			}
 			else
@@ -1955,6 +1965,8 @@ void ShoutCAST_MetaFilter(STREAM_FILTER *arg)
 		if(data->len)
 		{
 			data->meta_data[data->len] = '\0';
+
+			std::lock_guard<std::mutex> guard(status_lock);
 			ShoutCAST_ParseMetaData(data->meta_data, arg->state);
 
 			/* call the users callback function */
