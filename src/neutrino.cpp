@@ -322,8 +322,6 @@ CNeutrinoApp::CNeutrinoApp()
 	activeList		= -1;
 	TVchannelList		= NULL;
 	RADIOchannelList	= NULL;
-	skipShutdownTimer	= false;
-	skipSleepTimer		= false;
 	lockStandbyCall         = false;
 	top_level_msg           = false;
 	plugins_reload_pending  = false;
@@ -6198,11 +6196,11 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 	}
 	else if( msg == NeutrinoMessages::ANNOUNCE_SLEEPTIMER) {
 		if( mode != NeutrinoModes::mode_avinput && mode != NeutrinoModes::mode_standby) {
-			bool cancel = (ShowMsg(LOCALE_MESSAGEBOX_INFO, g_settings.shutdown_real ? LOCALE_SHUTDOWNTIMER_ANNOUNCE:LOCALE_SLEEPTIMERBOX_ANNOUNCE,CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo, NULL, 450, 30, true) == CMsgBox::mbrYes);
-			/* In the timer itself: a film, the audio player or an open list
-			   would end at its message before that is left out here. The flag
-			   is for a timer that went off meanwhile. */
-			skipSleepTimer = cancel && !CTimerManager::getInstance()->callOff(CTimerd::TIMER_SLEEPTIMER);
+			/* Called off in the timer itself: a film, the audio player or an
+			   open list ends as soon as it sees the message. One that goes off
+			   while the question is open is carried out under it. */
+			if (ShowMsg(LOCALE_MESSAGEBOX_INFO, g_settings.shutdown_real ? LOCALE_SHUTDOWNTIMER_ANNOUNCE:LOCALE_SLEEPTIMERBOX_ANNOUNCE,CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo, NULL, 450, 30, true) == CMsgBox::mbrYes)
+				CTimerManager::getInstance()->callOff(CTimerd::TIMER_SLEEPTIMER);
 		}
 		return messages_return::handled;
 	}
@@ -6214,16 +6212,8 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		else if(data) {//INACTIVITY SLEEPTIMER
 			int msgbox = ShowMsg(LOCALE_MESSAGEBOX_INFO, g_settings.shutdown_real ? LOCALE_SHUTDOWNTIMER_ANNOUNCE:LOCALE_SLEEPTIMERBOX_ANNOUNCE,
 				      CMsgBox::mbrCancel, CMsgBox::mbCancel, NULL, 450, 60);
-			skipShutdownTimer = !(msgbox & CMsgBox::mbrTimeout);
-			if(skipShutdownTimer) {
+			if (!(msgbox & CMsgBox::mbrTimeout)) {
 				printf("NeutrinoMessages::INACTIVITY SLEEPTIMER: skipping\n");
-				skipShutdownTimer = false;
-				return messages_return::handled;
-			}
-		}else{ //MAIN-MENU SLEEPTIMER
-			if(skipSleepTimer) {
-				printf("NeutrinoMessages::SLEEPTIMER: skipping\n");
-				skipSleepTimer = false;
 				return messages_return::handled;
 			}
 		}
@@ -6311,18 +6301,18 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 	}
 	else if( msg == NeutrinoMessages::ANNOUNCE_SHUTDOWN) {
 		if( mode != NeutrinoModes::mode_avinput ) {
-			bool cancel = (ShowMsg(LOCALE_MESSAGEBOX_INFO, LOCALE_SHUTDOWNTIMER_ANNOUNCE, CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo, NULL, 450, 30) == CMsgBox::mbrYes);
-			skipShutdownTimer = cancel && !CTimerManager::getInstance()->callOff(CTimerd::TIMER_SHUTDOWN);
+			if (ShowMsg(LOCALE_MESSAGEBOX_INFO, LOCALE_SHUTDOWNTIMER_ANNOUNCE, CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo, NULL, 450, 30) == CMsgBox::mbrYes)
+				CTimerManager::getInstance()->callOff(CTimerd::TIMER_SHUTDOWN);
 		}
 		return messages_return::handled;
 	}
 	else if( msg == NeutrinoMessages::SHUTDOWN ) {
-		if(CStreamManager::getInstance()->StreamStatus())
-			skipShutdownTimer = true;
+		if (CStreamManager::getInstance()->StreamStatus())
+			return messages_return::handled;
 		// Hardening: keep box in soft-standby (recording-capable) instead of
 		// deep-standby while a recording is running or a record timer is pending.
 		// Resolves automatically once nothing is pending (see tryDeferredDeepStandby).
-		if (!skipShutdownTimer && g_info.hw_caps->can_shutdown &&
+		if (g_info.hw_caps->can_shutdown &&
 		    g_settings.shutdown_block_while_recording && hasPendingRecording()) {
 			deferred_deepstandby = true;
 			if (!deferred_recheck_timer)
@@ -6331,12 +6321,7 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 				standbyMode(true);
 			return messages_return::handled;
 		}
-		if(!skipShutdownTimer) {
-			ExitRun(g_info.hw_caps->can_shutdown);
-		}
-		else {
-			skipShutdownTimer=false;
-		}
+		ExitRun(g_info.hw_caps->can_shutdown);
 		return messages_return::handled;
 	}
 	else if( msg == NeutrinoMessages::RESTART ) {

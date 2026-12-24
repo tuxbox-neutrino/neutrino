@@ -116,8 +116,6 @@ private:
 
 	int				current_muted;
 
-	bool				skipShutdownTimer;
-	bool 				skipSleepTimer;
 	bool                            lockStandbyCall;
 	/* Set by the main loop right before it hands a message to handleMsg, and
 	   taken back by handleMsg as it starts: a screen with a loop of its own

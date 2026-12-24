@@ -348,21 +348,16 @@ bool CTimerManager::stopEvent(int peventID)
 }
 
 //------------------------------------------------------------
-bool CTimerManager::callOff(CTimerd::CTimerEventTypes type)
+void CTimerManager::callOff(CTimerd::CTimerEventTypes type)
 {
-	bool res = false;
 	pthread_mutex_lock(&tm_eventsMutex);
 	for (CTimerEventMap::iterator it = events.begin(); it != events.end(); ++it)
 	{
 		CTimerEvent *event = it->second;
 		if (event->eventType == type && event->eventState == CTimerd::TIMERSTATE_PREANNOUNCE)
-		{
 			event->calledOff = event->alarmTime;
-			res = true;
-		}
 	}
 	pthread_mutex_unlock(&tm_eventsMutex);
-	return res;
 }
 
 //------------------------------------------------------------

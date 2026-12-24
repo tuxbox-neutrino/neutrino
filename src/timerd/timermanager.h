@@ -257,9 +257,8 @@ public:
 	bool removeEvent(int eventID);
 	bool stopEvent(int eventID);
 	/* Lets the coming turn of every announced event of this type pass without
-	   firing it; a repeated one stays for its next turn. False if none is
-	   announced, or if it fired already. */
-	bool callOff(CTimerd::CTimerEventTypes type);
+	   firing it; a repeated one stays for its next turn. */
+	void callOff(CTimerd::CTimerEventTypes type);
 	CTimerEvent* getNextEvent();
 	int lockEvents();
 	int unlockEvents();
