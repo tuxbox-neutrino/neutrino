@@ -76,6 +76,14 @@ done
 if grep -n -E 'retry[ \t]*(<|>)' "$tmp/zapit" >&2; then
 	bad "zapit.cpp counts retries itself instead of asking fenetwork::retryTune"
 fi
+#    The zap and the recording leave a frontend tuned that is in use and has
+#    its signal: a retry would cut a gap into what reads it. The stream's own is in use by its
+#    hold and by nothing else.
+body 'static void tuneAgain(' < "$tmp/zapit" > "$tmp/again"
+awk '/^\tif \(!frontend->Locked\(\) \|\| !frontend->getStatus\(\)\)$/ { l = NR } l && NR == l + 1 && /^\t\tfrontend->tuned = false;$/ { ok = 1 } END { exit !ok }' "$tmp/again" &&
+[ "`count "$tmp/zap" 'tuneAgain\(live_fe\);'`" = 2 ] && [ "`count "$tmp/record" 'tuneAgain\(frontend\);'`" = 2 ] &&
+[ "`count "$tmp/zap" 'tuned = '`" = 0 ] && [ "`count "$tmp/record" 'tuned = '`" = 0 ] ||
+	bad "zapit.cpp tunes a frontend again that a recording or a stream reads"
 
 # 2. Every tune asks for the box first, in the function all of them use.
 body 'bool CZapit::TuneChannel(' < "$tmp/zapit" > "$tmp/tune"
