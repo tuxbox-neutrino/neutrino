@@ -103,6 +103,7 @@
 #endif
 
 #include "netfile.h"
+#include <algorithm>
 #include <global.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -721,7 +722,9 @@ int parse_response(URL *url, void * /*opt*/, CSTATE *state)
 
 	/* yet another hack: this is only implemented to be able to fetch */
 	/* the playlists from shoutcast */
-	if(strstr(header, "Transfer-Encoding: chunked"))
+	*str = '\0';
+	getHeaderStr("\nTransfer-Encoding:", str);
+	if(strcasestr(str, "chunked"))
 	{
 		chunked = true;
 	}
@@ -1673,16 +1676,14 @@ int pop(FILE *fd, char *buf, long len)
 
 	return rval;
 }
+/* as much as asked for, or less only at the end of the stream */
 static int http_read_stream_all(STREAM_CACHE *scache, char *buf, int size)
 {
 	int pos = 0;
 	while (!scache->closed && pos < size) {
 		int len = read(fileno(scache->fd), buf + pos, size - pos);
 		if (len <= 0)
-		{
-			scache->closed = 1;
-			return 0;
-		}
+			break;
 		pos += len;
 	}
 	return pos;
@@ -1737,18 +1738,14 @@ void *CacheFillThread(void *c)
 
 	set_threadname("netfile:cache");
 	dprintf(stderr, "CacheFillThread: thread started, using stream %p\n", scache->fd);
-	int bufSize = CACHEBTRANS;
-	if(chunked && meta_interval > 0)
-		bufSize = meta_interval;
 
-	char *buf = (char*)malloc(bufSize);
+	char *buf = (char*)malloc(CACHEBTRANS);
 	if(!buf)
 	{
 		dprintf(stderr, "CacheFillThread: fatal error ! Could not allocate memory. Terminating.\n");
 		exit(-1);
 	}
 	int chunkSize = 0;
-	int rest = 0;
 	int rval = 0;
 	int datalen = 0;
 
@@ -1759,7 +1756,7 @@ void *CacheFillThread(void *c)
 		struct pollfd pfd;
 
 		/* has a f_close() call in an other thread already closed the cache ? */
-		datalen = bufSize;
+		datalen = CACHEBTRANS;
 
 		pfd.fd = fileno(scache->fd);
 		pfd.events = POLLIN | POLLPRI;
@@ -1783,70 +1780,27 @@ void *CacheFillThread(void *c)
 						break;
 					}
 				}
-				datalen = bufSize;
-				if(chunkSize && chunkSize < datalen)
-				{
-					datalen = chunkSize ;
-				}
-				if(rest)
-				{
-					datalen = rest;
-					rest = 0;
-				}
+				if(chunkSize < datalen)
+					datalen = chunkSize;
 			}
 
 			rval = http_read_stream_all(scache, buf, datalen);
 			if (rval <= 0)
 				break; /* exit cache fill thread if eof and nothing to push */
+			if(chunked)
+				chunkSize -= rval;
+
 			/* if there is a filter function set up for this stream, then */
 			/* we need to call it with the propper arguments */
-			if(!chunked && scache->filter)
+			if(scache->filter)
 			{
 				scache->filter_arg->buf = buf;
 				scache->filter_arg->len = &rval;
 				scache->filter(scache->filter_arg);
-				datalen = rval;
 			}
 
 			if( push(scache->fd, buf, rval) < 0)
 				break;
-
-			if(chunked)
-			{
-				chunkSize -= rval;
-				if(chunkSize <= 0)
-				{
-					rest = bufSize - rval;
-				}
-			}
-			if(chunked && scache->filter)
-			{
-				if(chunkSize > 0)
-				{
-					rval = read(fileno(scache->fd), buf, 1);
-					if (rval <= 0)
-						break;
-					chunkSize -= rval;
-					if(rval)
-					{
-						char ch = buf[0];
-						if(ch > 0)
-						{
-							size_t icybufsize = 256*16+1;
-							char icybuf[icybufsize];
-							memset(icybuf,0, icybufsize);
-							int len = (ch * 16);
-							rval = http_read_stream_all(scache, icybuf,len );
-							if (rval <= 0)
-								break;
-							chunkSize -= rval;
-							ShoutCAST_ParseMetaData(icybuf, scache->filter_arg->state);
-							if(scache->filter_arg->state->cb)
-								scache->filter_arg->state->cb(scache->filter_arg->state);
-						}
-					}
-				}
-			}
 		}
 	}
 	while(!scache->closed);
@@ -1987,144 +1941,55 @@ STREAM_FILTER *ShoutCAST_InitFilter(int meta_int)
 	return arg;
 }
 
+/* takes the meta data out of what the station sends: after each meta_int */
+/* bytes of sound comes one with the length of a block and then the block  */
 void ShoutCAST_MetaFilter(STREAM_FILTER *arg)
 {
-
 	/* bug trap */
 	if(!arg)
 		return;
 
-	FILTERDATA *filterdata = (FILTERDATA*)arg->user;
-	int meta_int = filterdata->meta_int;
-	int len = *arg->len;
-	if(len < 0){
-		dprintf(stderr, "[%s] : error ---> len %i < 0\n",__func__, len);
-		return;
-	}
-	char*buf = (char*)arg->buf;
-	int meta_start;
+	FILTERDATA *data = (FILTERDATA*)arg->user;
+	char *buf = (char*)arg->buf;
+	const int len = *arg->len;
+	int in = 0, out = 0;
 
-#if 0
-	dprintf(stderr, "filter : cnt      : %d\n", filterdata->cnt);
-	dprintf(stderr, "filter : len      : %d\n", filterdata->len);
-	dprintf(stderr, "filter : stored   : %d\n", filterdata->stored);
-	dprintf(stderr, "filter : cnt + len: %d\n", filterdata->cnt + len);
-	dprintf(stderr, "filter : meta_int : %d\n", filterdata->meta_int);
-#endif
-	/* not yet all meta data has been processed */
-	if(filterdata->stored < filterdata->len)
+	while(in < len)
 	{
-		int bsize = (filterdata->len + 1) - filterdata->stored;
-		dprintf(stderr, "filterdata->len %i bsize %i len %i\n",filterdata->len,bsize,len);
-			/*check overload size*/
-			if(bsize > len){
-				dprintf(stderr, "[%s] : error ---> bsize %i > len %i\n",__func__,bsize, len);
-				return;
-			}
-
-		/* if there is some meta data, extract it */
-		/* there can be zero size blocks too */
-		if(filterdata->len)
+		if(data->cnt < data->meta_int)
 		{
-			dprintf(stderr, "filter : ********* partitioned metadata block part 2 ******\n");
+			const int n = std::min(data->meta_int - data->cnt, len - in);
+			memmove(buf + out, buf + in, n);
+			in += n;
+			out += n;
+			data->cnt += n;
+			continue;
+		}
 
-			memmove(filterdata->meta_data + filterdata->stored, buf, bsize);
+		/* most of the blocks are empty */
+		if(!data->len)
+			data->len = 16 * (unsigned char)buf[in++];
 
-			ShoutCAST_ParseMetaData(filterdata->meta_data, arg->state);
+		const int n = std::min(data->len - data->stored, len - in);
+		memmove(data->meta_data + data->stored, buf + in, n);
+		in += n;
+		data->stored += n;
+		if(data->stored < data->len)
+			break;	/* the rest is still to come */
+
+		if(data->len)
+		{
+			data->meta_data[data->len] = '\0';
+			ShoutCAST_ParseMetaData(data->meta_data, arg->state);
 
 			/* call the users callback function */
 			if(arg->state->cb)
 				arg->state->cb(arg->state);
-
-			//dprintf(stderr, "filter : metadata : \n\n\n----------\n%s\n----------\n\n\n", filterdata->meta_data);
-
-			/* remove the metadata and it's size indicator from the buffer */
-			memmove(buf, buf + bsize, len - bsize);
-
-			*arg->len -= bsize;
-			filterdata->cnt = len - bsize;
-			filterdata->stored = 0;
-			filterdata->len = 0;
 		}
-		return;
+		data->cnt = data->stored = data->len = 0;
 	}
 
-	if((filterdata->cnt < meta_int) && ((filterdata->cnt + len) <= meta_int))
-	{
-		/* do nothing; leave the data block and the length variable */
-		/* untouched, update our private counter and return */
-		filterdata->cnt += len;
-		return;
-	}
-
-	/* does a meta data block start in the current block ? */
-	if((filterdata->cnt <= meta_int) && ((filterdata->cnt + len) > meta_int))
-	{
-		meta_start = meta_int - filterdata->cnt;
-
-		/* the first byte of the meta data block tells us how long it is */
-		filterdata->len = 16 * (int)buf[meta_start];
-
-		dprintf(stderr, "filter : ---> metadata %d bytes @ %d\n", filterdata->len, meta_start);
-
-		/****************************************************************/
-		/* case A: the meta data is completely within the current block */
-		/****************************************************************/
-		if((meta_start + filterdata->len) <= len)
-		{
-			int b = meta_start + filterdata->len + 1;
-
-			/* if there is some meta data, extract it; */
-			/* there can be zero size blocks too */
-			if(filterdata->len)
-			{
-				memset(filterdata->meta_data, 0, 4096);
-				memmove(filterdata->meta_data, buf + meta_start, filterdata->len);
-
-				ShoutCAST_ParseMetaData(filterdata->meta_data, arg->state);
-
-				/* call the users callback function */
-				if(arg->state->cb)
-					arg->state->cb(arg->state);
-
-				//dprintf(stderr, "filter : metadata : \n\n\n----------\n%s\n----------\n\n\n", filterdata->meta_data);
-			}
-			/*check negative size*/
-			if(len - b < 0)
-			{
-				dprintf(stderr, "[%s] : error ---> len - b %i\n",__func__,len-b);
-				return;
-			}
-			/* remove the metadata and it's size indicator from the buffer */
-			memmove(buf + meta_start, buf + b, len - b );
-
-			/* adjust the buffersize */
-			*arg->len -= filterdata->len + 1;
-			filterdata->cnt = len - b;
-			filterdata->stored = 0;
-			filterdata->len = 0;
-		}
-
-		/************************************************************************/
-		/* case B: the meta data is partitioned and continues in the next block */
-		/************************************************************************/
-		else
-		{
-			dprintf(stderr, "filter : ********* partitioned metadata block part 1 ******\n");
-
-			/* if there is some meta data, extract it */
-			/* there can be zero size blocks too */
-			if(filterdata->len)
-			{
-				memset(filterdata->meta_data, 0, 4096);
-				filterdata->stored = len - meta_start;
-				memmove(filterdata->meta_data, buf + meta_start, filterdata->stored);
-			}
-
-			*arg->len = meta_start;
-			filterdata->cnt = 0;
-		}
-	}
+	*arg->len = out;
 }
 
 /**************************** utility functions ******************************/
