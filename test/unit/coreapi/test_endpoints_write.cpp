@@ -5903,7 +5903,42 @@ TEST_CASE("an archive that is not one extension's files and directories is refus
 	raw.push_back(asfile);
 	raw.push_back(asdir);
 	x.raw("fileanddir.tar", raw);
+	raw.clear();
+	// the same with directories in between no entry names, and the file last
+	BackupFixture::RawEntry deeper = { "clock/data/more/of/it/inner.txt", '0', "y" };
+	raw.push_back(manifest);
+	raw.push_back(deeper);
+	raw.push_back(asfile);
+	x.raw("deeper.tar", raw);
+	raw.clear();
+	BackupFixture::RawEntry thedir = { "clock/data/", '5', "" };
+	raw.push_back(manifest);
+	raw.push_back(thedir);
+	raw.push_back(asfile);
+	x.raw("dirandfile.tar", raw);
+	raw.clear();
+	std::string name = "clock/n";
+	while (name.size() <= 1024)
+		name += "/n";
+	BackupFixture::RawEntry longer = { "PaxHeaders/x", 'x', BackupFixture::paxRecord("path", name) };
+	raw.push_back(manifest);
+	raw.push_back(longer);
+	raw.push_back(asfile);
+	x.raw("longer.tar", raw);
+	raw.clear();
+	BackupFixture::RawEntry longpart = { "PaxHeaders/x", 'x',
+		BackupFixture::paxRecord("path", "clock/" + std::string(256, 'n')) };
+	raw.push_back(manifest);
+	raw.push_back(longpart);
+	raw.push_back(asfile);
+	x.raw("longpart.tar", raw);
 	ExtFixture::write(x.tmp + "/junk.tar.gz", "this is no archive\n");
+	// a good one but for its last bytes
+	x.tree(clockFiles("1.0", sayingTool("one")));
+	REQUIRE(x.pack("cut.tar.gz", "clock"));
+	struct stat cut;
+	REQUIRE(stat((x.tmp + "/cut.tar.gz").c_str(), &cut) == 0);
+	REQUIRE(truncate((x.tmp + "/cut.tar.gz").c_str(), cut.st_size - 4) == 0);
 	const Refused refused[] = {
 		{ "two.tar",        "more than one top-level directory" },
 		{ "nomanifest.tar", "manifest.json" },
@@ -5923,8 +5958,13 @@ TEST_CASE("an archive that is not one extension's files and directories is refus
 		{ "missing.tar",    "the archive holds no scripts" },
 		{ "scriptdir.tar",  "the archive holds no scripts" },
 		{ "twice.tar",      "twice" },
-		{ "fileanddir.tar", "as a file and as a directory" },
+		{ "fileanddir.tar", "clock/data as a file and as a directory" },
+		{ "deeper.tar",     "clock/data as a file and as a directory" },
+		{ "dirandfile.tar", "clock/data as a file and as a directory" },
+		{ "longer.tar",     "a name of more than 1024 bytes" },
+		{ "longpart.tar",   "with a part of more than 255" },
 		{ "junk.tar.gz",    "cannot be read" },
+		{ "cut.tar.gz",     "is damaged" },
 	};
 	for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); ++i)
 	{
@@ -5937,6 +5977,29 @@ TEST_CASE("an archive that is not one extension's files and directories is refus
 		REQUIRE(access((x.web + "/extensions/clock").c_str(), F_OK) != 0);
 		REQUIRE(x.leftovers().empty());
 	}
+}
+
+TEST_CASE("an extension's archive may name a directory twice, also after what it holds", "[write][extensions]")
+{
+	ShippedRoutes shipped;
+	ExtFixture x;
+	const BackupFixture::RawEntry entries[] = {
+		{ "clock/data/more/inner.txt", '0', "inner" },
+		{ "clock/data/", '5', "" },
+		{ "clock/data", '5', "" },
+		{ "clock/data-old", '0', "old" },
+		{ "clock/data.txt", '0', "text" },
+		{ "clock/manifest.json", '0', "{}" },
+		{ "clock/", '5', "" },
+	};
+	x.raw("clock.tar", std::vector<BackupFixture::RawEntry>(entries, entries + sizeof(entries) / sizeof(entries[0])));
+	const Reply r = authedPost("/api/v1/webui/extensions", "{\"file\":\"clock.tar\",\"unsigned\":true}");
+	INFO(r.body);
+	REQUIRE(r.code == 201);
+	REQUIRE(x.read(x.web + "/extensions/clock/data/more/inner.txt") == "inner");
+	REQUIRE(x.read(x.web + "/extensions/clock/data-old") == "old");
+	REQUIRE(x.read(x.web + "/extensions/clock/data.txt") == "text");
+	REQUIRE(x.leftovers().empty());
 }
 
 TEST_CASE("an extension's script that fails, runs too long or writes too much is said", "[write][extensions]")
@@ -8800,7 +8863,28 @@ TEST_CASE("the box's settings go out as one archive and come back only where it 
 		raw.push_back(outer);
 		raw.push_back(inner);
 		b.rawTarOf("below.tar", raw);
+		raw.clear();
+		// a name past its limit, and one with a part past its own
+		std::string name = rel + "/config";
+		while (name.size() <= 1024)
+			name += "/n";
+		BackupFixture::RawEntry longer = { "PaxHeaders/x", 'x', BackupFixture::paxRecord("path", name) };
+		raw.push_back(longer);
+		raw.push_back(outer);
+		b.rawTarOf("longer.tar", raw);
+		raw.clear();
+		BackupFixture::RawEntry longpart = { "PaxHeaders/x", 'x',
+			BackupFixture::paxRecord("path", rel + "/config/" + std::string(256, 'n')) };
+		raw.push_back(outer);
+		raw.push_back(longpart);
+		raw.push_back(outer);
+		b.rawTarOf("longpart.tar", raw);
 	}
+	// what would be put back but for the last bytes that are missing
+	REQUIRE(b.archive("cut.tar.gz", okPaths));
+	struct stat cut;
+	REQUIRE(stat(b.box.at("cut.tar.gz").c_str(), &cut) == 0);
+	REQUIRE(truncate(b.box.at("cut.tar.gz").c_str(), cut.st_size - 4) == 0);
 	const Refused refused[] = {
 		{ "elsewhere.tar.gz", "backs nothing up" },
 		{ "mixed.tar.gz",     "backs nothing up" },
@@ -8827,6 +8911,9 @@ TEST_CASE("the box's settings go out as one archive and come back only where it 
 		{ "below.tar",        "as a file and puts" },
 		{ "dotpart.tar",      "or an empty part" },
 		{ "emptypart.tar",    "or an empty part" },
+		{ "longer.tar",       "a name of more than 1024 bytes" },
+		{ "longpart.tar",     "with a part of more than 255" },
+		{ "cut.tar.gz",       "is damaged" },
 	};
 	for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); ++i)
 	{
