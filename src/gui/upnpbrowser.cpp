@@ -799,6 +799,9 @@ bool CUpnpBrowserGui::selectItem(std::string id)
 		video_key_msg = CMoviePlayerGui::PLUGIN_PLAYSTATE_NORMAL;
 		passed_over = false;
 		neutrino_msg_t msg_repeatok = msg & ~CRCInput::RC_Repeat;
+		// the footer names green and red for turning the pages, whatever else they are set to
+		const bool page_up = msg == CRCInput::RC_green || (msg != CRCInput::RC_red && (int) msg == g_settings.key_pageup);
+		const bool page_down = msg == CRCInput::RC_red || (msg != CRCInput::RC_green && (int) msg == g_settings.key_pagedown);
 
 		if (msg == CRCInput::RC_timeout)
 		{
@@ -821,9 +824,9 @@ bool CUpnpBrowserGui::selectItem(std::string id)
 		{
 			updateItemSelection(id, entries, total - 1, selected, liststart);
 		}
-		else if (!timeout && (msg_repeatok == CRCInput::RC_up || (int) msg == g_settings.key_pageup))
+		else if (!timeout && (msg_repeatok == CRCInput::RC_up || page_up))
 		{
-			int step = ((int) msg == g_settings.key_pageup) ? m_listmaxshow : 1; // browse or step 1
+			int step = page_up ? m_listmaxshow : 1; // browse or step 1
 			int new_selected = selected - step;
 			if (new_selected < 0)
 			{
@@ -834,9 +837,9 @@ bool CUpnpBrowserGui::selectItem(std::string id)
 			}
 			updateItemSelection(id, entries, new_selected, selected, liststart);
 		}
-		else if (!timeout && (msg_repeatok == CRCInput::RC_down || (int) msg == g_settings.key_pagedown))
+		else if (!timeout && (msg_repeatok == CRCInput::RC_down || page_down))
 		{
-			int step = ((int) msg == g_settings.key_pagedown) ? m_listmaxshow : 1; // browse or step 1
+			int step = page_down ? m_listmaxshow : 1; // browse or step 1
 			int new_selected = selected + step;
 			if (new_selected >= (int) total)
 			{
