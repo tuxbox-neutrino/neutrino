@@ -38,6 +38,7 @@ libneutrino_system_a_SOURCES = \
 	localize.cpp \
 	zap_failure_analyzer.cpp \
 	helpers.cpp \
+	m3u.cpp \
 	mdb-tools.cpp \
 	ping.cpp \
 	proc_tools.cpp \

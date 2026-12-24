@@ -240,7 +240,10 @@ class CFileBrowser
 		bool		exec(const char * const dirname);
 		bool		playlist_manager(CFileList &playlist, unsigned int playing, bool is_audio_playing = false);
 		CFile		*getSelectedFile();
-		
+		/* The place of the chosen entry in the list playlist_manager()
+		   has edited, once that has returned true. */
+		size_t		getSelectedIndex() const { return selected; }
+
 		inline const CFileList & getSelectedFiles(void) const
 			{
 				return selected_filelist;

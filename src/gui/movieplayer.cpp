@@ -74,6 +74,7 @@
 #include <system/helpers.h>
 #include <system/helpers-json.h>
 #include <system/heldmessages.h>
+#include <system/m3u.h>
 #include <system/stopsignal.h>
 #include <coreapi/archive.h>
 #include <coreapi/channels.h>
@@ -1619,8 +1620,11 @@ bool CMoviePlayerGui::prepareFile(CFile *file)
 		}
 		fillPids();
 	}
-	if (file->getType() == CFile::FILE_ISO)
-		ret = mountIso(file);
+	// by the target: the name of an entry from a playlist may be a title
+	CFile target;
+	target.Name = file_name;
+	if (target.getType() == CFile::FILE_ISO && file_name.find("://") == std::string::npos)
+		ret = mountIso();
 	//else if (file->getType() == CFile::FILE_PLAYLIST)
 		//parsePlaylist(file);
 
@@ -1759,11 +1763,12 @@ bool CMoviePlayerGui::SelectFile()
 				is_file_player = true;
 				if (file->getType() == CFile::FILE_PLAYLIST)
 					parsePlaylist(file);
+				// a playlist without entries leaves none to play
 				if (!filelist.empty()) {
 					filelist_it = filelist.begin();
 					file = &(*filelist_it);
+					ret = prepareFile(file);
 				}
-				ret = prepareFile(file);
 			}
 		}
 		menu_ret = filebrowser->getMenuRet();
@@ -3761,7 +3766,6 @@ void CMoviePlayerGui::PlayFileLoop(void)
 				dropInfoViewer();
 				disableOsdElements(MUTE);
 				CFileBrowser *playlist = new CFileBrowser();
-				CFile *pfile = NULL;
 				const size_t place = std::distance( filelist.begin(), filelist_it ) + 1;
 				const bool listed = playing_removed || filelist_it != filelist.end();
 				for (size_t i = 0; i < filelist.size(); i++)
@@ -3770,14 +3774,7 @@ void CMoviePlayerGui::PlayFileLoop(void)
 				if (playlist->playlist_manager(filelist, std::min(place, filelist.size()) - 1, is_audio_playing))
 				{
 					playstate = CMoviePlayerGui::STOPPED;
-					CFile *sfile = NULL;
-					for (filelist_it = filelist.begin(); filelist_it != filelist.end(); ++filelist_it)
-					{
-						pfile = &(*filelist_it);
-						sfile = playlist->getSelectedFile();
-						if ( (sfile->getFileName() == pfile->getFileName()) && (sfile->getPath() == pfile->getPath()))
-							break;
-					}
+					filelist_it = filelist.begin() + playlist->getSelectedIndex();
 				}
 				else {
 					filelist_it = filelist.end();
@@ -5519,59 +5516,44 @@ void CMoviePlayerGui::selectAutoLang()
 
 void CMoviePlayerGui::parsePlaylist(CFile *file)
 {
-	std::ifstream infile;
-	char cLine[1024];
-	char name[1024] = { 0 };
 	std::string file_path = file->getPath();
-	infile.open(file->Name.c_str(), std::ifstream::in);
+	std::ifstream infile(file->Name.c_str());
 	filelist_it = filelist.erase(filelist_it);
-	CFile tmp_file;
-	while (infile.good())
+	m3u::Entry entry;
+	while (m3u::next(infile, entry))
 	{
-		infile.getline(cLine, sizeof(cLine));
-		size_t len = strlen(cLine);
-		if (len > 0 && cLine[len-1]=='\r')
-			cLine[len-1]=0;
-
-		int dur;
-		sscanf(cLine, "#EXTINF:%d,%[^\n]\n", &dur, name);
-		if (len > 0 && cLine[0]!='#')
+		CFile tmp_file;
+		tmp_file.Name = entry.title;
+		const char *line = entry.target.c_str();
+		const char *url = NULL;
+		if ((url = strstr(line, "http://")) || (url = strstr(line, "https://")) || (url = strstr(line, "rtmp://")) || (url = strstr(line, "rtsp://")) || (url = strstr(line, "rtp://")) || (url = strstr(line, "mmsh://")))
 		{
-			char *url = NULL;
-			if ((url = strstr(cLine, "http://")) || (url = strstr(cLine, "https://")) || (url = strstr(cLine, "rtmp://")) || (url = strstr(cLine, "rtsp://")) || (url = strstr(cLine, "rtp://")) || (url = strstr(cLine, "mmsh://")) ) {
-				if (url != NULL) {
-					printf("name %s [%d] url: %s\n", name, dur, url);
-					tmp_file.Name = name;
-					tmp_file.Url = url;
-					filelist.push_back(tmp_file);
-				}
-			}
-			else
-			{
-				printf("name %s [%d] file: %s\n", name, dur, cLine);
-				std::string illegalChars = "\\/:?\"<>|";
-				std::string::iterator it;
-				std::string name_s = name;
-				for (it = name_s.begin() ; it < name_s.end() ; ++it){
-					bool found = illegalChars.find(*it) != std::string::npos;
-					if(found){
-						*it = ' ';
-					}
-				}
-				tmp_file.Name = name_s;
-				tmp_file.Url = file_path + cLine;
-				filelist.push_back(tmp_file);
-			}
+			tmp_file.Url = url;
 		}
+		else
+		{
+			std::string illegalChars = "\\/:?\"<>|";
+			std::string::iterator it;
+			for (it = tmp_file.Name.begin(); it < tmp_file.Name.end(); ++it)
+			{
+				if (illegalChars.find(*it) != std::string::npos)
+					*it = ' ';
+			}
+			tmp_file.Url = file_path + entry.target;
+		}
+		if (tmp_file.Name.empty())
+			tmp_file.Name = m3u::nameOf(tmp_file.Url);
+		printf("name %s [%d] %s: %s\n", tmp_file.Name.c_str(), entry.duration, url ? "url" : "file", tmp_file.Url.c_str());
+		filelist.push_back(tmp_file);
 	}
 	filelist_it = filelist.begin();
 }
 
-bool CMoviePlayerGui::mountIso(CFile *file)
+bool CMoviePlayerGui::mountIso()
 {
-	printf("ISO file passed: %s\n", file->Name.c_str());
+	printf("ISO file passed: %s\n", file_name.c_str());
 	safe_mkdir(ISO_MOUNT_POINT);
-	if (my_system(5, "mount", "-o", "loop", file->Name.c_str(), ISO_MOUNT_POINT) == 0) {
+	if (my_system(5, "mount", "-o", "loop", file_name.c_str(), ISO_MOUNT_POINT) == 0) {
 		makeFilename();
 		file_name = "/media/iso";
 		iso_file = true;

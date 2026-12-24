@@ -363,7 +363,7 @@ class CMoviePlayerGui : public CMenuTarget
 	int selectChapter();
 	void selectAutoLang();
 	void parsePlaylist(CFile *file);
-	bool mountIso(CFile *file);
+	bool mountIso();
 	void makeFilename();
 	bool prepareFile(CFile *file);
 	void makeScreenShot(bool autoshot = false, bool forcover = false);
