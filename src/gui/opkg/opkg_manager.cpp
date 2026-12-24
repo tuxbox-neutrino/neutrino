@@ -63,6 +63,7 @@
 #include <fcntl.h>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <mutex>
 #include <poll.h>
 #include <sstream>
@@ -140,7 +141,7 @@ static string pm_cmd[CMD_MAX] =
 	OPKG " clean "
 };
 
-static bool readInstalled(vector<opkgsystem::Package> &installed);
+static unique_ptr<opkgsystem::System> readSystem();
 
 /* The input for what to search for. Its red key starts the search instead of
    saving, and there is nothing to lose that leaving would have to ask about. */
@@ -345,13 +346,9 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 			bool removable = section == "neutrino-plugin" || section == "optional";
 			if (!removable && expert_mode)
 			{
-				vector<opkgsystem::Package> installed;
-				if (readInstalled(installed))
-				{
-					const opkgsystem::System system(installed);
-					removable = !system.needs(pkg_name)
-						&& system.takenAlong(vector<string>(1, pkg_name)).empty();
-				}
+				const unique_ptr<opkgsystem::System> system = readSystem();
+				removable = system && !system->needs(pkg_name)
+					&& system->takenAlong(vector<string>(1, pkg_name)).empty();
 			}
 			/* Only a package opkg can fetch again can be installed again:
 			   one that is in no feed any more, or the image itself, has
@@ -485,12 +482,10 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 					   a package the box needs. */
 					vector<string> removed = removal.plugins;
 					removed.push_back(pkg_name);
-					vector<opkgsystem::Package> installed;
-					const bool known = readInstalled(installed);
-					const opkgsystem::System system(installed);
-					const bool along = known && system.takenAlong(removed).empty();
+					const unique_ptr<opkgsystem::System> system = readSystem();
+					const bool along = system && system->takenAlong(removed).empty();
 					std::string cmd = (along ? pm_cmd[CMD_REMOVE] : OPKG OPKG_CONFIG_OPTIONS " remove ") + opts + shellWord(pkg_name);
-					if (along && access(OPKG_AUTOREMOVE, X_OK) == 0 && !system.hasUnneeded())
+					if (along && access(OPKG_AUTOREMOVE, X_OK) == 0 && !system->hasUnneeded())
 						cmd += "; " OPKG_AUTOREMOVE;
 					execCmd(cmd, CShellWindow::VERBOSE | CShellWindow::ACKNOWLEDGE_EVENT | CShellWindow::ACKNOWLEDGE);
 				}
@@ -1761,14 +1756,19 @@ static int readCommand(const string &cmd, string &output)
 	return WEXITSTATUS(status);
 }
 
-// Reads what opkg's records say of the packages on the box. Returns false if they are not complete.
-static bool readInstalled(vector<opkgsystem::Package> &installed)
+// Reads opkg's records and whether wireless is on, which tell the packages the box needs. Returns a null
+// pointer if the records are not complete.
+static unique_ptr<opkgsystem::System> readSystem()
 {
 	const char *status_file = getenv("OPKG_STATUS_FILE");
 	ifstream file(status_file && *status_file ? status_file : OPKG_STATUS_FILE);
 	ostringstream text;
 	text << file.rdbuf();
-	return file.good() && opkgsystem::readStatus(text.str(), installed);
+	vector<opkgsystem::Package> installed;
+	unique_ptr<opkgsystem::System> system;
+	if (file.good() && opkgsystem::readStatus(text.str(), installed))
+		system.reset(new opkgsystem::System(installed, opkgsystem::readWireless()));
+	return system;
 }
 
 // Collects the packages opkg lists as dependents when it refuses to remove a package. Tells whether the
@@ -1910,12 +1910,13 @@ opkgcompanions::Removal COPKGManager::getRemoval(const string &pkg_name)
 			return p != pkg_map.end() && p->second.section == opkgcompanions::kPluginSection;
 		});
 
-	vector<opkgsystem::Package> installed;
-	if (removal.blocking.empty() && readInstalled(installed))
+	if (removal.blocking.empty())
 	{
 		vector<string> removed = removal.plugins;
 		removed.push_back(pkg_name);
-		removal.blocking = opkgsystem::System(installed).takenAlong(removed);
+		const unique_ptr<opkgsystem::System> system = readSystem();
+		if (system)
+			removal.blocking = system->takenAlong(removed);
 	}
 	return removal;
 }

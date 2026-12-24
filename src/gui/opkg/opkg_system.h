@@ -19,8 +19,8 @@
  *
  * The expert mode of the package manager offers to remove any package but
  * those a box needs to start, to show Neutrino and to fetch a package again
- * over a cable. A few names stand for them, and everything these depend on
- * counts too.
+ * over a cable, or without one while wireless is on. A few names stand for
+ * them, and everything these depend on counts too.
  * The names are those of the images built with OpenEmbedded; one that a box
  * does not have makes no difference.
  *
@@ -62,11 +62,20 @@ struct Package
    Returns false if there is none or a record is not complete. */
 bool readStatus(const std::string &text, std::vector<Package> &installed);
 
+/* The kernel modules that drive the devices of the wireless interfaces that
+   are on: at least one name for each interface, an empty one where the kernel
+   names no module. For a USB stick that of USB itself can be among them, and
+   that of anything else the stick can do, such as Bluetooth. An interface is
+   on even while it finds no network. */
+std::vector<std::string> readWireless(const std::string &net = "/sys/class/net");
+
 class System
 {
 	public:
-		/* Takes the packages on the box, each once. */
-		explicit System(const std::vector<Package> &packages);
+		/* Takes the packages on the box, each once, and what readWireless()
+		   found; without that, wireless counts as off. */
+		explicit System(const std::vector<Package> &packages,
+			const std::vector<std::string> &wireless = std::vector<std::string>());
 
 		/* Whether the box needs the package. */
 		bool needs(const std::string &name) const;

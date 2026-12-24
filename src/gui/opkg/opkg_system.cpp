@@ -22,7 +22,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <fstream>
 #include <sstream>
+
+#include <glob.h>
+#include <limits.h>
+#include <net/if.h>
+#include <unistd.h>
 
 namespace opkgsystem
 {
@@ -42,7 +48,7 @@ const char * const kRoots[] =
 	"kernel", "kernel-base", "kernel-devicetree",
 	// the program itself
 	"neutrino", "neutrino-mp", "virtual/neutrino",
-	// fetching a package: opkg, its feeds and the network
+	// fetching a package: opkg, its feeds and the network over a cable
 	"opkg", "tuxbox-feed-config", "distro-feed-configs", "ifupdown", "init-ifupdown", "busybox-udhcpc"
 };
 
@@ -69,6 +75,37 @@ bool isRoot(const std::string &name)
 		if (name == kRoots[i])
 			return true;
 	return isKernel(name);
+}
+
+/* What fetching a package without a cable takes, given the modules that drive
+   the wireless devices. The package of a driver has the version of the kernel
+   in its name and provides the name without it: that of the module, in small
+   letters and with '-' for '_'. The names of the firmware packages do not tell
+   the driver, so each of them counts. The scripts that bring an interface up
+   and down end wpa_supplicant with wpa_cli, which has a package of its own. */
+bool isWirelessRoot(const std::string &name, const std::vector<std::string> &wireless)
+{
+	for (size_t i = 0; i < wireless.size(); i++)
+	{
+		std::string driver = "kernel-module-" + wireless[i];
+		for (size_t c = 0; c < driver.size(); c++)
+			driver[c] = driver[c] == '_' ? '-' : tolower((unsigned char)driver[c]);
+		if (name == driver)
+			return true;
+	}
+	return !wireless.empty()
+		&& (name == "wpa-supplicant" || name == "wpa-supplicant-cli" || startsWith(name, "linux-firmware"));
+}
+
+/* The paths that match a pattern. */
+std::vector<std::string> matches(const std::string &pattern)
+{
+	std::vector<std::string> paths;
+	glob_t found;
+	if (glob(pattern.c_str(), 0, NULL, &found) == 0)
+		paths.assign(found.gl_pathv, found.gl_pathv + found.gl_pathc);
+	globfree(&found);
+	return paths;
 }
 
 /* All names of a list, those of alternatives included, without versions. */
@@ -167,7 +204,34 @@ bool readStatus(const std::string &text, std::vector<Package> &installed)
 	return complete && !installed.empty();
 }
 
-System::System(const std::vector<Package> &packages)
+std::vector<std::string> readWireless(const std::string &net)
+{
+	std::vector<std::string> modules;
+	const std::vector<std::string> wireless = matches(net + "/*/wireless");
+	for (size_t i = 0; i < wireless.size(); i++)
+	{
+		const std::string path = wireless[i].substr(0, wireless[i].rfind('/'));
+		std::ifstream file((path + "/flags").c_str());
+		unsigned int flags = 0;
+		if (!(file >> std::hex >> flags) || !(flags & IFF_UP))
+			continue;
+
+		/* The driver of a USB stick is bound to a part of the stick, but the
+		   network interface can belong to the stick as a whole. */
+		std::vector<std::string> bound = matches(path + "/device/*/driver");
+		bound.push_back(path + "/device/driver");
+		for (size_t b = 0; b < bound.size(); b++)
+		{
+			char target[PATH_MAX];
+			const ssize_t length = readlink((bound[b] + "/module").c_str(), target, sizeof(target));
+			const std::string module(target, length > 0 ? length : 0);
+			modules.push_back(module.substr(module.rfind('/') + 1));
+		}
+	}
+	return modules;
+}
+
+System::System(const std::vector<Package> &packages, const std::vector<std::string> &wireless)
 	: pkgs(packages), named(packages.size()), needed(packages.size(), false)
 {
 	std::vector<size_t> open;
@@ -179,7 +243,7 @@ System::System(const std::vector<Package> &packages)
 		for (size_t n = 0; n < names.size(); n++)
 		{
 			by_name.insert(std::make_pair(names[n], i));
-			root = root || isRoot(names[n]);
+			root = root || isRoot(names[n]) || isWirelessRoot(names[n], wireless);
 		}
 		if (root)
 			open.push_back(i);
