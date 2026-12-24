@@ -284,8 +284,8 @@ int CMovieBrowser::exec(CMenuTarget* parent, const std::string & actionKey)
 			//g_RCInput->clearRCMsg();
 			if (res == 0)
 				ShowMsg(LOCALE_MESSAGEBOX_ERROR, LOCALE_MOVIEBROWSER_COPY_FAILED, CMsgBox::mbrCancel, CMsgBox::mbCancel, NEUTRINO_ICON_ERROR);
-			else
-				m_doLoadMovies = true;
+			// also after a failure: copies made before it stay
+			m_doLoadMovies = true;
 			m_doRefresh = true;
 		}
 	}

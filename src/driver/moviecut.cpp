@@ -66,6 +66,19 @@ struct mybook
 	bool ok;
 };
 
+/* Closes the new file. A network drive may report a failed write only here:
+   then the file goes. */
+static bool closeNew(int &fd, const char *name)
+{
+	int res = close(fd);
+	fd = -1;
+	if (res == 0)
+		return true;
+	perror(name);
+	unlink(name);
+	return false;
+}
+
 CMovieCut::CMovieCut()
 {
 	frameBuffer = CFrameBuffer::getInstance();
@@ -435,7 +448,11 @@ bool CMovieCut::cutMovie(MI_MOVIE_INFO *minfo)
 		perror(minfo->file.Name.c_str());
 		goto ret_err;
 	}
-	write(dstfd, psi, PSI_SIZE);
+	if (write(dstfd, psi, PSI_SIZE) != PSI_SIZE)
+	{
+		perror(dpart);
+		goto ret_err;
+	}
 
 	stat64(minfo->file.Name.c_str(), &s);
 
@@ -464,11 +481,11 @@ bool CMovieCut::cutMovie(MI_MOVIE_INFO *minfo)
 				goto ret_err;
 			}
 			size_t toread = (until - offset) > BUF_SIZE ? BUF_SIZE : until - offset;
-			size_t r = read(srcfd, buf, toread);
+			ssize_t r = read(srcfd, buf, toread);
 			if (r > 0)
 			{
 				int wptr = 0;
-				if (r != toread)
+				if (r != (ssize_t)toread)
 					printf("CMovieCut::%s: short read at %" PRId64 ": %d\n", __func__, offset, (int)r);
 				if (buf[0] != 0x47)
 					printf("CMovieCut::%s: buffer not aligned at %" PRId64 "\n", __func__, offset);
@@ -489,7 +506,7 @@ bool CMovieCut::cutMovie(MI_MOVIE_INFO *minfo)
 				spos += r - wptr;
 				percent = (int)((float)(spos) / (float)(newsize) * 100.);
 				paintProgress(msg != 0);
-				size_t wr = write(dstfd, &buf[wptr], r - wptr);
+				ssize_t wr = write(dstfd, &buf[wptr], r - wptr);
 				if (wr < (r - wptr))
 				{
 					perror(dpart);
@@ -502,6 +519,8 @@ bool CMovieCut::cutMovie(MI_MOVIE_INFO *minfo)
 				perror(minfo->file.Name.c_str());
 				goto ret_err;
 			}
+			else
+				break; // the file ends before the mark
 		}
 		printf("CMovieCut::%s: current file pos %" PRId64 " write pos %" PRId64 " book pos %" PRId64 " next offset %" PRId64 "\n", __func__, offset, spos, bpos, bpos + bskip);
 		need_gop = 1;
@@ -523,6 +542,9 @@ bool CMovieCut::cutMovie(MI_MOVIE_INFO *minfo)
 		else
 			bpos = size;
 
+		if (bindex > bcount)
+			break; // that was the rest behind the last mark
+
 		if (offset >= s.st_size)
 		{
 			printf("CMovieCut::%s: offset behind EOF: %" PRId64 " from %" PRId64 "\n", __func__, offset, s.st_size);
@@ -533,13 +555,19 @@ bool CMovieCut::cutMovie(MI_MOVIE_INFO *minfo)
 	tt1 = time(0);
 	printf("CMovieCut::%s: total written %" PRId64 " tooks %" PRIi64 " secs end time %s", __func__, spos, (int64_t)(tt1 - tt), ctime(&tt1));
 
+	if (!closeNew(dstfd, dpart))
+		goto ret_err;
 	save_info(minfo, dpart, spos, secsize);
 	retval = true;
 ret_err:
 	if (srcfd >= 0)
 		close(srcfd);
 	if (dstfd >= 0)
+	{
 		close(dstfd);
+		if (!retval)
+			unlink(dpart);
+	}
 
 	delete [] buf;
 	if (was_cancel)
@@ -609,6 +637,8 @@ bool CMovieCut::copyMovie(MI_MOVIE_INFO *minfo, bool onefile)
 	for (int i = 0; i < bcount; i++)
 	{
 		printf("\ncopy: processing bookmark %d at %" PRId64 " len %" PRId64 "\n", i, books[i].pos, books[i].len);
+		if (books[i].pos >= s.st_size)
+			continue; // nothing there to copy
 
 		if (!dst_done || !onefile)
 		{
@@ -622,7 +652,11 @@ bool CMovieCut::copyMovie(MI_MOVIE_INFO *minfo, bool onefile)
 			}
 			dst_done = 1;
 			spos = 0;
-			write(dstfd, psi, PSI_SIZE);
+			if (write(dstfd, psi, PSI_SIZE) != PSI_SIZE)
+			{
+				perror(dpart);
+				goto ret_err;
+			}
 		}
 		need_gop = 1;
 
@@ -641,11 +675,11 @@ bool CMovieCut::copyMovie(MI_MOVIE_INFO *minfo, bool onefile)
 				retval = true;
 				goto ret_err;
 			}
-			size_t r = read(srcfd, buf, toread);
+			ssize_t r = read(srcfd, buf, toread);
 			if (r > 0)
 			{
 				int wptr = 0;
-				if (r != toread)
+				if (r != (ssize_t)toread)
 					printf("****** short read ? %d\n", (int)r);
 				if (buf[0] != 0x47)
 					printf("copy: buffer not aligned at %" PRId64 "\n", offset);
@@ -668,11 +702,10 @@ bool CMovieCut::copyMovie(MI_MOVIE_INFO *minfo, bool onefile)
 				percent = (int)((float)(btotal) / (float)(newsize) * 100.);
 				paintProgress(msg != 0);
 
-				size_t wr = write(dstfd, &buf[wptr], r - wptr);
+				ssize_t wr = write(dstfd, &buf[wptr], r - wptr);
 				if (wr < (r - wptr))
 				{
-					printf("write to %s failed\n", dpart);
-					unlink(dpart);
+					perror(dpart);
 					goto ret_err;
 				}
 			}
@@ -680,21 +713,27 @@ bool CMovieCut::copyMovie(MI_MOVIE_INFO *minfo, bool onefile)
 			{
 				/* read error ? */
 				perror(minfo->file.Name.c_str());
-				break;
+				goto ret_err;
 			}
+			else
+				break; // the file ends before the mark does
 		} /* while(offset < until) */
 
 		if (!onefile)
 		{
-			close(dstfd);
-			dstfd = -1;
+			if (!closeNew(dstfd, dpart))
+				goto ret_err;
 			save_info(minfo, dpart, spos, secsize);
 			time_t tt1 = time(0);
 			printf("copy: ********* %s: total written %" PRId64 " took %" PRIi64 " secs\n", dpart, spos, (int64_t)(tt1 - tt));
 		}
 	} /* for all books */
+	if (!dst_done)
+		goto ret_err;
 	if (onefile)
 	{
+		if (!closeNew(dstfd, dpart))
+			goto ret_err;
 		save_info(minfo, dpart, spos, secsize);
 		time_t tt1 = time(0);
 		printf("copy: ********* %s: total written %" PRId64 " took %" PRIi64 " secs\n", dpart, spos, (int64_t)(tt1 - tt));
@@ -704,7 +743,11 @@ ret_err:
 	if (srcfd >= 0)
 		close(srcfd);
 	if (dstfd >= 0)
+	{
 		close(dstfd);
+		if (!retval)
+			unlink(dpart);
+	}
 	delete [] buf;
 	if (was_cancel)
 		g_RCInput->postMsg(CRCInput::RC_home, 0);
