@@ -2121,7 +2121,7 @@ const char *CRCInput::findSpecialKeyName(const unsigned int key)
 			case RC_back:
 				return "back";
 			case RC_setup:
-				return "setup";
+				return "menu";
 			case RC_red:
 				return "red button";
 			case RC_green:
