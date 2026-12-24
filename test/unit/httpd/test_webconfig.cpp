@@ -3300,6 +3300,11 @@ TEST_CASE("the server can listen where nothing else does and the box has the add
 	CHECK_FALSE(httpd::canListenAt(port, "192.0.2.1"));
 	// none of the family the server speaks, which it would take for every interface
 	CHECK_FALSE(httpd::canListenAt(port, "::1"));
+	// addresses bind() takes and no browser reaches
+	CHECK_FALSE(httpd::canListenAt(port, "224.0.0.1"));
+	CHECK_FALSE(httpd::canListenAt(port, "255.255.255.255"));
+	// another way to write 0.0.0.80; from Linux 5.3 on bind() refuses it as well where no interface has it
+	CHECK_FALSE(httpd::canListenAt(port, "80"));
 	// numbers no port can have, 0 being what is bound while nothing is
 	CHECK_FALSE(httpd::canListenAt(0, "127.0.0.1"));
 	CHECK_FALSE(httpd::canListenAt(65536 + port, "127.0.0.1"));
