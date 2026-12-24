@@ -971,6 +971,7 @@ bool CUpnpBrowserGui::selectItem(std::string id)
 			msg == NeutrinoMessages::SLEEPTIMER)
 		{
 			loop = false;
+			endall = true; // the folders above would play on
 			g_RCInput->postMsg(msg, data);
 		}
 #if 0
@@ -983,7 +984,10 @@ bool CUpnpBrowserGui::selectItem(std::string id)
 			else
 			{
 				if (CNeutrinoApp::getInstance()->handleMsg(msg, data) & messages_return::cancel_all)
+				{
 					loop = false;
+					endall = true;
+				}
 				//refresh=true;
 			}
 
