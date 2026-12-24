@@ -135,6 +135,7 @@ void CAudioPlayerGui::Init(void)
 {
 	m_selected = 0;
 	m_metainfo.clear();
+	m_title_is_old = false;
 
 	pictureviewer = false;
 
@@ -1980,7 +1981,8 @@ void CAudioPlayerGui::paintTitleBox()
 		m_time_total = 0;
 		m_time_played = 0;
 
-		updateMetaData();
+		m_title_is_old = false;
+		updateMetaData(true);
 		updateTimes(true);
 	}
 }
@@ -2273,11 +2275,13 @@ int CAudioPlayerGui::getNext()
 	return ret;
 }
 
-void CAudioPlayerGui::updateMetaData()
+// paintTitleBox() calls this while it paints. A title that is new by then has to
+// wait for the next time, as a station may change it faster than it can be painted.
+void CAudioPlayerGui::updateMetaData(bool in_title_box)
 {
 	bool updateMeta = false;
 	bool updateLcd = false;
-	bool updateScreen = false;
+	bool updateScreen = m_title_is_old && !in_title_box && !CScreenSaver::getInstance()->isActive();
 
 	if (m_state == CAudioPlayerGui::STOP)
 		return;
@@ -2343,7 +2347,9 @@ void CAudioPlayerGui::updateMetaData()
 	if (updateLcd)
 		paintLCD();
 
-	if (updateScreen)
+	if (updateScreen && in_title_box)
+		m_title_is_old = true;
+	else if (updateScreen)
 		paintTitleBox();
 
 	if (updateMeta || updateScreen)

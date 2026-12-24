@@ -106,6 +106,7 @@ class CAudioPlayerGui : public CMenuTarget
 		time_t		m_time_total;
 		time_t		m_time_played;
 		std::string	m_metainfo;
+		bool		m_title_is_old;	// what the title box shows
 		std::string	m_station_name;	// as the list has it
 		bool		m_select_title_by_name;
 		bool		m_show_playlist;
@@ -166,7 +167,7 @@ class CAudioPlayerGui : public CMenuTarget
 		void rev(unsigned int seconds=0);
 		int getNext();
 		void GetMetaData(CAudiofileExt &File);
-		void updateMetaData();
+		void updateMetaData(bool in_title_box = false);
 		void updateTimes(const bool force = false);
 		void showMetaData();
 		bool getNumericInput(neutrino_msg_t& msg, int& val);
