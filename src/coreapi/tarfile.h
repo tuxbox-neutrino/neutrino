@@ -45,7 +45,7 @@ struct Member
    prints about it, so a name with a newline or a space in the owner's field
    cannot shift what is read. The one reader both the check and the unpacking
    go through: what is unpacked is what was checked, read the same way twice.
-   gzread reads an archive that is not compressed as it is. */
+   One that gzip packed is unpacked on the way. */
 class Reader
 {
 	public:
@@ -70,6 +70,17 @@ class Reader
 		// The data of the entry next() answered, written to fd, and past its padding.
 		bool copy(const Member &m, int fd);
 
+		/* On past the end next() answered, to the end of what gzip packed: the
+		   check sum stands there, so only there does it show whether what was
+		   read is what was packed. What stands behind the end is no part of the
+		   archive and is thrown away. False for more than max bytes of it. An
+		   archive that is not compressed has no check sum over its data. */
+		bool readThrough(unsigned long long max);
+
+		// Whether what was read so far shows a compressed archive cut short or
+		// changed, or one whose file could not be read on.
+		bool damaged() const;
+
 		// The extended headers read so far, and the bytes in them.
 		size_t extended() const;
 		unsigned long long extendedBytes() const;
@@ -83,12 +94,14 @@ class Reader
 };
 
 /* Every entry of the archive. False, with why, for anything that is not a whole
-   archive the reader takes, for more than max_members entries, for more extended
-   headers than that, and for more than max_unpacked bytes in the two. The bytes
-   of an entry count by what its header states, before any of them is read, and
-   those of an extended header, 64 KiB at most, once it was read. what names what
-   the limits are for, as a sentence ends with it ("the archive holds more names
-   than <what> come to"). */
+   archive the reader takes, for a compressed one that does not fit its check sum,
+   for more than max_members entries, for more extended headers than that, and
+   for more than max_unpacked bytes in the two. The bytes of an entry count by
+   what its header states, before any of them is read, and those of an extended
+   header, 64 KiB at most, once it was read. What a compressed archive holds
+   behind its end may come to max_unpacked bytes of its own. what names what the
+   limits are for, as a sentence ends with it ("the archive holds more names than
+   <what> come to"). */
 bool readMembers(const std::string &path, size_t max_members, unsigned long long max_unpacked,
 		 const std::string &what, std::vector<Member> &out, std::string &why);
 

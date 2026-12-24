@@ -10,7 +10,9 @@
 
 #include "coreapi/tarfile.h"
 
+#include <algorithm>
 #include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -28,18 +30,124 @@ namespace tarfile
 namespace
 {
 
-int readFull(gzFile f, char *buf, int n)
+/* The bytes of a file, or what they unpack to where gzip packed them: one part
+   after the other, as files packed one by one and put together have more than
+   one. Each part ends with its check sum and its length, which inflate()
+   compares. Not read with gzread(): what that says of a part whose end is
+   missing differs from one version of zlib to the next. */
+class Source
 {
-	int done = 0;
-	while (done < n)
-	{
-		const int got = gzread(f, buf + done, n - done);
-		if (got <= 0)
-			break;
-		done += got;
-	}
-	return done;
-}
+	public:
+		explicit Source(const std::string &path)
+			: f(std::fopen(path.c_str(), "rb")), packed(false), in_part(false), damaged_(false)
+		{
+			std::memset(&z, 0, sizeof(z));
+			z.next_in = in;
+			packed = f != NULL && atPart() && inflateInit2(&z, 15 + 16) == Z_OK;
+		}
+
+		~Source()
+		{
+			if (packed)
+				inflateEnd(&z);
+			if (f != NULL)
+				std::fclose(f);
+		}
+
+		bool opened() const
+		{
+			return f != NULL;
+		}
+
+		bool isPacked() const
+		{
+			return packed;
+		}
+
+		// Of a packed file: whether a part turned out to be cut short or changed,
+		// or it could not be read on.
+		bool damaged() const
+		{
+			return damaged_;
+		}
+
+		// n bytes, or as many as there are up to the end or to damage; none of a
+		// file that could not be opened.
+		size_t read(char *to, size_t n)
+		{
+			if (f == NULL)
+				return 0;
+			return packed ? readPacked(to, n) : readPlain(to, n);
+		}
+
+	private:
+		Source(const Source &);
+		Source &operator=(const Source &);
+
+		// Whether at least n bytes of the file are at hand, read if need be.
+		bool have(size_t n)
+		{
+			if (z.avail_in < n)
+			{
+				std::memmove(in, z.next_in, z.avail_in);
+				z.next_in = in;
+				z.avail_in += (uInt) std::fread(in + z.avail_in, 1, sizeof(in) - z.avail_in, f);
+			}
+			return z.avail_in >= n;
+		}
+
+		bool atPart()
+		{
+			return have(2) && z.next_in[0] == 0x1f && z.next_in[1] == 0x8b;
+		}
+
+		size_t readPlain(char *to, size_t n)
+		{
+			size_t done = 0;
+			while (done < n && have(1))
+			{
+				const size_t some = std::min(n - done, (size_t) z.avail_in);
+				std::memcpy(to + done, z.next_in, some);
+				z.next_in += some;
+				z.avail_in -= (uInt) some;
+				done += some;
+			}
+			return done;
+		}
+
+		size_t readPacked(char *to, size_t n)
+		{
+			z.next_out = (Bytef *) to;
+			z.avail_out = (uInt) n;
+			while (z.avail_out > 0 && !damaged_)
+			{
+				if (!in_part)
+				{
+					// what else stands behind the last part is left out, as gzip does
+					if (!atPart())
+					{
+						damaged_ = std::ferror(f) != 0;
+						break;
+					}
+					inflateReset(&z);
+					in_part = true;
+				}
+				const int got = have(1) ? inflate(&z, Z_NO_FLUSH) : Z_BUF_ERROR;
+				if (got == Z_STREAM_END)
+					in_part = false;
+				else if (got != Z_OK)
+					damaged_ = true;
+			}
+			return n - z.avail_out;
+		}
+
+		std::FILE *f;
+		z_stream z;		// of a file that is not packed only next_in and avail_in
+		Bytef in[16384];
+		bool packed;
+		bool in_part;		// its end was not reached yet
+		bool damaged_;
+};
 
 std::string field(const char *p, size_t n)
 {
@@ -98,28 +206,28 @@ bool checksumOk(const char *h)
 	return stated == sum || (long long) stated == ssum;
 }
 
-bool readData(gzFile f, unsigned long long size, std::string &out)
+bool readData(Source &f, unsigned long long size, std::string &out)
 {
 	if (size > 64 * 1024)
 		return false;
 	const size_t blocks = (size_t) ((size + 511) / 512);
 	std::string buf(blocks * 512, '\0');
-	if (readFull(f, &buf[0], (int) buf.size()) != (int) buf.size())
+	if (f.read(&buf[0], buf.size()) != buf.size())
 		return false;
 	out.assign(buf, 0, (size_t) size);
 	return true;
 }
 
-bool skipData(gzFile f, unsigned long long size)
+bool skipData(Source &f, unsigned long long size)
 {
 	unsigned long long left = ((size + 511) / 512) * 512;
 	char buf[8192];
 	while (left > 0)
 	{
-		const int n = left > sizeof(buf) ? (int) sizeof(buf) : (int) left;
-		if (readFull(f, buf, n) != n)
+		const size_t n = left > sizeof(buf) ? sizeof(buf) : (size_t) left;
+		if (f.read(buf, n) != n)
 			return false;
-		left -= (unsigned long long) n;
+		left -= n;
 	}
 	return true;
 }
@@ -213,21 +321,15 @@ class Reader::Impl
 {
 	public:
 		Impl(const std::string &path, size_t max_extended)
-			: f(gzopen(path.c_str(), "rb")), has_long(false), has_pax(false), has_pax_path(false),
+			: f(path), has_long(false), has_pax(false), has_pax_path(false),
 			  pax_size(0), has_pax_size(false), extended_(0), extended_bytes_(0),
 			  max_extended_(max_extended)
 		{
 		}
 
-		~Impl()
-		{
-			if (f != NULL)
-				gzclose(f);
-		}
-
 		bool opened() const
 		{
-			return f != NULL;
+			return f.opened();
 		}
 
 		// The extended headers read so far, and the bytes in them.
@@ -241,6 +343,27 @@ class Reader::Impl
 			return extended_bytes_;
 		}
 
+		bool damaged() const
+		{
+			return f.damaged();
+		}
+
+		// To where the check sums stand, so not at all in an archive without.
+		bool readThrough(unsigned long long max)
+		{
+			char buf[8192];
+			while (f.isPacked())
+			{
+				const size_t got = f.read(buf, sizeof(buf));
+				if (got > max)
+					return false;
+				if (got < sizeof(buf))
+					break;
+				max -= got;
+			}
+			return true;
+		}
+
 		/* The next entry, its data still to be read or skipped: End at the two
 		   zero blocks an archive ends with, LongName for a name of more than
 		   kMaxName bytes or with a part of more than kMaxPart, whichever header
@@ -251,7 +374,7 @@ class Reader::Impl
 			for (;;)
 			{
 				char h[512];
-				if (readFull(f, h, 512) != 512)
+				if (f.read(h, 512) != 512)
 					return Broken;
 				bool zero = true;
 				for (int i = 0; i < 512 && zero; ++i)
@@ -262,7 +385,7 @@ class Reader::Impl
 					   and unpacks what follows it, so a lone one is no end here
 					   either. */
 					char after[512];
-					bool second = readFull(f, after, 512) == 512;
+					bool second = f.read(after, 512) == 512;
 					for (int i = 0; i < 512 && second; ++i)
 						second = after[i] == '\0';
 					return second && !has_long && !has_pax ? End : Broken;
@@ -361,20 +484,20 @@ class Reader::Impl
 			unsigned long long left = m.size;
 			while (left > 0)
 			{
-				const int n = left > sizeof(buf) ? (int) sizeof(buf) : (int) left;
-				if (readFull(f, buf, n) != n || !writeAll(fd, buf, (size_t) n))
+				const size_t n = left > sizeof(buf) ? sizeof(buf) : (size_t) left;
+				if (f.read(buf, n) != n || !writeAll(fd, buf, n))
 					return false;
-				left -= (unsigned long long) n;
+				left -= n;
 			}
-			const int pad = (int) (((m.size + 511) / 512) * 512 - m.size);
-			return pad == 0 || readFull(f, buf, pad) == pad;
+			const size_t pad = (size_t) (((m.size + 511) / 512) * 512 - m.size);
+			return f.read(buf, pad) == pad;
 		}
 
 	private:
 		Impl(const Impl &);
 		Impl &operator=(const Impl &);
 
-		gzFile f;
+		Source f;
 		std::string long_name;
 		bool has_long;
 		bool has_pax;
@@ -416,6 +539,16 @@ bool Reader::copy(const Member &m, int fd)
 	return impl->copy(m, fd);
 }
 
+bool Reader::readThrough(unsigned long long max)
+{
+	return impl->readThrough(max);
+}
+
+bool Reader::damaged() const
+{
+	return impl->damaged();
+}
+
 size_t Reader::extended() const
 {
 	return impl->extended();
@@ -439,7 +572,7 @@ Read readAll(Reader &tar, size_t max_members, unsigned long long max_unpacked, s
 		Member m;
 		const Reader::Got got = tar.next(m);
 		if (got == Reader::End)
-			return out.empty() ? Read::Unread : Read::Whole;
+			return !tar.readThrough(max_unpacked) ? Read::TooMuch : out.empty() ? Read::Unread : Read::Whole;
 		if (got == Reader::LongName)
 			return Read::LongName;
 		if (got != Reader::Entry)
@@ -464,7 +597,9 @@ bool readMembers(const std::string &path, size_t max_members, unsigned long long
 {
 	Reader tar(path, max_members);
 	const Read read = tar.opened() ? readAll(tar, max_members, max_unpacked, out) : Read::Unread;
-	if (read == Read::TooMany)
+	if (tar.damaged())
+		why = "the archive is damaged: a part of it is missing or changed";
+	else if (read == Read::TooMany)
 		why = "the archive holds more names than " + what + " come to";
 	else if (read == Read::TooMuch)
 		why = "the archive unpacks to more than " + what + " come to";
@@ -473,7 +608,7 @@ bool readMembers(const std::string &path, size_t max_members, unsigned long long
 		      " bytes or with a part of more than " + std::to_string(kMaxPart);
 	else
 		why = "the archive cannot be read";
-	return read == Read::Whole;
+	return read == Read::Whole && !tar.damaged();
 }
 
 } // namespace tarfile

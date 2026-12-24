@@ -353,7 +353,9 @@ openssl pkeyutl -sign -rawin -inkey index-key.pem -in index.json | base64 -w0 > 
 - Nur Verzeichnisse und normale Dateien: keine Links, keine Geräte,
   kein absoluter Name, keiner, der mit `..` aufsteigt, und keiner über
   1024 Byte, je Ordner oder Datei darin 255; höchstens 16 MiB gepackt,
-  2000 Namen und 64 MiB entpackt.
+  2000 Namen und 64 MiB entpackt. Ein gepacktes Archiv, das
+  abgeschnitten ist oder nicht zu seiner Prüfsumme passt, wird
+  abgewiesen.
 - Es entpackt nach `<webroot>/extensions/<ordner>/`, Dateien für alle
   lesbar (0644), Verzeichnisse 0755.
 - Das Index-Repository hält das Archiv jeder Version als

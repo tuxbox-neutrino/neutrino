@@ -115,6 +115,8 @@ Die Installation (`POST /api/v1/webui/extensions`) erzwingt:
   Links, Geraete und Namen ueber 1024 Byte, je Ordner oder Datei darin
   255; hoechstens 16 MiB gepackt, 2000 Namen, 64 MiB entpackt; Dateien
   0644, Verzeichnisse 0755;
+- ein gepacktes Archiv, das abgeschnitten ist oder nicht zu seiner
+  Pruefsumme passt, wird abgewiesen;
 - ein Archiv enthaelt `<ordner>/`; das Index-Repo haelt das Archiv jeder
   Version als `archives/<ordner>-<version>.tar.gz` und aendert es nie; ein
   Update behaelt den Ordnernamen, die Verwaltung nennt ihn (`"dir"`), und
@@ -310,6 +312,8 @@ The install (`POST /api/v1/webui/extensions`) enforces:
   are links, devices and names of more than 1024 bytes, 255 for each
   folder or file in them; at most 16 MiB packed, 2000 names, 64 MiB
   unpacked; files 0644, directories 0755;
+- a compressed archive that is cut short or does not fit its check sum
+  is refused;
 - an archive holds `<folder>/`; the index repo keeps the archive of each
   version as `archives/<folder>-<version>.tar.gz` and never changes it; an
   update keeps the folder name, the manager names it (`"dir"`), and the

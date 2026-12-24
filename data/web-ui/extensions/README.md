@@ -340,7 +340,8 @@ openssl pkeyutl -sign -rawin -inkey index-key.pem -in index.json | base64 -w0 > 
 - Only directories and regular files: no links, no devices, no name
   that is absolute, climbs with `..` or is longer than 1024 bytes, 255
   for each folder or file in it; at most 16 MiB packed, 2000 names and
-  64 MiB unpacked.
+  64 MiB unpacked. A compressed archive that is cut short or does not
+  fit its check sum is refused.
 - It unpacks to `<webroot>/extensions/<folder>/`, files readable by
   all (0644), directories 0755.
 - The index repository keeps the archive of each version as

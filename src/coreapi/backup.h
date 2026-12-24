@@ -62,9 +62,9 @@ Result<Archive> make();
    a name lands, a file where the box has a directory or the other way round, and
    an archive that holds one name as a file and as a directory or puts an entry
    below one of its files are refused, and so is an archive larger than
-   kMaxBytes, one whose headers say it unpacks to more than
-   internal::max_unpacked, or one of more than internal::max_members names or of
-   more extended headers than that.
+   kMaxBytes, a compressed one that is cut short or does not fit its check sum,
+   one whose headers say it unpacks to more than internal::max_unpacked, or one of
+   more than internal::max_members names or of more extended headers than that.
 
    The archive is then unpacked by this program and not by tar, with the reader
    that checked it, so nothing is unpacked as another name than the one that
