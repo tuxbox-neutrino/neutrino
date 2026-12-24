@@ -235,6 +235,10 @@ void CProgressBarCache::pbcPaintBoxRel(int x, int y, int dx, int dy, fb_pixel_t 
 
 void CProgressBarCache::pbcCreateBitmaps()
 {
+	/* nothing to paint, and the height is a divisor below */
+	if (pbc_width < 1 || pbc_height < 1)
+		return;
+
 	pbc_active = (fb_pixel_t *) calloc(1, pbc_width * pbc_height * sizeof(fb_pixel_t));
 	if (!pbc_active)
 		return;
@@ -283,6 +287,18 @@ void CProgressBarCache::pbcCreateBitmaps()
 	int rd = pbc_red    * pbc_width / (100 * itemw);	/* how many POINTs red */
 	int yw = pbc_yellow * pbc_width / (100 * itemw);	/* how many POINTs yellow */
 	int gn = pbc_green  * pbc_width / (100 * itemw);	/* how many POINTs green */
+
+	/* On a very narrow bar no color gets a step of its own. The one with the
+	   largest share takes the first then: the loop below only adds to colors
+	   that have a step, and would run forever. */
+	if (!rd && !yw && !gn) {
+		if (pbc_green >= pbc_yellow && pbc_green >= pbc_red)
+			gn = 1;
+		else if (pbc_yellow >= pbc_red)
+			yw = 1;
+		else
+			rd = 1;
+	}
 
 	// fixup rounding errors
 	while ((rd + yw + gn) * itemw < pbc_width) {
@@ -393,8 +409,13 @@ void CProgressBar::paintProgress(const bool &do_save_bg)
 		paintInit(false);
 		return;
 	}
-	if (pb_type == PB_TIMESCALE)
+	if (pb_type == PB_TIMESCALE) {
 		setRgb(g_settings.theme.progressbar_timescale_red, g_settings.theme.progressbar_timescale_green, g_settings.theme.progressbar_timescale_yellow);
+		/* a theme file can hold any number, the menu offers 0 to 100 */
+		pb_red = std::max(0, std::min(pb_red, 100));
+		pb_yellow = std::max(0, std::min(pb_yellow, 100));
+		pb_green = std::max(0, std::min(pb_green, 100));
+	}
 
 	if (!pb_red && !pb_yellow && !pb_green)
 		pb_green = 1;
