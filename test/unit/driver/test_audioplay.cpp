@@ -854,6 +854,35 @@ TEST_CASE("a new title is new until the screen has seen it", "[audioplay]")
 	CHECK_FALSE(player->hasMetaDataChanged());
 }
 
+TEST_CASE("a song is copied whole while the station goes on to the next", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	// each has one letter for its artist and its title, and as many of them as no other
+	std::vector<std::string> songs, said;
+	for (size_t i = 0; i < 26; ++i)
+		songs.push_back(std::string(20 + i * 7 % 26 * 70, 'a' + i));
+	for (size_t i = 0; i < 4000; ++i)
+		said.push_back("StreamTitle='" + songs[i % songs.size()] + " - " + songs[i % songs.size()] + "';");
+	Station station("HTTP/1.0 200 OK\r\nicy-metaint: 16\r\n\r\n", true,
+			withTitles(std::string(16 * said.size(), '.'), 16, said));
+	const CAudiofile file(station.url(), CFile::STREAM_AUDIO);
+
+	decoder = Listens;
+	REQUIRE(player->play(&file));
+	size_t torn = 0;
+	const int64_t end = time_monotonic_ms() + 10000;
+	while (player->getState() != CBaseDec::STOP && time_monotonic_ms() < end)
+	{
+		const CAudioMetaData copy = player->getMetaData();
+		if (copy.artist != copy.title ||
+		    (!copy.title.empty() && std::find(songs.begin(), songs.end(), copy.title) == songs.end()))
+			torn++;
+	}
+	player->stop();
+	CHECK(torn == 0);
+	CHECK(player->getMetaData().title == songs[(said.size() - 1) % songs.size()]);
+}
+
 TEST_CASE("the clock of a station does not start anew with each title", "[audioplay]")
 {
 	CAudioPlayer *player = CAudioPlayer::getInstance();
