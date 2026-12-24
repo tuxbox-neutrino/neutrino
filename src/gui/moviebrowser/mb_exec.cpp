@@ -185,9 +185,25 @@ int CMovieBrowser::exec(CMenuTarget* parent, const std::string & actionKey)
 
 		for (unsigned int i = 0; i< current_list->size();i++)
 		{
-			if (!((*current_list)[i]->parentalLockAge != 0 && movieInfoUpdateAllIfDestEmptyOnly == true) &&
+			if (!(!(*current_list)[i]->epgTitle.empty() && movieInfoUpdateAllIfDestEmptyOnly == true) &&
 					movieInfoUpdateAll[MB_INFO_TITLE])
+				(*current_list)[i]->epgTitle = m_movieSelectionHandler->epgTitle;
+
+			if (!(!(*current_list)[i]->epgInfo1.empty() && movieInfoUpdateAllIfDestEmptyOnly == true) &&
+					movieInfoUpdateAll[MB_INFO_INFO1])
+				(*current_list)[i]->epgInfo1 = m_movieSelectionHandler->epgInfo1;
+
+			if (!((*current_list)[i]->parentalLockAge != 0 && movieInfoUpdateAllIfDestEmptyOnly == true) &&
+					movieInfoUpdateAll[MB_INFO_PARENTAL_LOCKAGE])
 				(*current_list)[i]->parentalLockAge = m_movieSelectionHandler->parentalLockAge;
+
+			if (!((*current_list)[i]->productionDate != 0 && movieInfoUpdateAllIfDestEmptyOnly == true) &&
+					movieInfoUpdateAll[MB_INFO_PRODDATE])
+				(*current_list)[i]->productionDate = m_movieSelectionHandler->productionDate;
+
+			if (!((*current_list)[i]->length != 0 && movieInfoUpdateAllIfDestEmptyOnly == true) &&
+					movieInfoUpdateAll[MB_INFO_LENGTH])
+				(*current_list)[i]->length = m_movieSelectionHandler->length;
 
 			if (!(!(*current_list)[i]->serieName.empty() && movieInfoUpdateAllIfDestEmptyOnly == true) &&
 					movieInfoUpdateAll[MB_INFO_SERIE])
