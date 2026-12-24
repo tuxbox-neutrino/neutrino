@@ -38,7 +38,7 @@ typedef struct NSVGrasterizer NSVGrasterizer;
 /* Example Usage:
 	// Load SVG
 	NSVGimage* image;
-	image = nsvgParseFromFile("test.svg", "px", 96);
+	image = nsvgParseFromFile("test.svg", "px", 96, 16 * 1024 * 1024);
 
 	// Create rasterizer (can be used to render multiple images).
 	struct NSVGrasterizer* rast = nsvgCreateRasterizer();

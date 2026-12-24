@@ -24,12 +24,15 @@
  *
  * Bounding box calculation based on http://blog.hackers-cafe.net/2009/06/how-to-calculate-bezier-curves-bounding.html
  *
- * Altered for Neutrino: reading a file has a limit for the time it takes.
+ * Altered for Neutrino: reading a file has a limit for the time and one for the
+ * memory it takes.
  *
  */
 
 #ifndef NANOSVG_H
 #define NANOSVG_H
+
+#include <stddef.h>
 
 #ifndef NANOSVG_CPLUSPLUS
 #ifdef __cplusplus
@@ -58,7 +61,7 @@ extern "C" {
 /* Example Usage:
 	// Load SVG
 	NSVGimage* image;
-	image = nsvgParseFromFile("test.svg", "px", 96);
+	image = nsvgParseFromFile("test.svg", "px", 96, 16 * 1024 * 1024);
 	printf("size: %f x %f\n", image->width, image->height);
 	// Use...
 	for (NSVGshape *shape = image->shapes; shape != NULL; shape = shape->next) {
@@ -175,11 +178,12 @@ typedef struct NSVGimage
 } NSVGimage;
 
 // Parses SVG file from a file, returns SVG image as paths.
-NSVGimage* nsvgParseFromFile(const char* filename, const char* units, float dpi);
+// A file that takes too much time or more than memory bytes is given up: NULL.
+NSVGimage* nsvgParseFromFile(const char* filename, const char* units, float dpi, size_t memory);
 
 // Parses SVG file from a null terminated string, returns SVG image as paths.
-// Important note: changes the string.
-NSVGimage* nsvgParse(char* input, const char* units, float dpi);
+// Important note: changes the string. The string does not count as memory it takes.
+NSVGimage* nsvgParse(char* input, const char* units, float dpi, size_t memory);
 
 // Duplicates a path.
 NSVGpath* nsvgDuplicatePath(NSVGpath* p);
@@ -216,6 +220,7 @@ void nsvgDelete(NSVGimage* image);
 // text once: a step for each gradient or stop that is looked at.
 #define NSVG__PARSE_STEPS	(1 << 24)
 #define NSVG__STOP_STEPS	16	// a stop copied for a shape
+#define NSVG__BLOCK_SIZE	32	// the most malloc adds to a small block
 
 #define NSVG_NOTUSED(v) do { (void)(1 ? (void)0 : ( (void)(v) ) ); } while(0)
 #define NSVG_RGB(r, g, b) (((unsigned int)r) | ((unsigned int)g << 8) | ((unsigned int)b << 16))
@@ -511,6 +516,7 @@ typedef struct NSVGparser
 	char pathFlag;
 	char defsFlag;
 	int steps;	// left for this file, 0 once it is given up
+	size_t memory;	// left for this file
 } NSVGparser;
 
 static void nsvg__xformIdentity(float* t)
@@ -791,6 +797,21 @@ static int nsvg__take(NSVGparser* p, int n)
 	return 1;
 }
 
+// Takes a block of size bytes from the memory left for the file. 0 without enough
+// of it, and the file is given up.
+static int nsvg__room(NSVGparser* p, size_t size)
+{
+	size += NSVG__BLOCK_SIZE;
+	if (p->memory < size)
+	{
+		p->memory = 0;
+		p->steps = 0;
+		return 0;
+	}
+	p->memory -= size;
+	return 1;
+}
+
 static void nsvg__resetPath(NSVGparser* p)
 {
 	p->npts = 0;
@@ -801,12 +822,16 @@ static void nsvg__addPoint(NSVGparser* p, float x, float y)
 	if (p->npts+1 > p->cpts)
 	{
 		int cpts = p->cpts ? p->cpts*2 : 8;
-		float* pts = (float*)realloc(p->pts, cpts*2*sizeof(float));
+		float* pts = NULL;
+		if (nsvg__room(p, cpts*2*sizeof(float)))
+			pts = (float*)realloc(p->pts, cpts*2*sizeof(float));
 		if (!pts)
 		{
 			p->steps = 0;
 			return;
 		}
+		if (p->cpts)
+			p->memory += p->cpts*2*sizeof(float) + NSVG__BLOCK_SIZE;
 		p->pts = pts;
 		p->cpts = cpts;
 	}
@@ -978,6 +1003,7 @@ static NSVGgradient* nsvg__createGradient(NSVGparser* p, const char* id, const f
 	}
 	if (stops == NULL || !nsvg__take(p, nstops * NSVG__STOP_STEPS)) return NULL;
 
+	if (!nsvg__room(p, sizeof(NSVGgradient) + sizeof(NSVGgradientStop)*(nstops-1))) return NULL;
 	grad = (NSVGgradient*)malloc(sizeof(NSVGgradient) + sizeof(NSVGgradientStop)*(nstops-1));
 	if (grad == NULL) return NULL;
 
@@ -1096,7 +1122,7 @@ static void nsvg__addShape(NSVGparser* p)
 	NSVGpath* path;
 	int i;
 
-	if (p->plist == NULL)
+	if (p->plist == NULL || !nsvg__room(p, sizeof(NSVGshape)))
 		return;
 
 	shape = (NSVGshape*)malloc(sizeof(NSVGshape));
@@ -1208,6 +1234,9 @@ static void nsvg__addPath(NSVGparser* p, char closed)
 
 	// Expect 1 + N*3 points (N = number of cubic bezier segments).
 	if ((p->npts % 3) != 1)
+		return;
+
+	if (!nsvg__room(p, sizeof(NSVGpath)) || !nsvg__room(p, p->npts*2*sizeof(float)))
 		return;
 
 	path = (NSVGpath*)malloc(sizeof(NSVGpath));
@@ -2993,7 +3022,9 @@ static void nsvg__parseSVG(NSVGparser* p, const char** attr)
 static void nsvg__parseGradient(NSVGparser* p, const char** attr, char type)
 {
 	int i;
-	NSVGgradientData* grad = (NSVGgradientData*)malloc(sizeof(NSVGgradientData));
+	NSVGgradientData* grad = NULL;
+	if (nsvg__room(p, sizeof(NSVGgradientData)))
+		grad = (NSVGgradientData*)malloc(sizeof(NSVGgradientData));
 	if (grad == NULL) return;
 	memset(grad, 0, sizeof(NSVGgradientData));
 	grad->units = NSVG_OBJECT_SPACE;
@@ -3110,7 +3141,7 @@ static void nsvg__parseGradientStop(NSVGparser* p, const char** attr)
 
 	// Add stop to the last gradient.
 	grad = p->gradients;
-	if (grad == NULL || !nsvg__take(p, grad->nstops + 1)) return;
+	if (grad == NULL || !nsvg__take(p, grad->nstops + 1) || !nsvg__room(p, sizeof(NSVGgradientStop))) return;
 
 	stops = (NSVGgradientStop*)realloc(grad->stops, sizeof(NSVGgradientStop)*(grad->nstops + 1));
 	if (stops == NULL)
@@ -3410,7 +3441,7 @@ static void nsvg__scaleToViewbox(NSVGparser* p, const char* units)
 	}
 }
 
-NSVGimage* nsvgParse(char* input, const char* units, float dpi)
+NSVGimage* nsvgParse(char* input, const char* units, float dpi, size_t memory)
 {
 	NSVGparser* p;
 	NSVGimage* ret = 0;
@@ -3421,6 +3452,7 @@ NSVGimage* nsvgParse(char* input, const char* units, float dpi)
 		return NULL;
 	}
 	p->dpi = dpi;
+	p->memory = memory;
 
 	nsvg__parseXML(input, nsvg__startElement, nsvg__endElement, nsvg__content, p);
 
@@ -3438,7 +3470,7 @@ NSVGimage* nsvgParse(char* input, const char* units, float dpi)
 	return ret;
 }
 
-NSVGimage* nsvgParseFromFile(const char* filename, const char* units, float dpi)
+NSVGimage* nsvgParseFromFile(const char* filename, const char* units, float dpi, size_t memory)
 {
 	FILE* fp = NULL;
 	size_t size;
@@ -3450,13 +3482,14 @@ NSVGimage* nsvgParseFromFile(const char* filename, const char* units, float dpi)
 	if (fseek(fp, 0, SEEK_END)) goto error;
 	size = ftell(fp);
 	if (size == (size_t)-1) goto error;
+	if (size >= memory) goto error;
 	if (fseek(fp, 0, SEEK_SET)) goto error;
 	data = (char*)malloc(size+1);
 	if (data == NULL) goto error;
 	if (fread(data, 1, size, fp) != size) goto error;
 	data[size] = '\0';	// Must be null terminated.
 	fclose(fp);
-	image = nsvgParse(data, units, dpi);
+	image = nsvgParse(data, units, dpi, memory-size-1);
 	free(data);
 
 	return image;

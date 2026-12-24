@@ -37,6 +37,7 @@
 
 */
 
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <string>
@@ -63,14 +64,17 @@ int fh_svg_id(const char *name)
 
 /* The drawing in the file and its size in pixels. NULL without one, or for a
    size that is not decoded: the file can name any number, also one an int does
-   not hold. */
-static NSVGimage *svg_open(const char *name, int *w, int *h)
+   not hold. The pixels it is drawn to take that many bytes. The drawing gets half
+   of the memory left beside them, as the rest is needed to draw it and by the
+   programs that go on meanwhile. */
+static NSVGimage *svg_open(const char *name, int *w, int *h, size_t pixels)
 {
+	const size_t left = picFreeMemory();
 	//printf("[SVG] parsing %s\n", name);
-	NSVGimage *image = nsvgParseFromFile(name, "px", 96.0f);
+	NSVGimage *image = left > pixels ? nsvgParseFromFile(name, "px", 96.0f, (left - pixels) / 2) : NULL;
 	if (image == NULL)
 	{
-		printf("[SVG] Could not open SVG image.\n");
+		printf("[SVG] Could not open SVG image, or it takes too much time or memory.\n");
 		return NULL;
 	}
 	*w = (image->width >= 1 && image->width <= picMaxSide) ? (int)image->width : 0;
@@ -112,7 +116,7 @@ int svg_load_ext(const char *name, unsigned char **buffer, int* xp, int* yp, int
 int svg_load_ext(const char *name, unsigned char **buffer, int* xp, int* yp, int* bpp)
 {
 	int w, h;
-	NSVGimage *image = svg_open(name, &w, &h);
+	NSVGimage *image = svg_open(name, &w, &h, (size_t) *xp * *yp * 4);
 	if (image == NULL)
 		return FH_ERROR_FORMAT;
 	const int ret = svg_draw(image, (float)*xp/(float)w, (float)*yp/(float)h, *buffer, *xp, *yp);
@@ -151,7 +155,7 @@ int fh_svg_load(const char *name, unsigned char **buffer, int* xp, int* yp)
 
 int fh_svg_getsize(const char *name,int *x,int *y, int /*wanted_width*/, int /*wanted_height*/)
 {
-	NSVGimage *image = svg_open(name, x, y);
+	NSVGimage *image = svg_open(name, x, y, 0);
 	if (image == NULL)
 		return FH_ERROR_FORMAT;
 	nsvgDelete(image);
