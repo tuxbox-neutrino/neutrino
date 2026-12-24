@@ -19,6 +19,15 @@ const CMenuOptionChooser::keyval MESSAGEBOX_NO_YES_OPTIONS[] =
 };
 #define MESSAGEBOX_NO_YES_OPTION_COUNT (sizeof(MESSAGEBOX_NO_YES_OPTIONS)/sizeof(CMenuOptionChooser::keyval))
 
+// streaming_tv_priority: which streams give way to the picture (src/zapit/picturetuner.h)
+const CMenuOptionChooser::keyval STREAMING_TV_PRIORITY_OPTIONS[] =
+{
+	{ 0, LOCALE_OPTIONS_OFF },
+	{ 1, LOCALE_STREAMING_TV_PRIORITY_LENDS },
+	{ 2, LOCALE_STREAMING_TV_PRIORITY_STREAMS }
+};
+#define STREAMING_TV_PRIORITY_OPTION_COUNT (sizeof(STREAMING_TV_PRIORITY_OPTIONS)/sizeof(CMenuOptionChooser::keyval))
+
 const CMenuOptionChooser::keyval OPTIONS_START0_STOP1_OPTIONS[] =
 {
 	{ 0, LOCALE_OPTIONS_START },

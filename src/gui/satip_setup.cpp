@@ -35,6 +35,7 @@
 #include <driver/satip/satipsource.h>
 #include <driver/satip/satipuse.h>
 #include <system/helpers.h>
+#include <zapit/zapit.h>
 
 #include <vector>
 
@@ -98,6 +99,14 @@ int CSatipSetup::exec(CMenuTarget *parent, const std::string & /*actionKey*/)
 	nc->setHint("", LOCALE_MENU_HINT_SATIP_SERVER_SESSIONS);
 	menu.addItem(nc);
 
+	// What a zap does that finds the tuner it needs lent.
+	if (CZapit::StreamsKeepTuner())
+	{
+		priority_row = new CMenuOptionChooser(LOCALE_STREAMING_TV_PRIORITY, &g_settings.streaming_tv_priority, STREAMING_TV_PRIORITY_OPTIONS, STREAMING_TV_PRIORITY_OPTION_COUNT, g_settings.satip_server != 0);
+		priority_row->setHint("", LOCALE_MENU_HINT_STREAMING_TV_PRIORITY);
+		menu.addItem(priority_row);
+	}
+
 	// Nobody borrows while no tuner is lent.
 	access_row = new CMenuOptionChooser(LOCALE_SATIP_SERVER_ACCESS, &g_settings.satip_server_access, SATIP_ACCESS_OPTIONS, SATIP_ACCESS_OPTION_COUNT, g_settings.satip_server != 0, this);
 	access_row->setHint("", LOCALE_MENU_HINT_SATIP_SERVER_ACCESS);
@@ -130,6 +139,7 @@ int CSatipSetup::exec(CMenuTarget *parent, const std::string & /*actionKey*/)
 	// the menu has deleted them
 	port_input = NULL;
 	announce_row = NULL;
+	priority_row = NULL;
 	access_row = NULL;
 	devices_row = NULL;
 	return res;
@@ -159,6 +169,8 @@ bool CSatipSetup::changeNotify(const neutrino_locale_t OptionName, void * /*data
 	const bool repaint = restart();
 	if (announce_row)
 		announce_row->setActive(g_settings.satip_server != 0);
+	if (priority_row)
+		priority_row->setActive(g_settings.satip_server != 0);
 	if (access_row)
 		access_row->setActive(g_settings.satip_server != 0);
 	if (devices_row)

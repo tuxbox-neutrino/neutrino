@@ -47,7 +47,7 @@ constexpr EnumValue kShutdownReal[] =
 	option(1).label("options.off")
 };
 
-// src/zapit/picturetuner.h
+// src/gui/widget/menue_options.h, src/zapit/picturetuner.h
 constexpr EnumValue kTvPriority[] =
 {
 	option(0).label("options.off"),

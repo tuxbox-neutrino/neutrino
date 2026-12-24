@@ -42,6 +42,7 @@ SRC="$1"
 HERE=`dirname "$0"`
 for f in "$SRC/src/zapit/zapit.cpp" "$SRC/src/gui/channellist.cpp" "$SRC/src/neutrino.cpp" \
 	 "$SRC/src/coreapi/box/tunersource_real.cpp" \
+	 "$SRC/src/gui/miscsettings_menu.cpp" "$SRC/src/gui/satip_setup.cpp" \
 	 "$HERE/strip-comments.awk" "$HERE/blank-if0.awk"; do
 	[ -r "$f" ] || { echo "check-picture-tuner.sh: cannot read $f" >&2; exit 1; }
 done
@@ -214,11 +215,32 @@ strip "$SRC/src/coreapi/box/tunersource_real.cpp" | tr -s ' \t\n' ' ' > "$tmp/fl
 has 'bool streamsKeepTuner() const { return CZapit::StreamsKeepTuner(); }' ||
 	bad "src/coreapi/box/tunersource_real.cpp does not ask zapit whether a stream keeps a zap from its tuner"
 
-# 7. The two settings are read by their rules alone, beside their rows and
+# 7. The rows in the menus: only where the setting means something, all of
+#    them with the choices of one table. Where streams may switch the picture
+#    is a choice only while the picture does not outrank them, from the start
+#    and after a change; the row of the lent tuners goes with the server's.
+strip "$SRC/src/gui/miscsettings_menu.cpp" > "$tmp/misc"
+body "$tmp/misc" 'int CMiscMenue::showMiscSettingsMenuStreaming(' src/gui/miscsettings_menu.cpp
+has 'switch_picture = new CMenuOptionChooser(LOCALE_STREAMING_SWITCH_PICTURE, &g_settings.streaming_switch_picture, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, !CZapit::PictureOutranksStreams());' ||
+	bad "the streaming menu offers whether streams switch the picture while the picture outranks them"
+has 'if (CZapit::StreamsKeepTuner()) { CMenuOptionChooser *mc = new CMenuOptionChooser(LOCALE_STREAMING_TV_PRIORITY, &g_settings.streaming_tv_priority, STREAMING_TV_PRIORITY_OPTIONS, STREAMING_TV_PRIORITY_OPTION_COUNT, true, this);' ||
+	bad "the streaming menu does not offer the priority of the picture exactly where a stream keeps a zap from its tuner"
+body "$tmp/misc" 'bool CMiscMenue::changeNotify(' src/gui/miscsettings_menu.cpp
+has 'LOCALE_STREAMING_TV_PRIORITY)) { switch_picture->setActive(!CZapit::PictureOutranksStreams()); }' ||
+	bad "a change of the priority of the picture does not tell the row of the streams that switch it"
+strip "$SRC/src/gui/satip_setup.cpp" > "$tmp/satip"
+body "$tmp/satip" 'int CSatipSetup::exec(' src/gui/satip_setup.cpp
+has 'if (CZapit::StreamsKeepTuner()) { priority_row = new CMenuOptionChooser(LOCALE_STREAMING_TV_PRIORITY, &g_settings.streaming_tv_priority, STREAMING_TV_PRIORITY_OPTIONS, STREAMING_TV_PRIORITY_OPTION_COUNT, g_settings.satip_server != 0);' &&
+has 'priority_row = NULL;' ||
+	bad "the page of the lent tuners does not offer the priority of the picture exactly where a stream keeps a zap from its tuner and tuners are lent"
+body "$tmp/satip" 'bool CSatipSetup::changeNotify(' src/gui/satip_setup.cpp
+has 'if (priority_row) priority_row->setActive(g_settings.satip_server != 0);' ||
+	bad "the priority of the picture on the page of the lent tuners does not follow the server's switch"
+#    The two settings are read by their rules alone, beside their rows and
 #    the file: whoever read one of them itself would not know of the other.
 grep -rnE 'g_settings\.streaming_(tv_priority|switch_picture)' "$SRC/src" --include='*.cpp' --include='*.h' |
 	sed "s|^$SRC/||" |
-	grep -v -E '^src/(zapit/zapit|gui/miscsettings_menu)\.cpp:|^src/neutrino\.cpp:[0-9]+:[[:space:]]*(g_settings\.[a-z_]* = |configfile\.setInt32\()' > "$tmp/hits" || true
+	grep -v -E '^src/(zapit/zapit|gui/miscsettings_menu|gui/satip_setup)\.cpp:|^src/neutrino\.cpp:[0-9]+:[[:space:]]*(g_settings\.[a-z_]* = |configfile\.setInt32\()' > "$tmp/hits" || true
 if [ -s "$tmp/hits" ]; then
 	bad "the settings of the picture's tuner are read past CZapit's rules:"
 	sed 's/^/  /' "$tmp/hits" >&2

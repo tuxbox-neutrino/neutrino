@@ -28,15 +28,16 @@ class CMenuOptionChooser;
 
 /* The page under the tuner setup: the server on and off, whether it makes
    itself known in the home network, its port, how many tuners it lends at
-   a time, who may borrow, the devices that asked, the tuners this box
-   borrows itself, and the satellites as a client names them. */
+   a time, whether a zap takes one back, who may borrow, the devices that
+   asked, the tuners this box borrows itself, and the satellites as a client
+   names them. */
 class CSatipSetup : public CMenuTarget, CChangeObserver
 {
 	public:
 		int exec(CMenuTarget *parent, const std::string &actionKey);
 		virtual bool changeNotify(const neutrino_locale_t OptionName, void *data);
 
-		CSatipSetup() : last_port(0), port_input(NULL), announce_row(NULL), access_row(NULL), devices_row(NULL) {}
+		CSatipSetup() : last_port(0), port_input(NULL), announce_row(NULL), priority_row(NULL), access_row(NULL), devices_row(NULL) {}
 
 	private:
 		// True: the page is to be painted anew.
@@ -48,7 +49,9 @@ class CSatipSetup : public CMenuTarget, CChangeObserver
 		CIntInput *port_input;
 		// The row of the announcement while the page is open.
 		CMenuOptionChooser *announce_row;
-		// Likewise the rows of who may borrow and of the devices.
+		// Likewise the row of the picture's priority, NULL too where the box has no use for it.
+		CMenuOptionChooser *priority_row;
+		// And the rows of who may borrow and of the devices.
 		CMenuOptionChooser *access_row;
 		CMenuForwarder *devices_row;
 };

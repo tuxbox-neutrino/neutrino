@@ -64,6 +64,7 @@ class CMiscMenue : public CMenuTarget, CChangeObserver
 		CMenuForwarder *epg_read_now;
 		CMenuOptionChooser *entitlements;
 		CMenuOptionChooser *decrypt;
+		CMenuOptionChooser *switch_picture;
 
 		int width;
 

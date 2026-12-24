@@ -841,10 +841,19 @@ int CMiscMenue::showMiscSettingsMenuStreaming()
 	CMenuForwarder * mf = new CMenuDForwarder(LOCALE_STREAMING_PORT, true, NULL, miscSettings_streamingport);
 	ms_sservices->addItem(mf);
 
-	// a stream that finds no tuner free may switch the picture to its channel
-	CMenuOptionChooser * mc = new CMenuOptionChooser(LOCALE_STREAMING_SWITCH_PICTURE, &g_settings.streaming_switch_picture, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true);
-	mc->setHint("", LOCALE_MENU_HINT_STREAMING_SWITCH_PICTURE);
-	ms_sservices->addItem(mc);
+	/* A stream that finds no tuner free may switch the picture to its channel;
+	   no question where the picture takes the tuner of any stream. */
+	switch_picture = new CMenuOptionChooser(LOCALE_STREAMING_SWITCH_PICTURE, &g_settings.streaming_switch_picture, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, !CZapit::PictureOutranksStreams());
+	switch_picture->setHint("", LOCALE_MENU_HINT_STREAMING_SWITCH_PICTURE);
+	ms_sservices->addItem(switch_picture);
+
+	// the other way round: a zap that finds no tuner free may end streams
+	if (CZapit::StreamsKeepTuner())
+	{
+		CMenuOptionChooser *mc = new CMenuOptionChooser(LOCALE_STREAMING_TV_PRIORITY, &g_settings.streaming_tv_priority, STREAMING_TV_PRIORITY_OPTIONS, STREAMING_TV_PRIORITY_OPTION_COUNT, true, this);
+		mc->setHint("", LOCALE_MENU_HINT_STREAMING_TV_PRIORITY);
+		ms_sservices->addItem(mc);
+	}
 #if 0
 	// entitlements
 	entitlements = new CMenuOptionChooser(LOCALE_STREAMING_ECMMODE, &g_settings.streaming_ecmmode, OPTIONS_OFF0_ON1_OPTIONS, OPTIONS_OFF0_ON1_OPTION_COUNT, true);
@@ -891,6 +900,10 @@ bool CMiscMenue::changeNotify(const neutrino_locale_t OptionName, void */*data*/
 		videoDecoder->SetAudioDestination(g_settings.hdmi_cec_volume);
 #endif
 		CVolume::followCecLink(videoDecoder->SetCECMode((VIDEO_HDMI_CEC_MODE)g_settings.hdmi_cec_mode));
+	}
+	else if (ARE_LOCALES_EQUAL(OptionName, LOCALE_STREAMING_TV_PRIORITY))
+	{
+		switch_picture->setActive(!CZapit::PictureOutranksStreams());
 	}
 	else if (ARE_LOCALES_EQUAL(OptionName, LOCALE_MISCSETTINGS_CHANNELLIST_ENABLESDT))
 	{
