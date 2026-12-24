@@ -287,7 +287,8 @@ CBaseDec::RetCode CBaseDec::DecoderBase(CAudiofile * const in, const int, Shared
 	{
 		soilTheStack();
 		*played = 42;
-		FILE *f = f_open(in->Filename.c_str(), "r");
+		// as the player does it
+		FILE *f = f_open(in->Filename.c_str(), in->Filename.find(".flv") == std::string::npos ? "r" : "rc");
 		if (f != NULL && how == Listens)
 			f_status(f, [](void *said) { CAudioPlayer::getInstance()->sc_callback(said); });
 		listening = true;
@@ -775,6 +776,45 @@ TEST_CASE("a station sends chunks when the field for that says so", "[audioplay]
 	REQUIRE(player->play(&file));
 	REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
 	CHECK(heard == "music");
+}
+
+TEST_CASE("the first line of its answer says whether a station plays", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	std::string answer;
+	bool plays;
+	std::tie(answer, plays) = GENERATE(table<std::string, bool>({
+		{ "ICY 200 OK", true },
+		{ "\r\nHTTP/1.1 200 OK", true },
+		{ "HTTP/1.0 200 OK\r\nVia: HTTP/1.1 proxy", true },
+		{ "HTTP/1.0 404 Not Found\r\nX-Note: HTTP/1.1 200 OK", false },
+		{ "SIP/2.0 200 OK\r\nVia: HTTP/1.1 200 OK", false },
+	}));
+	Station station(answer + "\r\n\r\nmusic", true);
+	const CAudiofile file(station.url(), CFile::STREAM_AUDIO);
+
+	INFO("it says " << answer);
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK(heard == (plays ? "music" : ""));
+}
+
+TEST_CASE("a station plays without a cache as well", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const bool moved = GENERATE(true, false);
+	const std::string sent = withTitles(std::string(1000, '.'), 500, { "StreamTitle='a - b';" });
+	Station there("ICY 200 OK\r\nicy-metaint: 500\r\n\r\n" + sent, true);
+	const std::string address = "icy" + there.url().substr(4) + "live.flv";	// for these the player has none
+	Station here("HTTP/1.0 307 Temporary Redirect\r\nLocation: " + address + "\r\n\r\n", true);
+	const CAudiofile file(moved ? here.url() + "live.flv" : address, CFile::STREAM_AUDIO);
+
+	INFO("the player was sent there by another station: " << moved);
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK(heard == sent);
 }
 
 TEST_CASE("a station has the name and the genre it says and else none", "[audioplay]")
