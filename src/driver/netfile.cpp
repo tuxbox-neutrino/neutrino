@@ -2055,7 +2055,7 @@ int base64_encode(char *dest, const char *src)
 	if (dest != NULL && src != NULL && (src_len = strlen(src)) > 0)
 	{
 		strcpy(symbols,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
-		char buffer[src_len*2];
+		char buffer[(src_len + 2) / 3 * 4];
 		char *buf_ptr = buffer;
 
 		for (src_pos = 0; src_pos < src_len; src_pos +=3)
