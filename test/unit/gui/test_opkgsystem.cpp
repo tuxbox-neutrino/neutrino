@@ -25,8 +25,13 @@
 #include "support/catch.hpp"
 
 #include <algorithm>
+#include <cstdlib>
+#include <fstream>
 #include <string>
 #include <vector>
+
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include <gui/opkg/opkg_system.h>
 
@@ -81,6 +86,27 @@ Packages image()
 	return box;
 }
 
+/* The small image with a wireless stick: a group holds the programs, the
+   driver and the firmware were installed by name. */
+Packages wirelessImage()
+{
+	Packages box = image();
+	add(box, "image-wifi", kByName, "wpa-supplicant, iw");
+	add(box, "wpa-supplicant", kAuto, "libc6 (>= 2.35), libnl", "wpa-supplicant-cli, wpa-supplicant-passphrase");
+	add(box, "wpa-supplicant-cli", kAuto, "libc6 (>= 2.35)");
+	add(box, "wpa-supplicant-passphrase", kAuto, "libc6 (>= 2.35)");
+	add(box, "iw", kAuto, "libnl");
+	add(box, "libnl", kAuto, "libc6 (>= 2.35)");
+	add(box, "kernel-module-rt2800usb-4.10.12", kByName, "kernel-module-rt2x00lib-4.10.12", "", "kernel-module-rt2800usb");
+	add(box, "kernel-module-rt2x00lib-4.10.12", kAuto, "", "", "kernel-module-rt2x00lib");
+	add(box, "kernel-module-8812au-4.10.12", kByName, "", "", "kernel-module-8812au");
+	add(box, "linux-firmware", kByName);
+	add(box, "linux-firmware-ralink", kByName, "linux-firmware-ralink-license");
+	add(box, "linux-firmware-ralink-license", kAuto);
+	add(box, "firmware-bluetooth", kByName);
+	return box;
+}
+
 Package &at(Packages &box, const std::string &name)
 {
 	const Packages::iterator it = std::find_if(box.begin(), box.end(),
@@ -94,6 +120,45 @@ Names sorted(Names names)
 	std::sort(names.begin(), names.end());
 	return names;
 }
+
+/* A directory with interfaces as /sys/class/net has them. */
+struct NetDir
+{
+	std::string path;
+
+	NetDir()
+	{
+		char tmpl[] = "/tmp/opkgsystem_XXXXXX";
+		REQUIRE(mkdtemp(tmpl) != NULL);
+		path = tmpl;
+	}
+
+	~NetDir() { (void) ::system(("rm -rf " + path).c_str()); }
+
+	/* a device with a driver, for which the kernel need not name a module */
+	void addDevice(const std::string &name, const std::string &module)
+	{
+		const std::string dir = path + "/" + name;
+		REQUIRE(mkdir(dir.c_str(), 0700) == 0);
+		REQUIRE(mkdir((dir + "/driver").c_str(), 0700) == 0);
+		if (!module.empty())
+			REQUIRE(symlink(("../../../../module/" + module).c_str(), (dir + "/driver/module").c_str()) == 0);
+	}
+
+	void add(const std::string &name, bool wireless, const std::string &flags, const std::string &module = "")
+	{
+		const std::string dir = path + "/" + name;
+		REQUIRE(mkdir(dir.c_str(), 0700) == 0);
+		addDevice(name + "/device", module);
+		if (wireless)
+			REQUIRE(mkdir((dir + "/wireless").c_str(), 0700) == 0);
+		std::ofstream file((dir + "/flags").c_str());
+		file << flags << "\n";
+		REQUIRE(file.good());
+	}
+
+	Names read() const { return sorted(opkgsystem::readWireless(path)); }
+};
 
 } // namespace
 
@@ -392,4 +457,112 @@ TEST_CASE("a status file that is not complete is told apart", "[gui][opkgsystem]
 	CHECK(box.size() == 2);
 	CHECK_FALSE(opkgsystem::readStatus("Package:\nStatus: install ok installed\n\nPackage: a\nStatus: install ok installed\n", box));
 	CHECK(opkgsystem::readStatus("Package: a\nStatus: install ok installed", box));
+}
+
+TEST_CASE("what keeps the box connected is needed while wireless is on", "[gui][opkgsystem]")
+{
+	const Packages box = wirelessImage();
+	const System connected(box, Names(1, "rt2800usb"));
+	const System wired(box, Names());
+	for (const char *name : { "wpa-supplicant", "wpa-supplicant-cli", "libnl", "kernel-module-rt2800usb-4.10.12",
+		"kernel-module-rt2x00lib-4.10.12", "linux-firmware", "linux-firmware-ralink", "linux-firmware-ralink-license" })
+	{
+		INFO(name);
+		CHECK(connected.needs(name));
+		CHECK_FALSE(wired.needs(name));
+	}
+	/* tools that only help with it, another driver and what is not for wireless */
+	for (const char *name : { "iw", "wpa-supplicant-passphrase", "kernel-module-8812au-4.10.12",
+		"firmware-bluetooth", "image-wifi", "game" })
+	{
+		INFO(name);
+		CHECK_FALSE(connected.needs(name));
+	}
+	CHECK(connected.needs("neutrino"));
+	CHECK(wired.needs("neutrino"));
+}
+
+TEST_CASE("a wireless driver is needed under the name its package has", "[gui][opkgsystem]")
+{
+	Packages box;
+	add(box, "kernel-module-ath9k-4.10.12", kByName, "", "", "kernel-module-ath9k");
+	add(box, "kernel-module-ath9k-htc-4.10.12", kByName, "", "", "kernel-module-ath9k-htc");
+	add(box, "kernel-module-mt7601usta", kByName);
+
+	const System stick(box, Names(1, "ath9k_htc"));
+	CHECK(stick.needs("kernel-module-ath9k-htc-4.10.12"));
+	CHECK_FALSE(stick.needs("kernel-module-ath9k-4.10.12"));
+	CHECK_FALSE(stick.needs("kernel-module-mt7601usta"));
+
+	const System two(box, Names({ "ath9k", "mt7601Usta" }));
+	CHECK(two.needs("kernel-module-ath9k-4.10.12"));
+	CHECK(two.needs("kernel-module-mt7601usta"));
+	CHECK_FALSE(two.needs("kernel-module-ath9k-htc-4.10.12"));
+}
+
+TEST_CASE("wireless needs its programs and firmware without a name for its driver as well", "[gui][opkgsystem]")
+{
+	const System system(wirelessImage(), Names(1, ""));
+	CHECK(system.needs("wpa-supplicant"));
+	CHECK(system.needs("linux-firmware-ralink"));
+	CHECK_FALSE(system.needs("kernel-module-rt2800usb-4.10.12"));
+}
+
+TEST_CASE("a group that alone holds the wireless programs would take them along while it is on", "[gui][opkgsystem]")
+{
+	Packages box = wirelessImage();
+	const Names driver(1, "rt2800usb");
+	CHECK(sorted(System(box, driver).takenAlong(Names(1, "image-wifi")))
+		== Names({ "libnl", "wpa-supplicant", "wpa-supplicant-cli" }));
+	CHECK(System(box, Names()).takenAlong(Names(1, "image-wifi")).empty());
+
+	/* a driver that nothing names any more would go with the unneeded packages */
+	CHECK_FALSE(System(box, driver).hasUnneeded());
+	at(box, "kernel-module-rt2800usb-4.10.12").auto_installed = true;
+	CHECK(System(box, driver).hasUnneeded());
+	CHECK_FALSE(System(box, Names()).hasUnneeded());
+}
+
+TEST_CASE("the drivers of the wireless interfaces that are on are read", "[gui][opkgsystem]")
+{
+	NetDir net;
+	CHECK(opkgsystem::readWireless(net.path + "/none").empty());
+	CHECK(net.read().empty());
+
+	net.add("lo", false, "0x9");
+	net.add("eth0", false, "0x1003", "bcmgenet");
+	CHECK(net.read().empty());
+
+	net.add("wlan0", true, "0x1002", "rt2800usb");
+	CHECK(net.read().empty());
+
+	net.add("wlan1", true, "0x1003", "ath9k_htc");
+	CHECK(net.read() == Names(1, "ath9k_htc"));
+
+	/* an interface can be on without a network */
+	net.add("ra0", true, "0x1", "mt7601Usta");
+	CHECK(net.read() == Names({ "ath9k_htc", "mt7601Usta" }));
+
+	/* the kernel need not name a module */
+	net.add("wlan2", true, "0x1003");
+	CHECK(net.read() == Names({ "", "ath9k_htc", "mt7601Usta" }));
+
+	/* one that is going away has no flags any more */
+	net.add("wlan3", true, "", "r8712u");
+	CHECK(net.read().size() == 3);
+}
+
+TEST_CASE("the driver of a USB stick is read from the part of the stick it is bound to", "[gui][opkgsystem]")
+{
+	NetDir net;
+	net.add("wlan0", true, "0x1003", "usbcore");
+	REQUIRE(mkdir((net.path + "/wlan0/device/power").c_str(), 0700) == 0);
+	net.addDevice("wlan0/device/1-1:1.0", "brcmfmac");
+	CHECK(net.read() == Names({ "brcmfmac", "usbcore" }));
+
+	/* a stick can have a second one, and one that is off has none that counts */
+	net.addDevice("wlan0/device/1-1:1.1", "btusb");
+	net.add("wlan1", true, "0x1002", "usbcore");
+	net.addDevice("wlan1/device/1-2:1.0", "mwifiex_usb");
+	CHECK(net.read() == Names({ "brcmfmac", "btusb", "usbcore" }));
 }
