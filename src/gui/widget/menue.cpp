@@ -1303,6 +1303,8 @@ void CMenuWidget::checkHints()
 
 void CMenuWidget::calcSize()
 {
+	const int height_old = height;
+
 	// recalc min_width
 	min_width = 0;
 	int mwidth = std::min(mwidth_save, 100);
@@ -1427,6 +1429,13 @@ void CMenuWidget::calcSize()
 	}
 
 	setMenuPos(full_width);
+
+	/* The footer and the hint box are kept from one paint to the next, and both
+	 * lie below the rows. With more or fewer rows they belong somewhere else,
+	 * also when the corner of the menu stays where it is: take them off the
+	 * screen as setMenuPos() does for a new corner. */
+	if (height != height_old)
+		ResetModules();
 }
 
 void CMenuWidget::initSelectable()
