@@ -60,7 +60,6 @@ int fh_gif_load(const char *name,unsigned char **buffer,int* xp,int* yp)
 {
 	int px,py,i/*,ibxs*/;
 	int j;
-	unsigned char *fbptr;
 	unsigned char *lb;
 	unsigned char *slb;
 	GifFileType *gft;
@@ -98,27 +97,15 @@ int fh_gif_load(const char *name,unsigned char **buffer,int* xp,int* yp)
 				cmaps=cmap->ColorCount;
 
 //				ibxs=ibxs*3;
-				fbptr=*buffer;
-				if(!(gft->Image.Interlace))
+				// an interlaced image holds every eighth line first, then those in between
+				for(j=0;j<(gft->Image.Interlace ? 4 : 1);j++)
 				{
-					for(i=0;i<py;i++,fbptr+=px*3)
+					static const int first[4] = { 0, 4, 2, 1 }, step[4] = { 8, 8, 4, 2 };
+					for(i=first[j];i<py;i+=(gft->Image.Interlace ? step[j] : 1))
 					{
 						if(DGifGetLine(gft,slb,px)==GIF_ERROR)	mgrflush;
 						m_rend_gif_decodecolormap(slb,lb,cmap,cmaps,px);
-						memmove(fbptr,lb,px*3);
-					}
-				}
-				else
-				{
-					for(j=0;j<4;j++)
-					{
-						fbptr=*buffer;
-						for(i=0;i<py;i++,fbptr+=px*3)
-						{
-							if(DGifGetLine(gft,slb,px)==GIF_ERROR)	mgrflush;
-							m_rend_gif_decodecolormap(slb,lb,cmap,cmaps,px);
-							memmove(fbptr,lb,px*3);
-						}
+						memmove(*buffer+i*px*3,lb,px*3);
 					}
 				}
 				free(lb);
