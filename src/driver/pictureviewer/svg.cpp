@@ -103,16 +103,15 @@ static int svg_draw(NSVGimage *image, float scale_w, float scale_h, unsigned cha
 
 int svg_load_ext(const char *name, unsigned char **buffer, int* xp, int* yp, int* bpp);
 
-/* RGBA, for getImage and getIcon, which blend it */
+/* RGBA, for getImage and getIcon, which blend it. Drawn in the size the buffer
+   was made for, whatever the size the file names. */
 int svg_load_ext(const char *name, unsigned char **buffer, int* xp, int* yp, int* bpp)
 {
-	int w, h, ret = FH_ERROR_FORMAT;
+	int w, h;
 	NSVGimage *image = svg_open(name, &w, &h);
 	if (image == NULL)
-		return ret;
-	// the buffer was made for the size read before, and the file may be another by now
-	if (w == *xp && h == *yp)
-		ret = svg_draw(image, 1, 1, *buffer, w, h);
+		return FH_ERROR_FORMAT;
+	const int ret = svg_draw(image, (float)*xp/(float)w, (float)*yp/(float)h, *buffer, *xp, *yp);
 	nsvgDelete(image);
 	*bpp = 4;
 	return ret;
@@ -144,38 +143,6 @@ int fh_svg_load(const char *name, unsigned char **buffer, int* xp, int* yp)
 	}
 	free(rgba);
 	return ret;
-}
-
-int svg_load_resize(const char *name, unsigned char **buffer, int* ox, int* oy, int dx, int dy);
-
-/* RGBA drawn at dx x dy instead of scaled to it, in a buffer of its own; where
-   that fails, *buffer, *ox and *oy stay as they are */
-int svg_load_resize(const char *name, unsigned char **buffer, int* ox, int* oy, int dx, int dy)
-{
-	int w, h, ret;
-	unsigned char *resized = NULL;
-	NSVGimage *image = svg_open(name, &w, &h);
-	if (image == NULL)
-		return FH_ERROR_FORMAT;
-
-	if (picNewBuffer(&resized, dx, dy, 4))
-		ret = svg_draw(image, (float)dx/(float)w, (float)dy/(float)h, resized, dx, dy);
-	else
-	{
-		printf("[SVG] Could not alloc image buffer.\n");
-		ret = FH_ERROR_MALLOC;
-	}
-	nsvgDelete(image);
-	if (ret != FH_ERROR_OK)
-	{
-		free(resized);
-		return ret;
-	}
-	free(*buffer);
-	*buffer = resized;
-	*ox = dx;
-	*oy = dy;
-	return FH_ERROR_OK;
 }
 
 int fh_svg_getsize(const char *name,int *x,int *y, int /*wanted_width*/, int /*wanted_height*/)

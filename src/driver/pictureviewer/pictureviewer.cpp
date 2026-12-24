@@ -49,7 +49,6 @@ extern int fh_crw_id (const char *);
 extern int fh_svg_getsize (const char *, int *, int *, int, int);
 extern int fh_svg_load (const char *, unsigned char **, int *, int *);
 extern int svg_load_ext (const char * name, unsigned char ** buffer, int * xp, int * yp, int * bpp);
-extern int svg_load_resize(const char *name, unsigned char **buffer, int* ox, int* oy, int dx, int dy);
 extern int fh_svg_id (const char *);
 #endif
 #ifdef FBV_SUPPORT_WEBP
@@ -937,6 +936,15 @@ fb_pixel_t * CPictureViewer::int_getImage(const std::string & name, int *width, 
 		return NULL;
 	}
 
+#ifdef FBV_SUPPORT_SVG
+	// drawn in the size asked for instead of scaled to it
+	if (GetImage && fh && fh->get_pic == fh_svg_load && picSizeOk(*width, *height))
+	{
+		x = *width;
+		y = *height;
+	}
+#endif
+
 	size_t bufsize = (size_t) x * y * 4;
 	if (!checkfreemem(bufsize))
 		return NULL;
@@ -983,28 +991,20 @@ fb_pixel_t * CPictureViewer::int_getImage(const std::string & name, int *width, 
 			if ((GetImage) && (x != *width || y != *height))
 			{
 				dprintf(DEBUG_INFO,  "[CPictureViewer] [%s - %d] resize  %s to %d x %d \n", __func__, __LINE__, name.c_str(), *width, *height);
-#ifdef FBV_SUPPORT_SVG
-				// drawn again at this size instead of scaled to it
-				if (fh->get_pic == fh_svg_load)
-					svg_load_resize(name.c_str(), &buffer, &x, &y, *width, *height);
-#endif
-				if (x != *width || y != *height)
+				unsigned char *scaled;
+				if (bpp == 4)
+					scaled = ResizeA(buffer, x, y, *width, *height);
+				else
+					scaled = Resize(buffer, x, y, *width, *height, COLOR);
+				// the callers draw *width x *height pixels
+				if (scaled == buffer)
 				{
-					unsigned char *scaled;
-					if (bpp == 4)
-						scaled = ResizeA(buffer, x, y, *width, *height);
-					else
-						scaled = Resize(buffer, x, y, *width, *height, COLOR);
-					// the callers draw *width x *height pixels
-					if (scaled == buffer)
-					{
-						free(buffer);
-						return NULL;
-					}
-					buffer = scaled;
-					x = *width;
-					y = *height;
+					free(buffer);
+					return NULL;
 				}
+				buffer = scaled;
+				x = *width;
+				y = *height;
 			}
 			if (bpp == 4)
 				ret = (fb_pixel_t *) CFrameBuffer::getInstance()->convertRGBA2FB(buffer, x, y);
