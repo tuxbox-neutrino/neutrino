@@ -26,6 +26,10 @@
 # A message box that is open neither draws itself anew for a note of the
 # server nor moves its time for it. The question ends where a standby
 # begins under it, before anything of it is drawn on the cleared screen.
+#
+# An entry is deleted only after a yes to a question that has "No" chosen
+# beforehand and that a standby ends without one. That the server did not
+# start with the box is told once, as soon as the screen is free.
 set -e
 LC_ALL=C
 export LC_ALL
@@ -146,5 +150,15 @@ STANDBY='elseif(close_on_standby&&awake&&CNeutrinoApp::getInstance()->getMode()=
 AWAKE='constboolawake=CNeutrinoApp::getInstance()->getMode()!=NeutrinoModes::mode_standby;'
 branch $BOX 'int CMsgBox::exec(' \
 	"elseif(msg==NeutrinoMessages::EVT_TIMER||msg==NeutrinoMessages::EVT_SATIP_ACCESS){${AWAKE}if(CNeutrinoApp::getInstance()->handleMsg(msg,data)&messages_return::cancel_all){result=getBackResult();res=menu_return::RETURN_EXIT_ALL;loop=false;}$STANDBY}elseif(msg>CRCInput::RC_MaxRC){uint64_tt_app=time_monotonic_us();clearTimeOutBar();${AWAKE}inthandled=CNeutrinoApp::getInstance()->handleMsg(msg,data);if(handled&messages_return::cancel_all){dprintf(DEBUG_INFO,0,__func__,__LINE__);result=getBackResult();res=menu_return::RETURN_EXIT_ALL;loop=false;}${STANDBY}else{hide();paint(SaveBg());"
+
+# 6. The page of a device deletes its entry after a yes only.
+branch $MENU 'int CSatipDevices::exec(' \
+	'if(actionKey==0){CMsgBoxbox(g_Locale->getText(LOCALE_SATIP_DEVICE_REMOVE_ASK),g_Locale->getText(LOCALE_SATIP_DEVICE_REMOVE),NULL,NULL,MSGBOX_MIN_WIDTH,MSGBOX_MIN_HEIGHT,CMsgBox::mbYes|CMsgBox::mbNo,CMsgBox::mbrNo);box.closeOnStandby();box.paint();constintres=box.exec();constintanswer=box.getResult();box.hide();if(res==menu_return::RETURN_EXIT_ALL||CNeutrinoApp::getInstance()->getMode()==NeutrinoModes::mode_standby)returnmenu_return::RETURN_EXIT_ALL;if(answer!=CMsgBox::mbrYes)returnmenu_return::RETURN_REPAINT;satip::accessRemove(key);'
+
+# 7. The main loop tells of a server that did not start with the box.
+whole $MENU 'void CSatipDevices::tellIfDown(' \
+	'voidCSatipDevices::tellIfDown(){#ifndefDYNAMIC_DEMUXstaticboollooked=false;if(looked)return;constbooldown=g_settings.satip_server&&!satip::serverRunning()&&CFEManager::getInstance()->haveOwnSat();if(down&&!screenFree(CNeutrinoApp::getInstance()))return;looked=true;if(down)ShowHint(LOCALE_MESSAGEBOX_INFO,LOCALE_SATIP_SERVER_DOWN,0,DEFAULT_TIMEOUT);#endif}'
+branch src/neutrino.cpp 'void CNeutrinoApp::RealRun(' \
+	'CSatipDevices::askIfDue();CSatipDevices::tellIfDown();'
 
 exit $fail
