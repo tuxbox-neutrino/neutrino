@@ -425,6 +425,16 @@ int CAudioPlayerGui::show()
 		}
 		g_RCInput->getMsg(&msg, &data, 10); // 1 sec timeout to update play/stop state display
 
+		// a scan can end by itself, as a rewind does at the start of the track
+		if (
+			((m_state == CAudioPlayerGui::FF) || (m_state == CAudioPlayerGui::REV)) &&
+			(CAudioPlayer::getInstance()->getState() == CBaseDec::PLAY)
+		)
+		{
+			m_state = CAudioPlayerGui::PLAY;
+			paintLCD();
+		}
+
 		if (msg == CRCInput::RC_playpause)
 		{
 			// manipulate msg; a station that hung up plays only when it is started anew

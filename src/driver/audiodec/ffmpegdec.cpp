@@ -350,6 +350,7 @@ CBaseDec::RetCode CFfmpegDec::Decoder(FILE *_in, int /*OutputFd*/, SharedState* 
 	int outsamples_max = 0;
 
 	int64_t pts = 0, start_pts = 0, next_skip_pts = 0;
+	bool started = false;
 	uint64_t skip = 0;
 	int seek_flags = 0;
 
@@ -371,7 +372,7 @@ CBaseDec::RetCode CFfmpegDec::Decoder(FILE *_in, int /*OutputFd*/, SharedState* 
 					seek_flags = AVSEEK_FLAG_BACKWARD;
 					if (pts < start_pts) {
 						pts = start_pts;
-						*state = PAUSE; 
+						*state = PLAY;
 					}
 				} else {
 					pts += skip;
@@ -475,8 +476,10 @@ CBaseDec::RetCode CFfmpegDec::Decoder(FILE *_in, int /*OutputFd*/, SharedState* 
 #else
 				pts = frame->best_effort_timestamp;
 #endif
-				if (!start_pts)
+				if (!started) {
 					start_pts = pts;
+					started = true;
+				}
 			}
 		}
 		if (time_played && avc->streams[best_stream]->time_base.den)
