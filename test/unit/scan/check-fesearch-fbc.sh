@@ -12,6 +12,11 @@
 # links. pickIdleForStream ties an automatic link to its root before it
 # locks it, as allocateFE does before zapit tunes.
 #
+# An automatic link is untied once nothing uses it any more. Recordings and
+# streams lock theirs, and the picture's is the live one; a PiP is known by
+# zapit alone, as it locks nothing: a zap locks its frontend only while it
+# looks for its own, and the unlock after that is not the end of the PiP.
+#
 # The unit cases drive fesearch on such views; this holds the frontend
 # manager to filling them and to tying the link. The frontend manager cannot
 # be linked into the test binary, so it is checked as text. A fingerprint of
@@ -176,7 +181,20 @@ if [ "$4" -ne 1 ] || [ "$1" -eq 0 ] || [ "$1" -ge "$2" ] || [ "$2" -ge "$3" ] ||
 	fail=1
 fi
 
-# 7. The fingerprint.
+# 7. The link a PiP shows from is in use, and only one that is not is untied.
+body 'bool CFEManager::fbcInUse(CFrontend * fe)' inuse
+body 'void CFEManager::fbcUntie(CFrontend * fe)' untie
+grep -q -F 'fe->Locked()' "$tmp/inuse" && grep -q -F '(fe == livefe && fe->tuned)' "$tmp/inuse" &&
+awk '/^#if.*ENABLE_PIP/ { p = 1 } /^#(else|endif)/ { p = 0 } /CZapit::getInstance\(\)->PipShowsFrom\(fe\)/ { ok = p } END { exit !ok }' "$tmp/inuse" || {
+	echo "$f: fbcInUse does not count a link that is locked, live or shown in a PiP as used" >&2
+	fail=1
+}
+[ "`grep -c 'Disconnect(' "$tmp/untie"`" = 1 ] && grep -q -F 'if (!isFBCAuto(fe) || fbcInUse(fe))' "$tmp/untie" || {
+	echo "$f: fbcUntie unties a link that is in use" >&2
+	fail=1
+}
+
+# 8. The fingerprint.
 fp=`cat "$tmp/getfrontend" "$tmp/setupfor" "$tmp/linkscantune" | tr '\t' ' ' | tr -s ' ' |
 	sed -e 's/^ //' -e 's/ $//' -e '/^$/d' | md5sum | cut -d' ' -f1`
 if [ "$fp" != "$FINGERPRINT" ]; then
