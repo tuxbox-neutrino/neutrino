@@ -1413,8 +1413,13 @@ int CHDDDestExec::exec(CMenuTarget* /*parent*/, const std::string&)
 
 	std::string hdidle = find_executable("hd-idle");
 	printf("CHDDDestExec::exec: hd-idle = %s\n", hdidle.c_str());
-	if (!hdidle.empty() && g_settings.hdd_sleep > 0) {
+	// It keeps the time it was started with. One the system runs is left alone when no time is set here.
+	static bool hdidle_started = false;
+	if (!hdidle.empty() && (g_settings.hdd_sleep > 0 || hdidle_started)) {
 		system("kill $(pidof hd-idle)");
+		hdidle_started = false;
+	}
+	if (!hdidle.empty() && g_settings.hdd_sleep > 0) {
 		int sleep_seconds = g_settings.hdd_sleep;
 		switch (sleep_seconds) {
 			case 241:
@@ -1427,7 +1432,7 @@ int CHDDDestExec::exec(CMenuTarget* /*parent*/, const std::string&)
 					sleep_seconds *= 5;
 		}
 		if (sleep_seconds)
-			my_system(3, hdidle.c_str(), "-i", to_string(sleep_seconds).c_str());
+			hdidle_started = !my_system(3, hdidle.c_str(), "-i", to_string(sleep_seconds).c_str());
 
 		while (n--)
 			free(namelist[n]);
