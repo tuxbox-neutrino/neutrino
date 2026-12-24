@@ -114,11 +114,14 @@ const CMenuOptionChooser::keyval LEDMENU_OPTIONS[LEDMENU_OPTION_COUNT] =
 #define LCD_INFO_OPTION_COUNT 2
 const CMenuOptionChooser::keyval LCD_INFO_OPTIONS[LCD_INFO_OPTION_COUNT] =
 {
-#if BOXMODEL_H7 || BOXMODEL_BRE2ZE4K
-	{ 0, LOCALE_LCD_INFO_LINE_CHANNELNUMBER },
-#else
 	{ 0, LOCALE_LCD_INFO_LINE_CHANNELNAME },
-#endif
+	{ 1, LOCALE_LCD_INFO_LINE_CLOCK }
+};
+
+// a display of digits shows the number of the channel, not its name
+const CMenuOptionChooser::keyval LED_NUM_INFO_OPTIONS[LCD_INFO_OPTION_COUNT] =
+{
+	{ 0, LOCALE_LCD_INFO_LINE_CHANNELNUMBER },
 	{ 1, LOCALE_LCD_INFO_LINE_CLOCK }
 };
 
@@ -223,7 +226,7 @@ int CVfdSetup::showSetup()
 	{
 		// LED NUM info line options
 		CMenuOptionChooser *led_num;
-		led_num = new CMenuOptionChooser(LOCALE_LCD_INFO_LINE, &g_settings.lcd_info_line, LCD_INFO_OPTIONS, LCD_INFO_OPTION_COUNT, vfd_enabled);
+		led_num = new CMenuOptionChooser(LOCALE_LCD_INFO_LINE, &g_settings.lcd_info_line, LED_NUM_INFO_OPTIONS, LCD_INFO_OPTION_COUNT, vfd_enabled);
 		led_num->setHint("", LOCALE_MENU_HINT_VFD_INFOLINE);
 		vfds->addItem(led_num);
 	}

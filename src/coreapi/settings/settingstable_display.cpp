@@ -160,8 +160,8 @@ constexpr EnumValue kOffAtZero[] =
 constexpr Descriptor kSettings[] =
 {
 	/* The channel line the front panel shows. The wording of nought is the
-	   box's: src/gui/vfd_setup.cpp:117 calls it the channel number on the H7
-	   and the BRE2ZE4K and the channel name everywhere else. */
+	   box's: src/gui/vfd_setup.cpp calls it the channel number on a display of
+	   digits and the channel name everywhere else. */
 	// src/neutrino.cpp:636 src/gui/vfd_setup.cpp:189
 	enumRow("lcd_info_line")
 		.section("display")
