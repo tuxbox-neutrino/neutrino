@@ -40,6 +40,7 @@
 #include <sys/wait.h>
 #include <dirent.h>
 #include <dlfcn.h>
+#include <mntent.h>
 #include <sys/mount.h>
 
 #include <global.h>
@@ -147,37 +148,34 @@ static std::string readlink(const char *path)
 	return "";
 }
 
+// The folder a device is mounted on, empty when it is not mounted. The system
+// names that folder, often after the label of the file system.
+static std::string mountPoint(const std::string &dev)
+{
+	const std::string devpath = dev.compare(0, 5, "/dev/") ? "/dev/" + dev : dev;
+	const std::string realdev = readlink(devpath.c_str());
+
+	std::string dir;
+	FILE *f = setmntent("/proc/mounts", "r");
+	if (!f)
+		return dir;
+	char buffer[1024];
+	struct mntent entry;
+	while (dir.empty() && getmntent_r(f, &entry, buffer, sizeof(buffer))) {
+		if (entry.mnt_fsname[0] != '/')
+			continue; /* only "real" devices are interesting */
+		/* '/dev/sda1' itself, or a link like '/dev/disk/by-label/myharddrive' */
+		if (devpath == entry.mnt_fsname || (!realdev.empty() && realdev == readlink(entry.mnt_fsname)))
+			dir = entry.mnt_dir;
+	}
+	endmntent(f);
+	return dir;
+}
+
 bool CHDDMenuHandler::is_mounted(const char *dev)
 {
-	bool res = false;
-	char devpath[40];
-	if (!strncmp(dev, "/dev/", 5))
-		snprintf(devpath, sizeof(devpath), "%s", dev);
-	else
-		snprintf(devpath, sizeof(devpath), "/dev/%s", dev);
-
-	char buffer[255];
-	std::string realdev = readlink(devpath);
-	realdev = trim(realdev);
-	FILE *f = fopen("/proc/mounts", "r");
-	if(f) {
-		while (!res && fgets(buffer, sizeof(buffer), f)) {
-			if (buffer[0] != '/')
-				continue; /* only "real" devices are interesting */
-			char *p = strchr(buffer, ' ');
-			if (p)
-				*p = 0; /* terminate at first space, kernel-user ABI is fixed */
-			if (!strcmp(buffer, devpath)) /* default '/dev/sda1' mount */
-				res = true;
-			else {	/* now the case of '/dev/disk/by-label/myharddrive' mounts */
-				std::string realmount = readlink(buffer);
-				if (realdev == trim(realmount))
-					res = true;
-			}
-		}
-		fclose(f);
-	}
-	printf("CHDDMenuHandler::is_mounted: dev [%s] is %s\n", devpath, res ? "mounted" : "not mounted");
+	bool res = !mountPoint(dev).empty();
+	printf("CHDDMenuHandler::is_mounted: dev [%s] is %s\n", dev, res ? "mounted" : "not mounted");
 	return res;
 }
 
@@ -338,7 +336,7 @@ bool CHDDMenuHandler::umount_dev(std::string name)
 	printf("CHDDMenuHandler::umount_dev: umount cmd [%s]\n", cmd.c_str());
 	system(cmd.c_str());
 #else
-	std::string path = MOUNT_BASE + name;
+	std::string path = mountPoint(name);
 	if (::umount(path.c_str()))
 		return false;
 #endif
@@ -438,7 +436,10 @@ void CHDDMenuHandler::showHint(std::string &message)
 
 void CHDDMenuHandler::setRecordPath(std::string &dev)
 {
-	std::string newpath = std::string(MOUNT_BASE) + dev + "/movies";
+	std::string dir = mountPoint(dev);
+	if (dir.empty())
+		return;
+	std::string newpath = dir + "/movies";
 	if (g_settings.network_nfs_recordingdir == newpath) {
 		printf("CHDDMenuHandler::setRecordPath: recordingdir already set to %s\n", newpath.c_str());
 		return;
@@ -875,7 +876,7 @@ _show_menu:
 		for (std::vector<hdd_s>::iterator it = hdd_list.begin(); it != hdd_list.end(); ++it) {
 			const char * rec_icon = NULL;
 			if (it->mounted) {
-				std::string dst = MOUNT_BASE + it->devname;
+				std::string dst = mountPoint(it->devname);
 				if (!stat(dst.c_str(), &stat_buf) && rec_st.st_dev == stat_buf.st_dev)
 					rec_icon = CNeutrinoApp::getInstance()->recordingstatus ? NEUTRINO_ICON_MARKER_RECORD : NEUTRINO_ICON_MARKER_RECORD_GRAY;
 			}
@@ -1041,7 +1042,6 @@ void CHDDMenuHandler::showError(neutrino_locale_t err)
 
 int CHDDMenuHandler::formatDevice(std::string dev)
 {
-	char cmd[100];
 	std::string part_cmd; // makes the partition
 	std::string part_input; // what fdisk is told, the others read nothing
 	int res;
@@ -1259,24 +1259,20 @@ _remount:
 	}
 #endif
 	if (!res) {
-		res = mount_dev(devpart);
+		mount_dev(devpart);
 
-		if (res && mkfs_label == MKFS_LABEL_DEFAULT)
+		if (mkfs_label == MKFS_LABEL_DEFAULT)
 		{
-			std::string dst = MOUNT_BASE + devpart;
-			snprintf(cmd, sizeof(cmd), "%s/movies", dst.c_str());
-			safe_mkdir(cmd);
-			snprintf(cmd, sizeof(cmd), "%s/pictures", dst.c_str());
-			safe_mkdir(cmd);
-			snprintf(cmd, sizeof(cmd), "%s/epg", dst.c_str());
-			safe_mkdir(cmd);
-			snprintf(cmd, sizeof(cmd), "%s/music", dst.c_str());
-			safe_mkdir(cmd);
-			snprintf(cmd, sizeof(cmd), "%s/logos", dst.c_str());
-			safe_mkdir(cmd);
-			snprintf(cmd, sizeof(cmd), "%s/plugins", dst.c_str());
-			safe_mkdir(cmd);
-			// sync();
+			/* mounted in the background, see exec() */
+			std::string dst = mountPoint(devpart);
+			for (int i = 0; i < 15 && dst.empty(); i++) {
+				usleep(200000);
+				dst = mountPoint(devpart);
+			}
+			if (!dst.empty()) {
+				for (const char *dir : { "movies", "pictures", "epg", "music", "logos", "plugins" })
+					safe_mkdir((dst + "/" + dir).c_str());
+			}
 		}
 	}
 _return:
