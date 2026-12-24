@@ -2802,6 +2802,7 @@ const char * locale_real_names[] =
 	"satip.device_lend",
 	"satip.device_name",
 	"satip.device_remove",
+	"satip.device_remove_ask",
 	"satip.device_seen",
 	"satip.device_seen_unknown",
 	"satip.device_wait_refused",

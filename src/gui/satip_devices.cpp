@@ -143,6 +143,18 @@ int CSatipDevices::exec(CMenuTarget *parent, const std::string &actionKey)
 {
 	if (actionKey == "remove")
 	{
+		CMsgBox box(g_Locale->getText(LOCALE_SATIP_DEVICE_REMOVE_ASK), g_Locale->getText(LOCALE_SATIP_DEVICE_REMOVE), NULL, NULL,
+			    MSGBOX_MIN_WIDTH, MSGBOX_MIN_HEIGHT, CMsgBox::mbYes | CMsgBox::mbNo, CMsgBox::mbrNo);
+		box.closeOnStandby();
+		box.paint();
+		const int res = box.exec();
+		const int answer = box.getResult();
+		box.hide();
+		// The menus close for a standby that began under the question.
+		if (res == menu_return::RETURN_EXIT_ALL || CNeutrinoApp::getInstance()->getMode() == NeutrinoModes::mode_standby)
+			return menu_return::RETURN_EXIT_ALL;
+		if (answer != CMsgBox::mbrYes)
+			return menu_return::RETURN_REPAINT;
 		satip::accessRemove(key);
 		key.clear();
 		changed = true;

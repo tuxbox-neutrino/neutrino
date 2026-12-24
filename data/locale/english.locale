@@ -2775,6 +2775,7 @@ satip.device_known_by Known by
 satip.device_lend Lending
 satip.device_name Name
 satip.device_remove Delete entry
+satip.device_remove_ask Delete this entry?\nThe device counts as new again then.
 satip.device_seen Last seen
 satip.device_seen_unknown unknown
 satip.device_wait_refused 16 devices are waiting for a decision already. Allow, block or delete one of them first.

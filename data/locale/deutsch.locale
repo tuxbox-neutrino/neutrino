@@ -2775,6 +2775,7 @@ satip.device_known_by Erkannt an
 satip.device_lend Leihen
 satip.device_name Name
 satip.device_remove Eintrag löschen
+satip.device_remove_ask Diesen Eintrag löschen?\nDas Gerät gilt dann wieder als neu.
 satip.device_seen Zuletzt gesehen
 satip.device_seen_unknown unbekannt
 satip.device_wait_refused Es warten schon 16 Geräte auf eine Entscheidung. Erst eines davon erlauben, sperren oder löschen.
