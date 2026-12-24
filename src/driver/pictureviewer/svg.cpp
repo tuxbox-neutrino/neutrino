@@ -95,10 +95,14 @@ static int svg_draw(NSVGimage *image, float scale_w, float scale_h, unsigned cha
 	}
 	//printf("[SVG] rasterizing image %d x %d\n", w, h);
 	nsvgRasterizeFull(rast, image, 0, 0, scale_w, scale_h, buffer, w, h, w*4);
-	// without the memory for a line it leaves the buffer as it was
-	const bool drawn = rast->scanline != NULL;
+	const bool drawn = rast->steps > 0;
 	nsvgDeleteRasterizer(rast);
-	return drawn ? FH_ERROR_OK : FH_ERROR_MALLOC;
+	if (!drawn)
+	{
+		printf("[SVG] Gave up a drawing of %d x %d: it takes too much time or memory.\n", w, h);
+		return FH_ERROR_MALLOC;
+	}
+	return FH_ERROR_OK;
 }
 
 int svg_load_ext(const char *name, unsigned char **buffer, int* xp, int* yp, int* bpp);
