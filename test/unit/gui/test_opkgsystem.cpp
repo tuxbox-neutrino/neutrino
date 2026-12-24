@@ -1,0 +1,395 @@
+/*
+ * test_opkgsystem.cpp - tests for the packages the box can not do without
+ *
+ * Copyright (C) 2026 Tuxbox-Project (tests)
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+ *
+ * The box of the cases is a small image: a boot group, opkg and an editor
+ * the image installs by name, and Neutrino, its libraries and its plugins
+ * that come through package groups.
+ */
+
+#include "support/catch.hpp"
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+#include <gui/opkg/opkg_system.h>
+
+using opkgsystem::Package;
+using opkgsystem::System;
+
+namespace
+{
+
+typedef std::vector<std::string> Names;
+typedef std::vector<Package> Packages;
+
+const bool kByName = false;
+const bool kAuto = true;
+
+void add(Packages &box, const std::string &name, bool auto_installed, const std::string &depends = "",
+	const std::string &recommends = "", const std::string &provides = "")
+{
+	Package p;
+	p.name = name;
+	p.depends = depends;
+	p.recommends = recommends;
+	p.provides = provides;
+	p.auto_installed = auto_installed;
+	box.push_back(p);
+}
+
+Packages image()
+{
+	Packages box;
+	add(box, "packagegroup-core-boot", kByName, " base-files, init (>= 2.0)", " kernel-module-video, extra");
+	add(box, "base-files", kAuto);
+	add(box, "init-system", kAuto, "libc6 (>= 2.35)", "init-docs", "init");
+	add(box, "init-docs", kAuto);
+	add(box, "kernel-module-video", kAuto);
+	add(box, "opkg", kByName, "libarchive, libc6 (>= 2.35)");
+	add(box, "libarchive", kAuto, "libc6 (>= 2.35)");
+	add(box, "libc6", kAuto);
+	add(box, "image-neutrino", kByName, "neutrino, plugins", "logos");
+	add(box, "neutrino", kAuto, "libc6 (>= 2.35), lua | luajit", "grab");
+	add(box, "luajit", kAuto, "libc6");
+	add(box, "grab", kAuto, "libpng");
+	add(box, "libpng", kAuto);
+	add(box, "plugins", kAuto, "plugin-a, plugin-b");
+	add(box, "plugin-a", kAuto, "neutrino");
+	add(box, "plugin-b", kAuto, "neutrino");
+	add(box, "logos", kAuto);
+	add(box, "image-tools", kByName, "editor, viewer");
+	add(box, "editor", kAuto);
+	add(box, "viewer", kAuto);
+	add(box, "game", kByName, "libpng, libc6");
+	return box;
+}
+
+Package &at(Packages &box, const std::string &name)
+{
+	const Packages::iterator it = std::find_if(box.begin(), box.end(),
+		[&name](const Package &p) { return p.name == name; });
+	REQUIRE(it != box.end());
+	return *it;
+}
+
+Names sorted(Names names)
+{
+	std::sort(names.begin(), names.end());
+	return names;
+}
+
+} // namespace
+
+TEST_CASE("what starts the box, Neutrino and opkg are needed, with all they depend on", "[gui][opkgsystem]")
+{
+	const System system(image());
+	for (const char *name : { "packagegroup-core-boot", "base-files", "init-system", "libc6",
+		"opkg", "libarchive", "neutrino", "luajit" })
+	{
+		INFO(name);
+		CHECK(system.needs(name));
+	}
+}
+
+TEST_CASE("the drivers the boot group recommends are needed, other recommendations are not", "[gui][opkgsystem]")
+{
+	const System system(image());
+	CHECK(system.needs("kernel-module-video"));
+	CHECK_FALSE(system.needs("init-docs"));
+	CHECK_FALSE(system.needs("grab"));
+
+	/* a driver can recommend its firmware, and that the next one */
+	Packages box = image();
+	at(box, "kernel-module-video").depends = "video-tools";
+	at(box, "kernel-module-video").recommends = "firmware";
+	add(box, "firmware", kAuto, "", "firmware-tuner, kernel-module-video");
+	add(box, "firmware-tuner", kAuto);
+	add(box, "video-tools", kAuto, "", "video-docs");
+	add(box, "video-docs", kAuto);
+	const System drivers(box);
+	CHECK(drivers.needs("firmware"));
+	CHECK(drivers.needs("firmware-tuner"));
+	CHECK(drivers.needs("video-tools"));
+	CHECK_FALSE(drivers.needs("video-docs"));
+}
+
+TEST_CASE("a package installed on request is not needed for that", "[gui][opkgsystem]")
+{
+	const System system(image());
+	for (const char *name : { "game", "image-tools", "editor", "image-neutrino", "plugin-a", "nowhere", "" })
+	{
+		INFO(name);
+		CHECK_FALSE(system.needs(name));
+	}
+}
+
+TEST_CASE("the kernel is needed under each of its names, a module is not", "[gui][opkgsystem]")
+{
+	Packages box;
+	for (const char *name : { "kernel", "kernel-base", "kernel-image", "kernel-image-4.10.12",
+		"kernel-image-uimage", "kernel-4.10.12", "kernel-module-dummy", "kernel-dev", "kernel-" })
+		add(box, name, kByName);
+	const System system(box);
+	for (const char *name : { "kernel", "kernel-base", "kernel-image", "kernel-image-4.10.12",
+		"kernel-image-uimage", "kernel-4.10.12" })
+	{
+		INFO(name);
+		CHECK(system.needs(name));
+	}
+	for (const char *name : { "kernel-module-dummy", "kernel-dev", "kernel-" })
+	{
+		INFO(name);
+		CHECK_FALSE(system.needs(name));
+	}
+}
+
+TEST_CASE("a package is needed by what it provides and by its essential mark", "[gui][opkgsystem]")
+{
+	Packages box;
+	add(box, "neutrino-other", kByName, "", "", " virtual/neutrino, something");
+	add(box, "marked", kByName, "helper");
+	add(box, "helper", kAuto);
+	add(box, "plain", kByName);
+	at(box, "marked").essential = true;
+	const System system(box);
+	CHECK(system.needs("neutrino-other"));
+	CHECK(system.needs("marked"));
+	CHECK(system.needs("helper"));
+	CHECK_FALSE(system.needs("plain"));
+}
+
+TEST_CASE("a group that alone holds Neutrino would take it along", "[gui][opkgsystem]")
+{
+	const System system(image());
+	CHECK(sorted(system.takenAlong(Names(1, "image-neutrino"))) == Names({ "luajit", "neutrino" }));
+	CHECK(system.takenAlong(Names(1, "image-tools")).empty());
+	CHECK(system.takenAlong(Names(1, "game")).empty());
+}
+
+TEST_CASE("Neutrino stays when it was installed by name or something else names it", "[gui][opkgsystem]")
+{
+	Packages by_name = image();
+	at(by_name, "neutrino").auto_installed = false;
+	CHECK(System(by_name).takenAlong(Names(1, "image-neutrino")).empty());
+
+	Packages recommended = image();
+	add(recommended, "skin", kByName, "", "neutrino");
+	CHECK(System(recommended).takenAlong(Names(1, "image-neutrino")).empty());
+	CHECK(sorted(System(recommended).takenAlong({ "skin", "image-neutrino" })) == Names({ "luajit", "neutrino" }));
+}
+
+TEST_CASE("a package taken along several steps away is found", "[gui][opkgsystem]")
+{
+	Packages box = image();
+	add(box, "content", kByName, "image-neutrino, image-tools");
+	at(box, "image-neutrino").auto_installed = true;
+	at(box, "image-tools").auto_installed = true;
+	const System system(box);
+	CHECK(sorted(system.takenAlong(Names(1, "content"))) == Names({ "luajit", "neutrino" }));
+	/* what removing another package leaves behind has nothing to do with it */
+	CHECK(system.takenAlong(Names(1, "game")).empty());
+}
+
+TEST_CASE("the removed packages themselves are not named", "[gui][opkgsystem]")
+{
+	const System system(image());
+	CHECK(sorted(system.takenAlong({ "image-neutrino", "neutrino" })) == Names({ "luajit" }));
+	CHECK(system.takenAlong(Names()).empty());
+	CHECK(system.takenAlong(Names(1, "nowhere")).empty());
+}
+
+TEST_CASE("a needed package that nothing names any more is told apart", "[gui][opkgsystem]")
+{
+	CHECK_FALSE(System(image()).hasUnneeded());
+
+	/* neutrino was left behind when its group went */
+	Packages box = image();
+	box.erase(std::remove_if(box.begin(), box.end(),
+		[](const Package &p) { return p.name == "image-neutrino" || p.name.compare(0, 6, "plugin") == 0; }), box.end());
+	const System system(box);
+	CHECK(system.hasUnneeded());
+	/* no package is kept for what goes without it as well */
+	CHECK(system.takenAlong(Names(1, "game")).empty());
+
+	/* one nobody needs, and the box neither */
+	Packages spare = image();
+	add(spare, "left-over", kAuto);
+	CHECK_FALSE(System(spare).hasUnneeded());
+
+	/* opkg keeps an essential package */
+	at(box, "neutrino").essential = true;
+	CHECK_FALSE(System(box).hasUnneeded());
+}
+
+TEST_CASE("what an unneeded package alone names goes with that package", "[gui][opkgsystem]")
+{
+	/* the group was installed for a package that is gone, and only what goes with it names Neutrino */
+	Packages box = image();
+	at(box, "image-neutrino").auto_installed = true;
+	const System system(box);
+	CHECK(system.hasUnneeded());
+	CHECK(sorted(system.takenAlong(Names(1, "image-neutrino"))) == Names({ "luajit", "neutrino" }));
+	CHECK(system.takenAlong(Names(1, "game")).empty());
+
+	/* without the clean-up, what only unneeded packages name stays when something else goes */
+	Packages shared = box;
+	add(shared, "player", kByName, "luajit");
+	CHECK(System(shared).takenAlong(Names(1, "player")).empty());
+
+	/* a second one that nothing needs either still names it */
+	add(box, "skin", kAuto, "", "neutrino");
+	CHECK(System(box).takenAlong(Names(1, "image-neutrino")).empty());
+
+	/* nor is the second one a hold when the clean-up afterwards can run: it goes too, and then Neutrino */
+	at(box, "image-neutrino").auto_installed = false;
+	CHECK(sorted(System(box).takenAlong(Names(1, "image-neutrino"))) == Names({ "luajit", "neutrino" }));
+}
+
+TEST_CASE("a package that is half installed holds nothing", "[gui][opkgsystem]")
+{
+	Packages box = image();
+	add(box, "player", kByName, "luajit");
+	CHECK(System(box).takenAlong(Names(1, "player")).empty());
+	at(box, "neutrino").half_installed = true;
+	const System system(box);
+	CHECK(system.needs("luajit"));
+	CHECK(system.takenAlong(Names(1, "player")) == Names(1, "luajit"));
+	CHECK_FALSE(system.hasUnneeded());
+
+	/* nor does removing it take away what another one holds */
+	at(box, "neutrino").half_installed = false;
+	at(box, "player").half_installed = true;
+	CHECK(System(box).takenAlong(Names(1, "player")).empty());
+
+	/* what it alone names still goes with it */
+	box = image();
+	at(box, "image-neutrino").half_installed = true;
+	at(box, "plugins").depends.clear();
+	at(box, "plugin-a").depends.clear();
+	at(box, "plugin-b").depends.clear();
+	CHECK(sorted(System(box).takenAlong(Names(1, "image-neutrino"))) == Names({ "luajit", "neutrino" }));
+	CHECK(System(box).takenAlong(Names(1, "game")).empty());
+}
+
+TEST_CASE("packages that need each other come to an end", "[gui][opkgsystem]")
+{
+	Packages box = image();
+	add(box, "ring-a", kAuto, "ring-b, ring-a");
+	add(box, "ring-b", kAuto, "ring-a");
+	at(box, "neutrino").depends += ", ring-a";
+	const System system(box);
+	CHECK(system.needs("ring-a"));
+	CHECK(system.needs("ring-b"));
+	/* each still names the other */
+	CHECK(sorted(system.takenAlong(Names(1, "image-neutrino"))) == Names({ "luajit", "neutrino" }));
+	CHECK_FALSE(System(Packages()).hasUnneeded());
+	CHECK_FALSE(System(Packages()).needs("neutrino"));
+}
+
+TEST_CASE("a package does not hold itself, and one named twice is held once", "[gui][opkgsystem]")
+{
+	Packages box = image();
+	at(box, "neutrino").provides = "tv-program";
+	at(box, "neutrino").recommends += ", tv-program";
+	at(box, "image-neutrino").recommends += ", neutrino, tv-program";
+	const System system(box);
+	CHECK(sorted(system.takenAlong(Names(1, "image-neutrino"))) == Names({ "luajit", "neutrino" }));
+}
+
+TEST_CASE("opkg's status file tells what each package needs and why it is there", "[gui][opkgsystem]")
+{
+	const std::string text =
+		"Package: image-neutrino\n"
+		"Version: 1.0-r0\n"
+		"Depends: neutrino, libc6 (>= 2.35)\n"
+		"Recommends: logos\n"
+		"Status: install user installed\n"
+		"Architecture: all\n"
+		"Installed-Time: 1520598896\n"
+		"\n"
+		"Package: neutrino\n"
+		"Version: 1:2026.12.656-r40\n"
+		"Provides: virtual/neutrino\n"
+		"Status: install ok installed\n"
+		"Architecture: hd60\n"
+		"Conffiles:\n"
+		" /etc/neutrino/config/Package: 0123456789abcdef\n"
+		" Package: 0123456789abcdef\n"
+		"Installed-Size: 9216\n"
+		"Installed-Time: 1520598896\n"
+		"Auto-Installed: yes\n"
+		"\n"
+		"Package: gone\n"
+		"Version: 1.0\n"
+		"Status: deinstall ok not-installed\n"
+		"Architecture: all\n"
+		"\n"
+		"Package: settings-left\n"
+		"Status: deinstall ok config-files\n"
+		"\n"
+		"Package: libc6\n"
+		"Pre-Depends: base-files\n"
+		"Depends: helper\n"
+		"Status: install ok unpacked\n"
+		"Essential: yes\n"
+		"Auto-Installed: yes\n";
+
+	Packages box;
+	REQUIRE(opkgsystem::readStatus(text, box));
+	REQUIRE(box.size() == 3);
+	CHECK(box[0].name == "image-neutrino");
+	CHECK(box[0].depends == "neutrino, libc6 (>= 2.35)");
+	CHECK(box[0].recommends == "logos");
+	CHECK_FALSE(box[0].auto_installed);
+	CHECK_FALSE(box[0].essential);
+	CHECK(box[1].name == "neutrino");
+	CHECK(box[1].depends.empty());
+	CHECK(box[1].provides == "virtual/neutrino");
+	CHECK(box[1].auto_installed);
+	CHECK(box[2].name == "libc6");
+	CHECK(box[2].depends == "base-files, helper");
+	CHECK(box[2].essential);
+	CHECK_FALSE(box[1].half_installed);
+	CHECK_FALSE(box[2].half_installed);
+
+	CHECK(System(box).takenAlong(Names(1, "image-neutrino")) == Names(1, "neutrino"));
+
+	REQUIRE(opkgsystem::readStatus("Package: a\nStatus: install user half-installed\n", box));
+	CHECK(box[0].half_installed);
+}
+
+TEST_CASE("a status file that is not complete is told apart", "[gui][opkgsystem]")
+{
+	Packages box = image();
+	CHECK_FALSE(opkgsystem::readStatus("", box));
+	CHECK(box.empty());
+	CHECK_FALSE(opkgsystem::readStatus("no record\n", box));
+	CHECK_FALSE(opkgsystem::readStatus("Package: gone\nStatus: deinstall ok not-installed\n", box));
+
+	/* cut off in the last record, or without a state in the first one */
+	CHECK_FALSE(opkgsystem::readStatus("Package: a\nStatus: install ok installed\n\nPackage: b\nVersion: 1", box));
+	CHECK(box.size() == 1);
+	CHECK_FALSE(opkgsystem::readStatus("Package: b\n\nPackage: a\nStatus: install ok installed\n", box));
+	CHECK_FALSE(opkgsystem::readStatus("Package: b\n\nPackage: a\nStatus: install ok installed\n\n"
+		"Package: c\nStatus: install ok installed\n", box));
+	CHECK(box.size() == 2);
+	CHECK_FALSE(opkgsystem::readStatus("Package:\nStatus: install ok installed\n\nPackage: a\nStatus: install ok installed\n", box));
+	CHECK(opkgsystem::readStatus("Package: a\nStatus: install ok installed", box));
+}
