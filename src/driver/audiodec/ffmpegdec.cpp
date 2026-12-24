@@ -610,6 +610,9 @@ bool CFfmpegDec::SetMetaData(FILE *_in, CAudioMetaData* m, bool save_cover)
 				}
 			}
 		}
+		// a FLAC stream tells no rate, the file has one on average
+		if (!bitrate && avc->bit_rate > 0)
+			bitrate = avc->bit_rate;
 		if(!total_time && m->filesize && bitrate)
 			total_time = 8 * m->filesize / bitrate;
 
