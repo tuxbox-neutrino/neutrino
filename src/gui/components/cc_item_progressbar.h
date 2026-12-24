@@ -52,6 +52,7 @@
 #include "cc_base.h"
 #include "cc_item.h"
 #include <cstdlib>
+#include <mutex>
 #include <string>
 
 class CProgressBarCache;
@@ -60,6 +61,10 @@ static std::vector<CProgressBarCache *> pbCache;
 class CProgressBarCache
 {
 	public:
+		/* Held from the lookup of an entry to the end of its painting: a clear
+		   on another thread, which a full cache causes too, frees the entries. */
+		static std::recursive_mutex pbc_mutex;
+
 		void pbcPaint(int x, int y, int pbc_active_width, int pbc_passive_width) const;
 		static void pbcClear();
 		static CProgressBarCache *pbcLookup(	int dy,
