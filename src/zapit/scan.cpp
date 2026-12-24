@@ -63,6 +63,7 @@ CServiceScan::CServiceScan()
 	running = false;
 	active = false;
 	abort_scan = false;
+	bouquets_reloaded = false;
 
 	cable_nid = 0;
 	fst_version = 0;
@@ -86,6 +87,7 @@ bool CServiceScan::Start(scan_type_t mode, void * arg)
 	if (mode == SCAN_PROVIDER)
 		flags = *((int *)arg);
 	abort_scan = false;
+	bouquets_reloaded = false;
 	// not the count of the scan before, should the thread not start
 	found_channels = 0;
 
@@ -380,6 +382,7 @@ _repeat:
 		std::string pname = networkName;
 		INFO("network [%s] %d logical channels (%d hd)\n", pname.c_str(), (int)nit_logical_map.size(), (int)nit_hd_logical_map.size());
 		g_bouquetManager->loadBouquets(true);
+		bouquets_reloaded = true;
 		CServiceManager::getInstance()->ResetChannelNumbers(true, true);
 		CZapitBouquet* bouquet;
 		int bouquetId = g_bouquetManager->existsUBouquet(pname.c_str());
@@ -631,8 +634,10 @@ bool CServiceScan::ScanProviders()
 		myZapitClient.reloadCurrentServices();
 	} else {
 		/* Aborted after another satellite was done: its bouquets are in the
-		   list already, and in no file. Back to what the files hold, before
-		   anybody hears that the scan is over. */
+		   list already, and in no file. Or the logical numbers were read, and
+		   the bouquets of the providers are out of the list. Back to what the
+		   files hold, before anybody hears that the scan is over. */
+		changed |= bouquets_reloaded;
 		if (changed)
 			g_bouquetManager->loadBouquets();
 		Cleanup(false);
@@ -706,8 +711,14 @@ bool CServiceScan::ScanTransponder()
 		CZapitClient myZapitClient;
 		myZapitClient.reloadCurrentServices();
 	} else {
+		if (bouquets_reloaded)
+			g_bouquetManager->loadBouquets();
 		Cleanup(false);
 		frontend->setTsidOnid(0);
+		if (bouquets_reloaded) {
+			CZapitClient myZapitClient;
+			myZapitClient.reloadCurrentServices();
+		}
 #if 0
 		t_channel_id live_channel_id = CZapit::getInstance()->GetCurrentChannelID();
 		CZapit::getInstance()->ZapIt(live_channel_id, false);
