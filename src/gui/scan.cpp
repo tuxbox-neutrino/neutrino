@@ -71,6 +71,26 @@ extern cVideo * videoDecoder;
 #define BAR_WIDTH 150
 #define BAR_HEIGHT 16//(13 + BAR_BORDER*2)
 
+/* A timer or a request from outside that needs the screen or the tuner: a
+   window waiting for a key closes for it. */
+static bool closesWindows(const neutrino_msg_t msg, const neutrino_msg_data_t data)
+{
+	switch (msg) {
+		case NeutrinoMessages::CHANGEMODE:
+			return (data & NeutrinoModes::mode_mask) == NeutrinoModes::mode_standby;
+		case NeutrinoMessages::RECORD_START:
+		case NeutrinoMessages::ZAPTO:
+		case NeutrinoMessages::STANDBY_ON:
+		case NeutrinoMessages::STANDBY_TOGGLE:
+		case NeutrinoMessages::LEAVE_ALL:
+		case NeutrinoMessages::SHUTDOWN:
+		case NeutrinoMessages::SLEEPTIMER:
+			return true;
+		default:
+			return false;
+	}
+}
+
 CScanTs::CScanTs(delivery_system_t DelSys)
 {
 	frameBuffer = CFrameBuffer::getInstance();
@@ -371,6 +391,21 @@ int CScanTs::exec(CMenuTarget* /*parent*/, const std::string & actionKey)
 					canceled = true;
 				}
 			}
+			else if (msg == NeutrinoMessages::RECORD_START || (test && closesWindows(msg, data))) {
+				/* What a recording misses is gone, a scan can be done again:
+				   it ends as if it was aborted by hand. The search of a
+				   single transponder is over in seconds and goes on, and a
+				   fast scan cannot be stopped. The signal test ends only
+				   by hand, so nothing waits for it. */
+				keep(msg, data);
+				if (test) {
+					istheend = true;
+					msg = CRCInput::RC_timeout;
+				} else if (!fast && (!manual || scansettings.scan_nit_manual)) {
+					g_Zapit->stopScan();
+					canceled = true;
+				}
+			}
 			else
 				msg = handleMsg(msg, data);
 		}
@@ -383,16 +418,30 @@ int CScanTs::exec(CMenuTarget* /*parent*/, const std::string & actionKey)
 	if (!manual)
 		exec_controlscript(NEUTRINO_SCAN_STOP_SCRIPT);
 
-	if(!test) {
-		CComponentsHeader header(x, y, width, hheight, success ? LOCALE_SCANTS_FINISHED : (canceled ? LOCALE_SCANTS_CANCELED : LOCALE_SCANTS_FAILED));
+	/* The window shows the result until a key is pressed. With a message
+	   waiting that closes it, a box says it at the end. */
+	const neutrino_locale_t result = success ? LOCALE_SCANTS_FINISHED : (canceled ? LOCALE_SCANTS_CANCELED : LOCALE_SCANTS_FAILED);
+	bool leave = false;
+	for (size_t i = 0; i < kept.size(); i++)
+		if (closesWindows(kept[i].msg, kept[i].data))
+			leave = true;
+
+	if (!test && !leave) {
+		CComponentsHeader header(x, y, width, hheight, result);
 		header.paint(CC_SAVE_SCREEN_NO);
+		handBack(!test);
 		uint64_t timeoutEnd = CRCInput::calcTimeoutEnd(0xFFFF);
 		do {
 			g_RCInput->getMsgAbsoluteTimeout(&msg, &data, &timeoutEnd);
 			if ( msg <= CRCInput::RC_MaxRC )
 				msg = CRCInput::RC_timeout;
-			else
-				CNeutrinoApp::getInstance()->handleMsg( msg, data );
+			else if (closesWindows(msg, data)) {
+				// for the menu below, once this window is gone
+				g_RCInput->putMsgBack(msg, data);
+				msg = CRCInput::RC_timeout;
+			}
+			else if (CNeutrinoApp::getInstance()->handleMsg( msg, data ) & messages_return::cancel_all)
+				msg = CRCInput::RC_timeout;
 		} while (!(msg == CRCInput::RC_timeout));
 	}
 
@@ -414,7 +463,51 @@ int CScanTs::exec(CMenuTarget* /*parent*/, const std::string & actionKey)
 #ifdef ENABLE_LCD4LINUX
 	CLCD4l::getInstance()->RemoveMenuFile();
 #endif
+	handBack(!test);
+	/* Not a hint, which any message Neutrino has no use for closes, the one
+	   for the infobar after the zap above for example. */
+	if (!test && leave) {
+		CMsgBox box(g_Locale->getText(result), g_Locale->getText(LOCALE_SCANTS_HEAD), NEUTRINO_ICON_INFO, NULL, 450, MSGBOX_MIN_HEIGHT,
+			    CMsgBox::mbBack, CMsgBox::mbrBack);
+		box.setTimeOut(5);
+		// one of the messages may be a standby
+		box.closeOnStandby();
+		box.paint();
+		box.exec();
+		box.hide();
+	}
+
 	return menu_return::RETURN_REPAINT;
+}
+
+void CScanTs::keep(const neutrino_msg_t msg, const neutrino_msg_data_t data)
+{
+	/* Some events are sent again each second until they are handled: one that
+	   waits already moves to the end, so that the list does not grow. */
+	if (msg < CRCInput::RC_Messages) {
+		for (std::vector<CHeldMessages::Held>::iterator it = kept.begin(); it != kept.end(); ++it) {
+			if (it->msg == msg && it->data == data) {
+				kept.erase(it);
+				break;
+			}
+		}
+	}
+	CHeldMessages::Held h;
+	h.msg = msg;
+	h.data = data;
+	kept.push_back(h);
+}
+
+void CScanTs::handBack(const bool rebuilt)
+{
+	/* The scan may have read the bouquets anew, also when it was aborted.
+	   Zapit's word about it comes behind what is handed back here: have the
+	   lists built again first. */
+	if (rebuilt && !kept.empty())
+		g_RCInput->postMsgFirst(NeutrinoMessages::EVT_SERVICESCHANGED, 0);
+	for (size_t i = 0; i < kept.size(); i++)
+		g_RCInput->postMsgFirst(kept[i].msg, kept[i].data);
+	kept.clear();
 }
 
 /* this is not type "int", because it does not return a code indicating success but
@@ -542,7 +635,15 @@ neutrino_msg_t CScanTs::handleMsg(neutrino_msg_t msg, neutrino_msg_data_t data)
 				CVolume::getInstance()->setVolume(msg);
 			}
 			break;
+		case NeutrinoMessages::EVT_SCAN_FOUND_A_CHAN:
+			break;
 		default:
+			/* Not about the scan, so not freed below either: a payload goes
+			   along. Timeout and "no key" are above the keys as well. */
+			if (msg > CRCInput::RC_MaxRC && msg != CRCInput::RC_timeout && msg != CRCInput::RC_nokey) {
+				keep(msg, data);
+				return msg;
+			}
 			break;
 	}
 	if ((msg >= CRCInput::RC_WithData) && (msg < CRCInput::RC_WithData + 0x10000000))

@@ -590,6 +590,7 @@ void CServiceScan::SaveServices()
 
 bool CServiceScan::ScanProviders()
 {
+	bool changed = false;
 	scanBouquetManager = new CBouquetManager();
 
 	printf("[scan] NIT %s, fta only: %s, satellites %s\n", flags & SCAN_NIT ? "yes" : "no",
@@ -614,6 +615,7 @@ bool CServiceScan::ScanProviders()
 
 		if( !scanBouquetManager->Bouquets.empty() ) {
 			scanBouquetManager->saveBouquets(bouquetMode, spI->second.c_str(), position);
+			changed = true;
 		}
 		scanBouquetManager->clearAll();
 	}
@@ -626,8 +628,17 @@ bool CServiceScan::ScanProviders()
 		CZapitClient myZapitClient;
 		myZapitClient.reloadCurrentServices();
 	} else {
+		/* Aborted after another satellite was done: its bouquets are in the
+		   list already, and in no file. Back to what the files hold, before
+		   anybody hears that the scan is over. */
+		if (changed)
+			g_bouquetManager->loadBouquets();
 		Cleanup(false);
 		frontend->setTsidOnid(0);
+		if (changed) {
+			CZapitClient myZapitClient;
+			myZapitClient.reloadCurrentServices();
+		}
 #if 0
 		t_channel_id live_channel_id = CZapit::getInstance()->GetCurrentChannelID();
 		CZapit::getInstance()->ZapIt(live_channel_id, false);

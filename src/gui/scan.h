@@ -34,8 +34,10 @@
 
 #include <gui/widget/menue.h>
 #include <gui/components/cc.h>
+#include <system/heldmessages.h>
 #include <system/localize.h>
 #include <string>
+#include <vector>
 #include <system/settings.h>
 
 class CFrameBuffer;
@@ -66,12 +68,16 @@ class CScanTs : public CMenuTarget
 		uint32_t done;
 		CSignalBox *signalbox;
 		bool canceled;
+		// not about the scan, in the order they came: handled once it is over
+		std::vector<CHeldMessages::Held> kept;
 
 		void paint(bool fortest = false);
 		void paintLineLocale(int x, int * y, int width, const neutrino_locale_t l);
 		void paintLine(int x, int y, int width, const char * const txt);
 		void paintRadar(void);
 		neutrino_msg_t handleMsg(neutrino_msg_t msg, neutrino_msg_data_t data);
+		void keep(const neutrino_msg_t msg, const neutrino_msg_data_t data);
+		void handBack(const bool rebuilt);
 		int greater_xpos(int xpos, const neutrino_locale_t txt);
 		void showSNR();
 		void testFunc();
