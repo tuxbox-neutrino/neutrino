@@ -940,6 +940,13 @@ bool CUpnpBrowserGui::selectItem(std::string id)
 		{
 			m_folderplay = false;
 			stopAudio();
+			if (timeout)
+			{
+				// a slide show: its picture makes way for the list
+				timeout = 0;
+				m_frameBuffer->Clear();
+				refresh = true;
+			}
 		}
 		else if (m_folderplay && msg == (neutrino_msg_t) CRCInput::RC_stop)
 		{
