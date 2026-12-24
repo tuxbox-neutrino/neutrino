@@ -59,9 +59,11 @@ class CBEBouquetWidget : public CBEGlobals, public CMenuTarget, public CListHelp
 
 		unsigned int liststart;
 
-		/* what the hide and the lock key read on the screen */
+		/* what the hide and the lock key read on the screen, and whether
+		   the rename key is there */
 		neutrino_locale_t foot_hide;
 		neutrino_locale_t foot_lock;
+		bool foot_rename;
 
 		int iconoffset;
 
@@ -76,7 +78,7 @@ class CBEBouquetWidget : public CBEGlobals, public CMenuTarget, public CListHelp
 		void paintItem(int pos);
 		void paintItems();
 		/* changed_only: painted only when the hide or the lock key reads
-		   differently than on the screen */
+		   differently than on the screen, or the rename key comes or goes */
 		void paintFoot(bool changed_only = false);
 
 		void updateSelection(unsigned int newpos);

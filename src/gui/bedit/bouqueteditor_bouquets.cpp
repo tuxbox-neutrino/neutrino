@@ -56,6 +56,7 @@ CBEBouquetWidget::CBEBouquetWidget()
 	Bouquets = NULL;
 	foot_hide = NONEXISTANT_LOCALE;
 	foot_lock = NONEXISTANT_LOCALE;
+	foot_rename = true;
 
 	int iw, ih;
 	action_icon_width = 0;
@@ -151,10 +152,13 @@ void CBEBouquetWidget::paintFoot(bool changed_only)
 {
 	// The hide and the lock key say what they do to the bouquet under the
 	// cursor. The lock is read against the default, as the icon of the row.
+	// The bouquet of the favorites keeps its name, so no key offers a new one.
 	neutrino_locale_t hide = LOCALE_BOUQUETEDITOR_HIDE;
 	neutrino_locale_t lock = LOCALE_BOUQUETEDITOR_LOCK;
+	bool rename = true;
 	if (Bouquets && selected < Bouquets->size())
 	{
+		rename = !(*Bouquets)[selected]->bFav;
 		if ((*Bouquets)[selected]->bHidden)
 			hide = LOCALE_BOUQUETEDITOR_SHOW;
 		if ((*Bouquets)[selected]->bLocked != g_settings.parentallock_defaultlocked)
@@ -162,23 +166,22 @@ void CBEBouquetWidget::paintFoot(bool changed_only)
 		else
 			lock = LOCALE_BOUQUETEDITOR_LOCK_BOUQUET;
 	}
-	if (changed_only && hide == foot_hide && lock == foot_lock)
+	if (changed_only && hide == foot_hide && lock == foot_lock && rename == foot_rename)
 		return;
 	foot_hide = hide;
 	foot_lock = lock;
+	foot_rename = rename;
 
-	const struct button_label buttons[] =
-	{
-		{ NEUTRINO_ICON_BUTTON_RED,	LOCALE_BOUQUETEDITOR_DELETE	},
-		{ NEUTRINO_ICON_BUTTON_GREEN,	LOCALE_BOUQUETEDITOR_ADD	},
-		{ NEUTRINO_ICON_BUTTON_YELLOW,	LOCALE_BOUQUETEDITOR_MOVE	},
-		{ NEUTRINO_ICON_BUTTON_BLUE,	LOCALE_BOUQUETEDITOR_RENAME	},
-		{ NEUTRINO_ICON_BUTTON_PAUSE,	hide				},
-		{ NEUTRINO_ICON_BUTTON_STOP,	lock				}
-	};
-	size_t numbuttons = sizeof(buttons)/sizeof(buttons[0]);
+	std::vector<button_label> buttons;
+	buttons.push_back({ NEUTRINO_ICON_BUTTON_RED,		LOCALE_BOUQUETEDITOR_DELETE });
+	buttons.push_back({ NEUTRINO_ICON_BUTTON_GREEN,		LOCALE_BOUQUETEDITOR_ADD });
+	buttons.push_back({ NEUTRINO_ICON_BUTTON_YELLOW,	LOCALE_BOUQUETEDITOR_MOVE });
+	if (rename)
+		buttons.push_back({ NEUTRINO_ICON_BUTTON_BLUE,	LOCALE_BOUQUETEDITOR_RENAME });
+	buttons.push_back({ NEUTRINO_ICON_BUTTON_PAUSE,		hide });
+	buttons.push_back({ NEUTRINO_ICON_BUTTON_STOP,		lock });
 
-	CBEGlobals::paintFoot(numbuttons, buttons);
+	CBEGlobals::paintFoot(buttons.size(), &buttons[0]);
 }
 
 void CBEBouquetWidget::updateSelection(unsigned int newpos)
