@@ -37,6 +37,9 @@
 #define DEBUG_AIT_UNUSED
 #define DEBUG_LCN
 
+#define AIT_READ_STEP_MS 250
+#define AIT_READ_STEPS 240 /* 60 s, as long as the demux waits by itself */
+
 CAit::CAit()
 {
 	dmxnum = 0;
@@ -114,7 +117,17 @@ bool CAit::Read()
 	filter[0] = 0x74;
 	mask[0] = 0xFF;
 
-	if ((!dmx->sectionFilter(pid, filter, mask, flen)) || (dmx->Read(buffer, AIT_SECTION_SIZE) < 0))
+	/* read in short steps: Stop() waits for this thread, and on a pid without
+	 * a table one long read would hold up the channel change */
+	int len = -1;
+	if (dmx->sectionFilter(pid, filter, mask, flen))
+	{
+		len = 0;
+		for (int i = 0; i < AIT_READ_STEPS && running && len == 0; i++)
+			len = dmx->Read(buffer, AIT_SECTION_SIZE, AIT_READ_STEP_MS);
+	}
+
+	if (len <= 0)
 	{
 		printf("CAit::Read: pid %x failed\n", pid);
 		ret = false;
@@ -261,6 +274,10 @@ bool CAit::Parse()
 
 bool CAit::Parse(CZapitChannel *const channel)
 {
+	/* neutrino's start zaps to its channel twice in a row: end the run of the
+	 * first one before the file goes, or it is deleted and not written again */
+	Stop();
+
 	pid = channel->getAitPid();
 	name = channel->getName();
 	unlink("/tmp/ait.txt");
