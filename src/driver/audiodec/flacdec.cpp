@@ -211,7 +211,8 @@ FLAC__StreamDecoderWriteStatus flac_write(const FLAC__StreamDecoder * /*vf*/, co
 	}
 
 	if(wide_samples > 0) {
-		flacdec->mSamplesProcessed += wide_samples;
+		// where the music goes on behind this frame, after a seek as well
+		flacdec->mSamplesProcessed = frame->header.number.sample_number + wide_samples;
 		flacdec->mFrameCount++;
 			// ripped from libFLAC examples/plugins
 			if(shift)/* && !decoder_session->replaygain.apply) */{
@@ -415,7 +416,7 @@ void flac_error(const FLAC__StreamDecoder *, FLAC__StreamDecoderErrorStatus, voi
 {
 }
 
-CBaseDec::RetCode CFlacDec::Decoder(FILE *in, const int /*OutputFd*/, SharedState* const state, CAudioMetaData* meta_data, time_t* const time_played, unsigned int* const secondsToSkip)
+CBaseDec::RetCode CFlacDec::Decoder(FILE *in, const int /*OutputFd*/, SharedState* const state, CAudioMetaData* /*meta_data*/, time_t* const time_played, unsigned int* const secondsToSkip)
 {
 	int rval;
 //	FLAC__uint64 jumptime=0;
@@ -424,8 +425,6 @@ CBaseDec::RetCode CFlacDec::Decoder(FILE *in, const int /*OutputFd*/, SharedStat
 	mTimePlayed = time_played;
 	mFrameCount = 0;
 	mSamplesProcessed = 0;
-	struct stat s;
-	FLAC__uint64 filesize = 0;
 
 	mFlacDec = FLAC__stream_decoder_new();
 
@@ -435,63 +434,52 @@ CBaseDec::RetCode CFlacDec::Decoder(FILE *in, const int /*OutputFd*/, SharedStat
 		return Status;
 	}
 
-	if (fstat(fileno(in), &s))
-	{
-		perror("CFlacDec::Decoder fstat");
-		*time_played = 0;
-	}
-	else
-		filesize = (FLAC__uint64)s.st_size;
+	// a jump needs the sample rate and the length, which stand ahead of the sound
+	mSampleRate = 0;
+	mTotalSamples = 0;
+	FLAC__stream_decoder_process_until_end_of_metadata(mFlacDec);
 
 	/* up and away ... */
 	mSlotSize = MAX_OUTPUT_SAMPLES * 2 * FLAC__stream_decoder_get_channels(mFlacDec);
 //	State oldstate=*state;
-	int jumppos=0;
-	int actSecsToSkip = (*secondsToSkip != 0) ? *secondsToSkip : MSECS_TO_SKIP / 1000;
-	int bytes_to_skip = actSecsToSkip * meta_data->bitrate / 8;
-	int bytes_to_play = MSECS_TO_PLAY * meta_data->bitrate / 8000;
-	unsigned int oldSecsToSkip = *secondsToSkip;
-	FLAC__uint64 position;
+	FLAC__uint64 jumppos = 0;
 
 	do
 	{
 		while(*state==PAUSE)
 			usleep(10000);
 
+		// read ahead of the direction, which the player sets after them
+		const unsigned int secs = *secondsToSkip;
 		if(*state==FF || *state==REV)
 		{
-			if (oldSecsToSkip != *secondsToSkip)
-			{
-				actSecsToSkip = (*secondsToSkip != 0) ? *secondsToSkip : MSECS_TO_SKIP / 1000;
-				bytes_to_skip = actSecsToSkip * meta_data->bitrate / 8;
-				oldSecsToSkip = *secondsToSkip;
-			}
-			printf("skipping %d secs and %d bytes\n",actSecsToSkip,bytes_to_skip);
+			const FLAC__uint64 played = (mSamplesProcessed > jumppos) ? mSamplesProcessed - jumppos : jumppos - mSamplesProcessed;
 			// a jump does not wait until the piece between two steps of a scan is played
-			if(*secondsToSkip != 0 || std::abs(ftell(in)-jumppos) > bytes_to_play)
+			if(secs != 0 || played * 1000 > (FLAC__uint64)MSECS_TO_PLAY * mSampleRate)
 			{
+				const FLAC__uint64 skip = (FLAC__uint64)mSampleRate * ((secs != 0) ? secs : MSECS_TO_SKIP / 1000);
 				if(*state==FF)
-				{
-					fseek(in, bytes_to_skip, SEEK_CUR);
-					jumppos=ftell(in);
-				}
+					jumppos = mSamplesProcessed + skip;
+				else if(mSamplesProcessed >= skip)
+					jumppos = mSamplesProcessed - skip;
 				else
 				{
-					if(ftell(in) < bytes_to_skip)
-					{
-						fseek(in, 0, SEEK_SET);
-						*state=PLAY;
-					}
-					else
-					{
-						fseek(in, -bytes_to_skip, SEEK_CUR);
-						jumppos=ftell(in);
-					}
+					jumppos = 0;
+					*state=PLAY;
 				}
+				// behind the end of the track
+				if(mTotalSamples != 0 && jumppos >= mTotalSamples)
+				{
+					rval = false;
+					break;
+				}
+				// a seek that failed leaves the decoder in a state it does not leave by itself
+				if(!FLAC__stream_decoder_seek_absolute(mFlacDec, jumppos))
+					FLAC__stream_decoder_flush(mFlacDec);
 			}
 
 			// if a custom value was set we only jump once
-			if (*secondsToSkip != 0) {
+			if (secs != 0) {
 				*state=PLAY;
 			}
 		}
@@ -504,8 +492,8 @@ CBaseDec::RetCode CFlacDec::Decoder(FILE *in, const int /*OutputFd*/, SharedStat
 		rval = FLAC__stream_decoder_process_single(mFlacDec);
 
 		/* update playback position */
-		if (filesize > 0 && FLAC__stream_decoder_get_decode_position(mFlacDec, &position))
-			*time_played = position / 1000ULL * mLengthInMsec / filesize;
+		if (mSampleRate != 0)
+			*time_played = mSamplesProcessed / mSampleRate;
 
 	} while (rval && *state != STOP_REQ && Status == OK);
 

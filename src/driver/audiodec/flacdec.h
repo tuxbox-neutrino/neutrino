@@ -54,7 +54,7 @@ public:
 	unsigned int mSampleRate;
 	unsigned long mBytes;
 	unsigned int mBps;
-	unsigned int mSamplesProcessed;
+	FLAC__uint64 mSamplesProcessed;
 	unsigned int mBuffersize;
 	unsigned long mTotalSamples;
 	unsigned int mLengthInMsec;
