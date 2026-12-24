@@ -327,8 +327,8 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 		if (!pkg_map[pkg_name].installed)
 		{
 			// allow install
-			msgBox.setShowedButtons(CMsgBox::mbOk | CMsgBox::mbBack);
-			msgBox.setButtonText(CMsgBox::mbOk, LOCALE_OPKG_BUTTON_INSTALL);
+			msgBox.setShowedButtons(CMsgBox::mbYes | CMsgBox::mbBack);
+			msgBox.setButtonText(CMsgBox::mbYes, LOCALE_OPKG_BUTTON_INSTALL);
 		}
 		else
 		{
@@ -374,7 +374,7 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 			return res;
 
 		// User has chosen 'yes' (alias: install)
-		if (msg_result == CMsgBox::mbrOk)
+		if (msg_result == CMsgBox::mbrYes && !pkg_map[pkg_name].installed)
 		{
 			map<string, struct pkg>::iterator it = pkg_map.find(actionKey);
 			if (it != pkg_map.end())
