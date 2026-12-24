@@ -402,9 +402,10 @@ class RealChannelSource : public ChannelSource
 		}
 
 		// Never asked for 0, which the stream server reads as any channel.
-		Status streamCarried(ChannelId id, bool &out) const
+		Status streamCarried(ChannelId id, bool &out, bool &takes_clients) const
 		{
-			out = id != 0 && applicationStreamCarried(id);
+			takes_clients = false;
+			out = id != 0 && applicationStreamCarried(id, takes_clients);
 			return Status::Ok;
 		}
 

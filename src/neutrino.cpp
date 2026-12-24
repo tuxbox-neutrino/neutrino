@@ -5183,9 +5183,9 @@ bool coreapi::applicationCanZap(coreapi::ChannelId id)
 }
 
 // The same, for whether the stream server carries a channel already.
-bool coreapi::applicationStreamCarried(coreapi::ChannelId id)
+bool coreapi::applicationStreamCarried(coreapi::ChannelId id, bool &takes_clients)
 {
-	return CStreamManager::getInstance()->StreamStatus((t_channel_id) id);
+	return CStreamManager::getInstance()->Carries((t_channel_id) id, takes_clients);
 }
 
 // The same, for whether a channel is being recorded.

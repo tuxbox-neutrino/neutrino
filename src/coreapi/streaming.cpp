@@ -413,10 +413,11 @@ Result<StreamTuner> tunerFor(ChannelId id, std::vector<std::string> *kept_by)
 	/* A channel the stream server carries already is handed to another
 	   reader from the stream it has, without a tuner of its own; zapit knows
 	   nothing of the server's streams and would answer for a tuner this
-	   stream does not need. */
-	bool carried = false;
-	if (channelSource().streamCarried(id, carried) == Status::Ok && carried)
-		return ok(StreamTuner::Free);
+	   stream does not need. Where that stream takes no reader, the port
+	   refuses the channel before it asks zapit. */
+	bool carried = false, takes_clients = false;
+	if (channelSource().streamCarried(id, carried, takes_clients) == Status::Ok && carried)
+		return ok(takes_clients ? StreamTuner::Free : StreamTuner::NoneFree);
 
 	/* A channel being recorded the stream server refuses before it asks
 	   zapit, which would grant it the live channel's tuner or another one,

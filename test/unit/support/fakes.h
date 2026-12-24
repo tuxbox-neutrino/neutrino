@@ -126,6 +126,8 @@ struct FakeChannelSource : public coreapi::ChannelSource
 	// No channel carried by the stream server by default; carried_asked keeps
 	// each channel asked about.
 	bool stream_carried;
+	// Of a channel carried: whether its stream takes another reader.
+	bool stream_takes_clients;
 	mutable std::vector<coreapi::ChannelId> carried_asked;
 
 	// No channel recorded by default; recorded_asked keeps each channel asked
@@ -151,6 +153,7 @@ struct FakeChannelSource : public coreapi::ChannelSource
 		  zap_possible(true),
 		  stream_tuner(coreapi::StreamTuner::Free),
 		  stream_carried(false),
+		  stream_takes_clients(true),
 		  stream_recorded(false),
 		  last_buffer(0),
 		  services_saved(0),
@@ -340,10 +343,11 @@ struct FakeChannelSource : public coreapi::ChannelSource
 		return coreapi::Status::Ok;
 	}
 
-	coreapi::Status streamCarried(coreapi::ChannelId id, bool &out) const
+	coreapi::Status streamCarried(coreapi::ChannelId id, bool &out, bool &takes_clients) const
 	{
 		carried_asked.push_back(id);
 		out = stream_carried;
+		takes_clients = stream_takes_clients;
 		return coreapi::Status::Ok;
 	}
 

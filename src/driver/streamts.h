@@ -100,6 +100,8 @@ class CStreamInstance : public OpenThreads::Thread
 		/* Whether zapit has its frontend back, or has asked for it: the
 		   stream ends, takes no client any more and hands nothing out. */
 		bool Ends() const;
+		// Whether it takes another client of the stream server.
+		bool TakesClients() const { return !IsLend() && !Ends(); }
 		virtual bool Open();
 		virtual bool Start();
 		virtual bool Stop();
@@ -224,7 +226,11 @@ class CStreamManager : public OpenThreads::Thread
 		   in fe_mask, and keeps a stream being set up on one of them from
 		   being published. */
 		bool StopStreamsOn(uint32_t fe_mask);
-		bool StreamStatus(t_channel_id channel_id = 0);
+		// Whether a stream runs or a setup is under way.
+		bool StreamStatus();
+		/* Whether a stream carries the channel; takes_clients: whether the port
+		   hands the channel out from it, or refuses it while it stands. */
+		bool Carries(t_channel_id channel_id, bool &takes_clients);
 		bool SetPort(int newport);
 		int GetPort() { return port; }
 		bool Running() const { return running; }

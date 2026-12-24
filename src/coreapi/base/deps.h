@@ -94,9 +94,11 @@ struct ChannelSource
 	   ask_switch a refusal says NoneFreeUnlessSwitched where switching the
 	   picture to the channel would free the picture's tuner for it. */
 	virtual Status streamTuner(ChannelId id, bool ask_switch, StreamTuner &out) const = 0;
-	/* Whether the stream server carries that channel already, so that its
-	   port hands it to another reader from the stream it has. */
-	virtual Status streamCarried(ChannelId id, bool &out) const = 0;
+	/* Whether the stream server carries that channel already. Where
+	   takes_clients is set as well, its port hands the channel to another
+	   reader from the stream it has; else it refuses one while that stream
+	   stands, as for a tuner lent to another box. */
+	virtual Status streamCarried(ChannelId id, bool &out, bool &takes_clients) const = 0;
 	/* Whether that channel is being recorded, which the stream server
 	   refuses a new stream of before it asks for a tuner. */
 	virtual Status streamRecorded(ChannelId id, bool &out) const = 0;
@@ -228,7 +230,7 @@ bool applicationCanZap(ChannelId id);
 // The same, for whether the stream server carries a channel: the header of the
 // class that holds its streams brings the decoder library's headers, which
 // this layer is not built against.
-bool applicationStreamCarried(ChannelId id);
+bool applicationStreamCarried(ChannelId id, bool &takes_clients);
 
 // The same, for whether a channel is being recorded: what holds the
 // recordings is a menu, whose header reaches the GUI.

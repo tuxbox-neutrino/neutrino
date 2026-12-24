@@ -582,7 +582,7 @@ class CStreamManager::SetupOps : public streamsetup::Ops
 
 		bool joinableLocked(uint64_t channel)
 		{
-			return !sm.streams[channel]->IsLend() && !sm.streams[channel]->Ends();
+			return sm.streams[channel]->TakesClients();
 		}
 
 		void joinLocked(uint64_t channel, int fd)
@@ -1348,17 +1348,18 @@ bool CStreamManager::StopStreamsOn(uint32_t fe_mask)
 	return !to_stop.empty();
 }
 
-bool CStreamManager::StreamStatus(t_channel_id channel_id)
+bool CStreamManager::StreamStatus()
 {
-	bool ret;
-	mutex.lock();
-	if (channel_id) {
-		streammap_iterator_t it = streams.find(channel_id);
-		ret = it != streams.end() && !it->second->Ends();
-	} else
-		ret = !streams.empty() || gate.pendingLocked() > 0;
-	mutex.unlock();
-	return ret;
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
+	return !streams.empty() || gate.pendingLocked() > 0;
+}
+
+bool CStreamManager::Carries(t_channel_id channel_id, bool &takes_clients)
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> m_lock(mutex);
+	streammap_iterator_t it = streams.find(channel_id);
+	takes_clients = it != streams.end() && it->second->TakesClients();
+	return it != streams.end();
 }
 
 CStreamStream::CStreamStream(int clientfd, t_channel_id chid, stream_pids_t &_pids)

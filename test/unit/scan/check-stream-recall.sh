@@ -32,7 +32,7 @@ SRC="$1"
 	exit 2
 }
 HERE=`dirname "$0"`
-for f in src/zapit/zapit.cpp src/zapit/scan.cpp src/zapit/femanager.cpp src/driver/streamts.cpp src/driver/satip/satipstream.cpp; do
+for f in src/zapit/zapit.cpp src/zapit/scan.cpp src/zapit/femanager.cpp src/driver/streamts.cpp src/driver/streamts.h src/driver/satip/satipstream.cpp; do
 	[ -r "$SRC/$f" ] || { echo "check-stream-recall.sh: cannot read $SRC/$f" >&2; exit 1; }
 done
 [ -r "$HERE/strip-comments.awk" ] || { echo "check-stream-recall.sh: cannot read $HERE/strip-comments.awk" >&2; exit 1; }
@@ -180,6 +180,7 @@ inorder "$skip" `at 'root->sameTsidOnid[(]'` && [ "`sed -n "$((skip + 1))p" "$tm
 #    ends the descrambling and the demux before it gives the frontend back,
 #    whether or not a client of the stream is left.
 strip "$SRC/src/driver/streamts.cpp" > "$tmp/streamts"
+strip "$SRC/src/driver/streamts.h" > "$tmp/streamts_h"
 body "$tmp/streamts" 'void CStreamInstance::run(' src/driver/streamts.cpp
 loop=`at '^	while [(]'`
 [ "`at '^	while [(]running && streamhold::stands[(]hold_id[)][)] [{]$'`" = "$loop" ] &&
@@ -191,16 +192,19 @@ body "$tmp/streamts" 'void CStreamInstance::GiveBack(' src/driver/streamts.cpp
 inorder `at '^	streamhold::drop[(]hold_id[)];'` `at '^	while [(]running[)]'` ||
 	bad "CStreamInstance::GiveBack does not drop the hold before it waits for the end of the stream"
 #    From the moment zapit asks for the frontend until the manager removes
-#    the stream it takes no client, which would be answered and hung up, and
-#    counts for none to join. The manager's own steps go on seeing it.
+#    the stream it takes no client, which would be answered and hung up. The
+#    port and the web API's answer go by one function for that.
 body "$tmp/streamts" 'bool CStreamInstance::Ends(' src/driver/streamts.cpp
 [ "`count '^	return hold_id != 0 && !streamhold::stands[(]hold_id[)];$'`" = 1 ] ||
 	bad "CStreamInstance::Ends does not go by the hold of the stream"
-grep -q '^			return !sm[.]streams[[]channel[]]->IsLend[(][)] && !sm[.]streams[[]channel[]]->Ends[(][)];$' "$tmp/streamts" ||
-	bad "a client joins a stream whose frontend zapit has asked for"
-body "$tmp/streamts" 'bool CStreamManager::StreamStatus(' src/driver/streamts.cpp
-[ "`count 'ret = it != streams[.]end[(][)] && !it->second->Ends[(][)];$'`" = 1 ] ||
-	bad "CStreamManager::StreamStatus names a stream as carrying its channel that has given its frontend back"
+grep -q '^		bool TakesClients[(][)] const [{] return !IsLend[(][)] && !Ends[(][)]; [}]$' "$tmp/streamts_h" ||
+	bad "CStreamInstance::TakesClients does not leave out a lend, or a stream whose frontend zapit has asked for"
+grep -q '^			return sm[.]streams[[]channel[]]->TakesClients[(][)];$' "$tmp/streamts" ||
+	bad "a client joins a stream that takes none"
+body "$tmp/streamts" 'bool CStreamManager::Carries(' src/driver/streamts.cpp
+[ "`count 'takes_clients = it != streams[.]end[(][)] && it->second->TakesClients[(][)];$'`" = 1 ] &&
+[ "`count '^	return it != streams[.]end[(][)];$'`" = 1 ] ||
+	bad "CStreamManager::Carries names a stream as open to clients that takes none"
 
 # 6. A lend's thread: it looks before it touches the filter in a round, and
 #    drops the hold behind its demux and the readings of the signal.
