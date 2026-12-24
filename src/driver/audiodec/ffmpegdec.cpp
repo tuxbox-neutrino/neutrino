@@ -351,15 +351,19 @@ CBaseDec::RetCode CFfmpegDec::Decoder(FILE *_in, int /*OutputFd*/, SharedState* 
 
 	do
 	{
+		while(*state==PAUSE && !is_stream)
+			usleep(10000);
+
 		int actSecsToSkip = *secondsToSkip;
-		if (!is_stream && (actSecsToSkip || *state==FF || *state==REV) && avc->streams[best_stream]->time_base.num) {
-			if (!next_skip_pts || pts >= next_skip_pts) {
-				skip = avc->streams[best_stream]->time_base.den / avc->streams[best_stream]->time_base.num;
-				if (actSecsToSkip)
-					skip *= actSecsToSkip;
+		if (!is_stream && (*state==FF || *state==REV) && avc->streams[best_stream]->time_base.num) {
+			// between two steps a scan plays for a quarter of a second, a jump does not wait for that
+			if (actSecsToSkip || !next_skip_pts || pts >= next_skip_pts) {
+				skip = av_rescale(actSecsToSkip ? actSecsToSkip : 1,
+					avc->streams[best_stream]->time_base.den, avc->streams[best_stream]->time_base.num);
 				if (*state == REV) {
 					next_skip_pts = pts - skip;
-					pts = next_skip_pts - skip/4;
+					// that quarter leads up to where the next step begins
+					pts = actSecsToSkip ? next_skip_pts : next_skip_pts - skip/4;
 					seek_flags = AVSEEK_FLAG_BACKWARD;
 					if (pts < start_pts) {
 						pts = start_pts;
@@ -379,12 +383,10 @@ CBaseDec::RetCode CFfmpegDec::Decoder(FILE *_in, int /*OutputFd*/, SharedState* 
 				if (actSecsToSkip != 0) {
 					*state=PLAY;
 					*secondsToSkip = 0;
+					next_skip_pts = 0;
 				}
 			}
 		}
-
-		while(*state==PAUSE && !is_stream)
-			usleep(10000);
 
 		if (av_read_frame(avc, &rpacket)) {
 			Status=DATA_ERR;
