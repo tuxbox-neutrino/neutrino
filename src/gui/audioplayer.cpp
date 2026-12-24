@@ -2525,7 +2525,8 @@ void CAudioPlayerGui::GetMetaData(CAudiofileExt &File)
 	{
 		//Set from Filename
 		std::string tmp = File.Filename.substr(File.Filename.rfind('/') + 1);
-		tmp = tmp.substr(0,tmp.length() - 4); //remove extension (.mp3)
+		if (File.FileType != CFile::STREAM_AUDIO)
+			tmp = tmp.substr(0, tmp.rfind('.')); //remove extension (.mp3)
 		std::string::size_type i = tmp.rfind(" - ");
 		if (i != std::string::npos)
 		{ // Trennzeichen " - " gefunden
