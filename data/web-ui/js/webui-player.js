@@ -63,6 +63,13 @@ var WEBUI_PLAYER_REFUSALS = {
 	501: 'not-playable-in-browser'
 };
 
+/* The settings that can keep a stream from switching the TV picture, as the
+   box names them, and what the player says where one does. */
+var WEBUI_PLAYER_KEPT_BY = {
+	'streaming_tv_priority': ['play.no_tuner_priority', 'The TV picture would have to switch for this, but it has priority over streams; you can change that under Settings → %s.'],
+	'streaming_switch_picture': ['play.no_tuner_switch', 'The TV picture would have to switch for this; you can allow that under Settings → %s.']
+};
+
 // How often, and how far apart, a channel the box had not tuned is read again
 // once its stream starts, for what it carries.
 var WEBUI_PLAYER_LEARN_TIMES = 15;
@@ -102,9 +109,10 @@ function _webuiPlayerBuild() {
 		on: {click: function() { webuiOpenInPlayer(p.channel.id); }}}, webuiL('play.external', 'Open in a player (M3U)'));
 	p.copy = webuiEl('button', {type: 'button', className: 'webui-btn webui-player-copy', hidden: true,
 		on: {click: function() { webuiCopyChannelAddress(p.channel.id); }}}, webuiL('play.copy', 'Copy address'));
-	// the setting that lets a stream switch the TV picture, its row in focus
+	// the setting that keeps a stream from switching the TV picture, its row in
+	// focus; which one it is comes with the refusal
 	p.setting = webuiEl('a', {className: 'webui-btn primary webui-player-setting', hidden: true,
-		attrs: {href: '/settings.html#streaming_switch_picture'}}, webuiL('play.to_setting', 'Open the setting'));
+		attrs: {href: '/settings.html'}}, webuiL('play.to_setting', 'Open the setting'));
 	p.dialog = webuiEl('div', {className: 'webui-epg-modal webui-player',
 		on: {click: function(e) { e.stopPropagation(); }}},
 		webuiEl('div', {className: 'webui-epg-modal-header'}, p.title, close),
@@ -325,8 +333,8 @@ function _webuiPlayerCurrent(p, token) {
    again; the coding is noted, so the page offers the channel that way from
    now on. No free tuner is explained, with a way to try again once the TV
    has moved; the playlist would be refused the same way. Where the box says
-   switching the TV picture would free one, the way to the setting that
-   allows it comes with that. */
+   switching the TV picture would free one, the way to the setting that keeps
+   it from switching comes with that, the one to change first where two do. */
 function _webuiPlayerFail(p, err) {
 	_webuiPlayerLetGo(p);
 	if (err && err.code === 'not-playable-in-browser') {
@@ -339,10 +347,14 @@ function _webuiPlayerFail(p, err) {
 		return;
 	}
 	if (err && err.code === 'no-free-tuner') {
-		if ((err.dependsOn || []).indexOf('streaming_switch_picture') >= 0) {
+		var by = (err.dependsOn || []).find(function(k) {
+			return Object.prototype.hasOwnProperty.call(WEBUI_PLAYER_KEPT_BY, k);
+		});
+		if (by) {
+			var why = WEBUI_PLAYER_KEPT_BY[by];
+			p.setting.setAttribute('href', '/settings.html#' + by);
 			_webuiPlayerSay(p, webuiErrText(err), 'retry-setting', true,
-				webuiL('play.no_tuner_switch', 'The TV picture would have to switch for this; you can allow that under Settings → %s.')
-					.replace('%s', webuiL('set.sec_misc', 'Miscellaneous')));
+				webuiL(why[0], why[1]).replace('%s', webuiL('set.sec_misc', 'Miscellaneous')));
 			return;
 		}
 		_webuiPlayerSay(p, webuiErrText(err), 'retry-only', true,

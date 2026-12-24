@@ -201,6 +201,7 @@ async function v1setLoad() {
 					item.values = own.map(function(c) { return {value: c[0], label: webuiL(c[1], c[2])}; });
 					item.listed = true;
 				}
+				_v1setBoxChoices(item);
 				V1SET.items[item.id] = item;
 				if (!V1SET.bySection[item.section]) {
 					V1SET.bySection[item.section] = [];
@@ -483,13 +484,21 @@ var V1SET_OWN_CHOICES = {
 	]
 };
 
-/* The words of a row whose name or help the box's language files lack: the
-   box then sends the name of the text (streaming.switch_picture) in its
-   place, and the page says it in its own words. */
+/* The words of a row whose name, help or choices the box's language files
+   lack: the box then sends the name of the text (streaming.switch_picture)
+   in its place, and the page says it in its own words. */
 var V1SET_FALLBACK_TEXTS = {
 	'streaming_switch_picture': {
 		label: ['set.own.switch_picture', 'Streams may switch the TV picture'],
 		hint: ['set.own.switch_picture_hint', 'Without a free tuner, a stream of another channel switches the TV picture to that channel and ends a PiP showing it; never while the box records or keeps a timeshift']
+	},
+	'streaming_tv_priority': {
+		label: ['set.own.tv_priority', 'TV has priority'],
+		hint: ['set.own.tv_priority_hint', 'When a zap finds no free tuner, the TV picture takes back one that is lent, or if set so one that a stream uses. A recording that another box makes with it breaks off then'],
+		values: {
+			'1': ['set.own.tv_priority_lends', 'over lent tuners'],
+			'2': ['set.own.tv_priority_streams', 'over streams as well']
+		}
 	}
 };
 
@@ -507,6 +516,17 @@ function _v1setBoxText(item, what) {
 	if (own && own[what] && _v1setUntold(told, what === 'hint' ? item.hint : ''))
 		return webuiL(own[what][0], own[what][1]);
 	return told || '';
+}
+
+// the same for a row's choices, set right once as the rows are read
+function _v1setBoxChoices(item) {
+	var own = _v1setHas(V1SET_FALLBACK_TEXTS, item.id);
+	if (!own || !own.values) return;
+	(item.values || []).forEach(function(c) {
+		var words = _v1setHas(own.values, String(c.value));
+		if (words && _v1setUntold(c.label, ''))
+			c.label = webuiL(words[0], words[1]);
+	});
 }
 
 function _v1setOwnLabel(id) {
