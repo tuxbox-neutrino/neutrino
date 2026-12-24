@@ -490,9 +490,13 @@ void CBEBouquetWidget::addBouquet()
 	std::string newName = inputName("", LOCALE_BOUQUETEDITOR_BOUQUETNAME);
 	if (!newName.empty())
 	{
-		g_bouquetManager->addBouquet(newName, true);
+		const CZapitBouquet *added = g_bouquetManager->addBouquet(newName, true);
 		Bouquets = &g_bouquetManager->Bouquets;
-		selected = Bouquets->empty() ? 0 : (Bouquets->size() - 1);
+		// it stands behind the user's other bouquets, before those of the providers
+		selected = 0;
+		for (unsigned int i = 0; i < Bouquets->size(); i++)
+			if ((*Bouquets)[i] == added)
+				selected = i;
 		bouquetsChanged = true;
 	}
 	paintHead();
