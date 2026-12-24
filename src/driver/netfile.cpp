@@ -603,8 +603,8 @@ int request_file(URL *url)
   if(_ptr) \
   { \
     unsigned int i; \
-    for(_ptr++; isspace(*_ptr); _ptr++) {}; \
-    for (i=0; (_ptr[i]!='\n') && (_ptr[i]!='\r') && (_ptr[i]!='\0') && (i<sizeof(b)); i++) b[i] = _ptr[i]; \
+    for(_ptr++; *_ptr==' ' || *_ptr=='\t'; _ptr++) {}; \
+    for (i=0; (_ptr[i]!='\n') && (_ptr[i]!='\r') && (_ptr[i]!='\0') && (i<sizeof(b)-1); i++) b[i] = _ptr[i]; \
     b[i] = 0; \
   } }
 
@@ -680,7 +680,10 @@ int parse_response(URL *url, void * /*opt*/, CSTATE *state)
 		case 302:	/* 'file not found' error */
 				errno = ENOENT;
 				STRCPY(err_txt, ptr);
-				getHeaderStr("Location", redirect_url);
+				/* at the start of a line, as the word is part of other fields, */
+				/* and with nothing left of the answer before                   */
+				*redirect_url = '\0';
+				getHeaderStr("\nLocation:", redirect_url);
 				return -1 * response;
 				break;
 
@@ -915,7 +918,6 @@ FILE *f_open(const char *filename, const char *acctype)
 		case MODE_HTTP:	{
 			int follow_url = 1; // used for redirects
 			int redirects = 0;
-			*redirect_url = '\0';
 			while (follow_url)
 			{
 
