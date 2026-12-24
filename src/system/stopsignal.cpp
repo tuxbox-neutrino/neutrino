@@ -51,7 +51,9 @@ std::atomic<int> state(Off);
 std::atomic<bool> noted(false);
 std::atomic<bool> critical(false);
 std::atomic<int> guests(0);
-// whether there was one as the teardown began
+// those of them that are plays
+std::atomic<int> plays(0);
+// whether there was a guest as the teardown began
 std::atomic<bool> with_guest(false);
 /* Goes up with each teardown that says begin(), and two at once may both count.
    Ahead of the state: a thread that sees Ending sees a number that no teardown
@@ -60,6 +62,8 @@ std::atomic<int> teardown(0);
 
 // whether the teardown that said begin() runs on this thread
 thread_local bool taking = false;
+// the plays of this thread, also of one that is no guest
+thread_local int plays_here = 0;
 
 pthread_t owner;
 pid_t program;
@@ -295,28 +299,43 @@ void checkpoint()
 		park();
 }
 
-Guest::Guest() : counted(!onOwner())
+Guest::Guest(Kind kind) : play(kind == Play), counted(!onOwner())
 {
+	plays_here += play;
 	if (!counted)
 		return;
 	while (true)
 	{
 		stay();
 		guests++;
+		plays += play;
 		if (!elsewhere())
 			break;
 		// not let in, so it does not count: its thread uses nothing yet
+		plays -= play;
 		guests--;
 	}
 }
 
 Guest::~Guest()
 {
+	plays_here -= play;
 	if (!counted)
 		return;
-	// still counted: what its thread goes on with may be on its way out
+	plays -= play;
+	// still a guest: what its thread goes on with may be on its way out
 	stay();
 	guests--;
+}
+
+int playsBeside()
+{
+	return plays.load() - (onOwner() ? 0 : plays_here);
+}
+
+bool playsHere()
+{
+	return plays_here > 0;
 }
 
 bool beside()

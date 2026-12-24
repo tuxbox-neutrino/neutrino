@@ -46,6 +46,7 @@
 
 #include <stdio.h>
 
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -247,7 +248,7 @@ class CMoviePlayerGui : public CMenuTarget
 	bool isHTTP;
 	bool isUPNP;
 	bool isWebChannel;
-	bool showStartingHint;
+	std::atomic<bool> showStartingHint;	// also read by other threads
 	static CMovieBrowser* moviebrowser;
 	MI_MOVIE_INFO movie_info;
 	P_MI_MOVIE_LIST milist;
@@ -440,6 +441,12 @@ class CMoviePlayerGui : public CMenuTarget
 	   that loop shows or plays: its file browser, a file chosen there, a
 	   recording asked for by path or a timeshift. */
 	bool playRecording(const std::string &ts);
+	/* For a teardown of the program: ends the plays scripts have on other
+	   threads (stopsignal::Guest) and waits for them, a second at most. One on
+	   this very thread, which does not come back to it, is closed. One on the
+	   thread of the message loops is left alone by a teardown on another: that
+	   thread stands still. */
+	static void endScriptPlays();
 	/* For a message a loop opened inside the player took instead of it: ends the playback and
 	   posts the message again, with its payload, for after it. A timeshift only with with_shift;
 	   false where no play loop runs, and then nothing was ended. */

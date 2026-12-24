@@ -765,6 +765,14 @@ bool CRCInput::mayRepeat(uint32_t key, bool bAllowRepeatLR)
 	return false;
 }
 
+/* Whether a message asks the play of a script to end, and there is none on this
+   thread. It is dropped then: it would close the windows here, and a teardown
+   sends it again for as long as it waits for the play. */
+static bool asksAnotherThread(const neutrino_msg_t msg, const neutrino_msg_data_t data)
+{
+	return msg == NeutrinoMessages::LEAVE_ALL && data != 0 && !stopsignal::playsHere();
+}
+
 void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint64_t Timeout, bool bAllowRepeatLR)
 {
 	static uint64_t last_keypress = 0ULL;
@@ -793,11 +801,14 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 	stopsignal::checkpoint();
 	{
 		OpenThreads::ScopedLock<OpenThreads::Mutex> lock(first_mutex);
-		if (!first_msgs.empty())
+		while (!first_msgs.empty())
 		{
-			*msg = first_msgs.front().msg;
-			*data = first_msgs.front().data;
+			const struct event first = first_msgs.front();
 			first_msgs.pop_front();
+			if (asksAnotherThread(first.msg, first.data))
+				continue;
+			*msg = first.msg;
+			*data = first.data;
 			return;
 		}
 	}
@@ -977,6 +988,9 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 			// another thread that waits as well may have taken it
 			if (read(fd_pipe_high_priority[0], &buf, sizeof(buf)) == (ssize_t) sizeof(buf))
 			{
+				if (asksAnotherThread(buf.msg, buf.data))
+					continue;
+
 				*msg  = buf.msg;
 				*data = buf.data;
 
@@ -1827,6 +1841,9 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 			// as with the pipe above
 			if (read(fd_pipe_low_priority[0], &buf, sizeof(buf)) == (ssize_t) sizeof(buf))
 			{
+				if (asksAnotherThread(buf.msg, buf.data))
+					continue;
+
 				*msg  = buf.msg;
 				*data = buf.data;
 

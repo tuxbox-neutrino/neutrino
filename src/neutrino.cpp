@@ -6279,6 +6279,10 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 	}
 	else if( msg == NeutrinoMessages::LEAVE_ALL ) {
 		g_RCInput->clearRCMsg();
+		/* From a teardown: the windows over the play of a script are closed
+		   as well, so that it ends. */
+		if (data)
+			return messages_return::handled | messages_return::cancel_all;
 		return messages_return::handled;
 	}
 	else if( msg == NeutrinoMessages::STANDBY_ON ) {
@@ -6807,6 +6811,7 @@ void CNeutrinoApp::ExitRun(int exit_code)
 	CLCD4l::getInstance()->StopLCD4l();
 #endif
 
+	CMoviePlayerGui::endScriptPlays();
 	// what another thread in the GUI uses is left to the end of the process
 	const bool beside = stopsignal::beside();
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
@@ -7823,6 +7828,7 @@ int CNeutrinoApp::exec(CMenuTarget* parent, const std::string & actionKey)
 			CProgressBarCache::pbcClear();
 
 			// as in ExitRun
+			CMoviePlayerGui::endScriptPlays();
 			const bool beside = stopsignal::beside();
 
 			CHint * hint = new CHint(LOCALE_SERVICEMENU_RESTART_HINT);
@@ -7981,6 +7987,7 @@ void CNeutrinoApp::stopDaemonsForFlash()
 	if (!httpd::mcp::drain(httpd::mcp::limits().call_timeout_ms))
 		printf("[neutrino] calls of AI clients still running before the flash\n");
 #endif
+	CMoviePlayerGui::endScriptPlays();
 	// as at a restart: AdZap's worker ends ahead of zapit
 	CAdZapMenu::Stop();
 	stop_daemons(false, true);
@@ -8169,6 +8176,7 @@ static void endBesideGui()
 {
 	coreapi::editgate::closing();
 	CZapit::getInstance()->RequestStop();
+	CMoviePlayerGui::endScriptPlays();
 #ifdef ENABLE_MCP
 	/* Shorter than elsewhere: a call that waits for the GUI does not end,
 	   and the start script waits a few seconds only. */

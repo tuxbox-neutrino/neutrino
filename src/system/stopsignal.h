@@ -62,19 +62,31 @@ void checkpoint();
 /* For as long as another thread than the one of the message loops uses what a
    teardown frees, as that of a client script does. While a teardown runs on
    another thread this one is neither let in nor out: constructor and destructor
-   return only if the program goes on after it, as it does after a Critical. On
-   the thread of the message loops it does nothing. */
+   return only if the program goes on after it, as it does after a Critical. The
+   thread of the message loops is let in and out at any time. */
 class Guest
 {
 	public:
-		Guest();
+		/* Play: from before a script asks for the player until it is done with
+		   it. That one a teardown asks to end, and waits for. */
+		enum Kind { Script, Play };
+
+		explicit Guest(Kind kind = Script);
 		~Guest();
 	private:
 		Guest(const Guest &);
 		Guest &operator=(const Guest &);
 
+		const bool play;
 		const bool counted;
 };
+
+/* How many plays there are beside the thread of the message loops, without those
+   of this thread. */
+int playsBeside();
+
+/* Whether there is one on this thread, which can be that of the message loops. */
+bool playsHere();
 
 /* Whether the teardown on this thread runs beside one that may be anywhere in
    the GUI: that of a Guest, or that of the message loops where this is another.

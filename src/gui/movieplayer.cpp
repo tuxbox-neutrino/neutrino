@@ -74,6 +74,7 @@
 #include <system/helpers.h>
 #include <system/helpers-json.h>
 #include <system/heldmessages.h>
+#include <system/stopsignal.h>
 #include <coreapi/archive.h>
 #include <coreapi/channels.h>
 #include <coreapi/playback.h>
@@ -141,6 +142,8 @@ extern CTimeOSD *FileTimeOSD;
 #define ISO_MOUNT_POINT "/media/iso"
 #define MUTE true
 #define NO_MUTE false
+#define SCRIPT_PLAY_END_MS 1000
+#define SCRIPT_PLAY_ASK_MS 50
 #define WEBTV_STOP_TIMEOUT_MS 1500
 #define WEBTV_STOP_POLL_MS 10
 #define WEBTV_DNS_TIMEOUT_MS 3000
@@ -3035,6 +3038,40 @@ void CMoviePlayerGui::Pause(bool b)
 	mutex.unlock();
 }
 
+void CMoviePlayerGui::endScriptPlays()
+{
+	const int64_t begun = time_monotonic_ms();
+	int64_t asked = begun - SCRIPT_PLAY_ASK_MS;
+	while (stopsignal::playsBeside() > 0) {
+		const int64_t now = time_monotonic_ms();
+		if (now - begun >= SCRIPT_PLAY_END_MS) {
+			printf("[movieplayer] %s: a play goes on after %d ms\n", __func__, SCRIPT_PLAY_END_MS);
+			break;
+		}
+		if (now - asked >= SCRIPT_PLAY_ASK_MS) {
+			asked = now;
+			// more than once: a window over the play takes one to close
+			g_RCInput->postMsg(NeutrinoMessages::LEAVE_ALL, 1);
+			/* While it starts, the play reads no message. Not waited for:
+			   it may hold the mutex for as long as the player hangs. Once
+			   the player runs, the start is as good as over, and an abort
+			   would wait here until it has stopped. */
+			if (mutex.trylock() == 0) {
+				if (playback && instance_mp && instance_mp->showStartingHint && !playback->IsPlaying())
+					playback->RequestAbort();
+				mutex.unlock();
+			}
+		}
+		usleep(10 * 1000);
+	}
+	if (stopsignal::playsHere()) {
+		mutex.lock();
+		if (playback)
+			playback->Close();
+		mutex.unlock();
+	}
+}
+
 void CMoviePlayerGui::PlayFile(void)
 {
 	PlayFileStart();
@@ -4100,7 +4137,8 @@ void CMoviePlayerGui::PlayFileEnd(bool restore)
 	CVFD::getInstance()->ShowIcon(FP_ICON_PLAY, false);
 	CVFD::getInstance()->ShowIcon(FP_ICON_PAUSE, false);
 
-	if (restore)
+	// on the way out nothing is tuned any more
+	if (restore && !stopsignal::ending())
 		restoreNeutrino();
 
 	stopped = true;

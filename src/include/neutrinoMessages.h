@@ -76,7 +76,7 @@ struct NeutrinoMessages
 		REBOOT					= CRCInput::RC_Messages + 23,
 		RELOAD_SETUP				= CRCInput::RC_Messages + 24,
 		SHOW_MAINMENU				= CRCInput::RC_Messages + 25,
-		LEAVE_ALL				= CRCInput::RC_Messages + 26,
+		LEAVE_ALL				= CRCInput::RC_Messages + 26, /* data = 1 from a teardown, which asks the play of a script to end, else 0 */
 		RESTART					= CRCInput::RC_Messages + 27,
 		POWER_MENU				= CRCInput::RC_Messages + 28,
 		/* Posted by the last string input to close, when a message that puts

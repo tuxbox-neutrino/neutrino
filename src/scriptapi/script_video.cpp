@@ -31,6 +31,7 @@
 #include <driver/screenshot.h>
 #include <gui/movieplayer.h>
 #include <system/helpers.h>
+#include <system/stopsignal.h>
 #include <zapit/zapit.h>
 #include <zapit/getservices.h>
 
@@ -39,6 +40,7 @@ int ScriptVideo::playFile(bool singlePlay, const std::string &title, const std::
 			  const std::string &file2, PlayHook *hook,
 			  bool live, const std::vector<Programme> &programmes)
 {
+	stopsignal::Guest play(stopsignal::Guest::Play);
 	CMoviePlayerGui &player = CMoviePlayerGui::getInstance();
 
 	if ((singlePlay == false) && (player.getBlockedFromPlugin() == false))
