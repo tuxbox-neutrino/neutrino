@@ -620,7 +620,7 @@ void readln(int fd, char *buf)
 
 int parse_response(URL *url, void * /*opt*/, CSTATE *state)
 {
-	char header[2049], /*str[255]*/ str[2049]; // combined with 2nd local str from id3 part
+	char header[16385], /*str[255]*/ str[2049]; // combined with 2nd local str from id3 part
 	char *ptr, chr=0, lastchr=0;
 	int hlen = 0, response;
 	int rval;
@@ -629,7 +629,7 @@ int parse_response(URL *url, void * /*opt*/, CSTATE *state)
 	meta_interval = 0;
 	chunked = false;
 
-	memset(header, 0, 2049);
+	memset(header, 0, sizeof(header));
 	ptr = header;
 
 	pfd.fd = fd;
@@ -651,7 +651,7 @@ int parse_response(URL *url, void * /*opt*/, CSTATE *state)
 			lastchr = chr; chr = *ptr++; hlen++;
 		}
 
-	} while((hlen < 2048) && ( ! ((chr == 10) && (lastchr == 10))));
+	} while((hlen < (int)sizeof(header) - 1) && ( ! ((chr == 10) && (lastchr == 10))));
 
 	*ptr = 0;
 
