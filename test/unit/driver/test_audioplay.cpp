@@ -379,6 +379,41 @@ TEST_CASE("a station that has moved is found even if its answer lacks the empty 
 	CHECK(left == entered);
 }
 
+TEST_CASE("a station that has moved is followed to the address it names and no other", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const std::string field = GENERATE(as<std::string>(), "Content-Location: ", "X-Location-Hint: ");
+	Station there("HTTP/1.0 200 OK\r\n\r\nmusic", true), other("HTTP/1.0 200 OK\r\n\r\nnoise", true);
+	Station here("HTTP/1.0 302 Found\r\n" + field + other.url() + "\r\nLocation: " + there.url() + "\r\n\r\n", true);
+	const CAudiofile file(here.url(), CFile::STREAM_AUDIO);
+
+	INFO("ahead of the address there is another one in the field " << field);
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	CHECK(there.hasSpoken());
+	REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
+}
+
+TEST_CASE("a station that has moved and names no address ends the playback", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const bool empty = GENERATE(false, true), again = GENERATE(false, true);
+	Station other("HTTP/1.0 200 OK\r\n\r\nnoise", true);
+	Station there("HTTP/1.0 302 Found\r\n" + (empty ? "Location:\r\nServer: " + other.url() + "\r\n" : "") + "\r\n", true);
+	Station here("HTTP/1.0 302 Found\r\nLocation: " + there.url() + "\r\n\r\n", true);
+	const CAudiofile file(again ? here.url() : there.url(), CFile::STREAM_AUDIO);
+	const int were = lookups;
+
+	INFO("it has the field for the address, but empty: " << empty);
+	INFO("the player was sent there by another station: " << again);
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	CHECK(there.hasSpoken());
+	CHECK(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	player->stop();
+	CHECK(lookups == were + 1 + again);
+}
+
 TEST_CASE("the audio player is out of its decoder before the program goes on to end", "[audioplay]")
 {
 	CHECK(inChild([](CAudioPlayer *player, const CAudiofile *file) {
