@@ -1348,3 +1348,122 @@ TEST_CASE("N6: a recording that takes no network tuner has the streams end on it
 	CHECK(r.stage == 2);
 	CHECK(r.end == std::vector<int>(1, 0));
 }
+
+namespace
+{
+
+std::vector<int> ints(int a, int b = -1, int c = -1, int d = -1)
+{
+	std::vector<int> v(1, a);
+	if (b >= 0)
+		v.push_back(b);
+	if (c >= 0)
+		v.push_back(c);
+	if (d >= 0)
+		v.push_back(d);
+	return v;
+}
+
+} // namespace
+
+TEST_CASE("C1: a scan takes the first frontend that has the satellite", "[zapit][fesearch][scan]")
+{
+	std::vector<FeView> fes;
+	REQUIRE(fesearch::pickScan(fes) == -1);
+	fes.push_back(independent(0));
+	fes.push_back(independent(1));
+	REQUIRE(fesearch::pickScan(fes) == 0);
+	fes[0].usable = false;
+	REQUIRE(fesearch::pickScan(fes) == 1);
+	// A network tuner whose box does not answer would find nothing.
+	fes[1].tunable = false;
+	REQUIRE(fesearch::pickScan(fes) == -1);
+}
+
+TEST_CASE("C2: a scan goes to a frontend nobody uses before one in use", "[zapit][fesearch][scan]")
+{
+	std::vector<FeView> fes;
+	fes.push_back(independent(0));
+	fes.push_back(independent(1));
+	fes[0].locked = true;
+	REQUIRE(fesearch::pickScan(fes) == 1);
+	fes[1].tunable = false;
+	REQUIRE(fesearch::pickScan(fes) == 0);
+	fes[1].tunable = true;
+	// All in use: the first, whose streams end for it.
+	fes[1].locked = true;
+	REQUIRE(fesearch::pickScan(fes) == 0);
+}
+
+TEST_CASE("C3: a frontend is in use for a scan with whoever receives over its input", "[zapit][fesearch][scan]")
+{
+	SECTION("a loop member, and no twin")
+	{
+		std::vector<FeView> fes;
+		fes.push_back(master(0, true, false));
+		fes.push_back(member(1, false));
+		fes.push_back(member(2, true));
+		fes.push_back(independent(3));
+		link(fes, 0, 1, 2);
+		fes[2].locked = true;
+		REQUIRE(fesearch::pickScan(fes) == 0);
+		fes[1].locked = true;
+		REQUIRE(fesearch::pickScan(fes) == 3);
+	}
+	SECTION("a twin behind the same dish")
+	{
+		std::vector<FeView> fes;
+		fes.push_back(master(0, false, true));
+		fes.push_back(member(1, true));
+		fes.push_back(independent(2));
+		link(fes, 0, 1);
+		REQUIRE(fesearch::pickScan(fes) == 0);
+		fes[1].locked = true;
+		REQUIRE(fesearch::pickScan(fes) == 2);
+	}
+	SECTION("a link tied to an FBC root")
+	{
+		std::vector<FeView> fes;
+		fes.push_back(independent(0));
+		fes.push_back(independent(1));
+		fes.push_back(member(2, false));
+		fes[0].fbc_links.push_back(2);
+		REQUIRE(fesearch::pickScan(fes) == 0);
+		fes[2].locked = true;
+		REQUIRE(fesearch::pickScan(fes) == 1);
+	}
+}
+
+TEST_CASE("C4: a tune at will reaches the frontend itself and all that receive over its input", "[zapit][fesearch][scan]")
+{
+	std::vector<FeView> fes;
+	fes.push_back(master(0, true, false));
+	fes.push_back(member(1, false));
+	fes.push_back(member(2, true));
+	fes.push_back(independent(3));
+	link(fes, 0, 1, 2);
+	REQUIRE(fesearch::sharedInput(fes, 0) == ints(0, 1));
+	REQUIRE(fesearch::sharedInput(fes, 3) == ints(3));
+
+	// The dish turns for the twin as well.
+	fes[0].have_rotor = true;
+	REQUIRE(fesearch::sharedInput(fes, 0) == ints(0, 1, 2));
+
+	// Twins alone, no loop and no rotor: each has a cable of its own.
+	fes[0].have_rotor = false;
+	fes[0].have_loop = false;
+	REQUIRE(fesearch::sharedInput(fes, 0) == ints(0));
+
+	// Tied to it as an FBC link, and once where it is a loop member as well.
+	fes[0].have_loop = true;
+	fes[0].fbc_links.push_back(1);
+	fes[0].fbc_links.push_back(3);
+	REQUIRE(fesearch::sharedInput(fes, 0) == ints(0, 1, 3));
+
+	// An index outside the list names nothing.
+	fes[0].links.push_back(9);
+	fes[0].fbc_links.push_back(-1);
+	REQUIRE(fesearch::sharedInput(fes, 0) == ints(0, 1, 3));
+	REQUIRE(fesearch::sharedInput(fes, 9).empty());
+	REQUIRE(fesearch::sharedInput(fes, -1).empty());
+}
