@@ -242,10 +242,6 @@ void CAudioPlayer::sc_callback(void *arg)
 	  m_Audiofile.MetaData.genre = genre;
 	  changed=true;
   }
-  if(changed)
-  {
-	  m_played_time = 0;
-  }
   m_sc_buffered = stat->buffered;
   // stays until hasMetaDataChanged(), as some stations say the same again before
   if(changed)
