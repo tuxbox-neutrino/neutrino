@@ -1865,51 +1865,38 @@ void ShoutCAST_ParseMetaData(char *md, CSTATE *state)
 
 	dprintf(stderr, "ShoutCAST_ParseMetaData(%p : %s, %p)\n", md, md, state);
 
-	char *ptr = strstr(md, "StreamTitle=");
+	const char *ptr = strstr(md, "StreamTitle=");
+	if(!ptr)
+		return;
 
-	if(ptr)
+	/* what stands between the quotes, both of which a title may contain: */
+	/* a quote and a semicolon, but only its end has the two in a row     */
+	ptr += strlen("StreamTitle=");
+	const bool quoted = *ptr == '\'';
+	std::string title(quoted ? ptr + 1 : ptr), artist;
+	size_t end = title.find(quoted ? "';" : ";");
+	if(quoted && end == std::string::npos)
+		end = title.rfind('\'');
+	title = title.substr(0, end);
+
+	/* look if there is a dash or a comma that separates artist and title, */
+	/* no separator, simply copy everything into the 'title' field         */
+	size_t dash = title.find(" - ");
+	if(dash == std::string::npos)
+		dash = title.find(", ");
+	if(dash != std::string::npos)
 	{
-		/* look if there is a dash or a comma that separates artist and title */
-		ptr = strstr(md, " - ");
-
-		if(!ptr)
-			ptr = strstr(md, ", ");
-
-		const int bufsize = 4095;
-		/* no separator, simply copy everything into the 'title' field */
-		if(!ptr)
-		{
-			ptr = strchr(md, '=');
-			strncpy(state->title, ptr + 2, bufsize);
-			state->title[bufsize] = '\0';
-			ptr = strchr(state->title, ';');
-			if(ptr)
-				*(ptr - 1) = 0;
-			state->artist[0] = 0;
-		}
-		else
-		{
-			//SKIP()
-			for(int i = 0;(ptr && i < bufsize && *ptr && !isalnum(*ptr)); ++ptr,i++){};
-
-			strncpy(state->title, ptr,bufsize);
-			ptr = strchr(state->title, ';');
-			if(ptr)
-				*(ptr - 1) = 0;
-
-			ptr = strstr(md, "StreamTitle=");
-			ptr = strchr(ptr, '\'');
-			strncpy(state->artist, ptr + 1, bufsize);
-			state->artist[bufsize] = '\0';
-			ptr = strstr(state->artist, " - ");
-			if(!ptr)
-				ptr = strstr(state->artist, ", ");
-
-			if(ptr)
-				*ptr = 0;
-		}
-		state->state = RUNNING;
+		artist = title.substr(0, dash);
+		/* there may be more than one, but a dash without a blank behind it */
+		/* belongs to the title                                             */
+		while(title[dash] == ' ' || ((title[dash] == '-' || title[dash] == ',') && title[dash + 1] == ' '))
+			++dash;
+		title.erase(0, dash);
 	}
+
+	STRCPY(state->artist, artist.c_str());
+	STRCPY(state->title, title.c_str());
+	state->state = RUNNING;
 }
 
 void ShoutCAST_DestroyFilter(void *a)
