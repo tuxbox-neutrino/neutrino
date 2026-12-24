@@ -220,7 +220,7 @@ void CAudioPlayer::sc_callback(void *arg)
   const std::string artist	= isUTF8(stat->artist)	? stat->artist	: convertLatin1UTF8(stat->artist);
   const std::string title	= isUTF8(stat->title)	? stat->title	: convertLatin1UTF8(stat->title);
   const std::string station	= isUTF8(stat->station)	? stat->station	: convertLatin1UTF8(stat->station);
-  const std::string genre	= isUTF8(stat->genre)	? stat->artist	: convertLatin1UTF8(stat->genre);
+  const std::string genre	= isUTF8(stat->genre)	? stat->genre	: convertLatin1UTF8(stat->genre);
 
   if(m_Audiofile.MetaData.artist != artist)
   {

@@ -401,7 +401,7 @@ int request_file(URL *url)
 		/* send a HTTP/1.1 request */
 		case HTTP11:	{
 				int meta_int;
-				CSTATE tmp;
+				CSTATE tmp = {};
 
 				snprintf(str, sizeof(str)-1, "%s %s HTTP/1.1\r\n", (url->entity[0]) ? "POST" : "GET", url->file);
 				dprintf(stderr, "> %s", str);
@@ -500,7 +500,7 @@ int request_file(URL *url)
 		/* send a SHOUTCAST request */
 		case SHOUTCAST:{
 			int meta_int;
-			CSTATE tmp;
+			CSTATE tmp = {};
 
 			SPRINTF(str, "GET %s HTTP/1.0\r\n", url->file);
 			dprintf(stderr, "> %s", str);
