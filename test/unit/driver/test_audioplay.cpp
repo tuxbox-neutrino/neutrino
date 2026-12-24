@@ -17,11 +17,14 @@
 
 #include "support/catch.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <fstream>
 #include <limits>
 #include <string>
 #include <thread>
+#include <tuple>
+#include <vector>
 
 #include <arpa/inet.h>
 #include <dlfcn.h>
@@ -30,6 +33,8 @@
 #include <netinet/tcp.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -41,6 +46,7 @@
 extern "C" FILE *f_open(const char *, const char *);
 extern "C" size_t f_read(void *, size_t, size_t, FILE *);
 extern "C" int f_close(FILE *);
+extern "C" int f_status(FILE *, void (*)(void *));
 
 namespace
 {
@@ -51,13 +57,17 @@ enum Manner
 	Stalls,		// whatever it is asked
 	Ends,		// at once, as at the end of a track
 	Jumps,		// as Plays, but is in the middle of a jump at the first stop
-	Reads		// what it is given to play, until there is no more
+	Reads,		// what it is given to play, until there is no more
+	Listens		// as Reads, and to what a station says about itself
 };
 
 std::atomic<Manner> decoder(Plays);
 std::atomic<int> entered(0);	// how often the player went into a decoder
 std::atomic<int> left(0);	// and came out of one
 std::atomic<int> lookups(0);	// how often the address of a host was looked up
+std::atomic<bool> listening(false);	// whether the player would take what a station says about itself
+std::atomic<int> port80(0);	// the port that stands in for 80, where only root may listen
+std::string heard;		// what the decoder last read, for whoever has seen the player stop
 
 // Whether something holds within ten seconds.
 template <typename Holds> bool soon(Holds holds)
@@ -151,28 +161,39 @@ class Listener
 };
 
 // A station that takes one request, says its piece and then hangs up or keeps silent for ten seconds.
+// What it is to say later it adds as soon as the player listens, and it may have a piece for a second request.
 class Station : public Listener
 {
 		std::atomic<bool> spoken, over;
+		std::string request;
 		std::thread server;
 
-		void serve(const std::string &piece, bool hangs_up)
+		bool serve(const std::string &piece, bool hangs_up, const std::string &later, bool last)
 		{
 			const int client = accept(fd, NULL, NULL);
-			std::string request;
 			char c;
+			request.clear();
 			while (request.find("\r\n\r\n") == std::string::npos && recv(client, &c, 1, 0) == 1)
 				request += c;
-			spoken = send(client, piece.data(), piece.size(), MSG_NOSIGNAL) == (ssize_t) piece.size();
+			bool all = send(client, piece.data(), piece.size(), MSG_NOSIGNAL) == (ssize_t) piece.size();
+			if (!later.empty())
+				all = all && soon([] { return listening.load(); }) &&
+				      send(client, later.data(), later.size(), MSG_NOSIGNAL) == (ssize_t) later.size();
+			spoken = all && last;
 			if (!hangs_up)
 				soon([this] { return over.load(); });
 			close(client);
+			return all;
 		}
 
 	public:
-		explicit Station(const std::string &piece, bool hangs_up = false) : Listener(1), spoken(false), over(false)
+		explicit Station(const std::string &piece, bool hangs_up = false, const std::string &later = "",
+				 const std::string &second = "") : Listener(1), spoken(false), over(false)
 		{
-			server = std::thread([this, piece, hangs_up] { serve(piece, hangs_up); });
+			server = std::thread([=] {
+				if (serve(piece, hangs_up, later, second.empty()) && !second.empty())
+					serve(second, hangs_up, "", true);
+			});
 		}
 		~Station()
 		{
@@ -181,7 +202,43 @@ class Station : public Listener
 			server.join();
 		}
 		bool hasSpoken() const { return soon([this] { return spoken.load(); }); }
+		const std::string &wasAsked() const { return request; }	// last, for whoever knows that it has spoken
 };
+
+// Sound as a station sends it, with what it says about itself after each so many bytes.
+std::string withTitles(const std::string &sound, size_t every, const std::vector<std::string> &said)
+{
+	std::string all;
+	for (size_t at = 0, i = 0; at < sound.size(); at += every, ++i)
+	{
+		const std::string text = i < said.size() ? said[i] : "";
+		const size_t blocks = (text.size() + 15) / 16;
+		all += sound.substr(at, every);
+		if (at + every <= sound.size())
+			all += (char) blocks + text + std::string(16 * blocks - text.size(), '\0');
+	}
+	return all;
+}
+
+std::string inChunks(const std::string &all, size_t size)
+{
+	std::string out;
+	char head[16];
+	for (size_t at = 0; at < all.size(); at += size)
+	{
+		snprintf(head, sizeof(head), "%zx\r\n", std::min(size, all.size() - at));
+		out += head + all.substr(at, size) + "\r\n";
+	}
+	return out + "0\r\n\r\n";
+}
+
+// Leaves something behind on the stack for what is called next and does not say how it starts.
+__attribute__((noinline)) void soilTheStack()
+{
+	volatile char used[65536];
+	for (size_t i = 0; i < sizeof(used); ++i)
+		used[i] = 'Z';
+}
 
 }
 
@@ -193,17 +250,37 @@ extern "C" struct hostent *gethostbyname(const char *name)
 	return real(name);
 }
 
+extern "C" int connect(int fd, const struct sockaddr *to, socklen_t len)
+{
+	typedef int (*Connect)(int, const struct sockaddr *, socklen_t);
+	static const Connect real = (Connect) dlsym(RTLD_NEXT, "connect");
+	struct sockaddr_in there;
+	if (port80 == 0 || to->sa_family != AF_INET || len != sizeof(there))
+		return real(fd, to, len);
+	memcpy(&there, to, len);
+	if (there.sin_port == htons(80))
+		there.sin_port = htons(port80);
+	return real(fd, (const struct sockaddr *) &there, len);
+}
+
 CBaseDec::RetCode CBaseDec::DecoderBase(CAudiofile * const in, const int, SharedState * const state, time_t * const, unsigned int * const)
 {
 	entered++;
 	const Manner how = decoder;
-	if (how == Reads)
+	if (how == Reads || how == Listens)
 	{
+		soilTheStack();
 		FILE *f = f_open(in->Filename.c_str(), "r");
+		if (f != NULL && how == Listens)
+			f_status(f, [](void *said) { CAudioPlayer::getInstance()->sc_callback(said); });
+		listening = true;
+		heard.clear();
 		char c;
-		while (f != NULL && *state != STOP_REQ && f_read(&c, 1, 1, f) == 1);
+		while (f != NULL && *state != STOP_REQ && f_read(&c, 1, 1, f) == 1)
+			heard += c;
 		if (f != NULL)
 			f_close(f);
+		listening = false;
 	}
 	else if (how != Ends)
 	{
@@ -379,6 +456,69 @@ TEST_CASE("a station that has moved is found even if its answer lacks the empty 
 	CHECK(left == entered);
 }
 
+TEST_CASE("a station that has moved is found whichever way it says so", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const std::string answer = GENERATE(as<std::string>(), "301 Moved Permanently", "302 Found", "303 See Other",
+					    "307 Temporary Redirect", "308 Permanent Redirect");
+	Station there("HTTP/1.0 200 OK\r\n\r\nmusic", true);
+	Station here("HTTP/1.0 " + answer + "\r\nLocation: " + there.url() + "\r\n\r\n", true);
+	const CAudiofile file(here.url(), CFile::STREAM_AUDIO);
+
+	INFO("it says " << answer);
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	CHECK(there.hasSpoken());
+	REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK(heard == "music");
+}
+
+TEST_CASE("a station that has moved within its server is asked there for the new path", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	Station station("HTTP/1.0 302 Found\r\nLocation: /new?of=http://127.0.0.1:1/old\r\n\r\n", true, "",
+			"HTTP/1.0 200 OK\r\n\r\nmusic");
+	const CAudiofile file("http://me:mine@" + station.url().substr(7), CFile::STREAM_AUDIO);
+
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	REQUIRE(station.hasSpoken());
+	REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK_THAT(station.wasAsked(), Catch::Matchers::StartsWith("GET /new?of=http://127.0.0.1:1/old HTTP/1.1\r\n"));
+	CHECK_THAT(station.wasAsked(), Catch::Matchers::Contains("\r\nAuthorization: Basic bWU6bWluZQ==\r\n"));
+	CHECK(heard == "music");
+}
+
+TEST_CASE("a station that has moved to an address without a port is asked at port 80", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	Station there("HTTP/1.0 200 OK\r\n\r\nmusic", true);
+	Station here("HTTP/1.0 302 Found\r\nLocation: http://127.0.0.1/\r\n\r\n", true);
+	const CAudiofile file(here.url(), CFile::STREAM_AUDIO);
+
+	port80 = ntohs(there.addr.sin_port);
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	CHECK(there.hasSpoken());
+	CHECK(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	port80 = 0;
+}
+
+TEST_CASE("the answer of a station counts to its end even if it is long", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const std::string much = "Set-Cookie: " + std::string(6000, 'x') + "\r\n";
+	Station there("HTTP/1.0 200 OK\r\n" + much + "icy-name: Radio Eins\r\n\r\nmusic", true);
+	Station here("HTTP/1.0 302 Found\r\n" + much + "Location: " + there.url() + "\r\n\r\n", true);
+	const CAudiofile file(here.url(), CFile::STREAM_AUDIO);
+
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	CHECK(there.hasSpoken());
+	CHECK(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK(heard == "music");
+}
+
 TEST_CASE("a station that has moved is followed to the address it names and no other", "[audioplay]")
 {
 	CAudioPlayer *player = CAudioPlayer::getInstance();
@@ -412,6 +552,181 @@ TEST_CASE("a station that has moved and names no address ends the playback", "[a
 	CHECK(soon([player] { return player->getState() == CBaseDec::STOP; }));
 	player->stop();
 	CHECK(lookups == were + 1 + again);
+}
+
+TEST_CASE("a station is asked for the address it has unless that is too long", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const size_t length = GENERATE(100, 2047, 2048, 2200, 5000);
+	Station station("HTTP/1.0 200 OK\r\n\r\nmusic", true);
+	const std::string address = station.url() + std::string(length - station.url().size(), 'x');
+	const CAudiofile file(address, CFile::STREAM_AUDIO);
+
+	INFO("the address has a length of " << length);
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	if (length < 2048)
+	{
+		CHECK(station.hasSpoken());
+		CHECK_THAT(station.wasAsked(), Catch::Matchers::StartsWith("GET " + address.substr(address.find('x') - 1) + " HTTP/1.1\r\n"));
+	}
+	CHECK(heard == (length < 2048 ? "music" : ""));
+}
+
+TEST_CASE("a station gets the login its address has", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const std::string login = GENERATE(as<std::string>(), "me:mine", "you:yours", "us:ours!", "user:" + std::string(1900, 'x'));
+	const std::string field = login == "me:mine" ? "bWU6bWluZQ==" : login == "you:yours" ? "eW91OnlvdXJz" :
+				  login == "us:ours!" ? "dXM6b3VycyE=" : "";
+	Station station("HTTP/1.0 200 OK\r\n\r\nmusic", true);
+	const CAudiofile file("http://" + login + "@" + station.url().substr(7), CFile::STREAM_AUDIO);
+
+	INFO("it is " << login);
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	REQUIRE(station.hasSpoken());
+	if (!field.empty())
+		CHECK_THAT(station.wasAsked(), Catch::Matchers::Contains("\r\nAuthorization: Basic " + field + "\r\n"));
+	CHECK(soon([player] { return player->getState() == CBaseDec::STOP; }));
+}
+
+TEST_CASE("the name of another protocol further on in an address does not count", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const std::string name = GENERATE(as<std::string>(), "newscast", "musicast", "icy");
+	Station station("HTTP/1.0 200 OK\r\n\r\nmusic", true);
+	const CAudiofile file(station.url() + name, CFile::STREAM_AUDIO);
+
+	INFO("it goes on with " << name);
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	CHECK(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK(heard == "music");
+	CHECK_THAT(station.wasAsked(), Catch::Matchers::StartsWith("GET /" + name + " HTTP/1.1\r\n"));
+}
+
+TEST_CASE("a file that holds the address of a station leads to it", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const std::string ahead = GENERATE(as<std::string>(), "", "URL=");
+	Station station("HTTP/1.0 200 OK\r\n\r\nmusic", true);
+	char name[] = "/tmp/test_audioplay.XXXXXX.url";
+	const int fd = mkstemps(name, 4);
+	REQUIRE(fd >= 0);
+	close(fd);
+	std::ofstream(name) << ahead << station.url() << "icy\nand a second line\n";
+	const CAudiofile file(name, CFile::STREAM_AUDIO);
+
+	INFO("ahead of the address it has: " << ahead);
+	decoder = Reads;
+	CHECK(player->play(&file));
+	CHECK(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	unlink(name);
+	CHECK(heard == "music");
+	CHECK_THAT(station.wasAsked(), Catch::Matchers::StartsWith("GET /icy HTTP/1.1\r\n"));
+}
+
+TEST_CASE("the sound of a station comes whole and without what it says in between", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const size_t every = GENERATE(0, 100, 1000, 1023, 1024, 16000);	// 0 for a station that says nothing
+	const size_t chunk = GENERATE(0, 1, 700, 1024, 5000);			// 0 for one that sends it in one piece
+	std::string sound, answer = "HTTP/1.1 200 OK\r\n";
+	std::vector<std::string> said;
+
+	for (int i = 0; i < 100000; ++i)
+		sound += (char) (i * 31 % 251);
+	// blocks of many lengths up to the longest, among them some that end with a kilobyte of what is sent
+	for (size_t length = 0; length <= 4080; length += 16 * (1 + length % 3))
+		said.push_back(("StreamTitle='" + std::to_string(length) + "';" + std::string(4080, ' ')).substr(0, length));
+	if (every != 0)
+		answer += "icy-metaint: " + std::to_string(every) + "\r\n";
+	if (chunk != 0)
+		answer += "transfer-encoding: chunked\r\n";
+	const std::string all = every != 0 ? withTitles(sound, every, said) : sound;
+	Station station(answer + "\r\n" + (chunk != 0 ? inChunks(all, chunk) : all), true);
+	const CAudiofile file(station.url(), CFile::STREAM_AUDIO);
+
+	INFO("it says something every " << every << " bytes, in chunks of " << chunk);
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK(heard.size() == sound.size());
+	CHECK(heard == sound);
+}
+
+TEST_CASE("artist and title are what a station says", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	std::string said, artist, title;
+	std::tie(said, artist, title) = GENERATE(table<std::string, std::string, std::string>({
+		{ "StreamTitle='Queen - Innuendo';StreamUrl='';", "Queen", "Innuendo" },
+		{ "StreamTitle='Udo Jürgens - Über sieben Brücken';", "Udo Jürgens", "Über sieben Brücken" },
+		{ "StreamTitle='The Rolling Stones - (I Can't Get No) Satisfaction';", "The Rolling Stones", "(I Can't Get No) Satisfaction" },
+		{ "StreamTitle='Queen - Rock &amp; Roll';StreamUrl='x';", "Queen", "Rock &amp; Roll" },
+		{ "StreamTitle='Queen -  - Innuendo';", "Queen", "Innuendo" },
+		{ "StreamTitle='Queen, Innuendo';", "Queen", "Innuendo" },
+		{ "StreamTitle='Queen - -1';", "Queen", "-1" },
+		{ "StreamTitle='Queen - ';", "Queen", "" },
+		{ "StreamTitle='Nachrichten';StreamUrl='http://127.0.0.1/a - b';", "", "Nachrichten" },
+		{ "StreamTitle='Nachrichten'", "", "Nachrichten" },
+		{ "StreamTitle=Nachrichten;", "", "Nachrichten" },
+		{ "StreamTitle=Radio - Nachrichten;", "Radio", "Nachrichten" },
+		{ "StreamTitle='';", "", "" },
+	}));
+	const std::string sound(1000, '.');
+	Station station("HTTP/1.0 200 OK\r\nicy-metaint: 500\r\n\r\n", true, withTitles(sound, 500, { "StreamTitle='a - b';", said }));
+	const CAudiofile file(station.url(), CFile::STREAM_AUDIO);
+
+	INFO("it says " << said);
+	decoder = Listens;
+	REQUIRE(player->play(&file));
+	REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK(heard == sound);
+	CHECK(player->getMetaData().artist == artist);
+	CHECK(player->getMetaData().title == title);
+}
+
+TEST_CASE("a station sends chunks when the field for that says so", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	std::string field;
+	bool chunks;
+	std::tie(field, chunks) = GENERATE(table<std::string, bool>({
+		{ "Transfer-Encoding: chunked", true },
+		{ "transfer-encoding:chunked", true },
+		{ "Transfer-Encoding:\tchunked", true },
+		{ "Transfer-Encoding: identity", false },
+		{ "X-Transfer-Encoding: chunked", false },
+	}));
+	Station station("HTTP/1.1 200 OK\r\n" + field + "\r\n\r\n" + (chunks ? inChunks("music", 2) : "music"), true);
+	const CAudiofile file(station.url(), CFile::STREAM_AUDIO);
+
+	INFO("it says " << field);
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK(heard == "music");
+}
+
+TEST_CASE("a station has the name and the genre it says and else none", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const bool named = GENERATE(true, false);
+	Station station("HTTP/1.0 200 OK\r\nicy-metaint: 500\r\n" +
+			std::string(named ? "icy-name: Radio Eins\r\nicy-genre: Schlager\r\n" : "") + "\r\n",
+			true, withTitles(std::string(500, '.'), 500, { "StreamTitle='Queen - Innuendo';" }));
+	const CAudiofile file(station.url(), CFile::STREAM_AUDIO);
+
+	INFO("it says who it is: " << named);
+	decoder = Listens;
+	REQUIRE(player->play(&file));
+	REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK(player->getMetaData().title == "Innuendo");
+	CHECK(player->getMetaData().sc_station == (named ? "Radio Eins" : ""));
+	CHECK(player->getMetaData().genre == (named ? "Schlager" : ""));
 }
 
 TEST_CASE("the audio player is out of its decoder before the program goes on to end", "[audioplay]")
