@@ -259,7 +259,8 @@ Response streamForBrowser(const Request &r)
 	/* A channel from the tuners streams only from a tuner that is free beside
 	   the picture; the same question for a HEAD, which is how a page learns
 	   why a stream ended before it started. */
-	coreapi::Result<coreapi::StreamTuner> tuner = coreapi::streaming::tunerFor(id);
+	std::vector<std::string> kept_by;
+	coreapi::Result<coreapi::StreamTuner> tuner = coreapi::streaming::tunerFor(id, &kept_by);
 	if (!tuner.ok())
 		return problemFor(tuner.error());
 	if (tuner.value() == coreapi::StreamTuner::NoneFree)
@@ -267,11 +268,11 @@ Response streamForBrowser(const Request &r)
 		                       "no tuner is free for this channel without changing what the box shows");
 	if (tuner.value() == coreapi::StreamTuner::NoneFreeUnlessSwitched)
 	{
-		// Named, so a client can offer the setting rather than parse the text.
+		// The settings are named, so a client can offer them rather than parse the text.
 		coreapi::Error e(coreapi::Status::Conflict, coreapi::ErrorCode::NoFreeTuner,
 		                 "no tuner is free for this channel unless the TV picture is switched to it, "
-		                 "which the setting streaming_switch_picture does not allow");
-		e.depends_on.push_back("streaming_switch_picture");
+		                 "which the settings of this box do not allow");
+		e.depends_on = kept_by;
 		return problemResponse(StatusConflict, e);
 	}
 	if (tuner.value() == coreapi::StreamTuner::NoAnswer)
@@ -479,10 +480,12 @@ const Endpoint kStreamEndpoints[] = {
 	  "free the picture's tuner, the setting `streaming_switch_picture` "
 	  "decides: switched on, as it is by default, the stream is answered and "
 	  "the box switches the picture as it starts (only while it shows live "
-	  "television or radio of the channel's kind and records nothing); "
-	  "switched off, the refusal "
-	  "carries `depends_on: [\"streaming_switch_picture\"]`, and a HEAD as "
-	  "well as a GET the header `X-Depends-On: streaming_switch_picture`, so "
+	  "television or radio of the channel's kind and records nothing). No "
+	  "stream switches the picture where the setting `streaming_tv_priority` "
+	  "is `2`, which puts the picture before every stream. The refusal then "
+	  "names what forbids the switch in `depends_on`, `streaming_tv_priority`, "
+	  "`streaming_switch_picture` or both, the one to change first in front, "
+	  "and a HEAD as well as a GET names them in the header `X-Depends-On`, so "
 	  "a client can offer that setting. The picture is never switched to or away from a "
 	  "channel the box would ask the PIN for, and such a refusal carries no "
 	  "`depends_on`; nor is it switched while the box holds it back for the "

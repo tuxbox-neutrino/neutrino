@@ -123,6 +123,13 @@ constexpr Condition kEpgDirUsed[] =
 	anyOf(kEpgSavedOrRead)
 };
 
+/* No stream switches a picture that takes the tuner of every stream
+   (CZapit::StreamsMaySwitchPicture), so there is nothing to choose then. */
+constexpr Condition kStreamsMaySwitch[] =
+{
+	when("streaming_tv_priority").isNot(2)
+};
+
 constexpr char kTmdbKeyPlaceholder[] = "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX";
 constexpr char kOmdbKeyPlaceholder[] = "XXXXXXXX";
 constexpr char kShoutcastKeyPlaceholder[] = "XXXXXXXXXXXXXXXX";
@@ -666,6 +673,7 @@ constexpr Descriptor kMisc[] =
 		.label("streaming.switch_picture")
 		.hint("menu.hint_streaming_switch_picture")
 		.defaultValue(1)
+		.changeableWhen(kStreamsMaySwitch)
 		.field(COREAPI_NUMBER_FIELD(streaming_switch_picture)),
 	/* Which streams end where the viewer zaps and no tuner is free: none,
 	   the tuners lent to other boxes, or every stream. On the box where a

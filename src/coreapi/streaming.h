@@ -25,6 +25,7 @@
 #include "coreapi/base/types.h"
 
 #include <string>
+#include <vector>
 
 namespace coreapi
 {
@@ -75,10 +76,12 @@ Result<std::string> playlistFor(const std::string &authority, ChannelId id);
    port. Asks and holds nothing, so the answer may be out of date by the
    time the stream asks for its tuner itself. Where none is free but
    switching the picture to the channel would free one, the answer is
-   FreeBySwitch when the setting streaming_switch_picture allows that and
-   NoneFreeUnlessSwitched when it does not. NotFound for a channel the box
-   does not have. */
-Result<StreamTuner> tunerFor(ChannelId id);
+   FreeBySwitch when the settings allow that: streaming_switch_picture lets
+   a stream switch the picture, and streaming_tv_priority does not put the
+   picture before every stream. It is NoneFreeUnlessSwitched when they do
+   not, and kept_by then names what forbids it, the one to change first in
+   front; empty otherwise. NotFound for a channel the box does not have. */
+Result<StreamTuner> tunerFor(ChannelId id, std::vector<std::string> *kept_by = NULL);
 
 } // namespace streaming
 } // namespace coreapi

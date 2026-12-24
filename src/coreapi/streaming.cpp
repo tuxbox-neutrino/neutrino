@@ -397,8 +397,10 @@ bool runningNumber(const char *key, long &out)
 
 } // namespace
 
-Result<StreamTuner> tunerFor(ChannelId id)
+Result<StreamTuner> tunerFor(ChannelId id, std::vector<std::string> *kept_by)
 {
+	if (kept_by)
+		kept_by->clear();
 	ChannelInfo channel;
 	Status s = channelSource().findChannel(id, channel);
 	if (s == Status::NotFound)
@@ -448,10 +450,16 @@ Result<StreamTuner> tunerFor(ChannelId id)
 	{
 		/* CZapit::StreamsMaySwitchPicture, by the settings' keys. One that
 		   cannot be read forbids the switch. */
+		std::vector<std::string> by;
 		long priority = 0, allowed = 0;
-		if (runningNumber("streaming_tv_priority", priority) && priority != 2 &&
-		    runningNumber("streaming_switch_picture", allowed) && allowed != 0)
+		if (!runningNumber("streaming_tv_priority", priority) || priority == 2)
+			by.push_back("streaming_tv_priority");
+		if (!runningNumber("streaming_switch_picture", allowed) || allowed == 0)
+			by.push_back("streaming_switch_picture");
+		if (by.empty())
 			return ok(StreamTuner::FreeBySwitch);
+		if (kept_by)
+			kept_by->swap(by);
 	}
 	return ok(t);
 }

@@ -1532,20 +1532,75 @@ TEST_CASE("no stream switches the picture where the picture comes before every s
 	fx.deps.channels.mode = NeutrinoModes::mode_tv;
 	fx.deps.channels.stream_tuner = coreapi::StreamTuner::NoneFreeUnlessSwitched;
 	fx.settings.ints["streaming_switch_picture"] = 1;
+	const std::vector<std::string> priority(1, "streaming_tv_priority");
+	const std::vector<std::string> switching(1, "streaming_switch_picture");
+	std::vector<std::string> by;
 
 	// Before no stream, or before the tuners lent alone: the other setting decides.
 	for (int v = 0; v <= 1; ++v)
 	{
 		INFO("streaming_tv_priority " << v);
 		fx.settings.ints["streaming_tv_priority"] = v;
-		CHECK(coreapi::streaming::tunerFor(0x1001).value() == coreapi::StreamTuner::FreeBySwitch);
+		by.assign(1, "left over");
+		CHECK(coreapi::streaming::tunerFor(0x1001, &by).value() == coreapi::StreamTuner::FreeBySwitch);
+		CHECK(by.empty());
 	}
+	fx.settings.ints["streaming_switch_picture"] = 0;
+	CHECK(coreapi::streaming::tunerFor(0x1001, &by).value() == coreapi::StreamTuner::NoneFreeUnlessSwitched);
+	CHECK(by == switching);
+
+	// Before all of them: named, whatever the other says; where both forbid it, first.
 	fx.settings.ints["streaming_tv_priority"] = 2;
-	CHECK(coreapi::streaming::tunerFor(0x1001).value() == coreapi::StreamTuner::NoneFreeUnlessSwitched);
+	fx.settings.ints["streaming_switch_picture"] = 1;
+	CHECK(coreapi::streaming::tunerFor(0x1001, &by).value() == coreapi::StreamTuner::NoneFreeUnlessSwitched);
+	CHECK(by == priority);
+	fx.settings.ints["streaming_switch_picture"] = 0;
+	CHECK(coreapi::streaming::tunerFor(0x1001, &by).value() == coreapi::StreamTuner::NoneFreeUnlessSwitched);
+	REQUIRE(by.size() == 2);
+	CHECK(by[0] == priority[0]);
+	CHECK(by[1] == switching[0]);
 
 	// The stream server goes by what the box runs on, not by a write that waits.
 	fx.settings.applied_ints["streaming_tv_priority"] = 1;
-	CHECK(coreapi::streaming::tunerFor(0x1001).value() == coreapi::StreamTuner::FreeBySwitch);
+	fx.settings.applied_ints["streaming_switch_picture"] = 1;
+	CHECK(coreapi::streaming::tunerFor(0x1001, &by).value() == coreapi::StreamTuner::FreeBySwitch);
+	CHECK(by.empty());
+	fx.settings.ints["streaming_tv_priority"] = 1;
+	fx.settings.ints["streaming_switch_picture"] = 1;
+	fx.settings.applied_ints["streaming_tv_priority"] = 2;
+	CHECK(coreapi::streaming::tunerFor(0x1001, &by).value() == coreapi::StreamTuner::NoneFreeUnlessSwitched);
+	CHECK(by == priority);
+	fx.settings.applied_ints.clear();
+	fx.settings.fail_applied_keys.insert("streaming_tv_priority");
+	CHECK(coreapi::streaming::tunerFor(0x1001, &by).value() == coreapi::StreamTuner::NoneFreeUnlessSwitched);
+	CHECK(by == priority);
+	fx.settings.fail_applied_keys.clear();
+
+	// Where no switch would help, no setting is in the way of one.
+	fx.deps.channels.stream_tuner = coreapi::StreamTuner::NoneFree;
+	CHECK(coreapi::streaming::tunerFor(0x1001, &by).value() == coreapi::StreamTuner::NoneFree);
+	CHECK(by.empty());
+}
+
+TEST_CASE("whether streams switch the picture is no choice while the picture comes before them", "[streaming][switch][settings]")
+{
+	Fixture fx;
+	fx.settings.ints["streaming_switch_picture"] = 1;
+	fx.settings.ints["streaming_tv_priority"] = 2;
+
+	coreapi::Result<void> r = coreapi::settings::set("streaming_switch_picture", "0");
+	REQUIRE_FALSE(r.ok());
+	CHECK(r.error().code == coreapi::ErrorCode::SettingConditionNotMet);
+	CHECK(r.error().depends_on == std::vector<std::string>(1, "streaming_tv_priority"));
+	CHECK(fx.settings.ints["streaming_switch_picture"] == 1);
+
+	for (int v = 1; v >= 0; --v)
+	{
+		INFO("streaming_tv_priority " << v);
+		fx.settings.ints["streaming_tv_priority"] = v;
+		REQUIRE(coreapi::settings::set("streaming_switch_picture", v ? "0" : "1").ok());
+		CHECK(fx.settings.ints["streaming_switch_picture"] == (v ? 0 : 1));
+	}
 }
 
 TEST_CASE("a box with no line for the setting lets a stream switch the picture", "[streaming][tuner][switch]")
@@ -1612,6 +1667,40 @@ TEST_CASE("a browser stream a switch would serve is refused naming the setting, 
 		CHECK(pidFrom(pidfile, 3000) > 0);
 	}
 	CHECK(runningAfter(2000) == 0);
+}
+
+TEST_CASE("a browser stream refused for the priority of the picture names that setting, the one to change first in front",
+          "[streaming][wire][tuner][switch]")
+{
+	StreamBox box;
+	std::string pidfile;
+	box.useConverter("echo $$ >> PIDFILE\nwhile :; do printf 'G'; sleep 0.05; done\n", &pidfile);
+	box.fx.deps.channels.mode = NeutrinoModes::mode_tv;
+	box.fx.deps.channels.stream_tuner = coreapi::StreamTuner::NoneFreeUnlessSwitched;
+	box.fx.settings.ints["streaming_tv_priority"] = 2;
+
+	for (int allowed = 1; allowed >= 0; --allowed)
+	{
+		INFO("streaming_switch_picture " << allowed);
+		box.fx.settings.ints["streaming_switch_picture"] = allowed;
+		{
+			WireStream r(box.port(), asWriter("GET", kBrowser).c_str());
+			REQUIRE(r.ok());
+			const std::string body = r.readToEof(3000);
+			CHECK(r.code() == 409);
+			CHECK(problemCodeOf(body) == "no-free-tuner");
+			CHECK(body.find(allowed ? "\"depends_on\":[\"streaming_tv_priority\"]"
+						: "\"depends_on\":[\"streaming_tv_priority\",\"streaming_switch_picture\"]") !=
+			      std::string::npos);
+		}
+		WireStream r(box.port(), asWriter("HEAD", kBrowser).c_str());
+		REQUIRE(r.ok());
+		r.readToEof(3000);
+		CHECK(r.code() == 409);
+		CHECK(r.headerOf("X-Depends-On") ==
+		      (allowed ? "streaming_tv_priority" : "streaming_tv_priority, streaming_switch_picture"));
+	}
+	CHECK(pidFrom(pidfile, 300) == 0);
 }
 
 TEST_CASE("no switch is weighed for a channel the GUI would ask the PIN for", "[streaming][tuner][switch]")
