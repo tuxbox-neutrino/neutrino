@@ -662,17 +662,12 @@ int parse_response(URL *url, void * /*opt*/, CSTATE *state)
 
 	dprintf(stderr, "----------\n%s----------\n", header);
 
-	/* parse the header fields */
-	ptr = strstr(header, "HTTP/1.1");
-
-	if(!ptr)
-		ptr = strstr(header, "HTTP/1.0");
-
-	if(!ptr)
-		ptr = strstr(header, "ICY");
+	/* the first line says how it went, and some of the fields behind it */
+	/* may name a protocol as well                                       */
+	ptr = header + strspn(header, "\n");
 
 	/* no valid HTTP/1.1 or SHOUTCAST response */
-	if(!ptr || !strchr(ptr, ' '))
+	if((strncmp(ptr, "HTTP/1.", 7) && strncmp(ptr, "ICY", 3)) || !strchr(ptr, ' '))
 		return -1;
 
 	response = atoi(strchr(ptr, ' ') + 1);
