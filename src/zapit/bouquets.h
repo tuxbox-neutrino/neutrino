@@ -272,6 +272,11 @@ class CBouquetManager : public OpenThreads::Thread
 		};
 };
 
+struct dirent;
+/* Whether autoloading takes this file of the WebTV and WebRadio directories.
+   A filter for scandir(), for the box's own list of these files as well. */
+int webchannelAutoFileFilter(const struct dirent *entry);
+
 /*
  * Struct for channel comparison by channel names 
  *

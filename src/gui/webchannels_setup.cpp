@@ -359,21 +359,6 @@ bool CWebChannelsSetup::changeNotify(const neutrino_locale_t OptionName, void *d
 }
 
 
-int filefilter(const struct dirent *entry)
-{
-	std::string f = entry->d_name;
-
-	int len = strlen(entry->d_name);
-	if (len > 3 && (
-		   (entry->d_name[len - 3] == 'x' && entry->d_name[len - 2] == 'm' && entry->d_name[len - 1] == 'l')
-		|| (entry->d_name[len - 3] == 'm' && entry->d_name[len - 2] == '3' && entry->d_name[len - 1] == 'u')
-		|| (                                 entry->d_name[len - 2] == 't' && entry->d_name[len - 1] == 'v')
-		)
-	)
-		return 1;
-	return 0;
-}
-
 static std::string normalizeLocalPath(const std::string &path)
 {
 	if (path.empty())
@@ -438,7 +423,7 @@ std::list<std::string> CWebChannelsSetup::webchannels_autofiles(const std::list<
 		if (!scanned_dirs.insert(normalized_dir).second)
 			continue;
 
-		int file_count = scandir(dirs[i], &filelist, filefilter, alphasort);
+		int file_count = scandir(dirs[i], &filelist, webchannelAutoFileFilter, alphasort);
 		if (file_count > -1)
 		{
 			for (int count = 0; count < file_count; count++)

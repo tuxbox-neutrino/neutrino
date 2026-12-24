@@ -1213,18 +1213,16 @@ static std::string webchannelDirKey(const std::string &dir)
 	return normalized;
 }
 
-// same file types the WebTV/WebRadio setup menu scans (webchannels_setup.cpp)
-static int webchannelAutoFileFilter(const struct dirent *entry)
+// the file types loadWebchannels() reads
+int webchannelAutoFileFilter(const struct dirent *entry)
 {
-	int len = strlen(entry->d_name);
-	if (len > 3 && (
-		   (entry->d_name[len - 3] == 'x' && entry->d_name[len - 2] == 'm' && entry->d_name[len - 1] == 'l')
-		|| (entry->d_name[len - 3] == 'm' && entry->d_name[len - 2] == '3' && entry->d_name[len - 1] == 'u')
-		|| (                                 entry->d_name[len - 2] == 't' && entry->d_name[len - 1] == 'v')
-		)
-	)
-		return 1;
-	return 0;
+	std::string filename = entry->d_name;
+	const std::string extension = getFileExt(filename);
+
+	return strcasecmp("xml", extension.c_str()) == 0
+		|| strcasecmp("m3u", extension.c_str()) == 0
+		|| strcasecmp("m3u8", extension.c_str()) == 0
+		|| strcasecmp("tv", extension.c_str()) == 0;
 }
 
 /*
