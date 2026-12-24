@@ -825,8 +825,9 @@ int parse_response(URL *url, void * /*opt*/, CSTATE *state)
 
 /******* wrapper functions for the f*() calls ************************/
 
+/* what stands behind the "://", to which ptr points, may have the name too */
 #define transport(a,b,c) \
-    if(strstr(url.url, a)) \
+    if(strstr(url.url, a) && strstr(url.url, a) < ptr) \
     { \
       url.access_mode = b; \
       url.proto_version = c; \
