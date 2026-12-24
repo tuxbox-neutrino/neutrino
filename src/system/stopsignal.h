@@ -54,14 +54,16 @@ void install(Teardown end, Teardown late, const Limits &limits = Limits());
 void ready();
 
 /* Runs end() if a signal was noted, or late() while there is a Guest. Does not
-   return if the watching thread has begun the teardown. Does nothing on any
-   other thread, before ready() and while another teardown runs. */
+   return if the watching thread has begun the teardown, and waits while another
+   thread runs one that said begin(), for total_ms at most. Does nothing on any
+   other thread, before ready() and in a teardown on this one. */
 void checkpoint();
 
-/* For as long as another thread than the one of the message loops uses what
-   end() frees, as that of a client script does. While a teardown runs none is
-   let in: the constructor returns only if the program goes on after it, as it
-   does after a Critical. */
+/* For as long as another thread than the one of the message loops uses what a
+   teardown frees, as that of a client script does. While a teardown runs on
+   another thread this one is neither let in nor out: constructor and destructor
+   return only if the program goes on after it, as it does after a Critical. On
+   the thread of the message loops it does nothing. */
 class Guest
 {
 	public:
@@ -70,11 +72,23 @@ class Guest
 	private:
 		Guest(const Guest &);
 		Guest &operator=(const Guest &);
+
+		const bool counted;
 };
+
+/* Whether the teardown on this thread runs beside one that may be anywhere in
+   the GUI: that of a Guest, or that of the message loops where this is another.
+   What such a thread uses is left to the end of the process then. Settled as
+   the teardown begins, so the answer stays the same up to its end. */
+bool beside();
+
+/* Whether this is the thread of the message loops. */
+bool onLoopThread();
 
 /* A teardown without a signal begins: a signal from now on starts no second
    one, but the process is ended total_ms after it. Does not return if a
-   teardown after a signal has begun on another thread. */
+   teardown after a signal has begun on another thread, and waits for the end
+   of one without. */
 void begin();
 
 /* The last part of a teardown that said begin(): a write that must not be cut

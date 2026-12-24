@@ -234,6 +234,9 @@ class CZapit : public OpenThreads::Thread
 		std::atomic<bool> box_standby;
 		// The program stops: see RequestStop.
 		std::atomic<bool> stopping;
+		/* Set by Stop(): the program stops while another thread may still
+		   be in the GUI, so what the GUI shares with zapit is not freed. */
+		std::atomic<bool> beside_gui;
 		int pmt_update_fd;
 #if ENABLE_AITSCAN
 		CAit *ait;

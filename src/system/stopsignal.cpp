@@ -51,6 +51,15 @@ std::atomic<int> state(Off);
 std::atomic<bool> noted(false);
 std::atomic<bool> critical(false);
 std::atomic<int> guests(0);
+// whether there was one as the teardown began
+std::atomic<bool> with_guest(false);
+/* Goes up with each teardown that says begin(), and two at once may both count.
+   Ahead of the state: a thread that sees Ending sees a number that no teardown
+   before it had. */
+std::atomic<int> teardown(0);
+
+// whether the teardown that said begin() runs on this thread
+thread_local bool taking = false;
 
 pthread_t owner;
 pid_t program;
@@ -112,6 +121,29 @@ bool onOwner()
 	return pthread_equal(pthread_self(), owner);
 }
 
+/* The owner at a checkpoint while another thread runs a teardown that said
+   begin(): what it would go on with is on its way out. Not for good: should
+   that thread wait for something the owner has, the owner goes on once this
+   teardown has had its time. */
+void hold()
+{
+	static int held = 0; // the teardown until is for
+	static int64_t until = 0;
+	while (state.load() == Ending && !taking)
+	{
+		const int64_t now = nowMs();
+		const int which = teardown.load();
+		if (held != which)
+		{
+			held = which;
+			until = now + limits.total_ms;
+		}
+		if (now >= until)
+			return;
+		usleep(kPollMs * 1000);
+	}
+}
+
 /* The watching thread ends the process. */
 void park()
 {
@@ -163,16 +195,40 @@ void *watch(void *)
 	return NULL;
 }
 
-/* The teardown on the owner, after a signal. The state is set before the
-   guests are counted, and Guest does it the other way round: one of the two
-   sees the other. */
+/* Once as a teardown begins, for all of it: at that moment a guest may still be
+   on its way in or out. The state is set before, and Guest does it the other
+   way round: one of the two sees the other. */
+void countGuests()
+{
+	with_guest = guests.load() > 0;
+}
+
+// The teardown on the owner, after a signal.
 void runEnd()
 {
-	if (guests.load() > 0)
+	countGuests();
+	if (stopsignal::beside())
 		late_fn();
 	else
 		end_fn();
 	_exit(0);
+}
+
+// Whether the program is taken down, and not on this thread.
+bool elsewhere()
+{
+	return !taking && stopsignal::ending();
+}
+
+/* Until the process ends, or goes on after a teardown. Not to be cancelled
+   meanwhile: that would unwind through a destructor. */
+void stay()
+{
+	int old;
+	pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &old);
+	while (elsewhere())
+		usleep(kPollMs * 1000);
+	pthread_setcancelstate(old, NULL);
 }
 
 }
@@ -225,7 +281,10 @@ void ready()
 
 void checkpoint()
 {
-	if (!noted.load() || !onOwner())
+	if (!onOwner())
+		return;
+	hold();
+	if (!noted.load())
 		return;
 	int now = Running;
 	if (state.compare_exchange_strong(now, Stopping))
@@ -236,17 +295,39 @@ void checkpoint()
 		park();
 }
 
-Guest::Guest()
+Guest::Guest() : counted(!onOwner())
 {
-	guests++;
-	// until the process ends, or goes on after a teardown
-	while (state.load() >= Ending)
-		usleep(kPollMs * 1000);
+	if (!counted)
+		return;
+	while (true)
+	{
+		stay();
+		guests++;
+		if (!elsewhere())
+			break;
+		// not let in, so it does not count: its thread uses nothing yet
+		guests--;
+	}
 }
 
 Guest::~Guest()
 {
+	if (!counted)
+		return;
+	// still counted: what its thread goes on with may be on its way out
+	stay();
 	guests--;
+}
+
+bool beside()
+{
+	const int now = state.load();
+	return (now < Ending ? guests.load() > 0 : with_guest.load()) || (now != Off && !onOwner());
+}
+
+bool onLoopThread()
+{
+	return onOwner();
 }
 
 Critical::Critical()
@@ -263,15 +344,36 @@ Critical::~Critical()
 	if (noted.load())
 		_exit(0);
 	int now = Ending;
-	state.compare_exchange_strong(now, Bare);
+	if (state.compare_exchange_strong(now, Bare))
+		taking = false;
 	critical = false;
 }
 
 void begin()
 {
 	int now = state.load();
-	while (now != Off && now < Ending && !state.compare_exchange_weak(now, Ending))
-		;
+	while (now != Off)
+	{
+		if (now == Ending && !taking)
+		{
+			// one on another thread, which ends the process or is over then
+			usleep(kPollMs * 1000);
+			now = state.load();
+		}
+		else if (now >= Ending)
+			break;
+		else
+		{
+			teardown++;
+			if (state.compare_exchange_weak(now, Ending))
+				break;
+		}
+	}
+	if (now != Off && now < Ending)
+	{
+		taking = true;
+		countGuests();
+	}
 	// ahead of the watching thread, which had not seen this signal yet
 	if (now == Bare && noted.load())
 		_exit(0);

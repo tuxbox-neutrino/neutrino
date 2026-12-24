@@ -130,6 +130,7 @@ void late()
 
 std::atomic<bool> late_begun(false);
 std::atomic<bool> asked(false);
+std::atomic<bool> guest_in(false);
 
 // Goes on until another thread has asked for something, and a while longer.
 void lateSlow()
@@ -405,9 +406,10 @@ TEST_CASE("a client script begins no second teardown beside the one after a sign
 	const Result r = run([]() {
 		stopsignal::install(end, lateSlow, none());
 		stopsignal::ready();
-		stopsignal::Guest guest;
 		pthread_t script;
 		if (pthread_create(&script, NULL, [](void *) -> void * {
+				stopsignal::Guest guest;
+				guest_in = true;
 				await(late_begun);
 				asked = true;
 				stopsignal::begin();
@@ -415,6 +417,7 @@ TEST_CASE("a client script begins no second teardown beside the one after a sign
 				return NULL;
 			}, NULL) != 0)
 			_exit(98);
+		await(guest_in);
 		say('R');
 		loop();
 	}, SIGTERM);
@@ -496,6 +499,29 @@ void *guestLetIn(void *)
 	say('i');
 	return NULL;
 }
+
+void *guestThatStays(void *)
+{
+	stopsignal::Guest guest;
+	guest_in = true;
+	while (true)
+		pause();
+	return NULL;
+}
+
+void *guestThatEnds(void *)
+{
+	stopsignal::Guest guest;
+	return NULL;
+}
+
+pthread_t start(void *(*body)(void *))
+{
+	pthread_t thread;
+	if (pthread_create(&thread, NULL, body, NULL) != 0)
+		_exit(98);
+	return thread;
+}
 }
 
 TEST_CASE("while another thread uses the GUI the program is stopped beside it", "[stopsignal]")
@@ -505,10 +531,9 @@ TEST_CASE("while another thread uses the GUI the program is stopped beside it", 
 		const Result r = run([]() {
 			stopsignal::install(end, late, none());
 			stopsignal::ready();
-			stopsignal::Guest one;
-			{
-				stopsignal::Guest two;
-			}
+			start(guestThatStays);
+			await(guest_in);
+			pthread_join(start(guestThatEnds), NULL);
 			say('R');
 			loop();
 		}, SIGTERM);
@@ -520,9 +545,7 @@ TEST_CASE("while another thread uses the GUI the program is stopped beside it", 
 		const Result r = run([]() {
 			stopsignal::install(end, late, none());
 			stopsignal::ready();
-			{
-				stopsignal::Guest one;
-			}
+			pthread_join(start(guestThatEnds), NULL);
 			say('R');
 			loop();
 		}, SIGTERM);

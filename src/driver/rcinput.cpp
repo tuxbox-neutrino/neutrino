@@ -788,6 +788,9 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 	*data = 0;
 	last_key_repeated = false;
 
+	/* SIGTERM or SIGINT came, or another thread takes the program down: then
+	   the GUI thread gets no message any more, one that was put first neither */
+	stopsignal::checkpoint();
 	{
 		OpenThreads::ScopedLock<OpenThreads::Mutex> lock(first_mutex);
 		if (!first_msgs.empty())
@@ -912,6 +915,9 @@ void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint6
 			tvselect.tv_sec = tvselect.tv_usec = 0;
 
 		int status =  select(std::max(fd_max, fd_stop) + 1, &rfds, NULL, NULL, &tvselect);
+		// nothing is read any more once the program is being taken down
+		if (status != -1)
+			stopsignal::checkpoint();
 
 		if (have_peeked && status != -1) {
 			for (unsigned int i = 0; i < indev.size(); i++)

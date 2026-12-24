@@ -80,6 +80,7 @@
 #include <driver/audioplay.h>
 #include <driver/signalhold.h>
 #include <system/set_threadname.h>
+#include <system/stopsignal.h>
 #include <libdvbsub/dvbsub.h>
 #include <OpenThreads/ScopedLock>
 #include <libtuxtxt/teletext.h>
@@ -146,6 +147,7 @@ CZapit::CZapit()
 	tuner_asked_ms = 0;
 	box_standby = false;
 	stopping = false;
+	beside_gui = false;
 	pmt_update_fd = -1;
 	audio_mode = 0;
 	mosd = 0;
@@ -3930,6 +3932,8 @@ bool CZapit::Stop()
 	if(!started)
 		return false;
 	RequestStop();
+	// asked here, as the answer on zapit's own thread is always yes
+	beside_gui = stopsignal::beside();
 	pmt_stop_update_filter(&pmt_update_fd);
 	started = false;
 	int ret = join();
@@ -4100,6 +4104,25 @@ void CZapit::run()
 #ifdef USE_VBI
 	videoDecoder->CloseVBI();
 #endif
+	if (beside_gui)
+	{
+		/* The tuners, the decoders and the services stay to the end of the
+		   process: that thread may be reading a signal, or end a play, which
+		   opens the audio decoder again. The tuners are closed, and so
+		   switched off as by their destructor. */
+#if ENABLE_PIP
+		for (unsigned i = 0; i < (unsigned int) g_info.hw_caps->pip_devs; i++)
+			StopPip(i);
+#endif
+		CFEManager *fem = CFEManager::getInstance();
+		for (int i = 0; i < fem->getFrontendCount(); i++)
+			fem->Close(i);
+		INFO("frontend(s) closed");
+		if (ca)
+			ca->Stop();
+		INFO("shutdown complete");
+		return;
+	}
 	delete pcrDemux;
 	delete pmtDemux;
 	/* The audio player writes to the decoder on a thread of its own, which runs

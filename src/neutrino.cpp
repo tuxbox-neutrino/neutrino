@@ -6807,7 +6807,13 @@ void CNeutrinoApp::ExitRun(int exit_code)
 	CLCD4l::getInstance()->StopLCD4l();
 #endif
 
-	if (SDTreloadChannels)
+	// what another thread in the GUI uses is left to the end of the process
+	const bool beside = stopsignal::beside();
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	const bool in_standby = mode == NeutrinoModes::mode_standby;
+#endif
+
+	if (SDTreloadChannels && !beside)
 		SDT_ReloadChannels();
 
 	dprintf(DEBUG_INFO, "exit\n");
@@ -6822,7 +6828,8 @@ void CNeutrinoApp::ExitRun(int exit_code)
 	frameBuffer->paintBackground();
 	frameBuffer->showFrame("shutdown.jpg");
 
-	delete cHddStat::getInstance();
+	if (!beside)
+		delete cHddStat::getInstance();
 	/* Stopped, not deleted: the web server's threads ask it until _exit(). */
 	CRecordManager::getInstance()->Shutdown();
 
@@ -6923,6 +6930,7 @@ void CNeutrinoApp::ExitRun(int exit_code)
 	 * ahead of what is only freed below: a fault there does not lose it. */
 	write_exit_action(exit_code);
 
+	if (!beside)
 	{
 		// A thread that keeps a bouquet hold may be posting to it (postRebuild).
 		OpenThreads::ScopedLock<OpenThreads::Mutex> hold(inputPostLock());
@@ -6933,11 +6941,20 @@ void CNeutrinoApp::ExitRun(int exit_code)
 	if (g_info.hw_caps->has_fan)
 		CFanControlNotifier::setSpeed(0);
 
-	delete CVFD::getInstance();
-	delete SHTDCNT::getInstance();
-	// ahead of the framebuffer, which the parts of the GUI use as they go
-	Cleanup();
-	stop_video();
+	if (!beside)
+	{
+		delete CVFD::getInstance();
+		delete SHTDCNT::getInstance();
+		// ahead of the framebuffer, which the parts of the GUI use as they go
+		Cleanup();
+		stop_video();
+	}
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	/* The decoder that stays does what its destructor does: it closes, and
+	   the television goes to standby over HDMI-CEC if that is set. */
+	else if (!in_standby)
+		videoDecoder->Standby(true);
+#endif
 
 #ifdef ENABLE_GRAPHLCD
 	if (exit_code == CNeutrinoApp::EXIT_SHUTDOWN)
@@ -7805,6 +7822,9 @@ int CNeutrinoApp::exec(CMenuTarget* parent, const std::string & actionKey)
 			OnBeforeRestart();
 			CProgressBarCache::pbcClear();
 
+			// as in ExitRun
+			const bool beside = stopsignal::beside();
+
 			CHint * hint = new CHint(LOCALE_SERVICEMENU_RESTART_HINT);
 			hint->paint();
 
@@ -7823,29 +7843,35 @@ int CNeutrinoApp::exec(CMenuTarget* parent, const std::string & actionKey)
 			saveSetup(NEUTRINO_SETTINGS_FILE);
 
 			/* this is an ugly mess :-( */
+			if (!beside)
 			{
-				// A thread that keeps a bouquet hold may be posting to it (postRebuild).
-				OpenThreads::ScopedLock<OpenThreads::Mutex> hold(inputPostLock());
-				delete g_RCInput;
-				g_RCInput = NULL;
+				{
+					// A thread that keeps a bouquet hold may be posting to it (postRebuild).
+					OpenThreads::ScopedLock<OpenThreads::Mutex> hold(inputPostLock());
+					delete g_RCInput;
+					g_RCInput = NULL;
+				}
+				delete g_Sectionsd;
+				delete g_RemoteControl;
+				delete g_fontRenderer;
+				delete g_fixedFontRenderer;
+				delete g_dynFontRenderer;
+				delete g_shellFontRenderer;
+				delete g_iconFontRenderer;
 			}
-			delete g_Sectionsd;
-			delete g_RemoteControl;
-			delete g_fontRenderer;
-			delete g_fixedFontRenderer;
-			delete g_dynFontRenderer;
-			delete g_shellFontRenderer;
-			delete g_iconFontRenderer;
 
 			delete hint;
 
 			stop_daemons(true);
-			delete CVFD::getInstance();
-			delete SHTDCNT::getInstance();
-			stop_video();
-			/* g_Timerd, g_Zapit and CVFD are used in stop_daemons */
-			delete g_Timerd;
-			delete g_Zapit; //do we really need this?
+			if (!beside)
+			{
+				delete CVFD::getInstance();
+				delete SHTDCNT::getInstance();
+				stop_video();
+				/* g_Timerd, g_Zapit and CVFD are used in stop_daemons */
+				delete g_Timerd;
+				delete g_Zapit; //do we really need this?
+			}
 
 			/* Closed by the exec, once the other threads have ended: one of
 			   them may still use its file up to then. */
@@ -7969,6 +7995,7 @@ void stop_daemons(bool stopall, bool for_flash)
 	   rather than holding up the join of zapit's thread below. */
 	CZapit::getInstance()->RequestStop();
 	CMoviePlayerGui::getInstance().stopPlayBack();
+	const bool beside = stopsignal::beside();
 	if (for_flash)
 	{
 		if ( FILE *f = fopen("/tmp/.flash.start", "w") )
@@ -7996,14 +8023,15 @@ void stop_daemons(bool stopall, bool for_flash)
 #ifdef ENABLE_LCD4LINUX
 	if (g_settings.lcd4l_support) {
 		CLCD4l::getInstance()->StopLCD4l();
-		delete CLCD4l::getInstance();
+		if (!beside)
+			delete CLCD4l::getInstance();
 	}
 #endif
 #ifdef ENABLE_GRAPHLCD
 	cGLCD::Exit();
 #endif
 
-	if (g_Radiotext) {
+	if (g_Radiotext && !beside) {
 		delete g_Radiotext;
 		g_Radiotext = NULL;
 	}
@@ -8041,12 +8069,14 @@ void stop_daemons(bool stopall, bool for_flash)
 	{
 		videoDecoder->SetCECMode((VIDEO_HDMI_CEC_MODE)0);
 	}
-	if(InfoClock)
-		delete InfoClock;
-	if(FileTimeOSD)
-		delete FileTimeOSD;
-	CMediaPlayerMenu::destroyInstance();
-	delete &CMoviePlayerGui::getInstance();
+	if (!beside) {
+		if(InfoClock)
+			delete InfoClock;
+		if(FileTimeOSD)
+			delete FileTimeOSD;
+		CMediaPlayerMenu::destroyInstance();
+		delete &CMoviePlayerGui::getInstance();
+	}
 
 	CZapit::getInstance()->Stop();
 	/* Only now: a filter that sectionsd or zapit stops may wait for the device
@@ -8060,7 +8090,8 @@ void stop_daemons(bool stopall, bool for_flash)
 	if(stopall && !for_flash) {
 		if (cpuFreq) {
 			cpuFreq->SetCpuFreq(g_settings.cpufreq * 1000 * 1000);
-			delete cpuFreq;
+			if (!beside)
+				delete cpuFreq;
 		}
 
 		if (powerManager) {
@@ -8070,7 +8101,8 @@ void stop_daemons(bool stopall, bool for_flash)
 			   => this is needed because the drivers are crap :( */
 			powerManager->SetStandby(false, false);
 			powerManager->Close();
-			delete powerManager;
+			if (!beside)
+				delete powerManager;
 		}
 		cs_deregister_messenger();
 	}
@@ -8078,9 +8110,11 @@ void stop_daemons(bool stopall, bool for_flash)
 	delete CFlashUpdateCheck::getInstance();
 
 	if (for_flash) {
-		delete cHddStat::getInstance();
+		if (!beside)
+			delete cHddStat::getInstance();
 		CRecordManager::getInstance()->Shutdown();
-		delete videoDemux;
+		if (!beside)
+			delete videoDemux;
 		int ret = my_system(4, "mount", "-no", "remount,ro", "/");
 		printf("remount rootfs readonly %s.\n", (ret == 0)?"successful":"failed"); fflush(stdout);
 	}
@@ -8129,8 +8163,8 @@ static void endOnSignal()
 /* The same where another thread may be in the middle of the GUI: the one of the
    message loops, which hangs or is busy, or that of a client script. Stops what
    saves something as it stops - the recordings, the device list, the timers,
-   the last channel, the services - and paints nothing. What the GUI paints with
-   stays; zapit frees its own objects, but only once it has saved. */
+   the last channel, the services - and paints nothing. What the GUI uses
+   stays, zapit's tuners, decoders and services among it. */
 static void endBesideGui()
 {
 	coreapi::editgate::closing();
@@ -8149,6 +8183,11 @@ static void endBesideGui()
 	CZapit::getInstance()->Stop();
 	// only now, as in stop_daemons()
 	satip::stopWatch();
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	// as in ExitRun; not where the message loops hang, maybe in the decoder
+	if (stopsignal::onLoopThread() && CNeutrinoApp::getInstance()->getMode() != NeutrinoModes::mode_standby)
+		videoDecoder->Standby(true);
+#endif
 	fflush(stdout);
 	fflush(stderr);
 }
