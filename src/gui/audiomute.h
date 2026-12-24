@@ -38,7 +38,7 @@ class CAudioMute : public CComponentsPicture
 	public:
 
 		CAudioMute();
-// 		~CAudioMute();
+		~CAudioMute();
 		static CAudioMute* getInstance();
 
 		void AudioMute(int newValue, bool isEvent= false);

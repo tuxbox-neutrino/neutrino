@@ -50,6 +50,12 @@ CAudioMute::CAudioMute():CComponentsPicture(0, 0, NEUTRINO_ICON_MUTED)
 	CVolumeHelper::getInstance()->getMuteIconDimensions(&x, &y, &width, &height);
 }
 
+CAudioMute::~CAudioMute()
+{
+	// while muted, whatever paints there hides the icon first and paints it again
+	frameBuffer->setFbArea(CFrameBuffer::FB_PAINTAREA_MUTEICON1);
+}
+
 CAudioMute* CAudioMute::getInstance()
 {
 	static CAudioMute* Mute = NULL;

@@ -6918,6 +6918,10 @@ void CNeutrinoApp::ExitRun(int exit_code)
 			perror("fopen /tmp/.timer");
 	}
 
+	/* Hand the follow-up action to the start script through the action file,
+	 * ahead of what is only freed below: a fault there does not lose it. */
+	write_exit_action(exit_code);
+
 	{
 		// A thread that keeps a bouquet hold may be posting to it (postRebuild).
 		OpenThreads::ScopedLock<OpenThreads::Mutex> hold(inputPostLock());
@@ -6930,6 +6934,8 @@ void CNeutrinoApp::ExitRun(int exit_code)
 
 	delete CVFD::getInstance();
 	delete SHTDCNT::getInstance();
+	// ahead of the framebuffer, which the parts of the GUI use as they go
+	Cleanup();
 	stop_video();
 
 #ifdef ENABLE_GRAPHLCD
@@ -6937,12 +6943,9 @@ void CNeutrinoApp::ExitRun(int exit_code)
 		cGLCD::SetBrightness(0);
 #endif
 
-	Cleanup();
-
-	/* Hand the follow-up action to the start script through the action file. In
-	 * posix mode a clean shutdown then returns 0; a real error (EXIT_ERROR) or an
-	 * unknown code keeps its non-zero status in both modes. */
-	write_exit_action(exit_code);
+	/* The action file names the follow-up action, so in posix mode a clean
+	 * shutdown returns 0; a real error (EXIT_ERROR) or an unknown code keeps its
+	 * non-zero status in both modes. */
 	int status = exit_code;
 	if (!legacy_exit_codes() && exit_action_name(exit_code) != NULL)
 		status = CNeutrinoApp::EXIT_NORMAL;
