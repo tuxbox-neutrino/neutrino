@@ -2788,6 +2788,7 @@ satip.server_access Wer darf leihen
 satip.server_access_all alle Geräte
 satip.server_access_listed nur erlaubte
 satip.server_announce Im Heimnetz bekannt geben
+satip.server_down 'Tuner verleihen' ist eingeschaltet, aber der SAT>IP-Server ist nicht gestartet.\nMeist ist der Stream-Server aus oder der Port nicht frei.
 satip.server_failed Der SAT>IP-Server startet nicht und ist wieder ausgeschaltet. Meist ist der Stream-Server aus oder der Port nicht frei.
 satip.server_head Tuner im Heimnetz (SAT>IP)
 satip.server_port SAT>IP-Port

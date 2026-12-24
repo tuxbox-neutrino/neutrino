@@ -2815,6 +2815,7 @@ const char * locale_real_names[] =
 	"satip.server_access_all",
 	"satip.server_access_listed",
 	"satip.server_announce",
+	"satip.server_down",
 	"satip.server_failed",
 	"satip.server_head",
 	"satip.server_port",

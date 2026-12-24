@@ -4390,6 +4390,7 @@ void CNeutrinoApp::RealRun()
 		   no screen is open. Before a client script is let in: the keys
 		   the question leaves count against its turn. */
 		CSatipDevices::askIfDue();
+		CSatipDevices::tellIfDown();
 		/* Messages put back at the front are read before a client script
 		   is let in: one let in first would run, with this loop waiting,
 		   before them. */

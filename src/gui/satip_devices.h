@@ -38,6 +38,9 @@ class CSatipDevices : public CMenuTarget, CChangeObserver
 		   the notes of the server, and asks about a device that was turned
 		   away where a question is due and the screen is free for one. */
 		static void askIfDue();
+		/* For the head of the main loop as well: tells once, as soon as the
+		   screen is free, that the server did not start with the box. */
+		static void tellIfDown();
 		/* A standby begins: an answer to a question that is on the screen
 		   meanwhile does not count. */
 		static void standbyBegan();

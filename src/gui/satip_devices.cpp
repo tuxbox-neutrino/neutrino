@@ -27,6 +27,7 @@
 
 #include <gui/satip_devices.h>
 #include <gui/screensaver.h>
+#include <gui/widget/hintbox.h>
 #include <gui/widget/icons.h>
 #include <gui/widget/keyboard_input.h>
 #include <gui/widget/msgbox.h>
@@ -34,6 +35,7 @@
 #include <driver/rcinput.h>
 #include <driver/satip/satipsource.h>
 #include <system/helpers.h>
+#include <zapit/femanager.h>
 
 #include <stdio.h>
 #include <time.h>
@@ -276,6 +278,26 @@ bool CSatipDevices::changeNotify(const neutrino_locale_t OptionName, void * /*da
 	if (no_room)
 		ShowMsg(LOCALE_MESSAGEBOX_INFO, LOCALE_SATIP_DEVICE_WAIT_REFUSED, CMsgBox::mbrBack, CMsgBox::mbBack);
 	return true;
+}
+
+/* Nobody sees the start of the server fail: the page of the server tells of
+   it, but only once it is opened. A build with dynamic demux and a box with
+   no satellite tuner of its own have nothing to lend and no such page, so the
+   switch says nothing there. */
+void CSatipDevices::tellIfDown()
+{
+#ifndef DYNAMIC_DEMUX
+	static bool looked = false;
+	if (looked)
+		return;
+	const bool down = g_settings.satip_server && !satip::serverRunning() &&
+			  CFEManager::getInstance()->haveOwnSat();
+	if (down && !screenFree(CNeutrinoApp::getInstance()))
+		return;
+	looked = true;
+	if (down)
+		ShowHint(LOCALE_MESSAGEBOX_INFO, LOCALE_SATIP_SERVER_DOWN, 0, DEFAULT_TIMEOUT);
+#endif
 }
 
 /* The answer counts as the user's only where the box stayed with the

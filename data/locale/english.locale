@@ -2788,6 +2788,7 @@ satip.server_access Who may borrow
 satip.server_access_all all devices
 satip.server_access_listed allowed ones only
 satip.server_announce Announce in the home network
+satip.server_down 'Lend tuners' is switched on, but the SAT>IP server did not start.\nUsually the stream server is off or the port is not free.
 satip.server_failed The SAT>IP server does not start and is switched off again. Mostly the stream server is off or the port is not free.
 satip.server_head Tuners in the home network (SAT>IP)
 satip.server_port SAT>IP port
