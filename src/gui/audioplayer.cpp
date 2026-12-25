@@ -1396,6 +1396,26 @@ void CAudioPlayerGui::scanXmlData(xmlDocPtr answer_parser, const char *urltag, c
 		printf("[scanXmlData] answer_parser == NULL");
 }
 
+// whether the player plays files of this type
+static bool isSong(CFile::FileType type)
+{
+	switch (type)
+	{
+		case CFile::FILE_CDR:
+		case CFile::FILE_OGG:
+		case CFile::FILE_MP3:
+		case CFile::FILE_WAV:
+#ifdef ENABLE_FFMPEGDEC
+		case CFile::FILE_AAC:
+#endif
+		case CFile::FILE_FLAC:
+		case CFile::FILE_FLV:
+			return true;
+		default:
+			return false;
+	}
+}
+
 bool CAudioPlayerGui::openFilebrowser(void)
 {
 	bool result = false;
@@ -1434,17 +1454,7 @@ bool CAudioPlayerGui::openFilebrowser(void)
 				progress.showStatus(global);
 				progress.showStatusMessageUTF(files->Name);
 			}
-			if (
-				(files->getType() == CFile::FILE_CDR)
-				|| (files->getType() == CFile::FILE_OGG)
-				|| (files->getType() == CFile::FILE_MP3)
-				|| (files->getType() == CFile::FILE_WAV)
-#ifdef ENABLE_FFMPEGDEC
-				|| (files->getType() == CFile::FILE_AAC)
-#endif
-				|| (files->getType() == CFile::FILE_FLAC)
-				|| (files->getType() == CFile::FILE_FLV)
-			)
+			if (isSong(files->getType()))
 			{
 				CAudiofileExt audiofile(files->Name,
 							files->getType());
@@ -1521,14 +1531,7 @@ bool CAudioPlayerGui::openFilebrowser(void)
 							{
 								addUrl2Playlist(filename.c_str());
 							}
-							else if (
-								fileType == CFile::FILE_CDR
-								|| fileType == CFile::FILE_MP3
-								|| fileType == CFile::FILE_OGG
-								|| fileType == CFile::FILE_WAV
-								|| fileType == CFile::FILE_FLAC
-								|| fileType == CFile::FILE_FLV
-							)
+							else if (isSong(fileType))
 							{
 								CAudiofileExt audioFile(filename,fileType);
 								addToPlaylist(audioFile);
