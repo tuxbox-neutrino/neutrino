@@ -46,10 +46,15 @@ const char * const kRoots[] =
 	"base-files", "base-passwd", "busybox", "netbase",
 	"systemd", "sysvinit", "initscripts", "modutils-initscripts", "udev", "eudev", "run-postinsts",
 	"kernel", "kernel-devicetree",
+	// loads the drivers for picture and tuners on some boxes; no driver depends on it, and it takes
+	// their names off the list the init system reads
+	"tuxbox-dvb-force-load",
 	// the program itself
 	"neutrino", "neutrino-mp", "virtual/neutrino",
-	// fetching a package: opkg, its feeds and the network over a cable
-	"opkg", "tuxbox-feed-config", "distro-feed-configs", "ifupdown", "init-ifupdown", "busybox-udhcpc"
+	// fetching a package: opkg, its feeds, the certificates for a feed with https, which the library that
+	// asks for them only recommends, and the network over a cable
+	"opkg", "tuxbox-feed-config", "distro-feed-configs", "ca-certificates",
+	"ifupdown", "init-ifupdown", "busybox-udhcpc"
 };
 
 /* The boot package group recommends the drivers of the box, as a kernel need
