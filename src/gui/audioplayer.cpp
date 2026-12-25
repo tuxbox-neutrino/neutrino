@@ -1108,7 +1108,7 @@ void CAudioPlayerGui::addUrl2Playlist(const char *url, const char *name, const c
 	CAudiofileExt mp3(url, CFile::STREAM_AUDIO);
 	//tmp = tmp.substr(0,tmp.length()-4);	//remove .url
 	//printf("[addUrl2Playlist], name = %s, url = %s\n", name, url);
-	if (name != NULL)
+	if (name != NULL && *name)
 	{
 		// many playlists are in Latin-1, the display takes UTF-8
 		mp3.MetaData.title = isUTF8(name) ? name : convertLatin1UTF8(name);
@@ -1220,7 +1220,7 @@ void CAudioPlayerGui::processPlaylistUrl(const char *url, const char *name, cons
 	long res_code;
 	if (curl_easy_getinfo(curl_handle, CURLINFO_HTTP_CODE/*CURLINFO_RESPONSE_CODE*/, &res_code) == CURLE_OK)
 	{
-		bool found = false;
+		std::vector<m3u::Entry> stations;
 		if (200 == res_code && res != CURLE_WRITE_ERROR && !isWebPage(answer))
 		{
 			//printf("\nanswer = %s\n", answer.c_str());
@@ -1229,18 +1229,21 @@ void CAudioPlayerGui::processPlaylistUrl(const char *url, const char *name, cons
 			while (m3u::next(iss, entry))
 			{
 				//printf("answer: line = %s\n", entry.target.c_str());
-				const char *station = findStation(entry.target.c_str());
-				if (station == NULL)
-					continue;
-				found = true;
-				if (name == NULL && !entry.title.empty())
-					addUrl2Playlist(station, entry.title.c_str(), logo, tim);
-				else
-					addUrl2Playlist(station, name, logo, tim);
+				if (findStation(entry.target.c_str()) != NULL)
+					stations.push_back(entry);
 			}
 		}
 
-		if (!found)
+		for (size_t i = 0; i < stations.size(); i++)
+		{
+			// the name is that of a single station, several go by their own titles
+			const char *title = name;
+			if (!stations[i].title.empty() && (name == NULL || !*name || stations.size() > 1))
+				title = stations[i].title.c_str();
+			addUrl2Playlist(findStation(stations[i].target.c_str()), title, logo, tim);
+		}
+
+		if (stations.empty())
 		{
 			char *last = NULL;
 			curl_easy_getinfo(curl_handle, CURLINFO_EFFECTIVE_URL, &last);
@@ -1506,21 +1509,22 @@ bool CAudioPlayerGui::openFilebrowser(void)
 				m3u::Entry entry;
 				while (m3u::next(infile, entry))
 				{
+					const char *title = entry.title.empty() ? NULL : entry.title.c_str();
 					const char *url = findStation(entry.target.c_str());
 					if (url != NULL)
 					{
 						if (strstr(url, ".m3u") || strstr(url, ".pls"))
-							processPlaylistUrl(url);
+							processPlaylistUrl(url, title, NULL, entry.duration);
 						else
-							addUrl2Playlist(url, entry.title.empty() ? NULL : entry.title.c_str(), NULL, entry.duration);
+							addUrl2Playlist(url, title, NULL, entry.duration);
 					}
 					else if ((url = strstr(entry.target.c_str(), "icy://")) != NULL)
 					{
-						addUrl2Playlist(url);
+						addUrl2Playlist(url, title, NULL, entry.duration);
 					}
 					else if ((url = strstr(entry.target.c_str(), "scast:://")) != NULL)
 					{
-						addUrl2Playlist(url);
+						addUrl2Playlist(url, title, NULL, entry.duration);
 					}
 					else
 					{
@@ -1551,7 +1555,7 @@ bool CAudioPlayerGui::openFilebrowser(void)
 							CFile::FileType fileType = playlistItem.getType();
 							if (fileType == CFile::STREAM_AUDIO)
 							{
-								addUrl2Playlist(filename.c_str());
+								addUrl2Playlist(filename.c_str(), title, NULL, entry.duration);
 							}
 							else if (isSong(fileType))
 							{
