@@ -491,6 +491,26 @@ struct XMLTVReadAtWork
 };
 }
 
+/* An XMLTV time, "YYYYMMDDhhmmss +hhmm", as seconds since the epoch: the wall
+   clock of the zone it names, UTC without one. mktime() is no help here, it
+   reads the fields as local time and puts the local offset into tm_gmtoff, so
+   that only sources written in UTC came out right. */
+static time_t xmltvTime(const char *s)
+{
+	struct tm t;
+	char sign = '+';
+	int offset_h = 0;
+	int offset_m = 0;
+
+	memset(&t, 0, sizeof(t));
+	t.tm_mday = 1;
+	if (s)
+		sscanf(s, "%4d%2d%2d%2d%2d%2d %c%2d%2d", &t.tm_year, &t.tm_mon, &t.tm_mday, &t.tm_hour, &t.tm_min, &t.tm_sec, &sign, &offset_h, &offset_m);
+	t.tm_year -= 1900;
+	t.tm_mon -= 1;
+	return timegm(&t) - (sign == '-' ? -1 : 1) * (offset_h * 60 * 60 + offset_m * 60);
+}
+
 bool readEventsFromXMLTV(std::string &epgname, int &ev_count, bool delete_after)
 {
 	/* counted while it reads its file, one of the box or the one fetched,
@@ -526,27 +546,8 @@ bool readEventsFromXMLTV(std::string &epgname, int &ev_count, bool delete_after)
 		const char *start = xmlGetAttribute(programme, "start");
 		const char *stop  = xmlGetAttribute(programme, "stop");
 
-		struct tm starttime, stoptime;
-#ifdef BOXMODEL_CST_HD2
-		char sign;
-		int offset_h;
-		int offset_m;
-		sscanf(start, "%04d%02d%02d%02d%02d%02d %c%02d%02d", &(starttime.tm_year), &(starttime.tm_mon), &(starttime.tm_mday), &(starttime.tm_hour), &(starttime.tm_min), &(starttime.tm_sec), &sign, &offset_h, &offset_m);
-		starttime.tm_year -= 1900;
-		starttime.tm_mon -= 1;
-		starttime.tm_isdst = -1;
-		starttime.tm_gmtoff = (sign == '-' ? -1 : 1) * (offset_h*60*60 + offset_m*60);
-		sscanf(stop, "%04d%02d%02d%02d%02d%02d %c%02d%02d", &(stoptime.tm_year), &(stoptime.tm_mon), &(stoptime.tm_mday), &(stoptime.tm_hour), &(stoptime.tm_min), &(stoptime.tm_sec), &sign, &offset_h, &offset_m);
-		stoptime.tm_year -= 1900;
-		stoptime.tm_mon -= 1;
-		stoptime.tm_isdst = -1;
-		stoptime.tm_gmtoff = (sign == '-' ? -1 : 1) * (offset_h*60*60 + offset_m*60);
-#else
-		strptime(start, "%Y%m%d%H%M%S %z", &starttime);
-		strptime(stop, "%Y%m%d%H%M%S %z", &stoptime);
-#endif
-		time_t start_time = mktime(&starttime) + starttime.tm_gmtoff;
-		time_t duration = mktime(&stoptime) + stoptime.tm_gmtoff - start_time;
+		const time_t start_time = xmltvTime(start);
+		const time_t duration = xmltvTime(stop) - start_time;
 
 		t_channel_id epgid = 0;
 		time_t current_time;
@@ -658,7 +659,8 @@ t_channel_id getepgid(std::string epg_name)
 			if (tvg_id.empty())
 				continue;
 
-			std::size_t found = tvg_id.find("#"+epg_name);
+			// the whole ID: "ntv" is not the channel of "ntv-mir"
+			std::size_t found = tvg_id.find("#" + epg_name + "=");
 			if (found != std::string::npos)
 			{
 				if (match_found)
