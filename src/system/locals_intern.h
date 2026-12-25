@@ -2570,6 +2570,7 @@ const char * locale_real_names[] =
 	"opkg.messagebox.reinstall",
 	"opkg.messagebox.remove",
 	"opkg.messagebox.remove.along",
+	"opkg.messagebox.remove.groups",
 	"opkg.messagebox.remove.needed",
 	"opkg.messagebox.remove.plugins",
 	"opkg.messagebox.remove.plugins.recommended",

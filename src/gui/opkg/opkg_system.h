@@ -53,14 +53,24 @@ struct Package
 	bool auto_installed; // only because another package needed it
 	bool essential;
 	bool half_installed; // opkg asks nothing of what it needs
+	unsigned long installed_size; // the space its files take up, 0 if the record does not say
+	bool no_files; // it is a package group, there only to name others; readFileLists() tells
 
-	Package() : auto_installed(false), essential(false), half_installed(false) { }
+	Package() : auto_installed(false), essential(false), half_installed(false), installed_size(0), no_files(false) { }
 };
 
 /* Reads the packages on the box from the text of opkg's status file. The
    commands of opkg do not tell which package was installed for others only.
    Returns false if there is none or a record is not complete. */
 bool readStatus(const std::string &text, std::vector<Package> &installed);
+
+/* Finds the packages without files among those read by readStatus(). info is
+   the directory where opkg keeps a list of the files of each package. A list
+   can also be empty because the box lost it when its power went, so a package
+   that takes up space has files whatever its list says. The record of one that
+   has only links does not tell: with its list emptied it passes for a package
+   group. One that has only scripts always does. */
+void readFileLists(const std::string &info, std::vector<Package> &installed);
 
 /* The kernel modules that drive the devices of the wireless interfaces that
    are on: at least one name for each interface, an empty one where the kernel
@@ -96,6 +106,12 @@ class System
 		/* All packages the box needs that would go then, the removed ones
 		   among them, sorted by name. */
 		std::vector<std::string> neededLost(const std::vector<std::string> &removed) const;
+
+		/* Takes the package groups out of the names of the packages that need
+		   some package, and returns them. A group works without what it names,
+		   but a package that needs the group, directly or through others, may
+		   not: each such package joins the names. */
+		std::vector<std::string> takeOutGroups(std::vector<std::string> &needing) const;
 
 		/* Whether the box needs a package that counts as installed for others
 		   only and that nothing names any more. Removing all packages nothing

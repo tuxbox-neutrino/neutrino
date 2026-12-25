@@ -364,13 +364,15 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 		else
 		{
 			std::string section = pkg_map[pkg_name].section;
-			/* Plugins and optional packages can be removed; in expert mode
-			   any other package as well that the box can do without. */
+			/* Plugins and optional packages can be removed; in expert mode,
+			   as long as opkg's records can be read, every package that
+			   takes away nothing the box needs. */
 			bool removable = section == "neutrino-plugin" || section == "optional";
-			if (!removable && expert_mode)
+			if (expert_mode)
 			{
 				const unique_ptr<opkgsystem::System> system = readSystem();
-				removable = system && system->neededLost(vector<string>(1, pkg_name)).empty();
+				if (system)
+					removable = system->neededLost(vector<string>(1, pkg_name)).empty();
 			}
 			/* Only a package opkg can fetch again can be installed again:
 			   one that is in no feed any more, or the image itself, has
@@ -454,7 +456,7 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 				{
 					/* opkg itself refuses when a package that needs this one
 					   came in meanwhile, but not what the box needs by now. */
-					if (removal.plugins.empty() && removal.recommending.empty())
+					if (!removal.forced())
 					{
 						const unique_ptr<opkgsystem::System> system = readSystem();
 						if (system)
@@ -488,9 +490,7 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 					if (parent)
 						parent->hide();
 
-					/* opkg takes a recommendation for a dependency and removes the package only when told to
-					   ignore it; so it does with the plugins that need the package and go in the same command */
-					std::string opts = removal.plugins.empty() && removal.recommending.empty() ? "" : "--force-depends ";
+					std::string opts = removal.forced() ? "--force-depends " : "";
 					for (size_t i = removal.plugins.size(); i > 0; i--)
 						opts += shellWord(removal.plugins[i - 1]) + " ";
 					/* --autoremove takes along what the package alone needed,
@@ -1786,13 +1786,17 @@ static int readCommand(const string &cmd, string &output)
 static unique_ptr<opkgsystem::System> readSystem()
 {
 	const char *status_file = getenv("OPKG_STATUS_FILE");
-	ifstream file(status_file && *status_file ? status_file : OPKG_STATUS_FILE);
+	const string path = status_file && *status_file ? status_file : OPKG_STATUS_FILE;
+	ifstream file(path.c_str());
 	ostringstream text;
 	text << file.rdbuf();
 	vector<opkgsystem::Package> installed;
 	unique_ptr<opkgsystem::System> system;
 	if (file.good() && opkgsystem::readStatus(text.str(), installed))
+	{
+		opkgsystem::readFileLists(path.substr(0, path.rfind('/') + 1) + "info", installed);
 		system.reset(new opkgsystem::System(installed, opkgsystem::readWireless()));
+	}
 	return system;
 }
 
@@ -1927,24 +1931,28 @@ opkgcompanions::Dependents COPKGManager::getRemovalDependents(const string &pkg_
 
 opkgcompanions::Removal COPKGManager::getRemoval(const string &pkg_name)
 {
+	const unique_ptr<opkgsystem::System> system = readSystem();
 	opkgcompanions::Removal removal = opkgcompanions::removal(pkg_name,
-		[this](const string &name) { return getRemovalDependents(name); },
+		[this, &system](const string &name)
+		{
+			opkgcompanions::Dependents dependents = getRemovalDependents(name);
+			// an image names nearly all its packages in package groups, so in expert mode these keep none
+			if (expert_mode && system)
+				dependents.groups = system->takeOutGroups(dependents.required);
+			return dependents;
+		},
 		[this](const string &name)
 		{
 			map<string, struct pkg>::const_iterator p = pkg_map.find(name);
 			return p != pkg_map.end() && p->second.section == opkgcompanions::kPluginSection;
 		});
 
-	if (removal.blocking.empty())
+	if (removal.blocking.empty() && system)
 	{
 		vector<string> removed = removal.plugins;
 		removed.push_back(pkg_name);
-		const unique_ptr<opkgsystem::System> system = readSystem();
-		if (system)
-		{
-			removal.needed = system->neededLost(removed);
-			removal.along = system->unneededAfter(removed);
-		}
+		removal.needed = system->neededLost(removed);
+		removal.along = system->unneededAfter(removed);
 	}
 	return removal;
 }
@@ -1962,6 +1970,14 @@ bool COPKGManager::askRemoval(const string &pkg_name, const opkgcompanions::Remo
 	else
 		text = fillIn(recommending.empty() ? LOCALE_OPKG_MESSAGEBOX_REMOVE_PLUGINS : LOCALE_OPKG_MESSAGEBOX_REMOVE_PLUGINS_RECOMMENDED,
 			{ pkg_name, plugins, recommending });
+
+	// an update of a package group that stays installs what the group names
+	vector<string> groups;
+	for (size_t i = 0; i < removal.groups.size(); i++)
+		if (!hasName(removal.along, removal.groups[i]))
+			groups.push_back(removal.groups[i]);
+	if (!groups.empty())
+		text += "\n\n" + fillIn(LOCALE_OPKG_MESSAGEBOX_REMOVE_GROUPS, { joinNames(groups) });
 
 	// a package group can leave dozens of packages behind, so their names come last
 	if (!removal.along.empty())

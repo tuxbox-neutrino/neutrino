@@ -138,7 +138,7 @@ Removal removal(const std::string &name,
 {
 	Removal r;
 	std::vector<std::string> removed(1, name);
-	std::vector<std::string> recommending;
+	std::vector<std::string> recommending, groups;
 
 	/* removed grows while it is walked: each plugin taken along is asked
 	   for what needs it in turn */
@@ -162,13 +162,19 @@ Removal removal(const std::string &name,
 		}
 		for (size_t n = 0; n < d.recommending.size(); n++)
 			add(recommending, d.recommending[n]);
+		for (size_t n = 0; n < d.groups.size(); n++)
+			add(groups, d.groups[n]);
 	}
 
 	/* a recommender may be one of the removed packages: the package
-	   recommends the plugin that needs it */
+	   recommends the plugin that needs it; a group is one when it is the
+	   package itself */
 	for (size_t i = 0; i < recommending.size(); i++)
 		if (!has(removed, recommending[i]))
 			r.recommending.push_back(recommending[i]);
+	for (size_t i = 0; i < groups.size(); i++)
+		if (!has(removed, groups[i]))
+			r.groups.push_back(groups[i]);
 	return r;
 }
 

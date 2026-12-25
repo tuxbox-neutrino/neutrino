@@ -93,12 +93,15 @@ struct Companions
 Companions installAlong(const std::string &name, const Lookup &lookup);
 
 /* The installed packages that would keep a package from being removed:
-   those that need it, and those that only recommend it. known is false
-   when opkg could not be asked, as when another opkg run held its lock. */
+   those that need it, and those that only recommend it. The package groups
+   that name it are in groups if they are not to keep it, else among those
+   that need it. known is false when opkg could not be asked, as when another
+   opkg run held its lock. */
 struct Dependents
 {
 	std::vector<std::string> required;
 	std::vector<std::string> recommending;
+	std::vector<std::string> groups;
 	bool known;
 
 	Dependents() : known(true) { }
@@ -110,16 +113,23 @@ struct Removal
 	std::vector<std::string> blocking; // packages that need one of the removed ones and are no plugins,
 	                                   // and plugins taken along whose dependents are not known
 	std::vector<std::string> recommending; // packages that recommend one of the removed ones and stay
+	std::vector<std::string> groups; // package groups that name one of the removed ones and stay
 	std::vector<std::string> needed; // packages the box needs that would go; for the caller to fill in
 	std::vector<std::string> along; // packages that go as well, as nothing needs them then; for the caller to fill in
 
 	/* Whether the removal must not be done. */
 	bool refused() const { return !blocking.empty() || !needed.empty(); }
 
+	/* Whether opkg refuses without --force-depends. It takes a
+	   recommendation for a need, a package group for any other package, and
+	   looks at each package of a command as if the others stayed. */
+	bool forced() const { return !plugins.empty() || !recommending.empty() || !groups.empty(); }
+
 	/* Whether a question about it names the same packages. */
 	bool sameQuestion(const Removal &other) const
 	{
-		return plugins == other.plugins && recommending == other.recommending && along == other.along;
+		return plugins == other.plugins && recommending == other.recommending && groups == other.groups
+			&& along == other.along;
 	}
 };
 

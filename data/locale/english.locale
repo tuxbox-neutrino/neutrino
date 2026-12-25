@@ -2543,6 +2543,7 @@ opkg.messagebox.please.wait Please wait...!
 opkg.messagebox.reinstall Re-install %s?
 opkg.messagebox.remove Remove %s?
 opkg.messagebox.remove.along Packages no longer needed are removed as well (%s): %s
+opkg.messagebox.remove.groups A system update can bring back what is removed, as it belongs to: %s
 opkg.messagebox.remove.needed %s can not be removed, the box would then lack: %s
 opkg.messagebox.remove.plugins %s is needed by these plugins, which are removed with it: %s\nRemove them all?
 opkg.messagebox.remove.plugins.recommended %s is needed by these plugins, which are removed with it: %s\nThey are only recommended by: %s\nNo other installed package needs them. Remove them all?
