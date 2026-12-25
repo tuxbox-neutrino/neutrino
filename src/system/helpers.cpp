@@ -2224,29 +2224,6 @@ std::string downloadUrlToLogo(std::string url, std::string directory, t_channel_
 }
 
 // curl
-static void *myrealloc(void *ptr, size_t size)
-{
-	if (ptr)
-		return realloc(ptr, size);
-	else
-		return malloc(size);
-}
-
-size_t WriteMemoryCallback(void *ptr, size_t size, size_t nmemb, void *data)
-{
-	size_t realsize = size * nmemb;
-	struct MemoryStruct *mem = (struct MemoryStruct *)data;
-
-	mem->memory = (char *)myrealloc(mem->memory, mem->size + realsize + 1);
-	if (mem->memory)
-	{
-		memcpy(&(mem->memory[mem->size]), ptr, realsize);
-		mem->size += realsize;
-		mem->memory[mem->size] = 0;
-	}
-	return realsize;
-}
-
 size_t CurlWriteToString(void *ptr, size_t size, size_t nmemb, void *data)
 {
 	std::string *pStr = (std::string *) data;

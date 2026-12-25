@@ -1157,15 +1157,32 @@ static const char *findStation(const char *line)
 	return NULL;
 }
 
+// in place of a playlist that is gone, many servers send a web page
+static bool isWebPage(const std::string &answer)
+{
+	const size_t begin = answer.find_first_not_of("\xEF\xBB\xBF \t\r\n");
+	return begin != std::string::npos && answer[begin] == '<';
+}
+
+// Whatever sends more than this is no playlist, but perhaps a station, which has no end.
+#define LONGEST_PLAYLIST (1024 * 1024)
+
+static size_t takePlaylist(void *data, size_t size, size_t nmemb, void *answer)
+{
+	std::string &playlist = *static_cast<std::string *>(answer);
+	if (playlist.size() + size * nmemb > LONGEST_PLAYLIST)
+		return 0;
+	playlist.append(static_cast<const char *>(data), size * nmemb);
+	return size * nmemb;
+}
+
 void CAudioPlayerGui::processPlaylistUrl(const char *url, const char *name, const char *logo, const time_t tim)
 {
 	CURL *curl_handle;
-	struct MemoryStruct chunk;
+	std::string answer;
 	const long int GET_PLAYLIST_TIMEOUT = 2;
 
 	printf("CAudioPlayerGui::processPlaylistUrl (%s, %s)\n", url, name);
-	chunk.memory=NULL; /* we expect realloc(NULL, size) to work */
-	chunk.size = 0; /* no data at this point */
 
 	/* init the curl session */
 	curl_handle = curl_easy_init();
@@ -1174,10 +1191,10 @@ void CAudioPlayerGui::processPlaylistUrl(const char *url, const char *name, cons
 	curl_easy_setopt(curl_handle, CURLOPT_URL, url);
 
 	/* send all data to this function */
-	curl_easy_setopt(curl_handle, CURLOPT_WRITEFUNCTION, WriteMemoryCallback);
+	curl_easy_setopt(curl_handle, CURLOPT_WRITEFUNCTION, takePlaylist);
 
-	/* we pass our 'chunk' struct to the callback function */
-	curl_easy_setopt(curl_handle, CURLOPT_WRITEDATA, (void *)&chunk);
+	/* we pass our string to the callback function */
+	curl_easy_setopt(curl_handle, CURLOPT_WRITEDATA, (void *)&answer);
 
 	/* some servers don't like requests that are made without a user-agent field, so we provide one */
 	curl_easy_setopt(curl_handle, CURLOPT_USERAGENT, "libcurl-agent/1.0");
@@ -1185,51 +1202,54 @@ void CAudioPlayerGui::processPlaylistUrl(const char *url, const char *name, cons
 	/* don't use signal for timeout */
 	curl_easy_setopt(curl_handle, CURLOPT_NOSIGNAL, (long)1);
 
-	/* set timeout to 10 seconds */
+	/* the time limit includes the redirects */
 	curl_easy_setopt(curl_handle, CURLOPT_TIMEOUT, GET_PLAYLIST_TIMEOUT);
 
+	/* the playlist may have moved, often from http to https */
+	curl_easy_setopt(curl_handle, CURLOPT_FOLLOWLOCATION, 1L);
+	curl_easy_setopt(curl_handle, CURLOPT_MAXREDIRS, 5L);
+#if CURL_AT_LEAST_VERSION(7, 85, 0)
+	curl_easy_setopt(curl_handle, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+#else
+	curl_easy_setopt(curl_handle, CURLOPT_REDIR_PROTOCOLS, (long) (CURLPROTO_HTTP | CURLPROTO_HTTPS));
+#endif
+
 	/* get it! */
-	curl_easy_perform(curl_handle);
-
-	/*
-		Now, our chunk.memory points to a memory block that is chunk.size
-		bytes big and contains the remote file.
-
-		Do something nice with it!
-
-		You should be aware of the fact that at this point we might have an
-		allocated data block, and nothing has yet deallocated that data. So when
-		you're done with it, you should free() it as a nice application.
-	 */
+	const CURLcode res = curl_easy_perform(curl_handle);
 
 	long res_code;
 	if (curl_easy_getinfo(curl_handle, CURLINFO_HTTP_CODE/*CURLINFO_RESPONSE_CODE*/, &res_code) == CURLE_OK)
 	{
-		if (200 == res_code)
+		bool found = false;
+		if (200 == res_code && res != CURLE_WRITE_ERROR && !isWebPage(answer))
 		{
-			//printf("\nchunk = %s\n", chunk.memory);
-			std::istringstream iss;
-			iss.str (std::string(chunk.memory, chunk.size));
+			//printf("\nanswer = %s\n", answer.c_str());
+			std::istringstream iss(answer);
 			m3u::Entry entry;
 			while (m3u::next(iss, entry))
 			{
-				//printf("chunk: line = %s\n", entry.target.c_str());
+				//printf("answer: line = %s\n", entry.target.c_str());
 				const char *station = findStation(entry.target.c_str());
 				if (station == NULL)
 					continue;
+				found = true;
 				if (name == NULL && !entry.title.empty())
 					addUrl2Playlist(station, entry.title.c_str(), logo, tim);
 				else
 					addUrl2Playlist(station, name, logo, tim);
 			}
 		}
+
+		if (!found)
+		{
+			char *last = NULL;
+			curl_easy_getinfo(curl_handle, CURLINFO_EFFECTIVE_URL, &last);
+			printf("CAudioPlayerGui::processPlaylistUrl: no station at %s: HTTP %ld, %s\n", last ? last : url, res_code, curl_easy_strerror(res));
+		}
 	}
 
 	/* cleanup curl stuff */
 	curl_easy_cleanup(curl_handle);
-
-	if (chunk.memory)
-		free(chunk.memory);
 }
 
 void CAudioPlayerGui::readDir_ic(void)
