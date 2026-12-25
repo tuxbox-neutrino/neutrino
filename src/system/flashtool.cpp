@@ -51,6 +51,7 @@
 #include <global.h>
 #include <neutrino.h>
 #include <driver/display.h>
+#include <gui/widget/msgbox.h>
 
 #ifdef ENABLE_LCD4LINUX
 #include <driver/lcd4l.h>
@@ -76,6 +77,12 @@ static int flashVersionNumber(const std::string &value, size_t pos, size_t len)
 		return 0;
 
 	return atoi(value.substr(pos, len).c_str());
+}
+
+static bool isBadBlock(int fd, uint32_t offset)
+{
+	loff_t at = offset;
+	return ioctl(fd, MEMGETBADBLOCK, &at) != 0;
 }
 
 CFlashTool::CFlashTool()
@@ -108,8 +115,6 @@ void CFlashTool::setStatusViewer( CProgressWindow* statusview )
 bool CFlashTool::readFromMTD( const std::string & filename, int globalProgressEnd )
 {
 	int fd1;
-	long filesize;
-	unsigned int globalProgressBegin = 0;
 
 	if(statusViewer)
 		statusViewer->showLocalStatus(0);
@@ -128,61 +133,28 @@ bool CFlashTool::readFromMTD( const std::string & filename, int globalProgressEn
 		return false;
 	}
 
-	if( (fd1 = open( filename.c_str(), O_WRONLY | O_CREAT, S_IRUSR | S_IWUSR  |  S_IRGRP | S_IWGRP  |  S_IROTH | S_IWOTH)) < 0 ) {
+	if( (fd1 = open( filename.c_str(), O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR  |  S_IRGRP | S_IWGRP  |  S_IROTH | S_IWOTH)) < 0 ) {
 		ErrorMessage = g_Locale->getText(LOCALE_FLASHUPDATE_CANTOPENFILE);
 		close(fd);
 		return false;
 	}
 
-	if(statusViewer)
-		globalProgressBegin = statusViewer->getGlobalStatus();
+	mtdimage::Result res = mtdimage::read(partition(), fd1, progressTo(globalProgressEnd));
+	close(fd);
+	// a file on a network share may name its error only now
+	if (close(fd1) != 0 && res.outcome == mtdimage::Done)
+		res = mtdimage::Result(mtdimage::ImageFailed, meminfo.size, errno);
 
-	filesize = CMTDInfo::getInstance()->getMTDSize(mtdDevice);
-
-	unsigned char buf[meminfo.writesize];
-	unsigned mtdoffset = 0;
-	long fsize = filesize;
-	while(fsize > 0) {
-		unsigned block = meminfo.writesize;
-		if (isnand) {
-			unsigned blockstart = mtdoffset & ~(meminfo.erasesize - 1);
-			if (blockstart == mtdoffset) {
-				while (mtdoffset < meminfo.size) {
-					printf("CFlashTool::readFromMTD: read block at %x\n", mtdoffset);
-					loff_t offset = mtdoffset;
-					int ret = ioctl(fd, MEMGETBADBLOCK, &offset);
-					if (ret == 0)
-						break;
-					printf("CFlashTool::readFromMTD: bad block at %x, skipping..\n", mtdoffset);
-					mtdoffset += meminfo.erasesize;
-					fsize -= meminfo.erasesize;
-					lseek(fd, mtdoffset, SEEK_SET);
-					continue;
-				}
-				if (mtdoffset >= meminfo.size) {
-					printf("CFlashTool::readFromMTD: end of device...\n");
-					break;
-				}
-			}
-		}
-		read(fd, buf, block);
-		write(fd1, buf, block);
-		fsize -= block;
-		mtdoffset += meminfo.writesize;
-		unsigned int prog = progressPercent(filesize - fsize, filesize);
-		if (statusViewer)
-		{
-			statusViewer->showLocalStatus(prog);
-			if (globalProgressEnd != -1)
-				statusViewer->showGlobalStatus(progressBetween(globalProgressBegin, globalProgressEnd, prog));
-		}
+	if (res.outcome != mtdimage::Done) {
+		// what is there of it is no copy of the partition
+		unlink(filename.c_str());
+		setError(res.outcome == mtdimage::ImageFailed ? LOCALE_FLASHUPDATE_FILEWRITEFAILED : LOCALE_FLASHUPDATE_READFAILED, res.offset, res.error);
+		return false;
 	}
 
 	if(statusViewer)
 		statusViewer->showLocalStatus(100);
 
-	close(fd);
-	close(fd1);
 	return true;
 }
 
@@ -279,7 +251,6 @@ bool CFlashTool::program( const std::string & filename, int globalProgressEndEra
 {
 	int fd1;
 	ssize_t filesize;
-	unsigned int globalProgressBegin = 0;
 
 	if(g_settings.epg_save)
 		CNeutrinoApp::getInstance()->saveEpg(NeutrinoModes::mode_off);
@@ -291,6 +262,9 @@ bool CFlashTool::program( const std::string & filename, int globalProgressEndEra
 		ErrorMessage = "mtd-device not set";
 		return false;
 	}
+
+	if (!checkRoom(filename))
+		return false;
 
 	char buf1[1024];
 	memset(buf1, 0, sizeof(buf1));
@@ -349,7 +323,7 @@ bool CFlashTool::program( const std::string & filename, int globalProgressEndEra
 	filesize = (ssize_t)lseek( fd1, 0, SEEK_END);
 	lseek( fd1, 0, SEEK_SET);
 
-	if(filesize==0) {
+	if(filesize<=0) {
 		ErrorMessage = g_Locale->getText(LOCALE_FLASHUPDATE_FILEIS0BYTES);
 		close(fd1);
 		return false;
@@ -360,6 +334,27 @@ bool CFlashTool::program( const std::string & filename, int globalProgressEndEra
 		statusViewer->showStatusMessageUTF(g_Locale->getText(LOCALE_FLASHUPDATE_ENTER_FLASH_SCRIPT)); // UTF-8
 	}
 	stopDaemons();
+
+	// what the menus work with is gone now, so none of the ways from here leads back to them
+	const unsigned int globalProgressBegin = statusViewer ? statusViewer->getGlobalStatus() : 0;
+	while (!flash(fd1, filesize, globalProgressEndErase, globalProgressEndFlash))
+	{
+		CVFD::getInstance()->ShowText("Flash failed");
+		if (!askToTryAgain())
+			reboot();
+		// the next write is the end of a teardown as well
+		stopsignal::begin();
+		if (statusViewer)
+			statusViewer->showGlobalStatus(globalProgressBegin);
+	}
+
+	close(fd1);
+	return true;
+}
+
+/* Erases the partition and writes the whole image to it. */
+bool CFlashTool::flash(int image, uint64_t length, int globalProgressEndErase, int globalProgressEndFlash)
+{
 	// a flash that is only half written starts no system
 	std::unique_ptr<stopsignal::Critical> writing(new stopsignal::Critical);
 
@@ -368,10 +363,8 @@ bool CFlashTool::program( const std::string & filename, int globalProgressEndEra
 		statusViewer->showStatusMessageUTF(g_Locale->getText(LOCALE_FLASHUPDATE_ERASING)); // UTF-8
 	}
 
-	if(!erase(globalProgressEndErase)) {
-		close(fd1);
+	if(!erase(globalProgressEndErase))
 		return false;
-	}
 
 	if(statusViewer) {
 		if(globalProgressEndErase!=-1)
@@ -383,74 +376,58 @@ bool CFlashTool::program( const std::string & filename, int globalProgressEndEra
 
 	if( (fd = open( mtdDevice.c_str(), O_WRONLY )) < 0 ) {
 		ErrorMessage = g_Locale->getText(LOCALE_FLASHUPDATE_CANTOPENMTD);
-		close(fd1);
 		return false;
 	}
 
-	if(statusViewer)
-		globalProgressBegin = statusViewer->getGlobalStatus();
+	printf("CFlashTool::flash: write size %d, erase size %d\n", meminfo.writesize, meminfo.erasesize);
+	lseek(image, 0, SEEK_SET);
+	const mtdimage::Result res = mtdimage::write(image, length, partition(), progressTo(globalProgressEndFlash));
+	close(fd);
 
-	unsigned char buf[meminfo.writesize];
-	unsigned mtdoffset = 0;
-	unsigned fsize = filesize;
-	printf("CFlashTool::program: file %s write size %d, erase size %d\n", flashfile.c_str(), meminfo.writesize, meminfo.erasesize);
-	while(fsize > 0) {
-		unsigned block = meminfo.writesize;
-		if (block > fsize)
-			block = fsize;
-
-		unsigned res = read(fd1, buf, block);
-		if (res != block) {
-			printf("CFlashTool::program: read from %s failed: %d from %d\n", flashfile.c_str(), res, block);
-		}
-		if (isnand) {
-			if (block < (unsigned) meminfo.writesize) {
-				printf("CFlashTool::program: padding at %x\n", mtdoffset);
-				memset(buf + res, 0, meminfo.writesize - res);
-			}
-			unsigned blockstart = mtdoffset & ~(meminfo.erasesize - 1);
-			if (blockstart == mtdoffset) {
-				while (mtdoffset < meminfo.size) {
-					printf("CFlashTool::program: write block at %x\n", mtdoffset);
-					loff_t offset = mtdoffset;
-					int ret = ioctl(fd, MEMGETBADBLOCK, &offset);
-					if (ret == 0)
-						break;
-					printf("CFlashTool::program: bad block at %x, skipping..\n", mtdoffset);
-					mtdoffset += meminfo.erasesize;
-					lseek(fd, mtdoffset, SEEK_SET);
-					continue;
-				}
-				if (mtdoffset >= meminfo.size) {
-					printf("CFlashTool::program: not enough space to write, left: %d\n", fsize);
-					break;
-				}
-			}
-		}
-		write(fd, buf, meminfo.writesize);
-		fsize -= block;
-		mtdoffset += meminfo.writesize;
-		if (statusViewer)
-		{
-			unsigned int prog = progressPercent((int64_t) filesize - fsize, filesize);
-			statusViewer->showLocalStatus(prog);
-			if (globalProgressEndFlash != -1)
-				statusViewer->showGlobalStatus(progressBetween(globalProgressBegin, globalProgressEndFlash, prog));
-		}
+	switch (res.outcome)
+	{
+		case mtdimage::Done:
+			break;
+		case mtdimage::ImageFailed:
+			setError(LOCALE_FLASHUPDATE_FILEREADFAILED, res.offset, res.error);
+			return false;
+		case mtdimage::FlashFailed:
+			setError(LOCALE_FLASHUPDATE_WRITEFAILED, res.offset, res.error);
+			return false;
+		case mtdimage::NoRoom: // blocks went bad since checkRoom()
+			setError(LOCALE_FLASHUPDATE_WRITEFAILED, res.offset, ENOSPC);
+			return false;
 	}
 
 	if(statusViewer)
 		statusViewer->showLocalStatus(100);
 
-	close(fd1);
-	close(fd);
-	// FIXME error message
-	if (fsize)
-		return false;
 	CVFD::getInstance()->ShowText("Flash OK.");
 	// from here to the restart of the box neither SIGTERM nor SIGINT ends the program
 	writing.release();
 	return true;
+}
+
+/* After a flash that failed: true to write the image again, false to restart
+   the box. The services are stopped and the partition is incomplete. */
+bool CFlashTool::askToTryAgain()
+{
+	const std::string text = ErrorMessage + "\n\n" + g_Locale->getText(LOCALE_FLASHUPDATE_WRITE_AGAIN_ASK);
+	CMsgBox box(text.c_str(), LOCALE_MESSAGEBOX_ERROR, NEUTRINO_ICON_ERROR, NULL, 500, MSGBOX_MIN_HEIGHT, CMsgBox::mbYes | CMsgBox::mbNo, CMsgBox::mbrYes, DEFAULT_MSGBOX_TEXT_MODE, COL_RED);
+	box.setButtonText(CMsgBox::mbYes, LOCALE_FLASHUPDATE_WRITE_AGAIN);
+	box.setButtonText(CMsgBox::mbNo, LOCALE_MAINMENU_REBOOT);
+	box.setTimeOut(NO_TIMEOUT);
+	box.standAlone();
+
+	// the tick asks a player that is gone
+	g_RCInput->setTick(NULL, 0);
+	// keys pressed during the write are no answer
+	g_RCInput->clearRCMsg();
+
+	box.paint();
+	box.exec();
+	box.hide();
+	return box.getResult() == CMsgBox::mbrYes;
 }
 
 bool CFlashTool::getInfo()
@@ -466,6 +443,74 @@ bool CFlashTool::getInfo()
 	isnand = (meminfo.type == MTD_NANDFLASH);
 	printf("CFlashTool::getInfo: NAND: %s writesize %d\n", isnand ? "yes" : "no", meminfo.writesize);
 	return true;
+}
+
+mtdimage::Partition CFlashTool::partition() const
+{
+	mtdimage::Partition p;
+	p.fd = fd;
+	p.size = meminfo.size;
+	p.erasesize = meminfo.erasesize;
+	p.writesize = meminfo.writesize;
+	p.bad = isnand ? isBadBlock : NULL;
+	return p;
+}
+
+/* Moves the bars along with an image, the global one up to globalProgressEnd. */
+mtdimage::Progress CFlashTool::progressTo(int globalProgressEnd)
+{
+	CProgressWindow *viewer = statusViewer;
+	if (!viewer)
+		return mtdimage::Progress();
+
+	const unsigned int globalProgressBegin = viewer->getGlobalStatus();
+	return [viewer, globalProgressBegin, globalProgressEnd](uint64_t done, uint64_t total)
+	{
+		const unsigned int prog = progressPercent(done, total);
+		viewer->showLocalStatus(prog);
+		if (globalProgressEnd != -1)
+			viewer->showGlobalStatus(progressBetween(globalProgressBegin, globalProgressEnd, prog));
+	};
+}
+
+/* What failed, where, and why as far as that is known. */
+void CFlashTool::setError(neutrino_locale_t what, uint32_t offset, int error)
+{
+	char where[16];
+	snprintf(where, sizeof(where), " (0x%08x", offset);
+
+	ErrorMessage = g_Locale->getText(what);
+	ErrorMessage += where;
+	if (error)
+		ErrorMessage += std::string(": ") + strerror(error);
+	ErrorMessage += ")";
+	printf("CFlashTool: %s\n", ErrorMessage.c_str());
+}
+
+/* An image that does not fit is refused while nothing is stopped or erased. */
+bool CFlashTool::checkRoom(const std::string &filename)
+{
+	if ((fd = open(mtdDevice.c_str(), O_RDONLY)) < 0)
+	{
+		ErrorMessage = g_Locale->getText(LOCALE_FLASHUPDATE_CANTOPENMTD);
+		return false;
+	}
+	if (!getInfo())
+	{
+		close(fd);
+		return false;
+	}
+	const uint64_t room = mtdimage::room(partition());
+	close(fd);
+
+	const uint64_t length = file_size(filename.c_str());
+	if (length <= room)
+		return true;
+
+	char text[500];
+	snprintf(text, sizeof(text), g_Locale->getText(LOCALE_FLASHUPDATE_IMAGETOOBIG), (unsigned int) ((length + 1023) / 1024), (unsigned int) (room / 1024));
+	ErrorMessage = text;
+	return false;
 }
 
 void CFlashTool::stopDaemons()
@@ -527,7 +572,7 @@ bool CFlashTool::erase(int globalProgressEnd)
 		}
 		if(ioctl( fd, MEMERASE, &lerase) != 0)
 		{
-			ErrorMessage = g_Locale->getText(LOCALE_FLASHUPDATE_ERASEFAILED);
+			setError(LOCALE_FLASHUPDATE_ERASEFAILED, lerase.start, errno);
 			close(fd);
 			return false;
 		}

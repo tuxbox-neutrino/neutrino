@@ -10,12 +10,15 @@
 #  3. the message loop comes to a checkpoint in every pass and waits on the
 #     descriptor of the signal, and the main loop waits for a client script
 #     with checkpoints and knows of it as long as it runs;
-#  4. every teardown without a signal says that it begins, a flash is erased
-#     and written in a stopsignal::Critical, made right after the daemons were
-#     stopped and kept up to the restart of the box if all is written, and the
-#     restart of the program gives the signals back before execvp(). The web
-#     server is closed ahead of the daemons, for good: a request that reads
-#     what is gone by then would end the program in the middle of the flash;
+#  4. every teardown without a signal says that it begins, and the restart of
+#     the program gives the signals back before execvp(). A flash is erased and
+#     written in a stopsignal::Critical, made first of all and kept up to the
+#     restart of the box if all is written. The web server is closed ahead of
+#     the daemons, for good: a request that reads what is gone by then would
+#     end the program in the middle of the flash. Once the daemons were stopped
+#     for it there is no way back: a flash that failed is tried again, where
+#     each try says anew that a teardown runs, or the box is restarted, and the
+#     question for that hands no message to the application;
 #  5. in standby the EPG scan has zapit's live channel on loan: it says so
 #     before each zap, a zap takes the channel only while the loan lasts, and
 #     every other channel that becomes the live one ends it. What zapit stores
@@ -42,8 +45,9 @@ P=src/system/pyserver.cpp
 Z=src/zapit/zapit.cpp
 E=src/driver/scanepg.cpp
 F=src/system/flashtool.cpp
+B=src/gui/widget/msgbox.cpp
 Y=src/nhttpd/yhttpd.cpp
-for f in $N $S $R $L $P $Z $E $F $Y; do
+for f in $N $S $R $L $P $Z $E $F $B $Y; do
 	[ -r "$SRC/$f" ] || { echo "check-stop-signal.sh: cannot read $SRC/$f" >&2; exit 1; }
 done
 for a in strip-comments.awk blank-if0.awk; do
@@ -150,18 +154,31 @@ ahead "$tmp/end" '__atomic_store_n(&yhttpd, fresh, __ATOMIC_SEQ_CST);' 'if (__at
 	ahead "$tmp/end" 'if (__atomic_load_n(&server_closed, __ATOMIC_SEQ_CST))' 'fresh->run();' ||
 	bad "$Y: a run of the web server that begins during the close goes on"
 strip $F > "$tmp/flash"
-body "$tmp/flash" 'bool CFlashTool::program(' > "$tmp/program"
+body "$tmp/flash" 'bool CFlashTool::program(' | sed -n '/^\tstopDaemons();/,$p' | tr -d ' \t\n' > "$tmp/behind"
+case `cat "$tmp/behind"` in
+	'stopDaemons();'*'while(!flash('*'){'*'if(!askToTryAgain())reboot();stopsignal::begin();'*'}'*'returntrue;}') ;;
+	*) bad "$F: a flash that failed is neither tried again as part of a teardown nor followed by the restart of the box" ;;
+esac
+[ "`grep -o 'return' "$tmp/behind" | wc -l`" -eq 1 ] && [ "`grep -o 'flash(' "$tmp/behind" | wc -l`" -eq 1 ] ||
+	bad "$F: a flash that failed leads back into the menus"
+body "$tmp/flash" 'bool CFlashTool::askToTryAgain(' > "$tmp/ask"
+ahead "$tmp/ask" '.standAlone();' '.exec();' ||
+	bad "$F: the question after a failed flash hands messages to the application, which is taken down"
+strip $B > "$tmp/box"
+body "$tmp/box" 'int CMsgBox::exec(' > "$tmp/exec"
+ahead "$tmp/exec" 'else if (stand_alone && (msg > CRCInput::RC_MaxRC ||' 'handleMsg(' ||
+	bad "$B: a box that stands alone hands messages to the application"
+body "$tmp/flash" 'bool CFlashTool::flash(' > "$tmp/write"
 awk '/^[[:blank:]]*$/ { next }
-	last ~ /^\tstopDaemons[(][)];/ { made = /^\tstd::unique_ptr<stopsignal::Critical> writing[(]new stopsignal::Critical[)];/ }
+	/^[{]/ { getline; while ($0 ~ /^[[:blank:]]*$/) getline; made = /^\tstd::unique_ptr<stopsignal::Critical> writing[(]new stopsignal::Critical[)];/ }
 	/erase[(]/ { erased = made }
-	{ last = $0 }
-	END { exit !erased }' "$tmp/program" ||
+	END { exit !erased }' "$tmp/write" ||
 	bad "$F: a signal can cut the write of a flash short, or a flash can begin after one"
 awk '/^[[:blank:]]*$/ { next }
 	/writing/ { used++ }
-	/^\treturn true;/ { kept = last ~ /^\twriting[.]release[(][)];/ }
+	/return true;/ { ends++; kept = /^\treturn true;/ && last ~ /^\twriting[.]release[(][)];/ }
 	{ last = $0 }
-	END { exit !(kept && used == 2) }' "$tmp/program" ||
+	END { exit !(kept && ends == 1 && used == 2) }' "$tmp/write" ||
 	bad "$F: a signal can end the program between a whole flash and the restart of the box, or after a failed one never"
 body "$tmp/neutrino" 'int CNeutrinoApp::exec(' > "$tmp/exec"
 ahead "$tmp/exec" 'stopsignal::begin();' 'stop_daemons(' ||

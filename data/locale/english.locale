@@ -779,13 +779,16 @@ flashupdate.erasing erasing flash
 flashupdate.experimentalimage You have selected a beta version or a nightly build.\nPlease note that this version is untested\nand your box may not work after update.\n\nDo you really want to install this version?
 flashupdate.expertfunctions Expert-functions
 flashupdate.fileis0bytes the filesize is 0 Bytes
+flashupdate.filereadfailed can't read file
 flashupdate.fileselector File-Selector
+flashupdate.filewritefailed can't write file
 flashupdate.flashreadyreboot The image was successfully flashed.\nThe box will be rebooted now.
 flashupdate.getinfofile getting versioninfo
 flashupdate.getinfofileerror Can't get update versioninfo!
 flashupdate.getupdatefile Getting update
 flashupdate.getupdatefileerror Can't get update!
 flashupdate.head Software update
+flashupdate.imagetoobig The image is too big: it has %u KB, and the partition holds %u KB.\nNothing was changed.
 flashupdate.install Installing update
 flashupdate.install_image Flash downloaded image?
 flashupdate.install_package Install downloaded pack?
@@ -823,6 +826,7 @@ flashupdate.proxyusername_hint2 a empty entry means no proxy-auth
 flashupdate.read_directory_not_exist The backup directory %s \ndoes not exist!
 flashupdate.read_no_available_space The maximum available space in %s \nis %s KB, but there are %s KB required.\n \nThe operation is canceled, please choose another medium!
 flashupdate.read_volume_error The size of the volume %s \ncan not be determined!
+flashupdate.readfailed reading from flash failed
 flashupdate.readflashmtd Read one partition
 flashupdate.ready ready
 flashupdate.reallyflashmtd Do you really want to flash?\n\nIf a error occurs or the image is not\nvalid, the box will not boot after flashing.\n\nImagename: %s\nTarget: %s
@@ -853,6 +857,9 @@ flashupdate.updatemode_internet internet
 flashupdate.updatemode_manual from local update directory
 flashupdate.url_file config file
 flashupdate.versioncheck checking version
+flashupdate.write_again Write again
+flashupdate.write_again_ask Until the image is written completely, the box may\nnot start any more.\n\nWrite it again, or restart the box?
+flashupdate.writefailed writing to flash failed
 flashupdate.writeflashmtd Write one partition
 fontmenu.channellist Channellist
 fontmenu.epg EPG

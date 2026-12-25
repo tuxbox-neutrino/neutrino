@@ -779,13 +779,16 @@ flashupdate.erasing lösche Flash
 flashupdate.experimentalimage Sie haben eine Betaversion oder einen Nightly Build ausgewählt.\nBitte beachten Sie, dass diese Version ungetestet ist\nund Ihre Box nach dem Update möglicherweise nicht mehr funktionsfähig ist.\n\nSoll diese Version wirklich installiert werden?
 flashupdate.expertfunctions Experten-Funktionen
 flashupdate.fileis0bytes die Dateigröße ist 0 Byte
+flashupdate.filereadfailed kann Datei nicht lesen
 flashupdate.fileselector Datei-Auswahl
+flashupdate.filewritefailed kann Datei nicht schreiben
 flashupdate.flashreadyreboot Das Image wurde erfolgreich geflasht.\nIhre Box wird jetzt neu gestartet.
 flashupdate.getinfofile lade Versionsinfo
 flashupdate.getinfofileerror Kann Aktualisierungs-Info nicht laden!
 flashupdate.getupdatefile Lade Update
 flashupdate.getupdatefileerror Kann Aktualisierung nicht laden!
 flashupdate.head Aktualisierung
+flashupdate.imagetoobig Das Image ist zu groß: Es hat %u KB, in die Partition passen %u KB.\nEs wurde nichts verändert.
 flashupdate.install Installiere Update
 flashupdate.install_image Heruntergeladenes Image installieren?
 flashupdate.install_package Heruntergeladenes Paket installieren?
@@ -823,6 +826,7 @@ flashupdate.proxyusername_hint2 Ein leerer Eintrag bedeutet keine Authentifizier
 flashupdate.read_directory_not_exist Das Backupverzeichnis %s \nexistiert nicht!
 flashupdate.read_no_available_space Der maximal verfügbare Platz in %s \nbeträgt %s KB, es werden aber %s KB benötigt.\n \nDer Vorgang wird abgebrochen, wählen sie bitte einen anderen Datenträger!
 flashupdate.read_volume_error Die Größe des Datenträgers %s \nkann nicht ermittelt werden!
+flashupdate.readfailed Flash lesen fehlgeschlagen
 flashupdate.readflashmtd einzelne Partition auslesen
 flashupdate.ready fertig
 flashupdate.reallyflashmtd Wollen Sie den Flashvorgang wirklich durchführen?\n\nFalls ein Fehler auftritt oder das Image nicht\nfunktionfähig ist, wird Ihre Box nicht mehr booten.\n\nImagename: %s\nZiel: %s
@@ -853,6 +857,9 @@ flashupdate.updatemode_internet Internet
 flashupdate.updatemode_manual von lokalem Update-Verzeichnis
 flashupdate.url_file Internet Konfigurations-Datei
 flashupdate.versioncheck Versionsüberprüfung
+flashupdate.write_again Nochmal schreiben
+flashupdate.write_again_ask Solange das Image nicht vollständig geschrieben ist, startet\ndie Box möglicherweise nicht mehr.\n\nNochmal schreiben oder neu starten?
+flashupdate.writefailed Flash schreiben fehlgeschlagen
 flashupdate.writeflashmtd einzelne Partition einspielen
 fontmenu.channellist Kanalliste
 fontmenu.epg EPG (Programmführer)

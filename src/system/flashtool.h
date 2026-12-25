@@ -34,6 +34,8 @@
 #define __flashtool__
 
 #include <gui/widget/progresswindow.h>
+#include <system/locals.h>
+#include <system/mtdimage.h>
 
 #include <string>
 #include <vector>
@@ -52,7 +54,13 @@ class CFlashTool
 		bool isnand;
 
 		bool getInfo();
+		mtdimage::Partition partition() const;
+		mtdimage::Progress progressTo(int globalProgressEnd);
+		void setError(neutrino_locale_t what, uint32_t offset, int error);
+		bool checkRoom(const std::string &filename);
 		bool erase(int globalProgressEnd=-1);
+		bool flash(int image, uint64_t length, int globalProgressEndErase, int globalProgressEndFlash);
+		bool askToTryAgain();
 		bool copyImage(const std::string &from, const std::string &to, int globalProgressEnd = -1);
 		void stopDaemons();
 
@@ -65,6 +73,8 @@ class CFlashTool
 		void setMTDDevice( const std::string & mtddevice );
 		void setStatusViewer( CProgressWindow* statusview );
 
+		/* Returns false only while everything still runs. Once the services were
+		   stopped the image is written, or the box restarts. */
 		bool program( const std::string & filename, int globalProgressEndErase=-1, int globalProgressEndFlash=-1 );
 		bool readFromMTD( const std::string & filename, int globalProgressEnd=-1 );
 

@@ -1041,8 +1041,8 @@ void CFlashExpert::readmtd(int preadmtd)
 
 	if (!ft.readFromMTD(filename, 100))
 	{
-		showStatusMessageUTF(ft.getErrorMessage());
-		sleep(10);
+		hide();
+		DisplayErrorMessage(ft.getErrorMessage().c_str());
 	}
 	else
 	{
@@ -1081,8 +1081,8 @@ void CFlashExpert::writemtd(const std::string &filename, int mtdNumber)
 	ft.setMTDDevice(CMTDInfo::getInstance()->getMTDFileName(mtdNumber));
 	if (!ft.program((std::string)g_settings.update_dir + "/" + filename, 50, 100))
 	{
-		showStatusMessageUTF(ft.getErrorMessage());
-		sleep(10);
+		hide();
+		DisplayErrorMessage(ft.getErrorMessage().c_str());
 	}
 	else
 	{

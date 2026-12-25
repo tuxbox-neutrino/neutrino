@@ -40,6 +40,7 @@ libneutrino_system_a_SOURCES = \
 	helpers.cpp \
 	m3u.cpp \
 	mdb-tools.cpp \
+	mtdimage.cpp \
 	ping.cpp \
 	proc_tools.cpp \
 	recordname.cpp \
