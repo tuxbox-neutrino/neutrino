@@ -1078,7 +1078,14 @@ bool CFileBrowser::playlist_manager(CFileList &playlist, unsigned int playing, b
 			CFileList tmplist = addfiles->getSelectedFiles();
 			filelist.insert( filelist.end(), tmplist.begin(), tmplist.end() );
 			tmplist.clear();
+			// a message that closes everything reaches only the window on top
+			const bool leave = addfiles->getMenuRet() == menu_return::RETURN_EXIT_ALL;
 			delete addfiles;
+			if (leave)
+			{
+				menu_ret = menu_return::RETURN_EXIT_ALL;
+				break;
+			}
 			paintHead();
 			paint();
 			paintFoot();
