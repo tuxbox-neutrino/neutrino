@@ -2046,7 +2046,9 @@ bool CMoviePlayerGui::StartWebtv(void)
 	 * yet, and the driver oopses in NEXUS_P_HwPidChannel_GetStatus.
 	 * The player starts the decoder itself. */
 	printf("[movieplayer] %s: VU+ ARM, setBlank(false) skipped\n", __func__);
-#else
+#elif !HAVE_CST_HARDWARE
+	/* CST: libcoolstream unblanks with the first new picture. Here, before
+	 * the stream is open, the last picture of the old one would show again. */
 	if (videoDecoder->getBlank())
 		videoDecoder->setBlank(false);
 #endif
@@ -3109,7 +3111,8 @@ bool CMoviePlayerGui::PlayFileStart(void)
 #if BOXMODEL_VUPLUS_ARM
 	/* see StartWebtv() */
 	printf("[movieplayer] %s: VU+ ARM, setBlank(false) skipped\n", __func__);
-#else
+#elif !HAVE_CST_HARDWARE
+	/* CST: see StartWebtv() */
 	if (is_file_player && videoDecoder->getBlank())
 		videoDecoder->setBlank(false);
 #endif
