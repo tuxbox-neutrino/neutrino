@@ -110,6 +110,10 @@ struct Removal
 	std::vector<std::string> blocking; // packages that need one of the removed ones and are no plugins,
 	                                   // and plugins taken along whose dependents are not known
 	std::vector<std::string> recommending; // packages that recommend one of the removed ones and stay
+	std::vector<std::string> needed; // packages the box needs that would go; for the caller to fill in
+
+	/* Whether the removal must not be done. */
+	bool refused() const { return !blocking.empty() || !needed.empty(); }
 };
 
 /* What removing a package takes along. A plugin that needs it goes with

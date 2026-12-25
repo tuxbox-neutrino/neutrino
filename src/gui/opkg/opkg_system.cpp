@@ -354,6 +354,16 @@ std::vector<std::string> System::takenAlong(const std::vector<std::string> &remo
 	return ret;
 }
 
+std::vector<std::string> System::neededLost(const std::vector<std::string> &removed) const
+{
+	std::vector<std::string> ret = takenAlong(removed);
+	for (size_t i = 0; i < removed.size(); i++)
+		if (needs(removed[i]))
+			ret.push_back(removed[i]);
+	std::sort(ret.begin(), ret.end());
+	return ret;
+}
+
 bool System::hasUnneeded() const
 {
 	const std::vector<bool> now = gone(std::vector<std::string>(), true);

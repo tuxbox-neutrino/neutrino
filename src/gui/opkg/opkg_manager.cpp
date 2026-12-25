@@ -180,6 +180,29 @@ static std::string withCount(const std::string &name, size_t count)
 	return name + " (" + to_string(count) + ")";
 }
 
+/* The names of a list with commas between them. */
+static std::string joinNames(const std::vector<std::string> &list)
+{
+	std::string names;
+	for (size_t i = 0; i < list.size(); i++)
+		names += (i ? ", " : "") + list[i];
+	return names;
+}
+
+/* Puts values into a text of the language file, each into the next place
+   marked with %s. */
+static std::string fillIn(const neutrino_locale_t text, const std::vector<std::string> &values)
+{
+	std::string ret = g_Locale->getText(text);
+	size_t pos = 0;
+	for (size_t i = 0; i < values.size() && (pos = ret.find("%s", pos)) != std::string::npos; i++)
+	{
+		ret.replace(pos, 2, values[i]);
+		pos += values[i].size();
+	}
+	return ret;
+}
+
 COPKGManager::COPKGManager(int wizard_mode)
 {
 	init(wizard_mode);
@@ -347,8 +370,7 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 			if (!removable && expert_mode)
 			{
 				const unique_ptr<opkgsystem::System> system = readSystem();
-				removable = system && !system->needs(pkg_name)
-					&& system->takenAlong(vector<string>(1, pkg_name)).empty();
+				removable = system && system->neededLost(vector<string>(1, pkg_name)).empty();
 			}
 			/* Only a package opkg can fetch again can be installed again:
 			   one that is in no feed any more, or the image itself, has
@@ -428,12 +450,16 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 				loadBox->hide();
 
 				bool confirmed = false;
-				while (removal.blocking.empty() && askRemoval(pkg_name, removal))
+				while (!removal.refused() && askRemoval(pkg_name, removal))
 				{
-					// opkg itself refuses when a package that needs this one came in meanwhile
+					/* opkg itself refuses when a package that needs this one
+					   came in meanwhile, but not what the box needs by now. */
 					if (removal.plugins.empty() && removal.recommending.empty())
 					{
-						confirmed = true;
+						const unique_ptr<opkgsystem::System> system = readSystem();
+						if (system)
+							removal.needed = system->neededLost(vector<string>(1, pkg_name));
+						confirmed = !removal.refused();
 						break;
 					}
 
@@ -443,22 +469,19 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 					loadBox->hide();
 					confirmed = now.plugins == removal.plugins;
 					removal = now;
-					if (confirmed || !removal.blocking.empty())
+					if (confirmed || removal.refused())
 						break;
 					// other plugins need it now: ask again with them
 				}
 
-				if (!removal.blocking.empty())
+				if (removal.refused())
 				{
-					// opkg would refuse, so name the packages that need this one
-					std::string required;
-					for (size_t i = 0; i < removal.blocking.size(); i++)
-						required += (i ? ", " : "") + removal.blocking[i];
-					std::string info = g_Locale->getText(LOCALE_OPKG_MESSAGEBOX_REMOVE_REQUIRED);
-					std::vector<char> loc(info.size() + pkg_name.size() + required.size() + 1);
-					snprintf(loc.data(), loc.size(), info.c_str(), pkg_name.c_str(), required.c_str());
-
-					ShowMsg(LOCALE_OPKG_TITLE, loc.data(), CMsgBox::mbrBack, CMsgBox::mbBack, NEUTRINO_ICON_INFO);
+					// name the packages that need this one, as opkg would refuse, else those the box would lack
+					const bool required = !removal.blocking.empty();
+					ShowMsg(LOCALE_OPKG_TITLE,
+						fillIn(required ? LOCALE_OPKG_MESSAGEBOX_REMOVE_REQUIRED : LOCALE_OPKG_MESSAGEBOX_REMOVE_NEEDED,
+							{ pkg_name, joinNames(required ? removal.blocking : removal.needed) }),
+						CMsgBox::mbrBack, CMsgBox::mbBack, NEUTRINO_ICON_INFO);
 				}
 				else if (confirmed)
 				{
@@ -1916,7 +1939,7 @@ opkgcompanions::Removal COPKGManager::getRemoval(const string &pkg_name)
 		removed.push_back(pkg_name);
 		const unique_ptr<opkgsystem::System> system = readSystem();
 		if (system)
-			removal.blocking = system->takenAlong(removed);
+			removal.needed = system->neededLost(removed);
 	}
 	return removal;
 }

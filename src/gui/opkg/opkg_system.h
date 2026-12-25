@@ -87,6 +87,10 @@ class System
 		   the ones returned. */
 		std::vector<std::string> takenAlong(const std::vector<std::string> &removed) const;
 
+		/* All packages the box needs that would go then, the removed ones
+		   among them, sorted by name. */
+		std::vector<std::string> neededLost(const std::vector<std::string> &removed) const;
+
 		/* Whether the box needs a package that counts as installed for others
 		   only and that nothing names any more. Removing all packages nothing
 		   needs would remove it. */
