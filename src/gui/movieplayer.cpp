@@ -3798,6 +3798,10 @@ void CMoviePlayerGui::PlayFileLoop(void)
 					playstate = CMoviePlayerGui::STOPPED;
 					filelist_it = filelist.begin() + playlist->getSelectedIndex();
 				}
+				else if (playstate < CMoviePlayerGui::PLAY) {
+					// ended by a message in the dialog, which has put its list back
+					ClearQueue();
+				}
 				else {
 					filelist_it = filelist.end();
 					if (listed && !filelist.empty())
