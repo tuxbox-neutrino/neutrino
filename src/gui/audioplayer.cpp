@@ -63,6 +63,7 @@ extern CPictureViewer * g_PicViewer;
 #include <system/settings.h>
 #include <system/helpers.h>
 #include <system/httptool.h>
+#include <system/m3u.h>
 #include <driver/screen_max.h>
 
 #include <algorithm>
@@ -86,6 +87,8 @@ extern cVideo * videoDecoder;
 
 #define AUDIOPLAYERGUI_SMSKEY_TIMEOUT 1000
 #define SHOW_FILE_LOAD_LIMIT 50
+// in bytes, more than the screen has room for; a line of a playlist can be far longer
+#define LONGEST_TEXT 512
 
 #define AUDIOPLAYER_TIME_DEBUG
 
@@ -1114,6 +1117,16 @@ void CAudioPlayerGui::addUrl2Playlist(const char *url, const char *name, const c
 		mp3.MetaData.title = filename;
 	}
 
+	std::string &title = mp3.MetaData.title;
+	if (title.length() > LONGEST_TEXT)
+	{
+		// not within a character, which has up to three more bytes, all 10xxxxxx
+		size_t end = LONGEST_TEXT;
+		for (int back = 0; back < 3 && ((unsigned char) title[end] & 0xc0) == 0x80; back++)
+			end--;
+		title.erase(end);
+	}
+
 	if (logo != NULL)
 		mp3.MetaData.logo = logo;
 	else
@@ -1131,10 +1144,10 @@ void CAudioPlayerGui::addUrl2Playlist(const char *url, const char *name, const c
 }
 
 // where the address of a station begins in a line of a playlist, NULL if there is none
-static char *findStation(char *line)
+static const char *findStation(const char *line)
 {
 	// a further address belongs to the query of the first one
-	char *end = strstr(line, "://");
+	const char *end = strstr(line, "://");
 	if (end != NULL && end - line >= 5 && strncasecmp(end - 5, "https", 5) == 0)
 		return end - 5;
 	if (end != NULL && end - line >= 4 && strncasecmp(end - 4, "http", 4) == 0)
@@ -1195,28 +1208,17 @@ void CAudioPlayerGui::processPlaylistUrl(const char *url, const char *name, cons
 			//printf("\nchunk = %s\n", chunk.memory);
 			std::istringstream iss;
 			iss.str (std::string(chunk.memory, chunk.size));
-			char line[512];
-			char *ptr;
-			while (iss.rdstate() == std::ifstream::goodbit)
+			m3u::Entry entry;
+			while (m3u::next(iss, entry))
 			{
-				iss.getline(line, 512);
-				if (line[0] != '#')
-				{
-					//printf("chunk: line = %s\n", line);
-					ptr = findStation(line);
-					if (ptr != NULL)
-					{
-						char *tmp;
-						// strip \n and \r characters from url
-						tmp = strchr(line, '\r');
-						if (tmp != NULL)
-							*tmp = '\0';
-						tmp = strchr(line, '\n');
-						if (tmp != NULL)
-							*tmp = '\0';
-						addUrl2Playlist(ptr, name, logo, tim);
-					}
-				}
+				//printf("chunk: line = %s\n", entry.target.c_str());
+				const char *station = findStation(entry.target.c_str());
+				if (station == NULL)
+					continue;
+				if (name == NULL && !entry.title.empty())
+					addUrl2Playlist(station, entry.title.c_str(), logo, tim);
+				else
+					addUrl2Playlist(station, name, logo, tim);
 			}
 		}
 	}
@@ -1372,7 +1374,7 @@ void CAudioPlayerGui::scanXmlData(xmlDocPtr answer_parser, const char *urltag, c
 
 				if ((url != NULL) && !skip)
 				{
-					progress.showStatusMessageUTF(url);
+					progress.showStatusMessageUTF(std::string(url).substr(0, LONGEST_TEXT));
 					//printf("Processing %s, %s\n", url, name);
 					if (strstr(url, ".m3u") || strstr(url, ".pls"))
 						processPlaylistUrl(url, name, logo);
@@ -1473,89 +1475,77 @@ bool CAudioPlayerGui::openFilebrowser(void)
 			else if (files->getType() == CFile::FILE_PLAYLIST)
 			{
 				std::string sPath = files->Name.substr(0, files->Name.rfind('/'));
-				std::ifstream infile;
-				char cLine[256];
-				char name[255] = { 0 };
-				infile.open(files->Name.c_str(), std::ifstream::in);
-				while (infile.good())
+				std::ifstream infile(files->Name.c_str());
+				m3u::Entry entry;
+				while (m3u::next(infile, entry))
 				{
-					infile.getline(cLine, 255);
-					int duration;
-					sscanf(cLine, "#EXTINF:%d,%[^\n]\n", &duration, name);
-					if (strlen(cLine) > 0 && cLine[0]!='#')
+					const char *url = findStation(entry.target.c_str());
+					if (url != NULL)
 					{
-						// remove CR
-						if (cLine[strlen(cLine)-1]=='\r')
-							cLine[strlen(cLine)-1]=0;
-						char *url = findStation(cLine);
-						if (url != NULL)
-						{
-							if (strstr(url, ".m3u") || strstr(url, ".pls"))
-								processPlaylistUrl(url);
-							else
-								addUrl2Playlist(url, name, NULL, duration);
-						}
-						else if ((url = strstr(cLine, "icy://")) != NULL)
-						{
-							addUrl2Playlist(url);
-						}
-						else if ((url = strstr(cLine, "scast:://")) != NULL)
-						{
-							addUrl2Playlist(url);
-						}
+						if (strstr(url, ".m3u") || strstr(url, ".pls"))
+							processPlaylistUrl(url);
 						else
+							addUrl2Playlist(url, entry.title.empty() ? NULL : entry.title.c_str(), NULL, entry.duration);
+					}
+					else if ((url = strstr(entry.target.c_str(), "icy://")) != NULL)
+					{
+						addUrl2Playlist(url);
+					}
+					else if ((url = strstr(entry.target.c_str(), "scast:://")) != NULL)
+					{
+						addUrl2Playlist(url);
+					}
+					else
+					{
+						std::string filename = sPath + '/' + entry.target;
+
+						std::string::size_type pos;
+						while ((pos=filename.find('\\'))!=std::string::npos)
+							filename[pos]='/';
+
+						std::ifstream testfile;
+						testfile.open(filename.c_str(), std::ifstream::in);
+						if (testfile.good())
 						{
-							std::string filename = sPath + '/' + cLine;
-
-							std::string::size_type pos;
-							while ((pos=filename.find('\\'))!=std::string::npos)
-								filename[pos]='/';
-
-							std::ifstream testfile;
-							testfile.open(filename.c_str(), std::ifstream::in);
-							if (testfile.good())
-							{
 #ifdef AUDIOPLAYER_CHECK_FOR_DUPLICATES
-								// Check for duplicates and remove (new entry has higher prio)
-								// this really needs some time :(
-								for (unsigned long i=0; i<m_playlist.size(); i++)
-								{
-									if (m_playlist[i].Filename == filename)
-										removeFromPlaylist(i);
-								}
+							// Check for duplicates and remove (new entry has higher prio)
+							// this really needs some time :(
+							for (unsigned long i=0; i<m_playlist.size(); i++)
+							{
+								if (m_playlist[i].Filename == filename)
+									removeFromPlaylist(i);
+							}
 #endif
-								if (strcasecmp(filename.substr(filename.length()-3,3).c_str(), "url")==0)
+							if (strcasecmp(filename.substr(filename.length()-3,3).c_str(), "url")==0)
+							{
+								addUrl2Playlist(filename.c_str());
+							}
+							else
+							{
+								CFile playlistItem;
+								playlistItem.Name = filename;
+								CFile::FileType fileType = playlistItem.getType();
+								if (
+									fileType == CFile::FILE_CDR
+									|| fileType == CFile::FILE_MP3
+									|| fileType == CFile::FILE_OGG
+									|| fileType == CFile::FILE_WAV
+									|| fileType == CFile::FILE_FLAC
+									|| fileType == CFile::FILE_FLV
+								)
 								{
-									addUrl2Playlist(filename.c_str());
+									CAudiofileExt audioFile(filename,fileType);
+									addToPlaylist(audioFile);
 								}
 								else
 								{
-									CFile playlistItem;
-									playlistItem.Name = filename;
-									CFile::FileType fileType = playlistItem.getType();
-									if (
-										fileType == CFile::FILE_CDR
-										|| fileType == CFile::FILE_MP3
-										|| fileType == CFile::FILE_OGG
-										|| fileType == CFile::FILE_WAV
-										|| fileType == CFile::FILE_FLAC
-										|| fileType == CFile::FILE_FLV
-									)
-									{
-										CAudiofileExt audioFile(filename,fileType);
-										addToPlaylist(audioFile);
-									}
-									else
-									{
-										printf("Audioplayer: file type (%d) is *not* supported in playlists\n(%s)\n", fileType, filename.c_str());
-									}
+									printf("Audioplayer: file type (%d) is *not* supported in playlists\n(%s)\n", fileType, filename.c_str());
 								}
 							}
-							testfile.close();
 						}
+						testfile.close();
 					}
 				}
-				infile.close();
 			}
 			else if (files->getType() == CFile::FILE_XML)
 			{
@@ -2066,7 +2056,7 @@ void CAudioPlayerGui::paintDetailsLine(int pos)
 		{
 			if (!m_playlist[m_selected].MetaData.url.empty())
 			{
-				text_info += m_playlist[m_selected].MetaData.url;
+				text_info += m_playlist[m_selected].MetaData.url.substr(0, LONGEST_TEXT);
 			}
 			else
 				text_info += " ";
@@ -2830,7 +2820,7 @@ void CAudioPlayerGui::buildSearchTree()
 	{
 		listPos++;
 		progress.showStatus(100*listPos / maxProgress);
-		progress.showStatusMessageUTF(it->Filename);
+		progress.showStatusMessageUTF(it->Filename.substr(0, LONGEST_TEXT));
 		unsigned char firstChar = getFirstChar(*it);
 		const std::pair<CTitle2Pos::iterator,bool> item = m_title2Pos.insert(CTitle2PosItem(firstChar,CPosList()));
 		item.first->second.insert(listPos);
