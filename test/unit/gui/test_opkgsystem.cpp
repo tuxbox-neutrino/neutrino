@@ -261,6 +261,31 @@ TEST_CASE("the last driver can go again, with the lists of modules that came wit
 	}
 }
 
+TEST_CASE("what loads the drivers and what an https feed is checked with are needed", "[gui][opkgsystem]")
+{
+	/* only the group of the image's contents names the first, only plugins and recommendations the second */
+	Packages box = image();
+	add(box, "tuxbox-dvb-force-load", kAuto, "kmod");
+	add(box, "kmod", kAuto);
+	add(box, "libcurl4", kAuto, "libc6", "ca-certificates");
+	add(box, "ca-certificates", kAuto, "openssl-bin");
+	add(box, "openssl-bin", kAuto);
+	add(box, "image-content", kByName, "image-neutrino, image-tools, tuxbox-dvb-force-load");
+	add(box, "logo-script", kByName, "ca-certificates, curl");
+	add(box, "curl", kAuto, "libcurl4");
+	const System system(box);
+	for (const char *name : { "tuxbox-dvb-force-load", "kmod", "ca-certificates", "openssl-bin" })
+	{
+		INFO(name);
+		CHECK(system.needs(name));
+	}
+	CHECK_FALSE(system.needs("curl"));
+	CHECK_FALSE(system.needs("logo-script"));
+	/* what would take them along is not to be removed either */
+	CHECK(sorted(system.takenAlong(Names(1, "image-content"))) == Names({ "kmod", "tuxbox-dvb-force-load" }));
+	CHECK(sorted(system.takenAlong(Names(1, "logo-script"))) == Names({ "ca-certificates", "openssl-bin" }));
+}
+
 TEST_CASE("a package is needed by what it provides and by its essential mark", "[gui][opkgsystem]")
 {
 	Packages box;
