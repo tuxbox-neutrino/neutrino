@@ -109,6 +109,7 @@ void CMsgBox::init(	const int& Height,
 
 	initTimeOut();
 	close_on_standby = false;
+	stand_alone = false;
 
 	//enable footer and add its height
 	showFooter(true);
@@ -333,6 +334,12 @@ int CMsgBox::exec()
 		else if (msg == CRCInput::RC_nokey)
 		{
 		}
+		//***nobody there to hand it to or to go back to: only a payload is left to free***
+		else if (stand_alone && (msg > CRCInput::RC_MaxRC || CNeutrinoApp::getInstance()->backKey(msg)))
+		{
+			if (msg >= CRCInput::RC_WithData && msg < CRCInput::RC_WithDataEnd)
+				delete[] (unsigned char *) data;
+		}
 		/* A timer tick belongs to whoever armed the timer and says nothing
 		   about the screen: the infobar's second timer, for one, fires every
 		   second for as long as the infobar stands under this box. Hand it
@@ -523,7 +530,7 @@ int CMsgBox::exec()
 				|| msg == CRCInput::RC_standby_off
 				|| msg == (neutrino_msg_t) g_settings.key_power_off)
 			{
-				if (data == 0)
+				if (data == 0 && !stand_alone)
 				{
 					g_RCInput->postMsg(msg, data);
 					result = getBackResult();

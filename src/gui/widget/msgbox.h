@@ -110,6 +110,8 @@ class CMsgBox : public CHintBox
 		bool enable_timeout_result;
 		///the box ends where a standby begins under it, see also closeOnStandby()
 		bool close_on_standby;
+		///no message leaves the box, see also standAlone()
+		bool stand_alone;
 		///initialize basic timeout
 		void initTimeOut();
 
@@ -270,7 +272,7 @@ class CMsgBox : public CHintBox
 		* @note		Remote control keys belong to the box: what it has no button
 		* 		for is dropped. Everything above the key range is handed to
 		* 		CNeutrinoApp::handleMsg, which is also what frees the payload of
-		* 		a message that carries one.
+		* 		a message that carries one. Neither goes for standAlone().
 		*/
 		int exec();
 
@@ -336,6 +338,17 @@ class CMsgBox : public CHintBox
 		* 	@li 	expects type bool, default = true
 		*/
 		void 	closeOnStandby(bool enable = true) {close_on_standby = enable;}
+
+		/**
+		* For a question that comes after the services were stopped for good:
+		* the application can handle no message then, and there is nothing to
+		* go back to. Only the buttons end the box, by their colour or selected
+		* with 'ok', and a timeout where one is set. The back and the standby
+		* keys do nothing, and everything above the key range is dropped.
+		* @param[in]	enable
+		* 	@li 	expects type bool, default = true
+		*/
+		void 	standAlone(bool enable = true) {stand_alone = enable;}
 
 		/**
 		* Default defined button text is already predefiend with parameter 'ShowButtons' from constructor.
