@@ -1086,6 +1086,8 @@ bool CFileBrowser::playlist_manager(CFileList &playlist, unsigned int playing, b
 				menu_ret = menu_return::RETURN_EXIT_ALL;
 				break;
 			}
+			// choosing files may have taken longer than the list stays open
+			timeoutEnd = CRCInput::calcTimeoutEnd(timeout);
 			paintHead();
 			paint();
 			paintFoot();
