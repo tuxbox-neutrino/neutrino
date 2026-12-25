@@ -67,6 +67,7 @@ std::atomic<int> entered(0);	// how often the player went into a decoder
 std::atomic<int> left(0);	// and came out of one
 std::atomic<int> lookups(0);	// how often the address of a host was looked up
 std::atomic<bool> listening(false);	// whether the player would take what a station says about itself
+std::atomic<size_t> atOnce(1);	// how much the decoder asks for at a time
 std::atomic<int> port80(0);	// the port that stands in for 80, where only root may listen
 std::string heard;		// what the decoder last read, for whoever has seen the player stop
 
@@ -203,6 +204,7 @@ class Station : public Listener
 			server.join();
 		}
 		bool hasSpoken() const { return soon([this] { return spoken.load(); }); }
+		void hangUp() { over = true; }
 		const std::string &wasAsked() const { return request; }	// last, for whoever knows that it has spoken
 };
 
@@ -295,9 +297,10 @@ CBaseDec::RetCode CBaseDec::DecoderBase(CAudiofile * const in, const int, Shared
 			listen();
 		listening = true;
 		heard.clear();
-		char c;
-		while (f != NULL && *state != STOP_REQ && f_read(&c, 1, 1, f) == 1)
-			heard += c;
+		std::vector<char> piece(atOnce);
+		size_t size;
+		while (f != NULL && *state != STOP_REQ && (size = f_read(piece.data(), 1, piece.size(), f)) > 0)
+			heard.append(piece.data(), size);
 		if (f != NULL && how == ListensLate)
 			listen();
 		if (f != NULL)
@@ -708,6 +711,49 @@ TEST_CASE("the sound of a station comes whole and without what it says in betwee
 	REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
 	CHECK(heard.size() == sound.size());
 	CHECK(heard == sound);
+}
+
+TEST_CASE("the sound of a station comes whole even if it is ahead of the decoder", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	std::string sound;
+
+	atOnce = GENERATE(1, 1000, 4096, 300000);
+	// ten times what the player keeps of it, or twice if that is to be read byte by byte
+	for (int i = 0; i < (atOnce == 1 ? 400000 : 2000000); ++i)
+		sound += (char) (i * 31 % 251);
+	Station station("HTTP/1.0 200 OK\r\n\r\n" + sound, true);
+	const CAudiofile file(station.url(), CFile::STREAM_AUDIO);
+
+	INFO("the decoder asks for " << atOnce << " bytes at a time");
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	CHECK(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK(heard.size() == sound.size());
+	CHECK(heard == sound);
+	atOnce = 1;
+}
+
+TEST_CASE("the end of the sound is played even if the decoder asks for more", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const std::string sound = GENERATE(as<std::string>(), "music", std::string(1024, 'm'));	// a kilobyte is passed on at once
+	const std::string rest = GENERATE(as<std::string>(), "", " and speech");
+	const bool lingers = GENERATE(true, false);
+	Station station("HTTP/1.0 200 OK\r\n\r\n" + sound, !lingers, rest);
+	const CAudiofile file(station.url(), CFile::STREAM_AUDIO);
+
+	INFO("there are " << sound.size() << " bytes of it and then " << rest.size() << ", and the station hangs up later: " << lingers);
+	atOnce = 4096;
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	REQUIRE(station.hasSpoken());
+	if (lingers)
+		usleep(100000);	// until the decoder, which has got all of it, waits for more
+	station.hangUp();
+	CHECK(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK(heard == sound + rest);
+	atOnce = 1;
 }
 
 TEST_CASE("the size of a chunk is told from what else its line holds", "[audioplay]")
