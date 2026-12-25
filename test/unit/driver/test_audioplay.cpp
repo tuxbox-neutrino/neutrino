@@ -772,13 +772,14 @@ TEST_CASE("the name of another protocol further on in an address does not count"
 TEST_CASE("a file that holds the address of a station leads to it", "[audioplay]")
 {
 	CAudioPlayer *player = CAudioPlayer::getInstance();
-	const std::string ahead = GENERATE(as<std::string>(), "", "URL=");
+	const std::string ahead = GENERATE(as<std::string>(), "", "URL=", "[InternetShortcut]\r\nURL=");
+	const std::string behind = GENERATE(as<std::string>(), "\nand a second line\n", "\r\nIconIndex=0\r\n", "");
 	const std::string ending = GENERATE(as<std::string>(), ".url", ".URL");
 	Station station("HTTP/1.0 200 OK\r\n\r\nmusic", true);
-	const TempFile kept(ending, ahead + station.url() + "icy\nand a second line\n");
+	const TempFile kept(ending, ahead + station.url() + "icy" + behind);
 	const CAudiofile file(kept.name, CFile::STREAM_AUDIO);
 
-	INFO("its name ends in " << ending << ", ahead of the address it has: " << ahead);
+	INFO("its name ends in " << ending << ", ahead of the address it has: " << ahead << ", behind it: " << behind);
 	decoder = Reads;
 	CHECK(player->play(&file));
 	CHECK(soon([player] { return player->getState() == CBaseDec::STOP; }));
