@@ -196,7 +196,8 @@ static int cache_size = 196608;	/* default cache size; can be overridden at */
 STATIC STREAM_CACHE cache[CACHEENTMAX];
 STATIC STREAM_TYPE stream_type[CACHEENTMAX];
 
-/* held while a fill thread takes in what a station says, and by f_status() */
+/* held while a fill thread takes in what a station says, and by whoever else */
+/* reads or changes that: f_status() and pop()                                */
 static std::mutex status_lock;
 
 static bool waitReady(struct pollfd *pfd, int timeout_ms);
@@ -207,6 +208,7 @@ static int  request_file(URL *url);
 static int  getCacheSlot(FILE *fd);
 static int  push(FILE *fd, char *buf, long len);
 static int  pop(FILE *fd, char *buf, long len);
+static void closeCache(STREAM_CACHE *scache);
 static void *CacheFillThread(void *url);
 static void ShoutCAST_MetaFilter(STREAM_FILTER *);
 static void ShoutCAST_DestroyFilter(void *a);
@@ -999,20 +1001,15 @@ FILE *f_open(const char *filename, const char *acctype)
 							cache[i].total_bytes_delivered = 0;
 							cache[i].filter   = NULL;
 
-							/* create the readable/writeable mutex locks */
+							/* create the lock and the conditions */
 							dprintf(stderr, "f_open: creating mutexes\n");
-							pthread_mutex_init(&cache[i].cache_lock, &cache[i].cache_lock_attr);
-							pthread_mutex_init(&cache[i].readable,   &cache[i].readable_attr);
-							pthread_mutex_init(&cache[i].writeable,  &cache[i].writeable_attr);
-
-							/* and set the empty cache to 'unreadable' */
-							dprintf(stderr, "f_open: locking read direction\n");
-							pthread_mutex_lock( &cache[i].readable );
-
-							/* but writeable. */
-//							dprintf(stderr, "f_open: unlocking write direction\n");
-// mutex is not locked after init
-//							pthread_mutex_unlock( &cache[i].writeable );
+							pthread_condattr_t attr;
+							pthread_condattr_init(&attr);
+							pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+							pthread_mutex_init(&cache[i].cache_lock, NULL);
+							pthread_cond_init(&cache[i].readable, &attr);
+							pthread_cond_init(&cache[i].writeable, &attr);
+							pthread_condattr_destroy(&attr);
 						}
 
 						/* send the file request and check it'S revurn value */
@@ -1251,16 +1248,11 @@ int f_close(FILE *stream)
 	{
 		dprintf(stderr, "f_close: removing stream %p from cache[%d]\n", stream, i);
 
-		cache[i].closed = 1;		/* indicate that the cache is closed */
+		closeCache(&cache[i]);		/* indicate that the cache is closed */
 
 		/* have the fill thread come back from a read() that waits for a */
 		/* station which has gone silent */
 		shutdown(fileno(cache[i].fd), SHUT_RDWR);
-
-		/* remove the cache looks */
-		pthread_mutex_unlock( &cache[i].writeable );
-		pthread_mutex_unlock( &cache[i].readable );
-		pthread_mutex_unlock( &cache[i].cache_lock );
 
 		/* wait for the fill thread to finish */
 		dprintf(stderr, "f_close: waiting for fill tread to finish, slot %d fill_thread 0x%x\n", i, (int) cache[i].fill_thread);
@@ -1284,8 +1276,8 @@ int f_close(FILE *stream)
 
 		dprintf(stderr, "f_close: destroying mutexes\n");
 		pthread_mutex_destroy(&cache[i].cache_lock);
-		pthread_mutex_destroy(&cache[i].readable);
-		pthread_mutex_destroy(&cache[i].writeable);
+		pthread_cond_destroy(&cache[i].readable);
+		pthread_cond_destroy(&cache[i].writeable);
 
 		/* completely blank out all data */
 		memset(&cache[i], 0, sizeof(STREAM_CACHE));
@@ -1477,83 +1469,61 @@ int push(FILE *fd, char *buf, long len)
 		dprintf(stderr, "push: no cache present for stream %p\n", fd);
 		return -1;
 	}
+	pthread_mutex_lock( &cache[i].cache_lock );
 	do
 	{
+		int amt[2];
+
+		/* wait as long as the cache is full */
+		while(!cache[i].closed && cache[i].filled == cache[i].csize)
+			pthread_cond_wait( &cache[i].writeable, &cache[i].cache_lock );
+
 		if(cache[i].closed)
-			return -1;
-
-		/* try to obtain write permissions for the cache */
-		/* this will block if the cache is full */
-		pthread_mutex_lock( &cache[i].writeable );
-
-		if((cache[i].csize - cache[i].filled))
 		{
-			int amt[2];
-
-			/* prevent any modification to the cache by other threads, */
-			/* mainly by the pop() function, while we write data to it */
-			pthread_mutex_lock( &cache[i].cache_lock );
-
-			/* has the cache been closed while we were waiting for the */
-			/* lock to open ? */
-			if(cache[i].closed)
-				return -1;
-
-			/* block transfer length: get either what's there or */
-			/* only as much as we need */
-			blen = ((len - rval) > (cache[i].csize - cache[i].filled)) ? (cache[i].csize - cache[i].filled) : (len - rval);
-
-			if(cache[i].wptr < cache[i].rptr)
-			{
-				amt[0] = cache[i].rptr - cache[i].wptr;
-				amt[1] = 0;
-			}
-			else
-			{
-				amt[0] = cache[i].ceiling - cache[i].wptr;
-				amt[1] = cache[i].rptr - cache[i].cache;
-			}
-
-			for(j=0; j<2; j++)
-			{
-				if(amt[j] > blen)
-					amt[j] = blen;
-
-				if(amt[j] > 0)
-				{
-					memmove(cache[i].wptr, buf, amt[j]);
-					cache[i].wptr = cache[i].cache +
-						(((int)(cache[i].wptr - cache[i].cache) + amt[j]) % cache[i].csize);
-
-					buf += amt[j];	/* adjust the target buffer pointer */
-					rval += amt[j];	/* increase the 'total bytes' counter */
-					blen -= amt[j];	/* decrease the block length counter */
-					cache[i].filled += amt[j];
-				}
-			}
-
-			//	dprintf(stderr, "push: %d/%d bytes written [filled: %d of %d], stream: %x\n", amt[0] + amt[1], rval, cache[i].filled, CACHESIZE, fd);
-
 			pthread_mutex_unlock( &cache[i].cache_lock );
-
-			/* unlock the cache for read access, if it */
-			/* contains some data */
-			if(cache[i].filled){
-				pthread_mutex_unlock( &cache[i].readable );
-			}
+			return -1;
 		}
 
-		/* if there is still space in the cache, unlock */
-		/* it again for further writing by anyone */
-		if(cache[i].csize - cache[i].filled){
-			pthread_mutex_unlock( & cache[i].writeable );
+		/* block transfer length: get either what's there or */
+		/* only as much as we need */
+		blen = ((len - rval) > (cache[i].csize - cache[i].filled)) ? (cache[i].csize - cache[i].filled) : (len - rval);
+
+		if(cache[i].wptr < cache[i].rptr)
+		{
+			amt[0] = cache[i].rptr - cache[i].wptr;
+			amt[1] = 0;
 		}
 		else
-			dprintf(stderr, "push: buffer overrun; cache full - leaving cache locked\n");
+		{
+			amt[0] = cache[i].ceiling - cache[i].wptr;
+			amt[1] = cache[i].rptr - cache[i].cache;
+		}
 
+		for(j=0; j<2; j++)
+		{
+			if(amt[j] > blen)
+				amt[j] = blen;
+
+			if(amt[j] > 0)
+			{
+				memmove(cache[i].wptr, buf, amt[j]);
+				cache[i].wptr = cache[i].cache +
+					(((int)(cache[i].wptr - cache[i].cache) + amt[j]) % cache[i].csize);
+
+				buf += amt[j];	/* adjust the target buffer pointer */
+				rval += amt[j];	/* increase the 'total bytes' counter */
+				blen -= amt[j];	/* decrease the block length counter */
+				cache[i].filled += amt[j];
+			}
+		}
+
+		//	dprintf(stderr, "push: %d/%d bytes written [filled: %d of %d], stream: %x\n", amt[0] + amt[1], rval, cache[i].filled, CACHESIZE, fd);
+
+		pthread_cond_signal( &cache[i].readable );
 	} while(rval < len);
 
 	dprintf(stderr, "push: exitstate: [filled: %3.1f %%], stream: %p\r", 100.0 * (float)cache[i].filled / (float)cache[i].csize, fd);
+	pthread_mutex_unlock( &cache[i].cache_lock );
 
 	return rval;
 }
@@ -1568,124 +1538,119 @@ int pop(FILE *fd, char *buf, long len)
 	if(i < 0)
 		return -1;
 
-	dprintf(stderr, "pop: %d bytes requested [filled: %d of %d], stream: %p buf %p\n",
-		(int) len, (int) cache[i].filled, (int) CACHESIZE, fd, buf);
-
-	if(cache[i].fd == fd)
-	{
-		do
-		{
-			if(cache[i].closed && (!cache[i].filled) )
-				return 0;
-
-			if((!cache[i].filled) && feof(fd)){
-				return 0;
-			}
-
-			/* try to obtain read permissions for the cache */
-			/* this will block if the cache is empty */
-#if 0 //FIXME no way to stop if connection dead ?
-			pthread_mutex_lock( & cache[i].readable );
-#else
-			while(true) {
-				int lret = pthread_mutex_trylock(&cache[i].readable);
-				if((lret == 0) || (CAudioPlayer::getInstance()->getState() == CBaseDec::STOP_REQ))
-					break;
-				usleep(100);
-			}
-#endif
-			if(cache[i].filled)
-			{
-				int amt[2];
-
-				/* prevent any modification to the cache by other threads, */
-				/* mainly by the push() function, while we read data from it */
-				pthread_mutex_lock( &cache[i].cache_lock );
-
-				/* block transfer length: get either what's there or */
-				/* only as much as we need */
-				blen = ((len - rval) > cache[i].filled) ? cache[i].filled : (len - rval);
-
-				if(cache[i].rptr < cache[i].wptr)
-				{
-					amt[0] = cache[i].wptr - cache[i].rptr;
-					amt[1] = 0;
-				}
-				else
-				{
-					amt[0] = cache[i].ceiling - cache[i].rptr;
-					amt[1] = cache[i].wptr - cache[i].cache;
-				}
-
-				for(j=0; j<2; j++)
-				{
-					if(amt[j] > blen) amt[j] = blen;
-
-					if(amt[j])
-					{
-						dprintf(stderr, "pop(): rptr: %p, buf: %p, amt[%d]=%d, blen=%d, len=%d, rval=%d\n",
-							cache[i].rptr, buf, j, amt[j], blen, (int) len, rval);
-
-						memmove(buf, cache[i].rptr, amt[j]);
-
-						cache[i].rptr = cache[i].cache +
-							(((int)(cache[i].rptr - cache[i].cache) + amt[j]) % cache[i].csize);
-
-						buf += amt[j];	/* adjust the target buffer pointer */
-						rval += amt[j];	/* increase the 'total bytes' counter */
-						blen -= amt[j];	/* decrease the block length counter */
-						cache[i].filled -= amt[j];
-					}
-				}
-
-				dprintf(stderr, "pop: %d/%d/%d bytes read [filled: %d of %d], stream: %p\n", amt[0] + amt[1], rval, (int) len, (int) cache[i].filled, (int) CACHESIZE, fd);
-
-				/* if the cache is closed and empty, then */
-				/* force the end condition to be met */
-				if(cache[i].closed && (! cache[i].filled))
-					break;//len = rval;
-
-				/* allow write access again */
-				pthread_mutex_unlock( &cache[i].cache_lock );
-
-				/* unlock the cache for write access, if it */
-				/* has some free space */
-				if(cache[i].csize - cache[i].filled){
-					pthread_mutex_unlock( &cache[i].writeable );
-				}
-			}
-
-			/* if there is still data in the cache, unlock */
-			/* it again for further reading by anyone */
-			if(cache[i].filled)
-			{
-				pthread_mutex_unlock( & cache[i].readable );
-			}
-			else
-				dprintf(stderr, "pop: buffer underrun; cache empty - leaving cache locked\n");
-		} while((rval < len) && (CAudioPlayer::getInstance()->getState() != CBaseDec::STOP_REQ));
-	}
-	else
+	if(cache[i].fd != fd)
 	{
 		dprintf(stderr, "pop: no cache present for stream %p\n", fd);
-		rval = -1;
+		return -1;
 	}
+
+	pthread_mutex_lock( &cache[i].cache_lock );
+	dprintf(stderr, "pop: %d bytes requested [filled: %d of %d], stream: %p buf %p\n",
+		(int) len, (int) cache[i].filled, (int) CACHESIZE, fd, buf);
+	do
+	{
+		int amt[2];
+
+		/* wait as long as the cache is empty, but not without a look at */
+		/* the player every now and then, which may be asked to stop     */
+		while(!cache[i].filled && !cache[i].closed && CAudioPlayer::getInstance()->getState() != CBaseDec::STOP_REQ)
+		{
+			struct timespec until;
+			clock_gettime(CLOCK_MONOTONIC, &until);
+			until.tv_nsec += 100 * 1000000;
+			if(until.tv_nsec >= 1000000000)
+			{
+				until.tv_nsec -= 1000000000;
+				until.tv_sec++;
+			}
+			pthread_cond_timedwait( &cache[i].readable, &cache[i].cache_lock, &until );
+		}
+
+		/* there is no more to come */
+		if(!cache[i].filled)
+			break;
+
+		/* block transfer length: get either what's there or */
+		/* only as much as we need */
+		blen = ((len - rval) > cache[i].filled) ? cache[i].filled : (len - rval);
+
+		if(cache[i].rptr < cache[i].wptr)
+		{
+			amt[0] = cache[i].wptr - cache[i].rptr;
+			amt[1] = 0;
+		}
+		else
+		{
+			amt[0] = cache[i].ceiling - cache[i].rptr;
+			amt[1] = cache[i].wptr - cache[i].cache;
+		}
+
+		for(j=0; j<2; j++)
+		{
+			if(amt[j] > blen) amt[j] = blen;
+
+			if(amt[j])
+			{
+				dprintf(stderr, "pop(): rptr: %p, buf: %p, amt[%d]=%d, blen=%d, len=%d, rval=%d\n",
+					cache[i].rptr, buf, j, amt[j], blen, (int) len, rval);
+
+				memmove(buf, cache[i].rptr, amt[j]);
+
+				cache[i].rptr = cache[i].cache +
+					(((int)(cache[i].rptr - cache[i].cache) + amt[j]) % cache[i].csize);
+
+				buf += amt[j];	/* adjust the target buffer pointer */
+				rval += amt[j];	/* increase the 'total bytes' counter */
+				blen -= amt[j];	/* decrease the block length counter */
+				cache[i].filled -= amt[j];
+			}
+		}
+
+		dprintf(stderr, "pop: %d/%d/%d bytes read [filled: %d of %d], stream: %p\n", amt[0] + amt[1], rval, (int) len, (int) cache[i].filled, (int) CACHESIZE, fd);
+
+		pthread_cond_signal( &cache[i].writeable );
+	} while((rval < len) && (CAudioPlayer::getInstance()->getState() != CBaseDec::STOP_REQ));
 
 //  dprintf(stderr, "pop:  exitstate: [filled: %3.1f %%], stream: %x\n", 100.0 * (float)cache[i].filled / (float)cache[i].csize, fd);
 
 	cache[i].total_bytes_delivered += rval;
 
+	const int buffered = 65536L * (int64_t)cache[i].filled / (int64_t)CACHESIZE;
+	pthread_mutex_unlock( &cache[i].cache_lock );
+
 	if(cache[i].filter_arg)
 		if(cache[i].filter_arg->state)
-			cache[i].filter_arg->state->buffered = 65536L * (int64_t)cache[i].filled / (int64_t)CACHESIZE;
+		{
+			std::lock_guard<std::mutex> guard(status_lock);
+			cache[i].filter_arg->state->buffered = buffered;
+		}
 
 	return rval;
 }
+
+/* no more goes into the cache, and whoever waits for a change gets to know */
+static void closeCache(STREAM_CACHE *scache)
+{
+	pthread_mutex_lock( &scache->cache_lock );
+	scache->closed = 1;
+	pthread_cond_broadcast( &scache->readable );
+	pthread_cond_broadcast( &scache->writeable );
+	pthread_mutex_unlock( &scache->cache_lock );
+}
+
+static bool isClosed(STREAM_CACHE *scache)
+{
+	pthread_mutex_lock( &scache->cache_lock );
+	const bool closed = scache->closed;
+	pthread_mutex_unlock( &scache->cache_lock );
+	return closed;
+}
+
 /* as much as asked for, or less only at the end of the stream */
 static int http_read_stream_all(STREAM_CACHE *scache, char *buf, int size)
 {
 	int pos = 0;
-	while (!scache->closed && pos < size) {
+	while (!isClosed(scache) && pos < size) {
 		int len = read(fileno(scache->fd), buf + pos, size - pos);
 		if (len <= 0)
 			break;
@@ -1729,7 +1694,7 @@ void *CacheFillThread(void *c)
 {
 	STREAM_CACHE *scache = (STREAM_CACHE*)c;
 
-	if(scache->closed)
+	if(isClosed(scache))
 		return NULL;
 
 	set_threadname("netfile:cache");
@@ -1795,13 +1760,11 @@ void *CacheFillThread(void *c)
 				break;
 		}
 	}
-	while(!scache->closed);
+	while(!isClosed(scache));
 	//while( (rval == datalen) && (!scache->closed) );
 
 	/* close the cache if the stream disrupted */
-	scache->closed = 1;
-	pthread_mutex_unlock( &scache->writeable );
-	pthread_mutex_unlock( &scache->readable );
+	closeCache(scache);
 
 	/* ... and exit this thread. */
 	dprintf(stderr, "CacheFillThread: thread exited, stream %p  \n", scache->fd);

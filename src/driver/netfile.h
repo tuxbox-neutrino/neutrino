@@ -159,14 +159,9 @@ typedef struct
 
 	pthread_t fill_thread;
 	pthread_attr_t attr;
-	pthread_mutex_t cache_lock;
-	pthread_mutexattr_t cache_lock_attr;
-
-	pthread_mutex_t readable;
-	pthread_mutexattr_t readable_attr;
-
-	pthread_mutex_t writeable;
-	pthread_mutexattr_t writeable_attr;
+	pthread_mutex_t cache_lock;	/* for what is in the cache and the flag */
+	pthread_cond_t readable;	/* something has come in, or it is closed */
+	pthread_cond_t writeable;	/* there is room again, or it is closed */
 
 	void (*filter)(STREAM_FILTER*);	/* stream filter function */
 
