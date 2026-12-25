@@ -35,7 +35,7 @@ SRC="$1"
 	exit 2
 }
 HERE=`dirname "$0"`
-for f in src/zapit/zapit.cpp src/gui/channellist.cpp src/neutrino.cpp src/nhttpd/tuxboxapi/neutrinoapi.cpp src/daemonc/remotecontrol.cpp; do
+for f in src/zapit/zapit.cpp src/zapit/zapit.h src/gui/channellist.cpp src/neutrino.cpp src/nhttpd/tuxboxapi/neutrinoapi.cpp src/daemonc/remotecontrol.cpp; do
 	[ -r "$SRC/$f" ] || { echo "check-live-displaced.sh: cannot read $SRC/$f" >&2; exit 1; }
 done
 [ -r "$HERE/strip-comments.awk" ] || { echo "check-live-displaced.sh: cannot read $HERE/strip-comments.awk" >&2; exit 1; }
@@ -81,6 +81,38 @@ fi
 strip "$SRC/src/zapit/zapit.cpp" | body 'bool CZapit::ZapAnew(' > "$tmp/anew"
 grep -q -E '^[[:space:]]*return zap_refused \|\| GetNetworkFailure\(channel_id\)\.why != NetworkFailure::None \|\| LiveDisplaced\(\);' "$tmp/anew" || {
 	echo "src/zapit/zapit.cpp: CZapit::ZapAnew does not ask for a zap that found no frontend, for one that failed over the network and then for a displaced live channel" >&2
+	fail=1
+}
+#    ZapIt notes that it found no frontend where it gives up for that reason
+#    and nowhere else. ZapTo, which every zap goes through that the program
+#    hears of, forgets the note before it asks ZapIt: what zapit shows and what
+#    the program asked for differ until then, also across a zap of zapit's
+#    own, such as the one for a new PMT.
+strip "$SRC/src/zapit/zapit.cpp" > "$tmp/zapitcpp"
+body 'bool CZapit::ZapIt(' < "$tmp/zapitcpp" > "$tmp/zapit"
+[ -s "$tmp/zapit" ] || { echo "check-live-displaced.sh: no CZapit::ZapIt in src/zapit/zapit.cpp" >&2; exit 1; }
+body 'unsigned int CZapit::ZapTo(t_channel_id ' < "$tmp/zapitcpp" > "$tmp/zapto"
+[ -s "$tmp/zapto" ] || { echo "check-live-displaced.sh: no CZapit::ZapTo of a channel id in src/zapit/zapit.cpp" >&2; exit 1; }
+bad=`awk '
+	/if[ \t]*\([ \t]*fe[ \t]*==[ \t]*NULL[ \t]*\)/ && !f { f = NR }
+	/^\t\tzap_refused = true;/ { n++; if (!s) s = NR }
+	f && !e && /return false;/ { e = NR }
+	END { if (n != 1 || !f || !e || s < f || s > e) print "bad" }
+' "$tmp/zapit"`
+[ -z "$bad" ] || { echo "src/zapit/zapit.cpp: CZapit::ZapIt does not note, once and where it finds no frontend, that it found none (zap_refused)" >&2; fail=1; }
+bad=`awk '
+	/^\tzap_refused = false;/ && !c { c = NR }
+	(/ZapIt\(/ || /(^|[^A-Za-z0-9_])return([^A-Za-z0-9_]|$)/) && !z { z = NR }
+	END { if (!c || !z || c > z) print "bad" }
+' "$tmp/zapto"`
+[ -z "$bad" ] || { echo "src/zapit/zapit.cpp: CZapit::ZapTo does not forget, in every case and before it asks ZapIt, that a zap found no frontend (zap_refused)" >&2; fail=1; }
+n=`grep -c zap_refused "$tmp/zapitcpp" || true`
+if [ "$n" != 4 ]; then
+	echo "src/zapit/zapit.cpp: zap_refused is used in $n lines; those of the constructor, ZapIt, ZapTo and ZapAnew are all" >&2
+	fail=1
+fi
+strip "$SRC/src/zapit/zapit.h" | grep -q -E '^[[:space:]]*std::atomic<bool>[[:space:]]+zap_refused;' || {
+	echo "src/zapit/zapit.h: zap_refused is not atomic, though the program and the web interface read it while zapit writes it" >&2
 	fail=1
 }
 
