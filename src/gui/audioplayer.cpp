@@ -2999,7 +2999,10 @@ void CAudioPlayerGui::savePlaylist()
 		CAudioPlayList::const_iterator it;
 		for (it = m_playlist.begin(); it!=m_playlist.end(); ++it)
 		{
-			playlistFile << "#EXTINF:" << it->MetaData.total_time << "," << it->MetaData.artist << " - " << it->MetaData.title << std::endl;
+			playlistFile << "#EXTINF:" << it->MetaData.total_time << ",";
+			if (!it->MetaData.artist.empty())
+				playlistFile << it->MetaData.artist << " - ";
+			playlistFile << it->MetaData.title << std::endl;
 			if (m_inetmode)
 				playlistFile << it->Filename << std::endl;
 			else
