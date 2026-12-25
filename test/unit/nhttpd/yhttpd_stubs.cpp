@@ -18,4 +18,4 @@
 #include "tuxboxapi/controlapi.h"
 
 CStringList Cyhttpd::ConfigList;
-std::string CControlAPI::PLUGIN_DIRS[CControlAPI::PLUGIN_DIR_COUNT];
+std::string CControlAPI::pluginDir(unsigned int) { return std::string(); }

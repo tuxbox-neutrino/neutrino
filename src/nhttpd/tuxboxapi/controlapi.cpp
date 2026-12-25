@@ -119,11 +119,6 @@ extern void yhttpd_reload_config();
 #endif
 
 //-----------------------------------------------------------------------------
-//=============================================================================
-// Initialization of static variables
-//=============================================================================
-std::string CControlAPI::PLUGIN_DIRS[PLUGIN_DIR_COUNT];
-
 static const char *getVersionInfoPath()
 {
 	if (access(IMAGE_METADATA_FILE, R_OK) == 0)
@@ -224,15 +219,20 @@ CControlAPI::CControlAPI(CNeutrinoAPI *_NeutrinoAPI)
    web server serves files, an extension's among them, is no longer one
    this route runs. An extension's own scripts run through
    POST /api/v1/webui/extensions/{dir}/scripts/{name}. */
-void CControlAPI::init(CyhookHandler *)
+std::string CControlAPI::pluginDir(unsigned int index)
 {
-	if(PLUGIN_DIRS[0].empty())
+	switch (index)
 	{
-		PLUGIN_DIRS[0]=GAMESDIR;
-		PLUGIN_DIRS[1]=settingsText(g_settings.plugin_hdd_dir);
-		PLUGIN_DIRS[2]=PLUGINDIR_MNT;
-		PLUGIN_DIRS[3]=PLUGINDIR_VAR;
-		PLUGIN_DIRS[4]=PLUGINDIR;
+		case 0:
+			return GAMESDIR;
+		case 1:
+			return settingsText(g_settings.plugin_hdd_dir);
+		case 2:
+			return PLUGINDIR_MNT;
+		case 3:
+			return PLUGINDIR_VAR;
+		default:
+			return PLUGINDIR;
 	}
 }
 
@@ -242,8 +242,6 @@ void CControlAPI::init(CyhookHandler *)
 //-----------------------------------------------------------------------------
 THandleStatus CControlAPI::Hook_PrepareResponse(CyhookHandler *hh)
 {
-	init(hh);
-
 	if(hh->UrlData["path"] == "/control/"
 			|| hh->UrlData["path"] == "/cgi-bin/"
 			|| hh->UrlData["path"] == "/fb/"
@@ -261,7 +259,6 @@ THandleStatus CControlAPI::Hook_SendResponse(CyhookHandler *hh)
 	hh->status = HANDLED_NONE;
 
 //	log_level_printfX(4,"CControlAPI hook start url:%s\n",hh->UrlData["url"].c_str());
-	init(hh);
 
 	if(hh->UrlData["path"] == "/control/"
 			|| hh->UrlData["path"] == "/cgi-bin/")

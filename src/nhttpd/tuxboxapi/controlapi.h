@@ -157,14 +157,15 @@ private:
 protected:
 	CNeutrinoAPI	*NeutrinoAPI;
 
-	void init(CyhookHandler *hh);
 	void Execute(CyhookHandler *hh);
 
 public:
 	/* Where /control/exec looks for a script: the folders plugins are
 	   installed into, and nothing the web server serves. */
 	static const unsigned int PLUGIN_DIR_COUNT = 5;
-	static std::string PLUGIN_DIRS[PLUGIN_DIR_COUNT];
+	/* Built for each call: requests ask at the same time, and one of the
+	   folders is a setting. */
+	static std::string pluginDir(unsigned int index);
 
 	// constructor & deconstructor
 	CControlAPI(CNeutrinoAPI *_NeutrinoAPI);

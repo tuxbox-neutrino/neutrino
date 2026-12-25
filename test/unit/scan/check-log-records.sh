@@ -100,7 +100,7 @@ for f in `cd "$SRC" && find src/nhttpd -name '*.cpp' | sort`; do
 		# what the configuration names, which a box file or a request to
 		# /control/config can have carry anything
 		function configured(s) {
-			return s ~ /(^|[^A-Za-z0-9_])(ConfigList|SSL_CA_file|SSL_pemfile|bindAddress|bind|groupname|PLUGIN_DIRS|ResponseMimeType)([^A-Za-z0-9_]|$)/
+			return s ~ /(^|[^A-Za-z0-9_])(ConfigList|SSL_CA_file|SSL_pemfile|bindAddress|bind|groupname|pluginDir|ResponseMimeType)([^A-Za-z0-9_]|$)/
 		}
 		# a ylog::text() call handed a value or a raw line, which text()
 		# would print as it is apart from its escapes
