@@ -180,6 +180,11 @@
 		/>
 
 	<station
+		url="http://frontend.streamonkey.net/vr-vogtland/stream/mp3"
+		name="Vogtland Radio"
+		/>
+
+	<station
 		url="http://mdr-284290-0.cast.mdr.de/mdr/284290/0/mp3/high/stream.mp3"
 		name="MDR Sachsen-Anhalt"
 		/>
