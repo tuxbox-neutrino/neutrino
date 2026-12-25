@@ -365,6 +365,25 @@ TEST_CASE("the packages that only recommend what goes are named, those that go a
 	CHECK(r.recommending == Names{"collection", "plugin-collection"});
 }
 
+TEST_CASE("a removal is refused for what needs the package and for what the box needs", "[gui][opkgcompanions]")
+{
+	const DependentsMap none;
+	Asked asked(none);
+	const opkgcompanions::Removal alone = removalOf("host", asked, Names{});
+	CHECK_FALSE(alone.refused());
+	opkgcompanions::Removal r = alone;
+	r.blocking = Names{"tool"};
+	CHECK(r.refused());
+	r = alone;
+	r.needed = Names{"library"};
+	CHECK(r.refused());
+	/* what goes with the package or only recommends it does not keep it */
+	r = alone;
+	r.plugins = Names{"host-plugin"};
+	r.recommending = Names{"collection"};
+	CHECK_FALSE(r.refused());
+}
+
 TEST_CASE("a plugin taken along whose dependents are not known blocks", "[gui][opkgcompanions]")
 {
 	opkgcompanions::Dependents unknown;

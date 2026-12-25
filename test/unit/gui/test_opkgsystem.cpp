@@ -341,6 +341,20 @@ TEST_CASE("the removed packages themselves are not named", "[gui][opkgsystem]")
 	CHECK(system.takenAlong(Names(1, "nowhere")).empty());
 }
 
+TEST_CASE("what the box would lack is named, the removed packages among it", "[gui][opkgsystem]")
+{
+	const System system(image());
+	CHECK(system.neededLost(Names(1, "image-neutrino")) == Names({ "luajit", "neutrino" }));
+	CHECK(system.neededLost({ "neutrino", "image-neutrino" }) == Names({ "luajit", "neutrino" }));
+	CHECK(system.neededLost(Names(1, "opkg")) == Names({ "libarchive", "opkg" }));
+	/* a driver takes nothing along */
+	CHECK(system.neededLost({ "game", "kernel-module-video" }) == Names(1, "kernel-module-video"));
+	CHECK(system.neededLost({ "opkg", "kernel-module-video" }) == Names({ "kernel-module-video", "libarchive", "opkg" }));
+	CHECK(system.neededLost({ "game", "viewer" }).empty());
+	CHECK(system.neededLost(Names()).empty());
+	CHECK(system.neededLost(Names(1, "nowhere")).empty());
+}
+
 TEST_CASE("a needed package that nothing names any more is told apart", "[gui][opkgsystem]")
 {
 	CHECK_FALSE(System(image()).hasUnneeded());
