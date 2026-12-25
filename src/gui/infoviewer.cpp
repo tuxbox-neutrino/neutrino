@@ -323,7 +323,8 @@ void CInfoViewer::showRecordIcon (const bool show)
 	{
 		if (rec)
 		{
-			rec->kill();
+			// ends the timer first: its thread paints the sign and renews the items in it
+			rec->cancelBlink();
 			delete rec;
 			rec = NULL;
 		}
@@ -2478,7 +2479,11 @@ void CInfoViewer::ResetModules()
 	delete txt_next_in; 		txt_next_in 	= NULL;
 	delete numbox; 			numbox 		= NULL;
 	ResetPB();
-	delete rec; 			rec 		= NULL;
+	if (rec)
+	{
+		rec->cancelBlink();
+		delete rec;		rec 		= NULL;
+	}
 	infoViewerBB->ResetModules();
 }
 
