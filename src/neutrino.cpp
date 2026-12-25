@@ -42,6 +42,8 @@
 #include <sys/mount.h>
 #include <dirent.h>
 
+#include <curl/curl.h>
+
 #include <fstream>
 
 #include "global.h"
@@ -8223,6 +8225,10 @@ int main(int argc, char **argv)
 	g_Radiotext = NULL;
 	g_Zapit = NULL;
 	setDebugLevel(DEBUG_NORMAL);
+	/* before the first thread starts, and install() starts one: a transfer
+	   would do it as well, but not safely while another thread is at its
+	   first one */
+	curl_global_init(CURL_GLOBAL_DEFAULT);
 	// SIGTERM and SIGINT, before the first thread starts
 	stopsignal::install(endOnSignal, endBesideGui);
 	signal(SIGHUP, SIG_IGN);

@@ -219,10 +219,10 @@ void napMs(unsigned ms)
 	}
 }
 
-/* The library's own one time set up, done here and not where the server starts
-   because this is the only part of this program that reaches out over the
-   network from a thread of its own. Doing it lazily inside curl_easy_init is
-   what the library says not to do when more than one thread may be the first. */
+/* The library's own one time set up. The program does it before its first
+   thread starts; this is for whoever runs the server without that. Doing it
+   lazily inside curl_easy_init is what the library says not to do when more
+   than one thread may be the first. */
 pthread_once_t curl_once_ = PTHREAD_ONCE_INIT;
 
 void initCurl()
