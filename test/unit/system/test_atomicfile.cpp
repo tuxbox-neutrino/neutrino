@@ -21,9 +21,11 @@
 
 #include "support/catch.hpp"
 
+#include <csignal>
 #include <cstdio>
 #include <string>
 
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -300,4 +302,83 @@ TEST_CASE("a link planted where the bytes go is not written through", "[helpers]
 
 	unlink(elsewhere.c_str());
 	unlink(sidecar.c_str());
+}
+
+TEST_CASE("a copy takes the place of a file byte for byte", "[helpers][atomicwrite]")
+{
+	const std::string from = pathIn("from");
+	const std::string to = pathIn("to");
+	std::string bytes("a\0b\n", 4);
+	while (bytes.size() < 10000)
+		bytes += bytes;
+	FILE *f = fopen(from.c_str(), "w");
+	REQUIRE(f != NULL);
+	REQUIRE(fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size());
+	REQUIRE(fclose(f) == 0);
+	put(to, "old");
+
+	REQUIRE(copyFileAtomic(from, to));
+	REQUIRE(get(to) == bytes);
+	REQUIRE(get(from) == bytes);
+	REQUIRE_FALSE(exists(to + ".new"));
+
+	unlink(from.c_str());
+	unlink(to.c_str());
+}
+
+TEST_CASE("a copy that fails leaves the file it was to replace", "[helpers][atomicwrite]")
+{
+	const std::string from = pathIn("from");
+	const std::string to = pathIn("to");
+	unlink(from.c_str());
+	rmdir(from.c_str());
+	put(to, "old");
+
+	SECTION("there is nothing to copy")
+	{
+		REQUIRE_FALSE(copyFileAtomic(from, to));
+	}
+
+	SECTION("what is to be copied cannot be read")
+	{
+		REQUIRE(mkdir(from.c_str(), 0755) == 0);
+		REQUIRE_FALSE(copyFileAtomic(from, to));
+		rmdir(from.c_str());
+	}
+
+	SECTION("the copy does not go in whole")
+	{
+		put(from, std::string(9000, 'x').c_str());
+
+		// a file that may not grow any further fails like a full disk
+		struct Limit
+		{
+			struct rlimit was;
+			void (*handler)(int);
+			explicit Limit(rlim_t bytes) : handler(signal(SIGXFSZ, SIG_IGN))
+			{
+				getrlimit(RLIMIT_FSIZE, &was);
+				struct rlimit now = was;
+				now.rlim_cur = bytes;
+				setrlimit(RLIMIT_FSIZE, &now);
+			}
+			~Limit()
+			{
+				setrlimit(RLIMIT_FSIZE, &was);
+				signal(SIGXFSZ, handler);
+			}
+		};
+		bool copied;
+		{
+			Limit small(1000);
+			copied = copyFileAtomic(from, to);
+		}
+		REQUIRE_FALSE(copied);
+	}
+
+	REQUIRE(get(to) == "old");
+	REQUIRE_FALSE(exists(to + ".new"));
+
+	unlink(from.c_str());
+	unlink(to.c_str());
 }
