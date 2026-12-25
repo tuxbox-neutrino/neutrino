@@ -13,12 +13,13 @@
 #  4. every teardown without a signal says that it begins, and the restart of
 #     the program gives the signals back before execvp(). A flash is erased and
 #     written in a stopsignal::Critical, made first of all and kept up to the
-#     restart of the box if all is written. The web server is closed ahead of
-#     the daemons, for good: a request that reads what is gone by then would
-#     end the program in the middle of the flash. Once the daemons were stopped
-#     for it there is no way back: a flash that failed is tried again, where
-#     each try says anew that a teardown runs, or the box is restarted, and the
-#     question for that hands no message to the application;
+#     restart of the box if all is written, and only then. The web server is
+#     closed ahead of the daemons, for good: a request that reads what is gone
+#     by then would end the program in the middle of the flash. Once the
+#     daemons were stopped for it there is no way back: a flash that failed is
+#     tried again, where each try says anew that a teardown runs, or the box is
+#     restarted. The question for that hands no message to the application, and
+#     only its buttons answer it;
 #  5. in standby the EPG scan has zapit's live channel on loan: it says so
 #     before each zap, a zap takes the channel only while the loan lasts, and
 #     every other channel that becomes the live one ends it. What zapit stores
@@ -164,16 +165,31 @@ esac
 body "$tmp/flash" 'bool CFlashTool::askToTryAgain(' > "$tmp/ask"
 ahead "$tmp/ask" '.standAlone();' '.exec();' ||
 	bad "$F: the question after a failed flash hands messages to the application, which is taken down"
+ahead "$tmp/ask" 'g_RCInput->setTick(NULL, 0);' '.exec();' ||
+	bad "$F: the question after a failed flash asks a player that is gone"
+ahead "$tmp/ask" 'g_RCInput->clearRCMsg();' '.exec();' ||
+	bad "$F: a key pressed during a flash answers the question after it"
 strip $B > "$tmp/box"
 body "$tmp/box" 'int CMsgBox::exec(' > "$tmp/exec"
-ahead "$tmp/exec" 'else if (stand_alone && (msg > CRCInput::RC_MaxRC ||' 'handleMsg(' ||
-	bad "$B: a box that stands alone hands messages to the application"
+ahead "$tmp/exec" 'else if (stand_alone && (msg > CRCInput::RC_MaxRC || CNeutrinoApp::getInstance()->backKey(msg)))' 'handleMsg(' ||
+	bad "$B: a box that stands alone hands messages to the application, or ends on a back key"
+ahead "$tmp/exec" 'if (data == 0 && !stand_alone)' 'g_RCInput->postMsg(msg, data);' ||
+	bad "$B: something else than its buttons ends a box that stands alone"
 body "$tmp/flash" 'bool CFlashTool::flash(' > "$tmp/write"
 awk '/^[[:blank:]]*$/ { next }
 	/^[{]/ { getline; while ($0 ~ /^[[:blank:]]*$/) getline; made = /^\tstd::unique_ptr<stopsignal::Critical> writing[(]new stopsignal::Critical[)];/ }
 	/erase[(]/ { erased = made }
 	END { exit !erased }' "$tmp/write" ||
 	bad "$F: a signal can cut the write of a flash short, or a flash can begin after one"
+ahead "$tmp/write" 'const mtdimage::Result res = mtdimage::write(' 'switch (res.outcome)' && ahead "$tmp/write" 'switch (res.outcome)' 'writing.release();' &&
+	awk '/^\tswitch [(]res[.]outcome[)]/ { f = 1; next }
+		!f || /^[[:blank:]]*$/ { next }
+		/^\t\tcase / || /^\t[}]/ { if (label != "") { n++; if (last == "return false;" || label == "mtdimage::Done:") ok++ }
+			if ($0 ~ /^\t[}]/) exit
+			label = $2; last = ""; next }
+		{ last = $0; sub(/^[[:blank:]]+/, "", last) }
+		END { exit !(n >= 4 && ok == n) }' "$tmp/write" ||
+	bad "$F: a flash that failed counts as a whole one"
 awk '/^[[:blank:]]*$/ { next }
 	/writing/ { used++ }
 	/return true;/ { ends++; kept = /^\treturn true;/ && last ~ /^\twriting[.]release[(][)];/ }
