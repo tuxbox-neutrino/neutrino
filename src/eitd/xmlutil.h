@@ -66,6 +66,7 @@ bool readEventsFromXMLTV(std::string &epgname, int &ev_count, bool delete_after 
 bool readEventsFromDir(std::string &epgdir, int &ev_count);
 void writeEventsToFile(const char *epgdir);
 t_channel_id getepgid(std::string epg_name);
+void relinkXMLTVChannels();
 
 bool readEPGFilter(void);
 void readDVBTimeFilter(void);
