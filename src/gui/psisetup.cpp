@@ -224,7 +224,7 @@ int CPSISetup::exec (CMenuTarget * parent, const std::string &)
 				for (i = 0; i < PSI_RESET; i++)
 				{
 					psi_list[i].value = psi_list[i].value_old;
-					videoDecoder->SetControl(psi_list[selected].control, psi_list[selected].value);
+					videoDecoder->SetControl(psi_list[i].control, psi_list[i].value);
 				}
 			/* fall through */
 		case CRCInput::RC_ok:
