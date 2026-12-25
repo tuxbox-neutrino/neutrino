@@ -41,12 +41,12 @@
 #include <libxml/parser.h>
 #include <libxml/parserInternals.h>
 #elif  (defined( USE_PUGIXML ) )
-#include "gzstream.h"
 #include <stdint.h>
 #else  /* USE_LIBXML */
 #include "xmltok.h"
 #endif /* USE_LIBXML */
 #include <fcntl.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <zlib.h>
 
@@ -213,6 +213,87 @@ xmlDocPtr parseXmlFile(const char * filename, bool warning_by_nonexistence /* = 
 
 #include <fstream>
 
+/* No guide is anywhere near it, and what a broken or hostile file claims to
+   unpack to must not take the memory of the box. */
+static const size_t UNPACK_LIMIT = 256 * 1024 * 1024;
+
+/* The whole of a gzip file (or of one that is none in spite of its name) in a
+   malloc'ed buffer, NULL when it cannot be read or unpacked to its end. */
+static char *unpackFile(const char *filename, size_t &size)
+{
+	int fd = open(filename, O_RDONLY | O_CLOEXEC);
+	if (fd == -1)
+		return NULL;
+
+	/* The trailer has the size of the content: only a hint, so that a sound
+	   file needs no second allocation. */
+	size_t room = 64 * 1024;
+	unsigned char magic[2] = { 0, 0 };
+	unsigned char tail[4];
+	if (read(fd, magic, 2) == 2 && magic[0] == 0x1f && magic[1] == 0x8b
+	    && lseek(fd, -4, SEEK_END) != -1 && read(fd, tail, 4) == 4)
+	{
+		const size_t hint = tail[0] | tail[1] << 8 | tail[2] << 16 | (size_t) tail[3] << 24;
+		// one more, so that the end is seen without growing
+		if (hint >= room && hint < UNPACK_LIMIT)
+			room = hint + 1;
+	}
+	lseek(fd, 0, SEEK_SET);
+
+	gzFile gz = gzdopen(fd, "rb");
+	if (gz == NULL)
+	{
+		close(fd);
+		return NULL;
+	}
+	gzbuffer(gz, 64 * 1024);
+
+	char *buffer = (char *) malloc(room);
+	bool ok = buffer != NULL;
+	size = 0;
+	while (ok)
+	{
+		if (size == room)
+		{
+			char *more = room < UNPACK_LIMIT ? (char *) realloc(buffer, room * 2) : NULL;
+			if (more == NULL)
+			{
+				ok = false;
+				break;
+			}
+			buffer = more;
+			room *= 2;
+		}
+		const int got = gzread(gz, buffer + size, room - size);
+		if (got < 0)
+			ok = false;
+		if (got <= 0)
+			break;
+		size += got;
+	}
+	// a file that ends too early shows in the error state only
+	int err = Z_OK;
+	gzerror(gz, &err);
+	if (err != Z_OK && err != Z_STREAM_END)
+		ok = false;
+	if (gzclose(gz) != Z_OK)
+		ok = false;
+
+	if (!ok || size == 0)
+	{
+		free(buffer);
+		return NULL;
+	}
+	return buffer;
+}
+
+static bool firstLineSaysLatin1(std::string line)
+{
+	for (std::string::iterator it = line.begin(); it != line.end(); ++it)
+		*it = toupper((unsigned char) *it);
+	return line.find("ISO-8859-1") != std::string::npos;
+}
+
 xmlDocPtr parseXml(const char * data,const char* /*encoding*/)
 {
 	pugi::xml_document* tree_parser = new pugi::xml_document();
@@ -233,124 +314,53 @@ xmlDocPtr parseXml(const char * data,const char* /*encoding*/)
 
 xmlDocPtr parseXmlFile(const char * filename, bool,const char* encoding)
 {
+	// encoding_auto knows UTF-8, with and without a byte order mark
 	pugi::xml_encoding enc = pugi::encoding_auto;
 	std::string fn = filename;
-	igzstream inz;
-	std::ifstream in;
 	bool zipped = (fn.substr(fn.find_last_of(".") + 1) == "gz");
-
-	if(encoding==NULL)
-	{
-		if (zipped)
-		{
-			inz.open(filename);
-			if (inz.is_open())
-			{
-				std::string line;
-				getline(inz, line);
-				for (std::string::iterator it = line.begin(); it != line.end(); ++ it)
-					*it = toupper(*it);
-				if (line.find("ISO-8859-1",0)!= std::string::npos)
-				{
-					enc = pugi::encoding_latin1;
-				}
-				inz.close();
-			}
-		}
-		else
-		{
-			in.open(filename);
-			if (in.is_open())
-			{
-				std::string line;
-				getline(in, line);
-				for (std::string::iterator it = line.begin(); it != line.end(); ++ it)
-					*it = toupper(*it);
-				if (line.find("ISO-8859-1",0)!= std::string::npos)
-				{
-					enc = pugi::encoding_latin1;
-				}
-				else if ((line[0] == 0xef) && (line[1] == 0xbb) && (line[2] == 0xbf))
-				{
-					enc = pugi::encoding_utf8;
-				}
-				in.close();
-			}
-		}
-	}
-	pugi::xml_document* tree_parser = new pugi::xml_document();
+	pugi::xml_document* tree_parser = NULL;
+	pugi::xml_parse_result result;
 
 	if (zipped)
 	{
-        int fd = open(filename, O_RDONLY);
-		if(fd == -1)
+		size_t size = 0;
+		char *buffer = unpackFile(filename, size);
+		if (buffer == NULL)
 		{
-			delete tree_parser;
+			printf("Error: Unpacking %s failed\n", filename);
 			return NULL;
 		}
-
-		uint32_t gzsize = 0;
-		lseek(fd, -4, SEEK_END);
-		int res = read(fd, &gzsize, 4);
-		if(res <= 0)
+		if (encoding == NULL)
 		{
-			delete tree_parser;
-			return NULL;
+			const char *end = (const char *) memchr(buffer, '\n', size);
+			if (firstLineSaysLatin1(std::string(buffer, end ? end - buffer : (size < 256 ? size : 256))))
+				enc = pugi::encoding_latin1;
 		}
-		lseek(fd, 0, SEEK_SET);
-
-		gzFile xmlgz_file = gzdopen(fd,"rb");
-
-		if (xmlgz_file == NULL)
-		{
-			delete tree_parser;
-			return NULL;
-		}
-
-		gzbuffer(xmlgz_file, 64*1024);
-
-		void* buffer = pugi::get_memory_allocation_function()(gzsize);
-
-		if (!buffer)
-			{
-				gzclose(xmlgz_file);
-				delete tree_parser;
-				return NULL;
-			}
-
-		size_t read_size = gzread(xmlgz_file,buffer,gzsize);
-
-		char utf8[4];
-		strncpy(utf8,(char *)buffer,sizeof(utf8)-1);
-		if ((utf8[0] == 0xef) && (utf8[1] == 0xbb) && (utf8[2] == 0xbf))
-			enc = pugi::encoding_utf8;
-
-		if (read_size != gzsize)
-		{
-			gzclose(xmlgz_file);
-			free(buffer);
-			delete tree_parser;
-			return NULL;
-		}
-
-		gzclose(xmlgz_file);
-
-		const pugi::xml_parse_result result = tree_parser->load_buffer_inplace_own(buffer,gzsize, pugi::parse_default, enc);
-		if (result.status != 0 /*pugi::xml_parse_status::status_ok*/)
-			{
-				printf("Error: Loading %s (%d)\n", filename, result.status);
-				free( buffer);
-				delete tree_parser;
-				return NULL;
-			}
+		tree_parser = new pugi::xml_document();
+		/* The buffer is the document's from here on, also when it does not
+		   parse: freeing it here as well crashed on every damaged guide. */
+		result = tree_parser->load_buffer_inplace_own(buffer, size, pugi::parse_default, enc);
 	}
 	else
 	{
-		if (!tree_parser->load_file(filename, pugi::parse_default, enc))
+		if (encoding == NULL)
 		{
-			delete tree_parser;
-			return NULL;
+			std::ifstream in(filename);
+			std::string line;
+			if (in.is_open() && getline(in, line) && firstLineSaysLatin1(line))
+				enc = pugi::encoding_latin1;
 		}
+		tree_parser = new pugi::xml_document();
+		result = tree_parser->load_file(filename, pugi::parse_default, enc);
+	}
+
+	if (!result)
+	{
+		// a file that is not there is no error to many callers
+		if (result.status != pugi::status_file_not_found)
+			printf("Error: Loading %s: %s\n", filename, result.description());
+		delete tree_parser;
+		return NULL;
 	}
 
 	if (!tree_parser->root())
@@ -425,7 +435,11 @@ xmlDocPtr parseXmlFile(const char * filename, bool warning_by_nonexistence /* = 
 	do
 	{
 		if (zipped)
-			length = gzread(xmlgz_file, buffer, sizeof(buffer));
+		{
+			// -1 for a damaged file: what came so far does not parse then
+			const int got = gzread(xmlgz_file, buffer, sizeof(buffer));
+			length = got < 0 ? 0 : got;
+		}
 		else
 			length = fread(buffer, 1, sizeof(buffer), xml_file);
 		done = length < sizeof(buffer);

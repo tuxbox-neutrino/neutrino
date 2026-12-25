@@ -2637,6 +2637,11 @@ bool fetchToFile(const std::string &url, const std::string &file, const std::str
 	curl_easy_setopt(curl_handle, CURLOPT_WRITEDATA, &sink);
 	curl_easy_setopt(curl_handle, CURLOPT_FAILONERROR, 1);
 	curl_easy_setopt(curl_handle, CURLOPT_TIMEOUT, timeout);
+	/* A server that does not answer, or stops sending, is given up long
+	   before the time a whole guide may take. */
+	curl_easy_setopt(curl_handle, CURLOPT_CONNECTTIMEOUT, 30L);
+	curl_easy_setopt(curl_handle, CURLOPT_LOW_SPEED_LIMIT, 1L);
+	curl_easy_setopt(curl_handle, CURLOPT_LOW_SPEED_TIME, 120L);
 	curl_easy_setopt(curl_handle, CURLOPT_NOSIGNAL, (long)1);
 	curl_easy_setopt(curl_handle, CURLOPT_SSL_VERIFYPEER, false);
 	curl_easy_setopt(curl_handle, CURLOPT_USERAGENT, userAgent.c_str());

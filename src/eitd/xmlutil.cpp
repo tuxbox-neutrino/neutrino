@@ -514,9 +514,8 @@ static time_t xmltvTime(const char *s)
 bool readEventsFromXMLTV(std::string &epgname, int &ev_count, bool delete_after)
 {
 	/* counted while it reads its file, one of the box or the one fetched,
-	   and puts its events in, and only then: the fetch before it, with its
-	   tries, can take an hour, and the source can be asked for again every
-	   hour */
+	   and puts its events in, and only then: the fetch before it can take a
+	   quarter of an hour */
 	XMLTVReadAtWork at_work;
 	xmlDocPtr event_parser = NULL;
 	xmlNodePtr tv;
@@ -528,7 +527,7 @@ bool readEventsFromXMLTV(std::string &epgname, int &ev_count, bool delete_after)
 
 	if (!(event_parser = parseXmlFile(epgname.c_str())))
 	{
-		debug(DEBUG_NORMAL, "unable to open %s for reading", epgname.c_str());
+		debug(DEBUG_ERROR, "%s cannot be read, unpacked or parsed", epgname.c_str());
 		if (delete_after)
 		{
 			if (unlink(epgname.c_str()))
@@ -545,6 +544,13 @@ bool readEventsFromXMLTV(std::string &epgname, int &ev_count, bool delete_after)
 		const char *chan = xmlGetAttribute(programme, "channel");
 		const char *start = xmlGetAttribute(programme, "start");
 		const char *stop  = xmlGetAttribute(programme, "stop");
+
+		// a programme without one of them is no event
+		if (chan == NULL || start == NULL || stop == NULL)
+		{
+			programme = xmlNextNode(programme);
+			continue;
+		}
 
 		const time_t start_time = xmltvTime(start);
 		const time_t duration = xmltvTime(stop) - start_time;
@@ -824,55 +830,48 @@ void *insertEventsfromXMLTV(void * data)
 
 	int64_t now = time_monotonic_ms();
 
-	/* A source a channel list names is never read as a path of the box: it
-	   is only fetched, and downloadListedUrl takes http and https only. */
-	if (!listed && url.compare(0, 1, "/") == 0)
+	/* A source that cannot be fetched, unpacked or parsed is discarded, the
+	   events read before stay. It is tried once more after five minutes (the
+	   first read comes at boot, when the network may not be up yet), and then
+	   only with the next hourly read (EVT_RELOAD_XMLTV). */
+	static const unsigned int kRetryWait = 5 * 60;
+	bool ok = false;
+	bool refused = false;
+
+	for (int i = 0; i < 2 && !ok; i++)
 	{
-		readEventsFromXMLTV(url, ev_count);
-	}
-	else
-	{
-		/* A guide for many channels is tens of megabytes, and downloadUrl's
-		   minute for the whole transfer ended it half way on a slow line. And
-		   the first read comes at boot, when the network may not be up yet:
-		   a source that failed then was never asked for again. So the
-		   transfer gets a quarter of an hour, and a failed one is tried again
-		   after half a minute, a minute and two minutes. */
-		static const unsigned int kWaits[] = { 30, 60, 120 };
-		const size_t tries = sizeof(kWaits) / sizeof(kWaits[0]) + 1;
-		bool got = false;
-		size_t tried = 0;
-		for (size_t i = 0; i < tries; i++)
+		if (i > 0)
 		{
-			if (i > 0)
-			{
-				debug(DEBUG_NORMAL, "Download of %s failed, trying again in %u s",
-				       url.c_str(), kWaits[i - 1]);
-				sleep(kWaits[i - 1]);
-			}
-			tried = i + 1;
-			bool refused = false;
+			debug(DEBUG_ERROR, "Guide %s discarded, trying again in %u s", url.c_str(), kRetryWait);
+			sleep(kRetryWait);
+			now = time_monotonic_ms();
+		}
+
+		/* A source a channel list names is never read as a path of the box: it
+		   is only fetched, and downloadListedUrl takes http and https only. */
+		if (!listed && url.compare(0, 1, "/") == 0)
+		{
+			ok = readEventsFromXMLTV(url, ev_count);
+		}
+		else
+		{
+			/* A guide for many channels is tens of megabytes, and downloadUrl's
+			   minute for the whole transfer ended it half way on a slow line:
+			   it gets a quarter of an hour. */
 			const bool fetched = listed ? ::downloadListedUrl(url, tmp_name, AGENT, 15 * 60, &refused, DOWNLOAD_LIMIT_GUIDE)
 						    : ::downloadUrl(url, tmp_name, AGENT, 15 * 60, DOWNLOAD_LIMIT_GUIDE);
-			if (fetched)
-			{
-				got = true;
-				break;
-			}
-			// a fetch the rules refused is not tried again, any other failure is
+			// a fetch the rules refused is refused again, any other failure may pass
 			if (refused)
 				break;
+			ok = fetched && readEventsFromXMLTV(tmp_name, ev_count, true);
 		}
-		if (!got)
-		{
-			debug(DEBUG_ERROR, "Giving up on %s after %u tries", url.c_str(), (unsigned)tried);
-			readerEnds(false);
-			return NULL;
-		}
-		if (!access(tmp_name.c_str(), R_OK))
-		{
-			readEventsFromXMLTV(tmp_name, ev_count, true);
-		}
+	}
+
+	if (!ok)
+	{
+		debug(DEBUG_ERROR, "Guide %s discarded, next try with the hourly read", url.c_str());
+		readerEnds(false);
+		return NULL;
 	}
 
 	debug(DEBUG_NORMAL, "Reading data finished after %" PRId64 " ms (%d events) from %s",
