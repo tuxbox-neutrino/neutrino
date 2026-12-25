@@ -19,7 +19,9 @@
 #     daemons were stopped for it there is no way back: a flash that failed is
 #     tried again, where each try says anew that a teardown runs, or the box is
 #     restarted. The question for that hands no message to the application, and
-#     only its buttons answer it;
+#     only its buttons answer it. CFlashTool::program() and the update through
+#     ofgwrite hold the turn of a restore of the settings until the image is
+#     written: the restart that ends a restore would come down on the write;
 #  5. in standby the EPG scan has zapit's live channel on loan: it says so
 #     before each zap, a zap takes the channel only while the loan lasts, and
 #     every other channel that becomes the live one ends it. What zapit stores
@@ -48,7 +50,8 @@ E=src/driver/scanepg.cpp
 F=src/system/flashtool.cpp
 B=src/gui/widget/msgbox.cpp
 Y=src/nhttpd/yhttpd.cpp
-for f in $N $S $R $L $P $Z $E $F $B $Y; do
+U=src/gui/update.cpp
+for f in $N $S $R $L $P $Z $E $F $B $Y $U; do
 	[ -r "$SRC/$f" ] || { echo "check-stop-signal.sh: cannot read $SRC/$f" >&2; exit 1; }
 done
 for a in strip-comments.awk blank-if0.awk; do
@@ -162,6 +165,27 @@ case `cat "$tmp/behind"` in
 esac
 [ "`grep -o 'return' "$tmp/behind" | wc -l`" -eq 1 ] && [ "`grep -o 'flash(' "$tmp/behind" | wc -l`" -eq 1 ] ||
 	bad "$F: a flash that failed leads back into the menus"
+# turn <file> <declaration> <end of the refusal> <first work> <flash>: the turn is
+# a variable, taken ahead of the first work, and the function ends without it.
+# Until the flash its block does not close and nothing else names it.
+turn() {
+	awk -v decl="$2" -v refuse="$3" -v work="$4" -v flash="$5" '
+		/^[[:blank:]]*$/ { next }
+		$0 == decl { n++; getline; ok = !begun && $0 ~ /^\t+if [(]!turn[.]taken[(][)][)]$/; said = ""
+			while (ok && (getline) > 0) { gsub(/[ \t]/, ""); said = said $0; if ($0 == "}") break }
+			next }
+		index($0, work) { begun = 1 }
+		index($0, flash) { seen = 1; exit }
+		n { depth += gsub(/[{]/, "{") - gsub(/[}]/, "}"); if (depth < 0 || $0 ~ /(^|[^A-Za-z0-9_])turn([^A-Za-z0-9_]|$)/) gone = 1 }
+		END { exit !(n == 1 && ok && begun && seen && !gone && gsub(/[{]/, "{", said) == 1 && index(said, refuse)) }' "$1"
+}
+body "$tmp/flash" 'bool CFlashTool::program(' > "$tmp/whole"
+turn "$tmp/whole" '	coreapi::backup::MenuRestore turn;' 'returnfalse;}' 'copyImage(' 'while (!flash(' ||
+	bad "$F: the restart after a restore of the settings can come down on a flash"
+strip $U 1 > "$tmp/update"
+body "$tmp/update" 'int CFlashUpdate::exec(' | sed -n "/fileType == 'Z'/,\$p" > "$tmp/whole"
+turn "$tmp/whole" '		coreapi::backup::MenuRestore turn;' 'returnmenu_return::RETURN_REPAINT;}' 'my_system(' 'my_system(4, ofgwrite_caller' ||
+	bad "$U: the restart after a restore of the settings can come down on a flash through ofgwrite"
 body "$tmp/flash" 'bool CFlashTool::askToTryAgain(' > "$tmp/ask"
 ahead "$tmp/ask" '.standAlone();' '.exec();' ||
 	bad "$F: the question after a failed flash hands messages to the application, which is taken down"
