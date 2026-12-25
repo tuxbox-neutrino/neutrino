@@ -345,6 +345,31 @@ bool CAtomicFileWriter::commit()
 	return syncDirectoryOf(target);
 }
 
+bool copyFileAtomic(const std::string &from, const std::string &to)
+{
+	FILE *in = fopen(from.c_str(), "re");
+	if (in == NULL)
+	{
+		perror(from.c_str());
+		return false;
+	}
+
+	CAtomicFileWriter out(to);
+	bool ok = (out.file() != NULL);
+	char buf[4096];
+	size_t n;
+	while (ok && (n = fread(buf, 1, sizeof(buf), in)) > 0)
+		ok = (fwrite(buf, 1, n, out.file()) == n);
+	if (ferror(in))
+	{
+		perror(from.c_str());
+		ok = false;
+	}
+	fclose(in);
+
+	return ok && out.commit();
+}
+
 void  wakeup_hdd(const char *hdd_dir)
 {
 #if 0

@@ -834,6 +834,7 @@ flashupdate.savesuccess The image was successfully saved \nunder %s.
 flashupdate.selectimage Available images and updates
 flashupdate.settings Update settings
 flashupdate.start_ofgwrite Starting ofgwrite ...
+flashupdate.start_partition_failed Partition %d was written, but the start partition could not be changed.\nThe box goes on starting as before.
 flashupdate.start_selected_partition Start chosen partition?
 flashupdate.titlereadflash Reading Flash
 flashupdate.titlewriteflash Writing Flash

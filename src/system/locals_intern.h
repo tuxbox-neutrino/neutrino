@@ -861,6 +861,7 @@ const char * locale_real_names[] =
 	"flashupdate.selectimage",
 	"flashupdate.settings",
 	"flashupdate.start_ofgwrite",
+	"flashupdate.start_partition_failed",
 	"flashupdate.start_selected_partition",
 	"flashupdate.titlereadflash",
 	"flashupdate.titlewriteflash",

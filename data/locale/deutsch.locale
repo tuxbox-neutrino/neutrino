@@ -834,6 +834,7 @@ flashupdate.savesuccess Das Image wurde erfolgreich unter dem\nDateinamen %s ges
 flashupdate.selectimage Verfügbare Images und Updates
 flashupdate.settings Update-Einstellungen
 flashupdate.start_ofgwrite Starte ofgwrite ...
+flashupdate.start_partition_failed Partition %d ist geschrieben, aber die Startpartition ließ sich nicht umstellen.\nDie Box startet weiter wie bisher.
 flashupdate.start_selected_partition Starte ausgewählte Partition?
 flashupdate.titlereadflash Flash auslesen
 flashupdate.titlewriteflash Flash schreiben
