@@ -377,10 +377,12 @@ TEST_CASE("a removal is refused for what needs the package and for what the box 
 	r = alone;
 	r.needed = Names{"library"};
 	CHECK(r.refused());
-	/* what goes with the package or only recommends it does not keep it */
+	/* what goes with the package, only recommends it or is a package group
+	   that names it does not keep it */
 	r = alone;
 	r.plugins = Names{"host-plugin"};
 	r.recommending = Names{"collection"};
+	r.groups = Names{"collection"};
 	CHECK_FALSE(r.refused());
 }
 
@@ -388,6 +390,7 @@ TEST_CASE("a question that would name other packages is told apart", "[gui][opkg
 {
 	DependentsMap d;
 	d["host"] = dependents(Names{"host-plugin"}, Names{"collection"});
+	d["host"].groups = Names{"plugin-collection"};
 	Asked asked(d);
 	const opkgcompanions::Removal first = removalOf("host", asked, Names{"host-plugin"});
 	CHECK(first.sameQuestion(first));
@@ -398,9 +401,54 @@ TEST_CASE("a question that would name other packages is told apart", "[gui][opkg
 	now.recommending.clear();
 	CHECK_FALSE(now.sameQuestion(first));
 	now = first;
+	now.groups.clear();
+	CHECK_FALSE(now.sameQuestion(first));
+	now = first;
 	now.along.push_back("library");
 	CHECK_FALSE(now.sameQuestion(first));
 	CHECK_FALSE(first.sameQuestion(now));
+}
+
+TEST_CASE("the package groups that name what goes are told, those that go are not", "[gui][opkgcompanions]")
+{
+	DependentsMap d;
+	d["host"] = dependents(Names{"host-plugin"}, Names{});
+	d["host"].groups = Names{"collection"};
+	d["host-plugin"] = dependents(Names{}, Names{"host"});
+	d["host-plugin"].groups = Names{"collection", "plugin-collection"};
+	Asked asked(d);
+	const opkgcompanions::Removal r = removalOf("host", asked, Names{"host-plugin"});
+	CHECK(r.plugins == Names{"host-plugin"});
+	CHECK(r.blocking.empty());
+	CHECK(r.groups == Names{"collection", "plugin-collection"});
+
+	/* a group that is removed itself, with a plugin that needs it */
+	DependentsMap g;
+	g["collection"] = dependents(Names{"host-plugin"}, Names{});
+	g["host-plugin"].groups = Names{"collection", "plugin-collection"};
+	Asked asked_group(g);
+	CHECK(removalOf("collection", asked_group, Names{"host-plugin"}).groups == Names{"plugin-collection"});
+}
+
+TEST_CASE("opkg refuses a removal while anything names what goes", "[gui][opkgcompanions]")
+{
+	const DependentsMap none;
+	Asked asked(none);
+	const opkgcompanions::Removal alone = removalOf("host", asked, Names{});
+	CHECK_FALSE(alone.forced());
+	opkgcompanions::Removal r = alone;
+	r.plugins = Names{"host-plugin"};
+	CHECK(r.forced());
+	r = alone;
+	r.recommending = Names{"collection"};
+	CHECK(r.forced());
+	r = alone;
+	r.groups = Names{"collection"};
+	CHECK(r.forced());
+	/* what goes along after them does not name them */
+	r = alone;
+	r.along = Names{"library"};
+	CHECK_FALSE(r.forced());
 }
 
 TEST_CASE("a plugin taken along whose dependents are not known blocks", "[gui][opkgcompanions]")
