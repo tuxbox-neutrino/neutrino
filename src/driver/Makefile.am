@@ -18,6 +18,7 @@ AM_CPPFLAGS += \
 	-I$(top_srcdir)/src/include \
 	@AVFORMAT_CFLAGS@ \
 	@AVUTIL_CFLAGS@ \
+	@CURL_CFLAGS@ \
 	@FREETYPE_CFLAGS@ \
 	@HWLIB_CFLAGS@ \
 	@LUA_CFLAGS@ \

@@ -1130,6 +1130,18 @@ void CAudioPlayerGui::addUrl2Playlist(const char *url, const char *name, const c
 		addToPlaylist(mp3);
 }
 
+// where the address of a station begins in a line of a playlist, NULL if there is none
+static char *findStation(char *line)
+{
+	// a further address belongs to the query of the first one
+	char *end = strstr(line, "://");
+	if (end != NULL && end - line >= 5 && strncasecmp(end - 5, "https", 5) == 0)
+		return end - 5;
+	if (end != NULL && end - line >= 4 && strncasecmp(end - 4, "http", 4) == 0)
+		return end - 4;
+	return NULL;
+}
+
 void CAudioPlayerGui::processPlaylistUrl(const char *url, const char *name, const char *logo, const time_t tim)
 {
 	CURL *curl_handle;
@@ -1139,8 +1151,6 @@ void CAudioPlayerGui::processPlaylistUrl(const char *url, const char *name, cons
 	printf("CAudioPlayerGui::processPlaylistUrl (%s, %s)\n", url, name);
 	chunk.memory=NULL; /* we expect realloc(NULL, size) to work */
 	chunk.size = 0; /* no data at this point */
-
-	curl_global_init(CURL_GLOBAL_ALL);
 
 	/* init the curl session */
 	curl_handle = curl_easy_init();
@@ -1193,13 +1203,9 @@ void CAudioPlayerGui::processPlaylistUrl(const char *url, const char *name, cons
 				if (line[0] != '#')
 				{
 					//printf("chunk: line = %s\n", line);
-					const char *schemes[] = {"http://", "https://", NULL };
-					const char **scheme = schemes;
-					while (*scheme) {
-						ptr = strstr(line, *scheme);
-						scheme++;
-						if (ptr == NULL)
-							continue;
+					ptr = findStation(line);
+					if (ptr != NULL)
+					{
 						char *tmp;
 						// strip \n and \r characters from url
 						tmp = strchr(line, '\r');
@@ -1209,7 +1215,6 @@ void CAudioPlayerGui::processPlaylistUrl(const char *url, const char *name, cons
 						if (tmp != NULL)
 							*tmp = '\0';
 						addUrl2Playlist(ptr, name, logo, tim);
-						break;
 					}
 				}
 			}
@@ -1221,9 +1226,6 @@ void CAudioPlayerGui::processPlaylistUrl(const char *url, const char *name, cons
 
 	if (chunk.memory)
 		free(chunk.memory);
-
-	/* we're done with libcurl, so clean it up */
-	curl_global_cleanup();
 }
 
 void CAudioPlayerGui::readDir_ic(void)
@@ -1485,7 +1487,7 @@ bool CAudioPlayerGui::openFilebrowser(void)
 						// remove CR
 						if (cLine[strlen(cLine)-1]=='\r')
 							cLine[strlen(cLine)-1]=0;
-						char *url = strstr(cLine, "http://");
+						char *url = findStation(cLine);
 						if (url != NULL)
 						{
 							if (strstr(url, ".m3u") || strstr(url, ".pls"))

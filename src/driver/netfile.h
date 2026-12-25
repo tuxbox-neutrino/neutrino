@@ -95,6 +95,7 @@ typedef struct
 {
 	int	access_mode;	/* access mode; FILE or HTTP */
 	int	proto_version;	/* 0= 1.0; 1 = 1.1; 2 = shoutcast */
+	bool	tls;		/* the connection is encrypted */
 	char	url[2127];		/* universal resource locator */
 	char	host[2048];
 	int	port;

@@ -104,11 +104,13 @@
 
 #include "netfile.h"
 #include <algorithm>
+#include <curl/curl.h>
 #include <global.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <mutex>
 #include <poll.h>
+#include <signal.h>
 #include <sys/types.h>
 #include <driver/audioplay.h>
 #include <system/set_threadname.h>
@@ -202,6 +204,7 @@ static std::mutex status_lock;
 
 static bool waitReady(struct pollfd *pfd, int timeout_ms);
 static int  ConnectToServer(char *hostname, int port);
+static int  ConnectEncrypted(const char *hostname, int port);
 static int  parse_response(URL *url, void *, CSTATE*);
 static int  request_file(URL *url);
 //static void readln(int, char *);
@@ -369,6 +372,166 @@ int ConnectToServer(char *hostname, int port)
 	return fd;
 }
 
+/* An encrypted connection is made by libcurl. A thread of its own passes on  */
+/* what goes in and out between it and one end of a pair of sockets, and the  */
+/* other end is used and closed like a connection to the server itself. So    */
+/* nobody waits here for a lookup or for the server, least of all a stop of   */
+/* the player.                                                                */
+
+typedef struct
+{
+	CURL	*curl;
+	int	fd;		/* the end of the pair that belongs to the thread */
+} TLS_RELAY;
+
+/* ends the attempt to connect, by a value other than 0, when the other end */
+/* of the pair has been closed                                              */
+static int TLSNotWanted(void *arg, curl_off_t, curl_off_t, curl_off_t, curl_off_t)
+{
+	struct pollfd pfd = { ((TLS_RELAY*)arg)->fd, 0, 0 };
+
+	return poll(&pfd, 1, 0) > 0;
+}
+
+/* a program that is started while the station plays would keep the connection */
+static int TLSNotInherited(void *, curl_socket_t sock, curlsocktype)
+{
+	fcntl(sock, F_SETFD, FD_CLOEXEC);
+	return CURL_SOCKOPT_OK;
+}
+
+/* fd is the end of the pair that the request came from */
+static bool TLSSend(CURL *curl, int fd, const char *buf, size_t len)
+{
+	/* The library does not say whether it waits for room or for the server, */
+	/* which may ask for new keys first. So it is asked again a hundred      */
+	/* times a second, for five seconds, unless the other end is closed.     */
+	struct pollfd pfd = { fd, 0, 0 };
+	int tries = 500;
+
+	while(len > 0)
+	{
+		size_t sent = 0;
+		CURLcode res = curl_easy_send(curl, buf, len, &sent);
+
+		if(res == CURLE_AGAIN && --tries > 0 && poll(&pfd, 1, 10) == 0)
+			continue;
+		if(res != CURLE_OK)
+			return false;
+		buf += sent;
+		len -= sent;
+	}
+	return true;
+}
+
+static void *TLSRelayThread(void *arg)
+{
+	TLS_RELAY *relay = (TLS_RELAY*)arg;
+	CURL *curl = relay->curl;
+	char buf[4 * CACHEBTRANS];
+	int retries = retry_num;
+	CURLcode res;
+	sigset_t all;
+
+	/* no signal cuts short what is passed on, nor does the one for a */
+	/* connection that is gone end the program                        */
+	sigfillset(&all);
+	pthread_sigmask(SIG_BLOCK, &all, NULL);
+	set_threadname("netfile:tls");
+
+	do
+	{
+		res = curl_easy_perform(curl);
+		retries--;
+	} while(res != CURLE_OK && res != CURLE_ABORTED_BY_CALLBACK && retries > 0);
+
+	curl_socket_t sock = CURL_SOCKET_BAD;
+	if(res == CURLE_OK)
+		res = curl_easy_getinfo(curl, CURLINFO_ACTIVESOCKET, &sock);
+	else if(res != CURLE_ABORTED_BY_CALLBACK)
+	{
+		char *url = NULL;
+		curl_easy_getinfo(curl, CURLINFO_EFFECTIVE_URL, &url);
+		printf("netfile: could not connect to server %s: %s\n", url ? url : "", curl_easy_strerror(res));
+	}
+
+	struct pollfd pfd[2] = { { sock, POLLIN, 0 }, { relay->fd, POLLIN, 0 } };
+	while(res == CURLE_OK)
+	{
+		size_t len = 0;
+		CURLcode got = curl_easy_recv(curl, buf, sizeof(buf), &len);
+
+		if(got == CURLE_OK && len > 0)
+		{
+			/* waits until all of it has found room or the other end is closed */
+			if(send(relay->fd, buf, len, MSG_NOSIGNAL) != (ssize_t)len)
+				break;
+			continue;
+		}
+		if(got != CURLE_AGAIN)
+			break;	/* the server has hung up */
+
+		/* the library has nothing left of what has come in, so now the */
+		/* socket tells when there is more                               */
+		if(poll(pfd, 2, -1) <= 0 || !pfd[1].revents)
+			continue;
+
+		const ssize_t asked = recv(relay->fd, buf, sizeof(buf), 0);
+		if(asked <= 0 || !TLSSend(curl, relay->fd, buf, asked))
+			break;
+	}
+
+	close(relay->fd);
+	curl_easy_cleanup(curl);
+	delete relay;
+	return NULL;
+}
+
+int ConnectEncrypted(const char *hostname, int port)
+{
+	int fds[2];
+
+	if(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds) == -1)
+	{
+		STRCPY(err_txt, strerror(errno));
+		return -1;
+	}
+
+	TLS_RELAY *relay = new TLS_RELAY;
+	relay->curl = curl_easy_init();
+	relay->fd = fds[1];
+
+	const std::string url = "https://" + std::string(hostname) + ":" + std::to_string(port) + "/";
+	curl_easy_setopt(relay->curl, CURLOPT_URL, url.c_str());
+	curl_easy_setopt(relay->curl, CURLOPT_CONNECT_ONLY, 1L);
+	/* the request that follows is one of this version */
+	curl_easy_setopt(relay->curl, CURLOPT_HTTP_VERSION, (long)CURL_HTTP_VERSION_1_1);
+	curl_easy_setopt(relay->curl, CURLOPT_PROXY, "");
+	/* a station plays whatever its certificate says, like the other streams */
+	curl_easy_setopt(relay->curl, CURLOPT_SSL_VERIFYPEER, 0L);
+	curl_easy_setopt(relay->curl, CURLOPT_SSL_VERIFYHOST, 0L);
+	curl_easy_setopt(relay->curl, CURLOPT_CONNECTTIMEOUT, 10L);
+	curl_easy_setopt(relay->curl, CURLOPT_NOSIGNAL, 1L);
+	curl_easy_setopt(relay->curl, CURLOPT_NOPROGRESS, 0L);
+	curl_easy_setopt(relay->curl, CURLOPT_XFERINFOFUNCTION, TLSNotWanted);
+	curl_easy_setopt(relay->curl, CURLOPT_XFERINFODATA, relay);
+	curl_easy_setopt(relay->curl, CURLOPT_SOCKOPTFUNCTION, TLSNotInherited);
+
+	pthread_t thread;
+	const int err = relay->curl ? pthread_create(&thread, NULL, TLSRelayThread, relay) : ENOMEM;
+	if(err)
+	{
+		STRCPY(err_txt, strerror(err));
+		curl_easy_cleanup(relay->curl);
+		delete relay;
+		close(fds[0]);
+		close(fds[1]);
+		return -1;
+	}
+	pthread_detach(thread);
+	return fds[0];
+}
+
 /*********************************************/
 /* request a file from the HTTP server       */
 /* the network stream must be opened already */
@@ -414,7 +577,7 @@ int request_file(URL *url)
 				dprintf(stderr, "> %s", str);
 				send(url->fd, str, strlen(str), 0);
 
-				if(url->port != 80)
+				if(url->port != (url->tls ? 443 : 80))
 					snprintf(str, sizeof(str)-1, "Host: %s:%d\r\n", url->host, url->port);
 				else
 					snprintf(str, sizeof(str)-1, "Host: %s\r\n", url->host);
@@ -947,7 +1110,7 @@ FILE *f_open(const char *filename, const char *acctype)
 
 				do
 				{
-					url.fd = ConnectToServer(url.host, url.port);
+					url.fd = url.tls ? ConnectEncrypted(url.host, url.port) : ConnectToServer(url.host, url.port);
 					retries--;
 				} while( url.fd < 0 && retries > 0);
 
@@ -986,6 +1149,7 @@ FILE *f_open(const char *filename, const char *acctype)
 							if(i == CACHEENTMAX)
 							{
 								strcpy(err_txt, "no more free cache slots. Too many open files.\n");
+								fclose(fd);
 								return NULL;
 							}
 
@@ -1034,7 +1198,9 @@ FILE *f_open(const char *filename, const char *acctype)
 								strcpy(url.url,redirect_url);
 								parseURL_url(url);
 							}
-							if (redirects <= MAX_REDIRECTS)
+							if (url.access_mode != MODE_HTTP)
+								printf("netfile: cannot follow to %s\n", redirect_url);
+							else if (redirects <= MAX_REDIRECTS)
 								follow_url = 1;
 							else
 								dprintf(stderr, "too many redirects: %d (max: %d)\n",redirects,MAX_REDIRECTS);
@@ -1954,14 +2120,22 @@ void parseURL_url(URL& url) {
 		STRCPY(url.file, url.url);
 		url.host[0] = 0;
 		url.port = 0;
+		url.tls = false;
 		url.logindata[0] = 0;
 	}
 	else
 	{
 		STRCPY(url.host, ptr + 3);
 
+		/* the name of the protocol may come in capitals */
+		for (char *c = url.url; c < ptr; c++)
+			*c = tolower((unsigned char)*c);
+
 		/* select the appropriate transport modes */
+		url.access_mode = MODE_FILE;	/* unless it is one of these */
 		transport("http",  MODE_HTTP, HTTP11);
+		const char *https = strstr(url.url, "https");
+		url.tls = https && https < ptr;
 		transport("icy",   MODE_HTTP, SHOUTCAST);
 		transport("scast", MODE_SCAST, SHOUTCAST);
 		//findme
@@ -2010,7 +2184,7 @@ void parseURL_url(URL& url) {
 			*ptr = 0;
 		}
 		else
-			url.port = 80;	/* not the one of an address before */
+			url.port = url.tls ? 443 : 80;	/* not the one of an address before */
 	}
 }
 
