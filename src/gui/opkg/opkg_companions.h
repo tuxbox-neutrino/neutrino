@@ -111,9 +111,16 @@ struct Removal
 	                                   // and plugins taken along whose dependents are not known
 	std::vector<std::string> recommending; // packages that recommend one of the removed ones and stay
 	std::vector<std::string> needed; // packages the box needs that would go; for the caller to fill in
+	std::vector<std::string> along; // packages that go as well, as nothing needs them then; for the caller to fill in
 
 	/* Whether the removal must not be done. */
 	bool refused() const { return !blocking.empty() || !needed.empty(); }
+
+	/* Whether a question about it names the same packages. */
+	bool sameQuestion(const Removal &other) const
+	{
+		return plugins == other.plugins && recommending == other.recommending && along == other.along;
+	}
 };
 
 /* What removing a package takes along. A plugin that needs it goes with

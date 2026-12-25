@@ -266,12 +266,12 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		bool installFile(const std::string &file);
 		/*!
 		* What removing a package takes along, after the dependents opkg names for it and for each plugin
-		* taken along, and the packages the box needs that would go with them.
+		* taken along, the packages nothing needs any more then, and those of all these that the box needs.
 		*/
 		opkgcompanions::Removal getRemoval(const std::string &pkg_name);
 		/*!
-		* Asks whether to remove a package, naming the plugins that go with it and the packages that only
-		* recommend them. Returns whether the user agreed.
+		* Asks whether to remove a package, naming the plugins that go with it, the packages that only
+		* recommend them and those nothing needs any more then. Returns whether the user agreed.
 		*/
 		bool askRemoval(const std::string &pkg_name, const opkgcompanions::Removal &removal);
 		//!Reads the package lists of the feeds anew. Whether an error is shown is up to 'show_error'.

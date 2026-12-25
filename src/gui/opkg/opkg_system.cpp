@@ -345,12 +345,22 @@ bool System::needs(const std::string &name) const
 
 std::vector<std::string> System::takenAlong(const std::vector<std::string> &removed) const
 {
+	const std::vector<std::string> all = unneededAfter(removed);
+	std::vector<std::string> ret;
+	for (size_t i = 0; i < all.size(); i++)
+		if (needs(all[i]))
+			ret.push_back(all[i]);
+	return ret;
+}
+
+std::vector<std::string> System::unneededAfter(const std::vector<std::string> &removed) const
+{
 	const std::vector<bool> now = gone(removed, !hasUnneeded());
 	std::vector<std::string> ret;
 	for (size_t i = 0; i < pkgs.size(); i++)
-		if (needed[i] && now[i]
-			&& std::find(removed.begin(), removed.end(), pkgs[i].name) == removed.end())
+		if (now[i] && std::find(removed.begin(), removed.end(), pkgs[i].name) == removed.end())
 			ret.push_back(pkgs[i].name);
+	std::sort(ret.begin(), ret.end());
 	return ret;
 }
 

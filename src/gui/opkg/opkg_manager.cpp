@@ -467,11 +467,11 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 					loadBox->paint();
 					opkgcompanions::Removal now = getRemoval(pkg_name);
 					loadBox->hide();
-					confirmed = now.plugins == removal.plugins;
+					confirmed = now.sameQuestion(removal);
 					removal = now;
 					if (confirmed || removal.refused())
 						break;
-					// other plugins need it now: ask again with them
+					// the question would name other packages now: ask again with them
 				}
 
 				if (removal.refused())
@@ -501,12 +501,14 @@ int COPKGManager::exec(CMenuTarget* parent, const string &actionKey)
 					   as a recommendation or an alternative. It stays out when
 					   it would take a package the box needs, whatever is
 					   removed here. Nothing is taken along when opkg's records
-					   do not tell what that would be, or when they do now name
-					   a package the box needs. */
+					   do not tell what that would be, or when it is no longer
+					   what the question named or a package the box needs is
+					   among it. */
 					vector<string> removed = removal.plugins;
 					removed.push_back(pkg_name);
 					const unique_ptr<opkgsystem::System> system = readSystem();
-					const bool along = system && system->takenAlong(removed).empty();
+					const bool along = system && system->takenAlong(removed).empty()
+						&& system->unneededAfter(removed) == removal.along;
 					std::string cmd = (along ? pm_cmd[CMD_REMOVE] : OPKG OPKG_CONFIG_OPTIONS " remove ") + opts + shellWord(pkg_name);
 					if (along && access(OPKG_AUTOREMOVE, X_OK) == 0 && !system->hasUnneeded())
 						cmd += "; " OPKG_AUTOREMOVE;
@@ -1939,36 +1941,33 @@ opkgcompanions::Removal COPKGManager::getRemoval(const string &pkg_name)
 		removed.push_back(pkg_name);
 		const unique_ptr<opkgsystem::System> system = readSystem();
 		if (system)
+		{
 			removal.needed = system->neededLost(removed);
+			removal.along = system->unneededAfter(removed);
+		}
 	}
 	return removal;
 }
 
 bool COPKGManager::askRemoval(const string &pkg_name, const opkgcompanions::Removal &removal)
 {
-	string plugins, recommending;
-	for (size_t i = 0; i < removal.plugins.size(); i++)
-		plugins += (i ? ", " : "") + removal.plugins[i];
-	for (size_t i = 0; i < removal.recommending.size(); i++)
-		recommending += (i ? ", " : "") + removal.recommending[i];
+	const string plugins = joinNames(removal.plugins);
+	const string recommending = joinNames(removal.recommending);
 
 	// the question names the plugins that go along and the packages that only recommend what goes
-	string info;
-	vector<char> text;
+	string text;
 	if (plugins.empty())
-	{
-		info = g_Locale->getText(recommending.empty() ? LOCALE_OPKG_MESSAGEBOX_REMOVE : LOCALE_OPKG_MESSAGEBOX_REMOVE_RECOMMENDED);
-		text.resize(info.size() + pkg_name.size() + recommending.size() + 1);
-		snprintf(text.data(), text.size(), info.c_str(), pkg_name.c_str(), recommending.c_str());
-	}
+		text = fillIn(recommending.empty() ? LOCALE_OPKG_MESSAGEBOX_REMOVE : LOCALE_OPKG_MESSAGEBOX_REMOVE_RECOMMENDED,
+			{ pkg_name, recommending });
 	else
-	{
-		info = g_Locale->getText(recommending.empty() ? LOCALE_OPKG_MESSAGEBOX_REMOVE_PLUGINS : LOCALE_OPKG_MESSAGEBOX_REMOVE_PLUGINS_RECOMMENDED);
-		text.resize(info.size() + pkg_name.size() + plugins.size() + recommending.size() + 1);
-		snprintf(text.data(), text.size(), info.c_str(), pkg_name.c_str(), plugins.c_str(), recommending.c_str());
-	}
+		text = fillIn(recommending.empty() ? LOCALE_OPKG_MESSAGEBOX_REMOVE_PLUGINS : LOCALE_OPKG_MESSAGEBOX_REMOVE_PLUGINS_RECOMMENDED,
+			{ pkg_name, plugins, recommending });
 
-	return ShowMsg(LOCALE_OPKG_TITLE, text.data(), CMsgBox::mbrCancel, CMsgBox::mbYes | CMsgBox::mbCancel) != CMsgBox::mbrCancel;
+	// a package group can leave dozens of packages behind, so their names come last
+	if (!removal.along.empty())
+		text += "\n\n" + fillIn(LOCALE_OPKG_MESSAGEBOX_REMOVE_ALONG, { to_string(removal.along.size()), joinNames(removal.along) });
+
+	return ShowMsg(LOCALE_OPKG_TITLE, text, CMsgBox::mbrCancel, CMsgBox::mbYes | CMsgBox::mbCancel) != CMsgBox::mbrCancel;
 }
 
 // The window calls this when a command with ACKNOWLEDGE_EVENT alone ends with an error. Its caller says what
