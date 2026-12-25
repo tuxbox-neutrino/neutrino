@@ -49,6 +49,7 @@
 #include <OpenThreads/ScopedLock>
 
 #include "bouquets.h"
+#include "bouquetfreq.h"
 #include "debug.h"
 #include "getservices.h"
 #include "settings.h"
@@ -618,10 +619,14 @@ void CBouquetManager::parseBouquetsXml(const char *fname, bool bUser)
 				GET_ATTR(channel_node, "on", SCANF_ORIGINAL_NETWORK_ID_TYPE, original_network_id);
 				GET_ATTR(channel_node, "s", SCANF_SATELLITE_POSITION_TYPE, satellitePosition);
 				GET_ATTR(channel_node, "t", SCANF_TRANSPORT_STREAM_ID_TYPE, transport_stream_id);
-				GET_ATTR(channel_node, "frq", SCANF_SATELLITE_POSITION_TYPE, freq);
+				/* Read wide: a frequency in kHz or Hz does not fit the 16
+				   bits of the id. A box with cable tuners only takes every
+				   entry as cable, since "s" may be wrong there. */
+				unsigned int frequency = 0;
+				GET_ATTR(channel_node, "frq", "%u", frequency);
+				freq = bouquetfreq::id(frequency, SAT_POSITION_CABLE(satellitePosition)
+						|| CFEManager::getInstance()->cableOnly());
 				bool clock = xmlGetNumericAttribute(channel_node, "l", 10);
-				if(freq > 20000)
-					freq = freq/1000;
 
 				CZapitChannel* chan;
 				t_channel_id chid = create_channel_id64(service_id, original_network_id, transport_stream_id,
