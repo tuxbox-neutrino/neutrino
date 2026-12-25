@@ -81,6 +81,7 @@ extern CPictureViewer * g_PicViewer;
 #include <curl/types.h>
 #endif
 
+#include <eitd/edvbstring.h> // UTF8
 #include <zapit/zapit.h>
 #include <video_hal.h>
 extern cVideo * videoDecoder;
@@ -1109,7 +1110,8 @@ void CAudioPlayerGui::addUrl2Playlist(const char *url, const char *name, const c
 	//printf("[addUrl2Playlist], name = %s, url = %s\n", name, url);
 	if (name != NULL)
 	{
-		mp3.MetaData.title = name;
+		// many playlists are in Latin-1, the display takes UTF-8
+		mp3.MetaData.title = isUTF8(name) ? name : convertLatin1UTF8(name);
 	}
 	else
 	{
