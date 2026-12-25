@@ -1069,11 +1069,13 @@ FILE *f_open(const char *filename, const char *acctype)
 				return NULL;
 			}
 
-			ptr = strchr(buf, '\n');
-			if(ptr)
-				*ptr = 0;
+			/* the line with the address: files made by Windows have another */
+			/* one ahead of it, and a carriage return behind it              */
+			ptr[strcspn(ptr, "\r\n")] = 0;
+			while(ptr > buf && ptr[-1] != '\n')
+				ptr--;
 
-			STRCPY(url.url, buf);
+			STRCPY(url.url, ptr);
 		}
 		else
 			return NULL;
