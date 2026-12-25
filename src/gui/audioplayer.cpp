@@ -1452,24 +1452,19 @@ bool CAudioPlayerGui::openFilebrowser(void)
 			}
 			if (files->getType() == CFile::STREAM_AUDIO)
 			{
-				std::string filename = files->Name;
-				FILE *fd = fopen(filename.c_str(), "r");
-				if (fd)
+				// the file holds the address of a station or of a playlist
+				std::ifstream infile(files->Name.c_str());
+				if (infile.is_open())
 				{
-					char buf[512];
-					unsigned int len = fread(buf, sizeof(char), 512, fd);
-					fclose(fd);
+					m3u::Entry entry;
+					const char *url = NULL;
+					while (url == NULL && m3u::next(infile, entry))
+						url = findStation(entry.target.c_str());
 
-					if (len && (strstr(buf, ".m3u") || strstr(buf, ".pls")))
-					{
-						printf("m3u/pls Playlist found: %s\n", buf);
-						filename = buf;
-						processPlaylistUrl(buf);
-					}
+					if (url != NULL && (strstr(url, ".m3u") || strstr(url, ".pls")))
+						processPlaylistUrl(url);
 					else
-					{
-						addUrl2Playlist(filename.c_str());
-					}
+						addUrl2Playlist(files->Name.c_str());
 				}
 			}
 			else if (files->getType() == CFile::FILE_PLAYLIST)
