@@ -53,6 +53,14 @@ static CApiBridge *api_bridge = NULL;
 static unsigned server_runs_begun = 0;
 static unsigned server_runs_ended = 0;
 
+// Set by nhttpd_server_close(): no server starts any more.
+static bool server_closed = false;
+
+/* Held while the running server is told to end, and while its own thread takes
+   it out of reach ahead of the delete: a restart and the close may both want
+   its end at the same time. */
+static pthread_mutex_t instance_lock = PTHREAD_MUTEX_INITIALIZER;
+
 static bool server_threads_gone()
 {
 	return __atomic_load_n(&server_runs_begun, __ATOMIC_SEQ_CST) ==
@@ -95,6 +103,16 @@ void yhttpd_reload_config() {
 // Main Entry
 //-----------------------------------------------------------------------------
 
+// Whether y was the running server, which nobody can reach any more after this.
+static bool takeInstanceOut(Cyhttpd *y)
+{
+	pthread_mutex_lock(&instance_lock);
+	const bool running = __atomic_compare_exchange_n(&yhttpd, &y, (Cyhttpd *) NULL, false,
+	                                                 __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+	pthread_mutex_unlock(&instance_lock);
+	return running;
+}
+
 /* Only on cancellation; nothing cancels this thread today. It ends the run the
    way the normal tail below does, so a stop or a start waiting on the counts
    is not left waiting for good. */
@@ -102,17 +120,17 @@ void thread_cleanup (void *p)
 {
 	Cyhttpd *y = (Cyhttpd *)p;
 	if (y) {
-		Cyhttpd *mine = y;
-		__atomic_compare_exchange_n(&yhttpd, &mine, (Cyhttpd *) NULL, false,
-		                            __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+		takeInstanceOut(y);
 		y->stop_webserver();
 		delete y;
 	}
 	__atomic_add_fetch(&server_runs_ended, 1, __ATOMIC_SEQ_CST);
 }
 
-void * nhttpd_main_thread(void *) {
-	__atomic_add_fetch(&server_runs_begun, 1, __ATOMIC_SEQ_CST);
+// counted: not NULL where the starter has counted the run already.
+void * nhttpd_main_thread(void *counted) {
+	if (counted == NULL)
+		__atomic_add_fetch(&server_runs_begun, 1, __ATOMIC_SEQ_CST);
 	set_threadname("yweb:main_thread");
 	pthread_setcanceltype(PTHREAD_CANCEL_ASYNCHRONOUS, 0);
 	pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, NULL);
@@ -126,6 +144,10 @@ void * nhttpd_main_thread(void *) {
 		__atomic_add_fetch(&server_runs_ended, 1, __ATOMIC_SEQ_CST);
 		return (void *) EXIT_FAILURE;
 	}
+	/* Closed while this run was starting: the close may have found no instance
+	   to stop. The run then ends as soon as it listens. */
+	if (__atomic_load_n(&server_closed, __ATOMIC_SEQ_CST))
+		fresh->stop_run();
 	/* we pthread_cancel this thread from the main thread, but still want to clean up */
 	pthread_cleanup_push(thread_cleanup, fresh);
 #ifndef Y_CONFIG_FEATURE_THREADING
@@ -146,9 +168,7 @@ void * nhttpd_main_thread(void *) {
 	   coexist, and this line keeps even a surprised sleeper from deleting
 	   a successor's instance under it. */
 	Cyhttpd *mine = __atomic_load_n(&yhttpd, __ATOMIC_SEQ_CST);
-	if (mine != NULL &&
-	    __atomic_compare_exchange_n(&yhttpd, &mine, (Cyhttpd *) NULL, false,
-	                                __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
+	if (mine != NULL && takeInstanceOut(mine))
 		delete mine;
 	__atomic_add_fetch(&server_runs_ended, 1, __ATOMIC_SEQ_CST);
 
@@ -587,6 +607,14 @@ void Cyhttpd::stop_run() {
 //=============================================================================
 extern void *nhttpd_main_thread(void *);
 
+/* Keeps the reload runner once the server is closed, up to the end of the
+   program that follows. It would take "nothing came up" for a port that cannot
+   be used, and write the old one back over the one the user chose. */
+static void stayIfClosed() {
+	while (__atomic_load_n(&server_closed, __ATOMIC_SEQ_CST))
+		pause();
+}
+
 /* port and bind are what the API layer read out of nhttpd.conf, which is
    also what the server reads when it starts (ReadConfig): that file is the
    one place where the server answers, written by the menu at the box and by
@@ -609,9 +637,16 @@ int nhttpd_server_start(int port, const char *bind) {
 	        ylog::text((bind != NULL) ? bind : "0.0.0.0").c_str(), HTTPD_CONFIGFILE);
 
 	const unsigned ended_before = __atomic_load_n(&server_runs_ended, __ATOMIC_SEQ_CST);
+	/* Counted ahead of the look at the closed server: a close at this moment
+	   waits for this run, or this run sees the close. */
+	__atomic_add_fetch(&server_runs_begun, 1, __ATOMIC_SEQ_CST);
 	pthread_t nhttpd_thread;
-	if (pthread_create(&nhttpd_thread, NULL, nhttpd_main_thread, NULL) != 0)
+	if (__atomic_load_n(&server_closed, __ATOMIC_SEQ_CST) ||
+	    pthread_create(&nhttpd_thread, NULL, nhttpd_main_thread, &server_runs_begun) != 0) {
+		__atomic_add_fetch(&server_runs_ended, 1, __ATOMIC_SEQ_CST);
+		stayIfClosed();
 		return 0;
+	}
 	pthread_detach(nhttpd_thread);
 
 	/* Up means listening, and the one that knows is the server itself: it
@@ -629,13 +664,20 @@ int nhttpd_server_start(int port, const char *bind) {
 		if (__atomic_load_n(&server_runs_ended, __ATOMIC_SEQ_CST) != ended_before)
 			break;
 	}
+	stayIfClosed();
 	return 0;
 }
 
-bool nhttpd_server_stop(void) {
+static void endServerRun() {
+	pthread_mutex_lock(&instance_lock);
 	Cyhttpd *running = __atomic_load_n(&yhttpd, __ATOMIC_SEQ_CST);
 	if (running != NULL)
 		running->stop_run();
+	pthread_mutex_unlock(&instance_lock);
+}
+
+bool nhttpd_server_stop(void) {
+	endServerRun();
 	/* The thread carries its own teardown (hooks, events, the delete): it
 	   nulls the instance first and deletes it after, so a null instance is
 	   not yet a server gone - only the counts say when the delete is over.
@@ -649,6 +691,17 @@ bool nhttpd_server_stop(void) {
 		if (i % 150 == 0)
 			aprintf("nhttpd_server_stop: the old server is still finishing\n");
 		usleep(100 * 1000);
+	}
+	return true;
+}
+
+bool nhttpd_server_close(unsigned bound_ms) {
+	__atomic_store_n(&server_closed, true, __ATOMIC_SEQ_CST);
+	endServerRun();
+	for (unsigned waited = 0; !server_threads_gone(); waited += 10) {
+		if (waited >= bound_ms)
+			return false;
+		usleep(10 * 1000);
 	}
 	return true;
 }

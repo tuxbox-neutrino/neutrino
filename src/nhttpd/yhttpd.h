@@ -63,4 +63,9 @@ public:
 int nhttpd_server_start(int port, const char *bind);
 bool nhttpd_server_stop(void);
 
+/* For good, ahead of a teardown that takes away what the requests read. Waits
+   for those being served, but not longer than bound_ms: true when none is left.
+   A start that finds the server closed does not return. */
+bool nhttpd_server_close(unsigned bound_ms);
+
 #endif // __yhttpd_h__

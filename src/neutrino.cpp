@@ -239,6 +239,7 @@ extern void *nhttpd_main_thread(void *data);
 // the two hands of the API layer's server seam (yhttpd.cpp)
 extern int nhttpd_server_start(int port, const char *bind);
 extern bool nhttpd_server_stop(void);
+extern bool nhttpd_server_close(unsigned bound_ms);
 // and nhttpd reading its file again, the way the old language switch has it
 extern void yhttpd_reload_config();
 
@@ -7994,6 +7995,10 @@ void CNeutrinoApp::stopDaemonsForFlash()
 	if (!httpd::mcp::drain(httpd::mcp::limits().call_timeout_ms))
 		printf("[neutrino] calls of AI clients still running before the flash\n");
 #endif
+	/* The requests read what is deleted next: one served after that can end the
+	   program, and with it the flash, half way through. */
+	if (!nhttpd_server_close(15000))
+		printf("[neutrino] requests to the web server still running before the flash\n");
 	CMoviePlayerGui::endScriptPlays();
 	// as at a restart: AdZap's worker ends ahead of zapit
 	CAdZapMenu::Stop();

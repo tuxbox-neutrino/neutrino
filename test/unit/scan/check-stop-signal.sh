@@ -13,7 +13,9 @@
 #  4. every teardown without a signal says that it begins, a flash is erased
 #     and written in a stopsignal::Critical, made right after the daemons were
 #     stopped and kept up to the restart of the box if all is written, and the
-#     restart of the program gives the signals back before execvp();
+#     restart of the program gives the signals back before execvp(). The web
+#     server is closed ahead of the daemons, for good: a request that reads
+#     what is gone by then would end the program in the middle of the flash;
 #  5. in standby the EPG scan has zapit's live channel on loan: it says so
 #     before each zap, a zap takes the channel only while the loan lasts, and
 #     every other channel that becomes the live one ends it. What zapit stores
@@ -40,7 +42,8 @@ P=src/system/pyserver.cpp
 Z=src/zapit/zapit.cpp
 E=src/driver/scanepg.cpp
 F=src/system/flashtool.cpp
-for f in $N $S $R $L $P $Z $E $F; do
+Y=src/nhttpd/yhttpd.cpp
+for f in $N $S $R $L $P $Z $E $F $Y; do
 	[ -r "$SRC/$f" ] || { echo "check-stop-signal.sh: cannot read $SRC/$f" >&2; exit 1; }
 done
 for a in strip-comments.awk blank-if0.awk; do
@@ -120,6 +123,32 @@ ahead "$tmp/end" 'stopsignal::begin();' 'stop_daemons(' ||
 body "$tmp/neutrino" 'void CNeutrinoApp::stopDaemonsForFlash(' > "$tmp/end"
 ahead "$tmp/end" 'stopsignal::begin();' 'stop_daemons(' ||
 	bad "$N: stopDaemonsForFlash does not say that a teardown begins before it takes anything down"
+ahead "$tmp/end" '	if (!nhttpd_server_close(' 'stop_daemons(' ||
+	bad "$N: stopDaemonsForFlash does not close the web server before it takes down what the requests read"
+strip $Y > "$tmp/web"
+body "$tmp/web" 'bool nhttpd_server_close(' > "$tmp/end"
+ahead "$tmp/end" '__atomic_store_n(&server_closed, true, __ATOMIC_SEQ_CST);' 'endServerRun();' ||
+	bad "$Y: a run of the web server that begins during the close goes on"
+body "$tmp/web" 'int nhttpd_server_start(' > "$tmp/end"
+ahead "$tmp/end" '__atomic_add_fetch(&server_runs_begun, 1, __ATOMIC_SEQ_CST);' 'if (__atomic_load_n(&server_closed, __ATOMIC_SEQ_CST) ||' &&
+	ahead "$tmp/end" 'if (__atomic_load_n(&server_closed, __ATOMIC_SEQ_CST) ||' 'pthread_create(' ||
+	bad "$Y: the web server starts again after it was closed for good"
+[ "`tr -d ' \t\n' < "$tmp/end" | grep -o -F 'stayIfClosed();return0;}' | wc -l`" -eq 2 ] &&
+	body "$tmp/web" 'static void stayIfClosed(' | tr -d ' \t\n' | grep -q -F '{while(__atomic_load_n(&server_closed,__ATOMIC_SEQ_CST))pause();}' ||
+	bad "$Y: a start that finds the web server closed says that nothing came up, which puts the old port back"
+{ cat "$tmp/end"; body "$tmp/web" 'void * nhttpd_main_thread('; } | tr -d ' \t\n' > "$tmp/run"
+grep -q -F 'nhttpd_main_thread,&server_runs_begun)!=0){__atomic_add_fetch(&server_runs_ended,1,__ATOMIC_SEQ_CST);' "$tmp/run" &&
+	grep -q -F 'if(counted==NULL)__atomic_add_fetch(&server_runs_begun,1,__ATOMIC_SEQ_CST);' "$tmp/run" &&
+	grep -q -F 'nhttpd_main_thread, (void *) NULL)' "$tmp/neutrino" ||
+	bad "$Y: a run of the web server does not count once as begun and once as ended, and the next stop of the server waits for good"
+body "$tmp/web" 'static void endServerRun(' > "$tmp/end"
+ahead "$tmp/end" 'pthread_mutex_lock(&instance_lock);' '__atomic_load_n(&yhttpd,' && ahead "$tmp/end" 'running->stop_run();' 'pthread_mutex_unlock(&instance_lock);' &&
+	[ "`grep -c -F '__atomic_compare_exchange_n(&yhttpd,' "$tmp/web"`" -eq 1 ] && body "$tmp/web" 'static bool takeInstanceOut(' | grep -q -F 'pthread_mutex_lock(&instance_lock);' ||
+	bad "$Y: the web server can be deleted while it is told to end"
+body "$tmp/web" 'void * nhttpd_main_thread(' > "$tmp/end"
+ahead "$tmp/end" '__atomic_store_n(&yhttpd, fresh, __ATOMIC_SEQ_CST);' 'if (__atomic_load_n(&server_closed, __ATOMIC_SEQ_CST))' &&
+	ahead "$tmp/end" 'if (__atomic_load_n(&server_closed, __ATOMIC_SEQ_CST))' 'fresh->run();' ||
+	bad "$Y: a run of the web server that begins during the close goes on"
 strip $F > "$tmp/flash"
 body "$tmp/flash" 'bool CFlashTool::program(' > "$tmp/program"
 awk '/^[[:blank:]]*$/ { next }
