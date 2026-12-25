@@ -7,8 +7,10 @@
 # through. zapit says whether the live channel is displaced in this way
 # through livetp, from the live frontend it zapped and the live channel's
 # transponder. A zap that failed over the network leaves its channel as the
-# one shown as well: each of the three asks zapit for both at once. The end of
-# the streams brings the picture back by itself:
+# one shown as well, and one that found no frontend leaves zapit at the
+# channel before it while the program goes on with the one it asked for: each
+# of the three asks zapit for all of it at once. The end of the streams brings
+# the picture back by itself:
 # when the box is awake in TV or radio mode and the live channel is
 # displaced, zapit gives the ended streams' holds back within a deadline
 # that ends before anything else is asked, and the box zaps the way a wake
@@ -73,11 +75,12 @@ if [ "$guarded" != "in/in" ]; then
 fi
 
 #    A zap to the channel shown is one that changes something where the last
-#    one to it failed over the network, or where the live channel is
-#    displaced, which is asked last: it takes the channel lock.
+#    zap found no frontend, where the last one to it failed over the network,
+#    or where the live channel is displaced, which is asked last: it takes the
+#    channel lock.
 strip "$SRC/src/zapit/zapit.cpp" | body 'bool CZapit::ZapAnew(' > "$tmp/anew"
-grep -q -E '^[[:space:]]*return GetNetworkFailure\(channel_id\)\.why != NetworkFailure::None \|\| LiveDisplaced\(\);' "$tmp/anew" || {
-	echo "src/zapit/zapit.cpp: CZapit::ZapAnew does not ask for a zap that failed over the network and then for a displaced live channel" >&2
+grep -q -E '^[[:space:]]*return zap_refused \|\| GetNetworkFailure\(channel_id\)\.why != NetworkFailure::None \|\| LiveDisplaced\(\);' "$tmp/anew" || {
+	echo "src/zapit/zapit.cpp: CZapit::ZapAnew does not ask for a zap that found no frontend, for one that failed over the network and then for a displaced live channel" >&2
 	fail=1
 }
 

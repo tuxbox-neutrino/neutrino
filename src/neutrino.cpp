@@ -6140,9 +6140,9 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 			// Before the current channel test, which means nothing in standby.
 			bool woken = (mode == NeutrinoModes::mode_standby) && wakeOnto(channel_id, isTVMode);
 
-			/* The live channel is zapped to again after a zap that failed
-			   over the network, and while a stream holds its frontend on
-			   another transponder. */
+			/* The live channel is zapped to again after a zap that found
+			   no frontend or failed over the network, and while a stream
+			   holds its frontend on another transponder. */
 			if (!woken && (channel_id != CZapit::getInstance()->GetCurrentChannelID() || CZapit::getInstance()->ZapAnew(channel_id))) {
 				dvbsub_stop();
 

@@ -217,6 +217,10 @@ class CZapit : public OpenThreads::Thread
 		// Whether the last zap is to be made again, and when that was looked at.
 		fenetwork::ZapAgain zap_again;
 		int64_t tuner_asked_ms;
+		/* A zap found no frontend: the live channel is still the one before
+		   it, while the program goes on with the one it asked for, until
+		   ZapTo() makes its next zap. */
+		std::atomic<bool> zap_refused;
 
 		audio_map_t audio_map;
 		volume_map_t vol_map;
@@ -432,9 +436,11 @@ class CZapit : public OpenThreads::Thread
 		   lock, as a hint; the channel is read under the channel lock,
 		   which is not recursive: a caller must not hold it. */
 		bool LiveDisplaced();
-		/* Whether a zap to the channel shown already changes something: the
-		   last one to it failed over the network, or the live channel is
-		   displaced. For the caller the same holds as for LiveDisplaced(). */
+		/* Whether a zap to the channel shown already changes something: a
+		   zap found no frontend, so that the program and zapit stand on
+		   two channels, the last one to it failed over the network, or
+		   the live channel is displaced. For the caller the same holds as
+		   for LiveDisplaced(). */
 		bool ZapAnew(t_channel_id channel_id);
 		/* The frontend the EPG scan's last zap of channel_id tuned and its
 		   tune count right after that tune. False when the last zap was of

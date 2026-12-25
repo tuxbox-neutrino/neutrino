@@ -145,6 +145,7 @@ CZapit::CZapit()
 	epg_tune_count = 0;
 	net_failure_channel = 0;
 	tuner_asked_ms = 0;
+	zap_refused = false;
 	box_standby = false;
 	stopping = false;
 	beside_gui = false;
@@ -841,6 +842,7 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
 		if (left_out)
 			left_out->askReachable();
 		noteNetworkFailure(channel_id, NetworkFailure::Unreachable, left_out);
+		zap_refused = true;
 		ERROR("Cannot get frontend\n");
 		return false;
 	}
@@ -1859,7 +1861,7 @@ void CZapit::tellTunerBack()
 
 bool CZapit::ZapAnew(t_channel_id channel_id)
 {
-	return GetNetworkFailure(channel_id).why != NetworkFailure::None || LiveDisplaced();
+	return zap_refused || GetNetworkFailure(channel_id).why != NetworkFailure::None || LiveDisplaced();
 }
 
 bool CZapit::ZapForEpg(const t_channel_id channel_id, bool instandby)
@@ -3708,6 +3710,10 @@ unsigned int CZapit::ZapTo(t_channel_id channel_id, bool isSubService, fenetwork
 {
 	unsigned int result = 0;
 
+	/* The program hears of this zap and takes its channel as the one
+	   shown. It hears of no other, so that one for a new PMT, say, leaves
+	   the note. */
+	zap_refused = false;
 	if (!ZapIt(channel_id, false, true, among)) {
 		DBG("[zapit] zapit failed, chid %" PRIx64 "\n", channel_id);
 		SendEvent((isSubService ? CZapitClient::EVT_ZAP_SUB_FAILED : CZapitClient::EVT_ZAP_FAILED), &channel_id, sizeof(channel_id));
