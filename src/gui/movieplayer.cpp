@@ -3453,7 +3453,8 @@ void CMoviePlayerGui::PlayFileLoop(void)
 	int eof2 = 0;
 	int position_tmp = 0;
 #endif
-	bool at_eof = !(playstate >= CMoviePlayerGui::PLAY);;
+	const bool started = playstate >= CMoviePlayerGui::PLAY;
+	bool at_eof = !started;
 	// at the end of the list no other file has come: it is still the one taken out
 	if (filelist_it != filelist.end())
 		playing_removed = false;
@@ -4082,7 +4083,9 @@ void CMoviePlayerGui::PlayFileLoop(void)
 	}
 	printf("CMoviePlayerGui::PlayFile: exit, isMovieBrowser %d p_movie_info %p\n", isMovieBrowser, p_movie_info);
 	playstate = CMoviePlayerGui::STOPPED;
-	handleMovieBrowser((neutrino_msg_t) g_settings.mpkey_stop, position);
+	// one that never played keeps the place it was stopped at before
+	if (started)
+		handleMovieBrowser((neutrino_msg_t) g_settings.mpkey_stop, position);
 	if (position >= 300000 || (duration < 300000 && (position > (duration /2))))
 		makeScreenShot(true);
 
