@@ -1492,7 +1492,10 @@ bool CAudioPlayerGui::openFilebrowser(void)
 					}
 					else
 					{
-						std::string filename = sPath + '/' + entry.target;
+						// a full path, or one that starts at the folder of the playlist
+						std::string filename = entry.target;
+						if (filename[0] != '/' || access(filename.c_str(), F_OK) != 0)
+							filename = sPath + '/' + entry.target;
 
 						std::string::size_type pos;
 						while ((pos=filename.find('\\'))!=std::string::npos)
@@ -1511,31 +1514,28 @@ bool CAudioPlayerGui::openFilebrowser(void)
 									removeFromPlaylist(i);
 							}
 #endif
-							if (strcasecmp(filename.substr(filename.length()-3,3).c_str(), "url")==0)
+							CFile playlistItem;
+							playlistItem.Name = filename;
+							CFile::FileType fileType = playlistItem.getType();
+							if (fileType == CFile::STREAM_AUDIO)
 							{
 								addUrl2Playlist(filename.c_str());
 							}
+							else if (
+								fileType == CFile::FILE_CDR
+								|| fileType == CFile::FILE_MP3
+								|| fileType == CFile::FILE_OGG
+								|| fileType == CFile::FILE_WAV
+								|| fileType == CFile::FILE_FLAC
+								|| fileType == CFile::FILE_FLV
+							)
+							{
+								CAudiofileExt audioFile(filename,fileType);
+								addToPlaylist(audioFile);
+							}
 							else
 							{
-								CFile playlistItem;
-								playlistItem.Name = filename;
-								CFile::FileType fileType = playlistItem.getType();
-								if (
-									fileType == CFile::FILE_CDR
-									|| fileType == CFile::FILE_MP3
-									|| fileType == CFile::FILE_OGG
-									|| fileType == CFile::FILE_WAV
-									|| fileType == CFile::FILE_FLAC
-									|| fileType == CFile::FILE_FLV
-								)
-								{
-									CAudiofileExt audioFile(filename,fileType);
-									addToPlaylist(audioFile);
-								}
-								else
-								{
-									printf("Audioplayer: file type (%d) is *not* supported in playlists\n(%s)\n", fileType, filename.c_str());
-								}
+								printf("Audioplayer: file type (%d) is *not* supported in playlists\n(%s)\n", fileType, filename.c_str());
 							}
 						}
 						testfile.close();
