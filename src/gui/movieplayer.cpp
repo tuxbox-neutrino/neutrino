@@ -4273,6 +4273,7 @@ void CMoviePlayerGui::callInfoViewer(bool init_vzap_it)
 	if(duration <= 0)
 		UpdatePosition();
 
+	MI_MOVIE_INFO *shown = p_movie_info;
 	std::vector<std::string> keys, values;
 	playback->GetMetadata(keys, values);
 	size_t count = keys.size();
@@ -4294,8 +4295,13 @@ void CMoviePlayerGui::callInfoViewer(bool init_vzap_it)
 				continue;
 			}
 		}
-		if (!movie_info.channelName.empty() || !movie_info.epgTitle.empty())
-			p_movie_info = &movie_info;
+		if (!movie_info.channelName.empty() || !movie_info.epgTitle.empty()) {
+			shown = &movie_info;
+			/* From the movie browser it stays the file's own data, NULL
+			   without any: a stop saves it, and bookmarks go into it. */
+			if (!isMovieBrowser)
+				p_movie_info = shown;
+		}
 #ifdef ENABLE_GRAPHLCD
 	if (!bgThread) {
 		if (p_movie_info)
@@ -4326,10 +4332,10 @@ void CMoviePlayerGui::callInfoViewer(bool init_vzap_it)
 		return;
 	}
 
-	if (p_movie_info) {
+	if (shown) {
 
 		MI_MOVIE_INFO *mi;
-		mi = p_movie_info;
+		mi = shown;
 		if (!filelist.empty() && g_settings.mode_left_right_key_tv == SNeutrinoSettings::VZAP)
 		{
 			// a file taken out of the list keeps its own data while it plays
