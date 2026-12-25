@@ -355,6 +355,43 @@ TEST_CASE("what the box would lack is named, the removed packages among it", "[g
 	CHECK(system.neededLost(Names(1, "nowhere")).empty());
 }
 
+TEST_CASE("everything that goes along is named, needed by the box or not", "[gui][opkgsystem]")
+{
+	const System system(image());
+	CHECK(system.unneededAfter(Names(1, "image-tools")) == Names({ "editor", "viewer" }));
+	/* the library of the screenshot program stays for the game */
+	CHECK(system.unneededAfter(Names(1, "image-neutrino"))
+		== Names({ "grab", "logos", "luajit", "neutrino", "plugin-a", "plugin-b", "plugins" }));
+	CHECK(system.unneededAfter({ "image-neutrino", "game" })
+		== Names({ "grab", "libpng", "logos", "luajit", "neutrino", "plugin-a", "plugin-b", "plugins" }));
+	/* what others name stays, and the removed ones themselves are not among them */
+	CHECK(system.unneededAfter(Names(1, "game")).empty());
+	CHECK(system.unneededAfter({ "image-tools", "editor" }) == Names(1, "viewer"));
+	CHECK(system.unneededAfter(Names()).empty());
+	CHECK(system.unneededAfter(Names(1, "nowhere")).empty());
+}
+
+TEST_CASE("what nothing names already goes along when the clean-up can run", "[gui][opkgsystem]")
+{
+	Packages box = image();
+	add(box, "left-over", kAuto, "left-library");
+	add(box, "left-library", kAuto);
+	add(box, "left-by-name", kByName);
+	CHECK(System(box).unneededAfter(Names(1, "game")) == Names({ "left-library", "left-over" }));
+
+	/* it can not run while it would take Neutrino, which its group left behind */
+	at(box, "plugins").auto_installed = false;
+	at(box, "plugins").depends.clear();
+	at(box, "plugin-a").depends.clear();
+	at(box, "plugin-b").depends.clear();
+	at(box, "image-neutrino").depends = "plugins";
+	const System system(box);
+	REQUIRE(system.hasUnneeded());
+	CHECK(system.unneededAfter(Names(1, "game")).empty());
+	CHECK(system.unneededAfter(Names(1, "left-by-name")).empty());
+	CHECK(system.unneededAfter(Names(1, "left-over")) == Names(1, "left-library"));
+}
+
 TEST_CASE("a needed package that nothing names any more is told apart", "[gui][opkgsystem]")
 {
 	CHECK_FALSE(System(image()).hasUnneeded());

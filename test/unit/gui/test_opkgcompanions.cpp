@@ -384,6 +384,25 @@ TEST_CASE("a removal is refused for what needs the package and for what the box 
 	CHECK_FALSE(r.refused());
 }
 
+TEST_CASE("a question that would name other packages is told apart", "[gui][opkgcompanions]")
+{
+	DependentsMap d;
+	d["host"] = dependents(Names{"host-plugin"}, Names{"collection"});
+	Asked asked(d);
+	const opkgcompanions::Removal first = removalOf("host", asked, Names{"host-plugin"});
+	CHECK(first.sameQuestion(first));
+	opkgcompanions::Removal now = first;
+	now.plugins.push_back("addon-plugin");
+	CHECK_FALSE(now.sameQuestion(first));
+	now = first;
+	now.recommending.clear();
+	CHECK_FALSE(now.sameQuestion(first));
+	now = first;
+	now.along.push_back("library");
+	CHECK_FALSE(now.sameQuestion(first));
+	CHECK_FALSE(first.sameQuestion(now));
+}
+
 TEST_CASE("a plugin taken along whose dependents are not known blocks", "[gui][opkgcompanions]")
 {
 	opkgcompanions::Dependents unknown;
