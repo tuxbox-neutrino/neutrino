@@ -30,6 +30,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include <vector>
+
 // this method is recommended for FreeType >2.0.x:
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -421,7 +423,6 @@ static std::string fribidi_shape_char(const char * text)
 	if(text && *text)
 	{
 		int len = strlen(text);
-		char * rtl_text = NULL;
 		int rtl_len = 0;
 
 		fribidi_set_mirroring(true);
@@ -433,24 +434,24 @@ static std::string fribidi_shape_char(const char * text)
 		// tell bidi that we need bidirectional
 		FriBidiCharType fribidi_chartype = FRIBIDI_TYPE_L;
 
-		// our buffer
-		FriBidiChar *logical = (FriBidiChar *)alloca(sizeof(FriBidiChar)*(len + 1));
-		FriBidiChar *visual = (FriBidiChar *)alloca(sizeof(FriBidiChar)*(len + 1));
+		// our buffer; on the heap, because a text may be of any length
+		std::vector<FriBidiChar> logical(len + 1);
+		std::vector<FriBidiChar> visual(len + 1);
 
 		// convert from the selected charset to Unicode
-		rtl_len = fribidi_charset_to_unicode(fribidi_charset, const_cast<char *>(text), len, logical);
+		rtl_len = fribidi_charset_to_unicode(fribidi_charset, const_cast<char *>(text), len, &logical[0]);
 		//printf("len: %d rtl_len: %d\n", len, rtl_len);
 
 		// logical to visual
-		if (fribidi_log2vis(logical, rtl_len, &fribidi_chartype, visual, NULL, NULL, NULL))
+		if (fribidi_log2vis(&logical[0], rtl_len, &fribidi_chartype, &visual[0], NULL, NULL, NULL))
 		{
 			// removes bidirectional marks
-			FriBidiStrIndex __attribute__ ((unused)) idx = fribidi_remove_bidi_marks(visual, rtl_len, NULL, NULL, NULL);
+			FriBidiStrIndex __attribute__ ((unused)) idx = fribidi_remove_bidi_marks(&visual[0], rtl_len, NULL, NULL, NULL);
 
-			rtl_text = (char *)alloca(sizeof(char)*(rtl_len * 4 + 1));
-			fribidi_unicode_to_charset(fribidi_charset, visual, rtl_len, rtl_text);
+			std::vector<char> rtl_text(rtl_len * 4 + 1);
+			fribidi_unicode_to_charset(fribidi_charset, &visual[0], rtl_len, &rtl_text[0]);
 
-			return std::string(rtl_text);
+			return std::string(&rtl_text[0]);
 		}
 	}
 
