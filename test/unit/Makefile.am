@@ -175,6 +175,7 @@ coreapi_tests_SOURCES = \
 	system/test_plugincfgname.cpp \
 	system/test_safemkdir.cpp \
 	system/test_fileext.cpp \
+	system/test_mtdimage.cpp \
 	system/test_statfsunit.cpp \
 	system/test_tostring.cpp \
 	system/test_shellword.cpp \
@@ -411,6 +412,7 @@ coreapi_tests_LDADD = \
 	$(PYTHON_TEST_LIBS) \
 	$(top_builddir)/lib/xmltree/libxmltree.a \
 	$(top_builddir)/src/system/helpers.o \
+	$(top_builddir)/src/system/mtdimage.o \
 	$(top_builddir)/src/system/recordname.o \
 	$(top_builddir)/src/system/m3u.o \
 	$(top_builddir)/src/gui/widget/yaft/reap.o \
