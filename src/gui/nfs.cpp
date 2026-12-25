@@ -187,15 +187,16 @@ int CNFSMountGui::exec( CMenuTarget* parent, const std::string & actionKey )
 			return returnval;
 		int i = mountMenuWPtr->getSelected() - menu_offset;
 		if (i > -1 && i < NETWORK_NFS_NR_OF_ENTRIES) {
+			/* the values loadSetup() gives an entry that was never set up */
 			setSettingsText(g_settings.network_nfs[i].ip, "");
 			setSettingsText(g_settings.network_nfs[i].dir, "");
-			setSettingsText(g_settings.network_nfs[i].local_dir, "");
+			setSettingsText(g_settings.network_nfs[i].local_dir, "/mnt/mnt" + to_string(i));
 			g_settings.network_nfs[i].automount = 0;
 			g_settings.network_nfs[i].type = 0;
 			setSettingsText(g_settings.network_nfs[i].username, "");
 			setSettingsText(g_settings.network_nfs[i].password, "");
-			setSettingsText(g_settings.network_nfs[i].mount_options1, "ro,soft,udp");
-			setSettingsText(g_settings.network_nfs[i].mount_options2, "nolock,rsize=8192,wsize=8192");
+			setSettingsText(g_settings.network_nfs[i].mount_options1, "rw,soft");
+			setSettingsText(g_settings.network_nfs[i].mount_options2, "nolock");
 			setSettingsText(g_settings.network_nfs[i].mac, "11:22:33:44:55:66");
 			updateMountEntry(i);
 		}
@@ -306,7 +307,7 @@ const CMenuOptionChooser::keyval NFS_TYPE_OPTIONS[NFS_TYPE_OPTION_COUNT] =
 int CNFSMountGui::menuEntry(int nr)
 {
 	/* rewrite fstype in new entries */
-	if(g_settings.network_nfs[nr].local_dir.empty()) {
+	if (g_settings.network_nfs[nr].ip.empty() && g_settings.network_nfs[nr].dir.empty()) {
 		if(m_cifs_sup != CFSMounter::FS_UNSUPPORTED && m_nfs_sup == CFSMounter::FS_UNSUPPORTED && m_lufs_sup == CFSMounter::FS_UNSUPPORTED)
 			g_settings.network_nfs[nr].type = (int) CFSMounter::CIFS;
    		else if(m_lufs_sup != CFSMounter::FS_UNSUPPORTED && m_cifs_sup == CFSMounter::FS_UNSUPPORTED && m_nfs_sup == CFSMounter::FS_UNSUPPORTED)
