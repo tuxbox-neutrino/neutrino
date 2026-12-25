@@ -857,6 +857,7 @@ const char * locale_real_names[] =
 	"flashupdate.readflashmtd",
 	"flashupdate.ready",
 	"flashupdate.reallyflashmtd",
+	"flashupdate.restore_running",
 	"flashupdate.savesuccess",
 	"flashupdate.selectimage",
 	"flashupdate.settings",

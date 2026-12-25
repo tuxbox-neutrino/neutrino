@@ -29,6 +29,7 @@
 #include <system/helpers.h>
 #include <system/debug.h>
 #include <system/stopsignal.h>
+#include <coreapi/backup.h>
 #include <eitd/sectionsd.h>
 #include <system/progressscale.h>
 
@@ -260,6 +261,15 @@ bool CFlashTool::program( const std::string & filename, int globalProgressEndEra
 
 	if (mtdDevice.empty()) {
 		ErrorMessage = "mtd-device not set";
+		return false;
+	}
+
+	/* The restart that ends a restore of the settings would come down on the
+	   flash: with one under way nothing is written, and none begins now. */
+	coreapi::backup::MenuRestore turn;
+	if (!turn.taken())
+	{
+		ErrorMessage = g_Locale->getText(LOCALE_FLASHUPDATE_RESTORE_RUNNING);
 		return false;
 	}
 

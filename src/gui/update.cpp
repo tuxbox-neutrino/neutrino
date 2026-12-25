@@ -57,6 +57,8 @@
 #include <system/helpers.h>
 #include <system/debug.h>
 
+#include <coreapi/backup.h>
+
 #include <lib/libnet/libnet.h>
 
 #include <curl/curl.h>
@@ -618,6 +620,15 @@ int CFlashUpdate::exec(CMenuTarget *parent, const std::string &actionKey)
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 	else if (fileType == 'Z') // flashing image with ofgwrite
 	{
+		// as in CFlashTool::program(): no restart after a restore during the flash
+		coreapi::backup::MenuRestore turn;
+		if (!turn.taken())
+		{
+			hide();
+			DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHUPDATE_RESTORE_RUNNING));
+			return menu_return::RETURN_REPAINT;
+		}
+
 		showLocalStatus(0);
 		bool flashing = false;
 

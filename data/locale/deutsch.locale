@@ -830,6 +830,7 @@ flashupdate.readfailed Flash lesen fehlgeschlagen
 flashupdate.readflashmtd einzelne Partition auslesen
 flashupdate.ready fertig
 flashupdate.reallyflashmtd Wollen Sie den Flashvorgang wirklich durchführen?\n\nFalls ein Fehler auftritt oder das Image nicht\nfunktionfähig ist, wird Ihre Box nicht mehr booten.\n\nImagename: %s\nZiel: %s
+flashupdate.restore_running Es werden gerade Einstellungen zurückgespielt,\ndeshalb wurde nichts geschrieben.\nBitte nach dem Neustart noch einmal flashen.\nStartet die Box nicht von selbst neu, bitte von Hand neu starten.
 flashupdate.savesuccess Das Image wurde erfolgreich unter dem\nDateinamen %s gespeichert.
 flashupdate.selectimage Verfügbare Images und Updates
 flashupdate.settings Update-Einstellungen

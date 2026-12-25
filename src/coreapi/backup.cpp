@@ -1132,7 +1132,8 @@ Result<void> restore(const std::string &file)
 		return screen;
 
 	if (restoring().trylock() != 0)
-		return fail(Status::Conflict, ErrorCode::RestoreRefused, "another restore is under way");
+		return fail(Status::Conflict, ErrorCode::RestoreRefused,
+			    "another restore or the flash of an image is under way");
 	struct Release
 	{
 		~Release() { restoring().unlock(); }

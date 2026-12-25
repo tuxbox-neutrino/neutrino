@@ -584,7 +584,7 @@ const RouteRefusal kRestoreRefusals[] = {
 		"the archive would write where the box backs nothing up: /etc/passwd"),
 	HTTPD_REFUSES(Conflict, PluginRunning, "a plugin the box started has not returned yet"),
 	HTTPD_REFUSES(Conflict, RestoreRefused,
-		"another restore is under way"),
+		"another restore or the flash of an image is under way"),
 	HTTPD_REFUSES(Internal, RestoreRefused,
 		"/var/tuxbox/config/neutrino.conf could not be written; the box is not restarted"),
 };
@@ -916,8 +916,8 @@ const Endpoint kSystemEndpoints[] = {
 	  "it; nothing was put back. Ask the user to close it if it is on the screen, then try again.\n"
 	  "- `400 restore-refused`: the archive cannot be read or holds a name it may not; the detail "
 	  "names the first. Nothing was written.\n"
-	  "- `409 restore-refused`: another restore is under way, or settings put back before wait for "
-	  "their restart.\n"
+	  "- `409 restore-refused`: another restore or the flash of an image is under way, or settings put "
+	  "back before wait for their restart.\n"
 	  "- `500 restore-refused`: the box cannot restart itself, and nothing was put back; or it could not "
 	  "take the archive over or write a file of it, and its settings are as they were and it is not "
 	  "restarted; or, rarely, a file could not take its place after others had, and the settings are "

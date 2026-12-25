@@ -45,7 +45,7 @@ Result<Archive> make();
    restart only this program, only this program (restartWithoutSaving). The
    restart comes a moment after this returns, so the answer can still go out.
    One restore at a time: Conflict RestoreRefused for one asked for while
-   another is under way or waits for its restart.
+   another is under way or waits for its restart, or an image is flashed.
 
    Whether the box can restart is asked first, and Internal RestoreRefused where
    it cannot. The upload is then copied into a directory of this program's own
@@ -122,7 +122,11 @@ bool restartWithoutSaving();
    whole or in part, it says so with putBack(), which keeps every later restore
    off and leaves the writes held until the restart. Only the holder of the turn
    that froze them lets them go, so a restore that failed cannot let go of the
-   hold of one that waits for its restart. */
+   hold of one that waits for its restart.
+
+   CFlashTool::program() and the update through ofgwrite take the turn as well,
+   for as long as they flash, and restore nothing: the restart would come down on
+   the write. */
 /* What a restore left in the directory of the access store when the program ended
    before it was done: its working files, the copy of nhttpd.conf with the box's
    account lines among them, which nothing kept across the start. Each is kept as one
