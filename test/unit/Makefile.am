@@ -383,7 +383,8 @@ coreapi_tests_SOURCES = \
 # built beside it rather than found on the system.
 # The crypto library is named here rather than left to the environment: this suite
 # is linked by hand, so the derivation and the constant time comparison would
-# otherwise be undefined symbols at the end of the line.
+# otherwise be undefined symbols at the end of the line. The TLS library beside
+# it answers for the encrypted stations test_audioplay.cpp sets up.
 # The xml library is named because the compatibility layer escapes a value with
 # the tree's own converter, and that converter shares an object with the parser.
 # Configured with --enable-pugixml, that library and the archives that read XML
@@ -495,6 +496,7 @@ coreapi_tests_LDADD = \
 	-lOpenThreads \
 	-lcurl \
 	$(PUGIXML_LIBS) \
+	-lssl \
 	-lcrypto \
 	@PNG_LIBS@ \
 	@TEST_GIF_LIBS@ \

@@ -27,11 +27,19 @@
 #include <vector>
 
 #include <arpa/inet.h>
+#include <dirent.h>
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <openssl/crypto.h>
+#include <openssl/ec.h>
+#include <openssl/evp.h>
+#include <openssl/ssl.h>
+#include <openssl/x509.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -69,6 +77,7 @@ std::atomic<int> lookups(0);	// how often the address of a host was looked up
 std::atomic<bool> listening(false);	// whether the player would take what a station says about itself
 std::atomic<size_t> atOnce(1);	// how much the decoder asks for at a time
 std::atomic<int> port80(0);	// the port that stands in for 80, where only root may listen
+std::atomic<int> port443(0);	// and the one for 443
 std::string heard;		// what the decoder last read, for whoever has seen the player stop
 
 // Whether something holds within ten seconds.
@@ -127,6 +136,63 @@ size_t stackOfAThread()
 	return size;
 }
 
+size_t openFiles()
+{
+	size_t count = 0;
+	DIR *dir = opendir("/proc/self/fd");
+	while (dir != NULL && readdir(dir) != NULL)
+		++count;
+	if (dir != NULL)
+		closedir(dir);
+	return count;
+}
+
+// The program ignores this signal, since whoever it talks to may hang up at any time.
+class NoPipeSignal
+{
+		const sighandler_t before;
+
+	public:
+		NoPipeSignal() : before(signal(SIGPIPE, SIG_IGN)) {}
+		~NoPipeSignal() { signal(SIGPIPE, before); }
+};
+
+// The TLS library is not to be taken apart at the end of the program: the thread that passed the last station on may
+// still be using it then. Neutrino leaves it as it is, too.
+const int keepsLibrary = OPENSSL_init_crypto(OPENSSL_INIT_NO_ATEXIT, NULL);
+
+// What the encrypted stations show for themselves: a certificate that nobody has signed but them.
+SSL_CTX *certificate()
+{
+	static SSL_CTX *ctx = NULL;
+	if (ctx != NULL)
+		return ctx;
+
+	EVP_PKEY *key = NULL;
+	EVP_PKEY_CTX *maker = EVP_PKEY_CTX_new_id(EVP_PKEY_EC, NULL);
+	REQUIRE(EVP_PKEY_keygen_init(maker) == 1);
+	REQUIRE(EVP_PKEY_CTX_set_ec_paramgen_curve_nid(maker, NID_X9_62_prime256v1) == 1);
+	REQUIRE(EVP_PKEY_keygen(maker, &key) == 1);
+	EVP_PKEY_CTX_free(maker);
+
+	X509 *cert = X509_new();
+	X509_set_version(cert, 2);
+	ASN1_INTEGER_set(X509_get_serialNumber(cert), 1);
+	X509_gmtime_adj(X509_getm_notBefore(cert), -3600);
+	X509_gmtime_adj(X509_getm_notAfter(cert), 3600);
+	X509_NAME_add_entry_by_txt(X509_get_subject_name(cert), "CN", MBSTRING_ASC, (const unsigned char *) "station", -1, -1, 0);
+	X509_set_issuer_name(cert, X509_get_subject_name(cert));
+	X509_set_pubkey(cert, key);
+	REQUIRE(X509_sign(cert, key, EVP_sha256()) > 0);
+
+	ctx = SSL_CTX_new(TLS_server_method());
+	REQUIRE(SSL_CTX_use_certificate(ctx, cert) == 1);
+	REQUIRE(SSL_CTX_use_PrivateKey(ctx, key) == 1);
+	X509_free(cert);
+	EVP_PKEY_free(key);
+	return ctx;
+}
+
 // A socket on the loopback interface that listens on a port of its own.
 class Listener
 {
@@ -144,7 +210,10 @@ class Listener
 			REQUIRE(getsockname(fd, (struct sockaddr *) &addr, &len) == 0);
 		}
 		~Listener() { close(fd); }
-		std::string url() const { return "http://127.0.0.1:" + std::to_string(ntohs(addr.sin_port)) + "/"; }
+		std::string url(const std::string &protocol = "http") const
+		{
+			return protocol + "://127.0.0.1:" + std::to_string(ntohs(addr.sin_port)) + "/";
+		}
 
 		// Whether a connection to this port is in that state at its other end, with nothing left to read there.
 		bool hasPeerIn(unsigned int wanted) const
@@ -162,35 +231,81 @@ class Listener
 		}
 };
 
+// Whether the player gives up its connection to a station by itself. The stations here hang up after ten seconds.
+bool isLeft(const Listener &station)
+{
+	const int64_t begin = time_monotonic_ms();
+	return soon([&station] { return !station.hasPeerIn(TCP_ESTABLISHED); }) && time_monotonic_ms() - begin < 3000;
+}
+
+enum Wire
+{
+	Clear,
+	Encrypted,
+	WithGoodbye,	// encrypted as well, but this one says so before it hangs up
+	WithNewKeys,	// asks for new keys before it listens
+	WithoutNewKeys	// asks for them as well, but then does not go on
+};
+
 // A station that takes one request, says its piece and then hangs up or keeps silent for ten seconds.
 // What it is to say later it adds as soon as the player listens, and it may have a piece for a second request.
 class Station : public Listener
 {
+		const NoPipeSignal ignored;
+		const Wire wire;
+		SSL_CTX *const tls;
 		std::atomic<bool> spoken, over;
 		std::string request;
 		std::thread server;
 
+		static void hold(int client, int on) { setsockopt(client, IPPROTO_TCP, TCP_CORK, &on, sizeof(on)); }
+
 		bool serve(const std::string &piece, bool hangs_up, const std::string &later, bool last)
 		{
 			const int client = accept(fd, NULL, NULL);
+			SSL *const ssl = tls != NULL ? SSL_new(tls) : NULL;
+			const bool renews = wire == WithNewKeys || wire == WithoutNewKeys;
+			if (renews)
+			{
+				// only the protocols before TLS 1.3 know this; the wish goes out together with the last words of the start
+				SSL_set_max_proto_version(ssl, TLS1_2_VERSION);
+				hold(client, 1);
+			}
+			if (ssl != NULL && (SSL_set_fd(ssl, client) != 1 || SSL_accept(ssl) != 1))
+				shutdown(client, SHUT_RDWR);
+			if (renews)
+			{
+				if (SSL_renegotiate(ssl) != 1 || SSL_do_handshake(ssl) != 1)
+					shutdown(client, SHUT_RDWR);
+				hold(client, 0);
+			}
+			const auto hear = [=](char *c) { return (ssl != NULL ? SSL_read(ssl, c, 1) : recv(client, c, 1, 0)) == 1; };
+			const auto say = [=](const std::string &what)
+			{
+				const ssize_t size = what.size();
+				return size == 0 || (ssl != NULL ? SSL_write(ssl, what.data(), size) : send(client, what.data(), size, MSG_NOSIGNAL)) == size;
+			};
 			char c;
 			request.clear();
-			while (request.find("\r\n\r\n") == std::string::npos && recv(client, &c, 1, 0) == 1)
+			while (wire != WithoutNewKeys && request.find("\r\n\r\n") == std::string::npos && hear(&c))
 				request += c;
-			bool all = send(client, piece.data(), piece.size(), MSG_NOSIGNAL) == (ssize_t) piece.size();
+			bool all = wire == WithoutNewKeys || say(piece);
 			if (!later.empty())
-				all = all && soon([] { return listening.load(); }) &&
-				      send(client, later.data(), later.size(), MSG_NOSIGNAL) == (ssize_t) later.size();
+				all = all && soon([] { return listening.load(); }) && say(later);
 			spoken = all && last;
 			if (!hangs_up)
 				soon([this] { return over.load(); });
+			if (wire == WithGoodbye)
+				SSL_shutdown(ssl);
+			SSL_free(ssl);
 			close(client);
 			return all;
 		}
 
 	public:
 		explicit Station(const std::string &piece, bool hangs_up = false, const std::string &later = "",
-				 const std::string &second = "") : Listener(1), spoken(false), over(false)
+				 const std::string &second = "", Wire by = Clear)
+			: Listener(1), wire(by), tls(by != Clear ? certificate() : NULL), spoken(false), over(false)
 		{
 			server = std::thread([=] {
 				if (serve(piece, hangs_up, later, second.empty()) && !second.empty())
@@ -203,6 +318,7 @@ class Station : public Listener
 			shutdown(fd, SHUT_RDWR);
 			server.join();
 		}
+		std::string url() const { return Listener::url(wire != Clear ? "https" : "http"); }
 		bool hasSpoken() const { return soon([this] { return spoken.load(); }); }
 		void hangUp() { over = true; }
 		const std::string &wasAsked() const { return request; }	// last, for whoever knows that it has spoken
@@ -274,11 +390,13 @@ extern "C" int connect(int fd, const struct sockaddr *to, socklen_t len)
 	typedef int (*Connect)(int, const struct sockaddr *, socklen_t);
 	static const Connect real = (Connect) dlsym(RTLD_NEXT, "connect");
 	struct sockaddr_in there;
-	if (port80 == 0 || to->sa_family != AF_INET || len != sizeof(there))
+	if (to->sa_family != AF_INET || len != sizeof(there))
 		return real(fd, to, len);
 	memcpy(&there, to, len);
-	if (there.sin_port == htons(80))
+	if (port80 != 0 && there.sin_port == htons(80))
 		there.sin_port = htons(port80);
+	if (port443 != 0 && there.sin_port == htons(443))
+		there.sin_port = htons(port443);
 	return real(fd, (const struct sockaddr *) &there, len);
 }
 
@@ -865,6 +983,292 @@ TEST_CASE("a station plays without a cache as well", "[audioplay]")
 	REQUIRE(player->play(&file));
 	REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
 	CHECK(heard == sent);
+}
+
+TEST_CASE("the sound of an encrypted station comes whole", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const Wire wire = GENERATE(Encrypted, WithGoodbye);
+	const size_t size = GENERATE(5, 1000000);	// the latter is more than fits in between
+	std::string sound;
+
+	for (size_t i = 0; i < size; ++i)
+		sound += (char) (i * 31 % 251);
+	Station station("HTTP/1.1 200 OK\r\nicy-metaint: 1000\r\nTransfer-Encoding: chunked\r\n\r\n" +
+			inChunks(withTitles(sound, 1000, { "StreamTitle='a - b';" }), 1024), true, "", "", wire);
+	const CAudiofile file(station.url(), CFile::STREAM_AUDIO);
+
+	INFO("there are " << size << " bytes of it, and at the end the station says goodbye: " << (wire == WithGoodbye));
+	atOnce = 1000;
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	CHECK(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK(heard.size() == sound.size());
+	CHECK(heard == sound);
+	CHECK_THAT(station.wasAsked(), Catch::Matchers::StartsWith("GET / HTTP/1.1\r\nHost: " + station.url().substr(8, 9) + ":" +
+								   std::to_string(ntohs(station.addr.sin_port)) + "\r\n"));
+	atOnce = 1;
+}
+
+TEST_CASE("an encrypted station without a port in its address is asked at port 443", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const bool moved = GENERATE(false, true);
+	Station there("HTTP/1.0 200 OK\r\n\r\nmusic", true, "", "", Encrypted);
+	Station here("HTTP/1.0 302 Found\r\nLocation: https://127.0.0.1/\r\n\r\n", true);
+	const CAudiofile file(moved ? here.url() : "https://127.0.0.1/", CFile::STREAM_AUDIO);
+
+	INFO("the player was sent there by another station: " << moved);
+	port443 = ntohs(there.addr.sin_port);
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	CHECK(there.hasSpoken());
+	CHECK(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK_THAT(there.wasAsked(), Catch::Matchers::Contains("\r\nHost: 127.0.0.1\r\n"));
+	CHECK(heard == "music");
+	port443 = 0;
+}
+
+TEST_CASE("a station that has moved is found whether it is encrypted there or here", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	Wire from, to;
+	std::tie(from, to) = GENERATE(table<Wire, Wire>({ { Clear, Encrypted }, { Encrypted, Clear }, { Encrypted, Encrypted } }));
+	Station there("HTTP/1.0 200 OK\r\n\r\nmusic", true, "", "", to);
+	Station here("HTTP/1.0 301 Moved Permanently\r\nLocation: " + there.url() + "new\r\n\r\n", true, "", "", from);
+	const CAudiofile file(here.url(), CFile::STREAM_AUDIO);
+
+	INFO("it has moved from " << here.url() << " to " << there.url());
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	CHECK(there.hasSpoken());
+	REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK_THAT(there.wasAsked(), Catch::Matchers::StartsWith("GET /new HTTP/1.1\r\n"));
+	CHECK(heard == "music");
+}
+
+TEST_CASE("the protocol in the address of a station may come in capitals", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const std::string protocol = GENERATE(as<std::string>(), "HTTPS", "Https", "HTTP");
+	const bool moved = GENERATE(false, true);
+	Station there("HTTP/1.0 200 OK\r\n\r\nmusic", true, "", "", protocol == "HTTP" ? Clear : Encrypted);
+	const std::string address = there.Listener::url(protocol) + "New";
+	Station here("HTTP/1.0 302 Found\r\nLocation: " + address + "\r\n\r\n", true, "", "", Encrypted);
+	const CAudiofile file(moved ? here.url() : address, CFile::STREAM_AUDIO);
+
+	INFO("it is " << address << ", and the player was sent there by another station: " << moved);
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	CHECK(there.hasSpoken());
+	REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK_THAT(there.wasAsked(), Catch::Matchers::StartsWith("GET /New HTTP/1.1\r\n"));
+	CHECK(heard == "music");
+}
+
+TEST_CASE("a station that has moved to another protocol ends the playback", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const std::string protocol = GENERATE(as<std::string>(), "rtsp", "ftp", "scast");
+	const Wire from = GENERATE(Clear, Encrypted);
+	const Listener there(1);
+	Station here("HTTP/1.0 302 Found\r\nLocation: " + there.url(protocol) + "\r\n\r\n", true, "", "", from);
+	const CAudiofile file(here.url(), CFile::STREAM_AUDIO);
+	const int were = lookups;
+
+	INFO("it has moved from " << here.url() << " to " << there.url(protocol));
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	CHECK(here.hasSpoken());
+	CHECK(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	player->stop();
+	CHECK(lookups == were + (from == Clear));
+	CHECK(heard == "");
+}
+
+TEST_CASE("an encrypted station that has moved within its server stays encrypted", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	Station station("HTTP/1.0 302 Found\r\nLocation: /new\r\n\r\n", true, "", "HTTP/1.0 200 OK\r\n\r\nmusic", Encrypted);
+	const CAudiofile file("https://me:mine@" + station.url().substr(8), CFile::STREAM_AUDIO);
+
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	REQUIRE(station.hasSpoken());
+	REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK_THAT(station.wasAsked(), Catch::Matchers::StartsWith("GET /new HTTP/1.1\r\n"));
+	CHECK_THAT(station.wasAsked(), Catch::Matchers::Contains("\r\nAuthorization: Basic bWU6bWluZQ==\r\n"));
+	CHECK(heard == "music");
+}
+
+TEST_CASE("a station that is to be asked encrypted is never asked in the clear", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const NoPipeSignal ignored;
+	const Listener station(5);
+	std::string asked;
+	std::thread server([&]
+	{
+		int client;
+		while ((client = accept(station.fd, NULL, NULL)) >= 0)
+		{
+			const std::string piece = "HTTP/1.0 200 OK\r\n\r\nmusic";
+			char all[4096];
+			const ssize_t size = recv(client, all, sizeof(all), 0);
+			asked += std::string(all, std::max<ssize_t>(size, 0));
+			send(client, piece.data(), piece.size(), MSG_NOSIGNAL);
+			close(client);
+		}
+	});
+	const CAudiofile file("https://me:mine@" + station.url().substr(7), CFile::STREAM_AUDIO);
+
+	decoder = Reads;
+	CHECK(player->play(&file));
+	CHECK(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	shutdown(station.fd, SHUT_RDWR);
+	server.join();
+	CHECK_THAT(asked, Catch::Matchers::StartsWith("\x16\x03"));	// as TLS begins
+	CHECK_THAT(asked, !Catch::Matchers::Contains("GET /") && !Catch::Matchers::Contains("bWU6bWluZQ"));
+	CHECK(heard == "");
+}
+
+TEST_CASE("an encrypted station that nobody answers for ends the playback", "[audioplay]")
+{
+	CAudioPlayer *player = CAudioPlayer::getInstance();
+	const NoPipeSignal ignored;
+	std::string address;
+	{
+		const Listener gone(1);
+		address = gone.url("https");
+	}
+	const CAudiofile file(address, CFile::STREAM_AUDIO);
+
+	decoder = Reads;
+	REQUIRE(player->play(&file));
+	CHECK(soon([player] { return player->getState() == CBaseDec::STOP; }));
+	CHECK(left == entered);
+	CHECK(heard == "");
+}
+
+TEST_CASE("a program that is started does not get the connection to an encrypted station", "[audioplay]")
+{
+	Station station("HTTP/1.0 200 OK\r\n\r\nmusic", false, "", "", Encrypted);
+	const CAudiofile file(station.url(), CFile::STREAM_AUDIO);
+
+	decoder = Reads;
+	REQUIRE(CAudioPlayer::getInstance()->play(&file));
+	REQUIRE(station.hasSpoken());
+	int connections = 0;
+	for (int fd = 0; fd < 1024; ++fd)
+	{
+		struct sockaddr_in peer;
+		socklen_t len = sizeof(peer);
+		if (getpeername(fd, (struct sockaddr *) &peer, &len) != 0 || peer.sin_family != AF_INET || peer.sin_port != station.addr.sin_port)
+			continue;
+		++connections;
+		CHECK((fcntl(fd, F_GETFD) & FD_CLOEXEC) != 0);
+	}
+	CHECK(connections == 1);
+	CHECK(msToStop() < 3000);
+}
+
+TEST_CASE("an encrypted station that goes silent lets the player stop", "[audioplay]")
+{
+	const std::string start = "HTTP/1.0", answer = start + " 200 OK\r\nContent-Type: audio/mpeg\r\n";
+	const std::string piece = GENERATE_COPY(std::string(), start, answer, answer + "\r\nmusic");
+	const size_t open = openFiles();
+
+	INFO("after it said: " << piece);
+	{
+		Station station(piece, false, "", "", Encrypted);
+		const CAudiofile file(station.url(), CFile::STREAM_AUDIO);
+		decoder = Reads;
+		REQUIRE(CAudioPlayer::getInstance()->play(&file));
+		REQUIRE(station.hasSpoken());
+		REQUIRE(soon([&station] { return station.hasPeerIn(TCP_ESTABLISHED); }));
+		usleep(100000);	// until the player, which has read all of it, waits for more
+		CHECK(msToStop() < 5000);
+		CHECK(left == entered);
+		CHECK(isLeft(station));
+	}
+	CHECK(soon([open] { return openFiles() == open; }));
+}
+
+TEST_CASE("an encrypted station may ask for new keys before it listens", "[audioplay]")
+{
+	const size_t open = openFiles();
+	{
+		CAudioPlayer *player = CAudioPlayer::getInstance();
+		Station station("HTTP/1.0 200 OK\r\n\r\nmusic", true, "", "", WithNewKeys);
+		const CAudiofile file(station.url(), CFile::STREAM_AUDIO);
+		decoder = Reads;
+		REQUIRE(player->play(&file));
+		REQUIRE(station.hasSpoken());
+		REQUIRE(soon([player] { return player->getState() == CBaseDec::STOP; }));
+		CHECK(heard == "music");
+	}
+	CHECK(soon([open] { return openFiles() == open; }));
+}
+
+TEST_CASE("an encrypted station that asks for new keys and goes silent is left", "[audioplay]")
+{
+	const size_t open = openFiles();
+	{
+		Station station("", false, "", "", WithoutNewKeys);
+		const CAudiofile file(station.url(), CFile::STREAM_AUDIO);
+		decoder = Reads;
+		REQUIRE(CAudioPlayer::getInstance()->play(&file));
+		REQUIRE(station.hasSpoken());
+		usleep(100000);	// until the player has something to say
+		CHECK(msToStop() < 3000);
+		CHECK(left == entered);
+		CHECK(isLeft(station));
+	}
+	CHECK(soon([open] { return openFiles() == open; }));
+}
+
+TEST_CASE("an encrypted station that is not reached lets the player stop", "[audioplay]")
+{
+	// Nobody accepts here. One or two may wait, and whoever waits gets no answer when it wants to encrypt.
+	const NoPipeSignal ignored;
+	const bool waits = GENERATE(true, false);
+	const size_t open = openFiles();
+
+	INFO("the player is connected but gets no answer: " << waits);
+	{
+		const Listener station(waits ? 1 : 0);
+		const int first = socket(AF_INET, SOCK_STREAM, 0);
+		if (!waits)
+			REQUIRE(connect(first, (const struct sockaddr *) &station.addr, sizeof(station.addr)) == 0);
+
+		const unsigned int state = waits ? TCP_ESTABLISHED : TCP_SYN_SENT;
+		const CAudiofile file(station.url("https"), CFile::STREAM_AUDIO);
+		decoder = Reads;
+		REQUIRE(CAudioPlayer::getInstance()->play(&file));
+		REQUIRE(soon([&station, state] { return station.hasPeerIn(state); }));
+		usleep(100000);	// until the player waits for the answer
+		CHECK(msToStop() < 3000);
+		CHECK(left == entered);
+		CHECK(soon([&station, state] { return !station.hasPeerIn(state); }));
+		close(first);
+	}
+	CHECK(soon([open] { return openFiles() == open; }));
+}
+
+TEST_CASE("the player stops while an encrypted station has more to say than fits in between", "[audioplay]")
+{
+	const size_t open = openFiles();
+	{
+		Station station("HTTP/1.0 200 OK\r\n\r\n" + std::string(50000000, '.'), true, "", "", Encrypted);
+		const CAudiofile file(station.url(), CFile::STREAM_AUDIO);
+		decoder = Reads;
+		REQUIRE(CAudioPlayer::getInstance()->play(&file));
+		REQUIRE(soon([] { return listening.load(); }));
+		usleep(100000);	// until it all waits for the decoder
+		CHECK(msToStop() < 3000);
+		CHECK(left == entered);
+	}
+	CHECK(soon([open] { return openFiles() == open; }));
 }
 
 TEST_CASE("a station has the name and the genre it says and else none", "[audioplay]")
