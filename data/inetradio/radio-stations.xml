@@ -182,6 +182,7 @@
 	<station
 		url="http://frontend.streamonkey.net/vr-vogtland/stream/mp3"
 		name="Vogtland Radio"
+		logo="https://upload.wikimedia.org/wikipedia/commons/thumb/d/de/Vogtland_Radio_Logo_1998.svg/1280px-Vogtland_Radio_Logo_1998.svg.png"
 		/>
 
 	<station
