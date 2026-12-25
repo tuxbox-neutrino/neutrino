@@ -161,6 +161,7 @@ coreapi_tests_SOURCES = \
 	zapit/test_streamyield.cpp \
 	zapit/test_waitslice.cpp \
 	zapit/test_snrscale.cpp \
+	zapit/test_bouquetfreq.cpp \
 	zapit/test_livetp.cpp \
 	system/test_atomicfile.cpp \
 	system/test_atomicfile_link.cpp \
