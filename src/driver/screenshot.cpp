@@ -35,6 +35,8 @@
 #include <png.h>
 #include <zlib.h>
 
+#include <vector>
+
 #include <global.h>
 #include <neutrino.h>
 #include <gui/filebrowser.h>
@@ -492,8 +494,6 @@ bool CScreenShot::SavePng()
 	return true;
 }
 
-#define SWAP(x,y)       { x ^= y; y ^= x; x ^= y; }
-
 /* from libjpg example.c */
 struct my_error_mgr {
 	struct jpeg_error_mgr pub;    /* "public" fields */
@@ -523,20 +523,15 @@ bool CScreenShot::SaveJpg()
 	if(!OpenFile())
 		return false;
 
-	for (int y = 0; y < yres; y++) {
-		int xres1 = y*xres*3;
-		int xres2 = xres1+2;
-		for (int x = 0; x < xres; x++) {
-			int x2 = x*3;
-			memmove(pixel_data + x2 + xres1, pixel_data + x*4 + y*xres*4, 3);
-			SWAP(pixel_data[x2 + xres1], pixel_data[x2 + xres2]);
-		}
-	}
+	/* The picture may lie in uncached memory (cs_malloc_uncached), where every
+	   access of its own goes to the RAM: it is read a whole row at a time into
+	   this line, and libjpeg takes the byte order as it is. */
+	const size_t row_stride = (size_t)xres * 4;
+	std::vector<unsigned char> line(row_stride);
 
 	struct jpeg_compress_struct cinfo;
 	struct my_error_mgr jerr;
 	JSAMPROW row_pointer[1];
-	unsigned int row_stride;
 
 	cinfo.err = jpeg_std_error(&jerr.pub);
 	jerr.pub.error_exit = my_error_exit;
@@ -553,17 +548,17 @@ bool CScreenShot::SaveJpg()
 
 	cinfo.image_width = xres;
 	cinfo.image_height = yres;
-	cinfo.input_components = 3;
-	cinfo.in_color_space = JCS_RGB;
-	cinfo.dct_method = JDCT_IFAST;
+	cinfo.input_components = 4;
+	cinfo.in_color_space = JCS_EXT_BGRX;
 
 	jpeg_set_defaults(&cinfo);
+	cinfo.dct_method = JDCT_IFAST; // jpeg_set_defaults() sets it too
 	jpeg_set_quality(&cinfo, quality, TRUE);
 	jpeg_start_compress(&cinfo, TRUE);
-	row_stride = xres * 3;
 
+	row_pointer[0] = &line[0];
 	while (cinfo.next_scanline < cinfo.image_height) {
-		row_pointer[0] = & pixel_data[cinfo.next_scanline * row_stride];
+		memcpy(&line[0], pixel_data + cinfo.next_scanline * row_stride, row_stride);
 		jpeg_write_scanlines(&cinfo, row_pointer, 1);
 	}
 	jpeg_finish_compress(&cinfo);
