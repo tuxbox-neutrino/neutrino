@@ -181,15 +181,24 @@ fb_pixel_t* CColorGradient::gradientOneColor(fb_pixel_t col, fb_pixel_t *gradien
 
 	int bSize1 = ((mode == gradientDark2Light2Dark) || (mode == gradientLight2Dark2Light)) ? (bSize + 1) / 2 : bSize;
 
-	int v  = start_v; int v_ = v;
-	/* interpolate over bSize1 - 1 steps so the last pixel reaches end_v */
-	float factor_v = ((float)end_v - (float)v) / (float)std::max(bSize1 - 1, 1);
+	/* With whole numbers, as some boxes have no floating point unit: only the
+	   brightness changes, so every pixel is a part of the color at its brightest.
+	   There are bSize1 - 1 steps, so the last pixel reaches end_v. */
+	hsv.v = 1.0f;
+	hsv.s = scaled_s;
+	const fb_pixel_t brightest = Hsv2SysColor(&hsv, tr);
+	const int r = (brightest & 0x00FF0000) >> 16;
+	const int g = (brightest & 0x0000FF00) >>  8;
+	const int b =  brightest & 0x000000FF;
+	const int steps = std::max(bSize1 - 1, 1);
 
 	for (int i = 0; i < bSize1; i++) {
-		v = v_ + (int)(factor_v * (float)i);
-		hsv.v = (float)limitChar(v) / (float)255;
-		hsv.s = scaled_s;
-		gradientBuf[i] = Hsv2SysColor(&hsv, tr);
+		const int v = start_v + (end_v - start_v) * i / steps;
+
+		gradientBuf[i] = (brightest & 0xFF000000) |
+			         ((unsigned int)(r * v / 255) << 16) |
+			         ((unsigned int)(g * v / 255) <<  8) |
+			          (unsigned int)(b * v / 255);
 	}
 
 	/* For symmetric modes, mirror the first half into the second */
@@ -228,26 +237,23 @@ fb_pixel_t* CColorGradient::gradientColorToColor(fb_pixel_t start_col, fb_pixel_
 	uint8_t end_g  = (uint8_t)((end_col & 0x0000FF00) >>  8);
 	uint8_t end_b  = (uint8_t) (end_col & 0x000000FF);
 
-	/* Intensity controls the effective blend range */
-	float blend_start = 0.0f;
-	float blend_end   = 1.0f;
-	if (intensity == light) {
-		blend_start = 0.125f;
-		blend_end   = 0.875f;
-	}
-
 	int bSize1 = ((mode == gradientDark2Light2Dark) || (mode == gradientLight2Dark2Light)) ? (bSize + 1) / 2 : bSize;
-	/* interpolate over bSize1 - 1 steps so the last pixel reaches end_col
-	   (for symmetric modes: the mirror point reaches the middle color) */
-	float steps = (float)std::max(bSize1 - 1, 1);
+	/* Interpolated over bSize1 - 1 steps so the last pixel reaches end_col (for
+	   symmetric modes: the mirror point reaches the middle color), with whole
+	   numbers, as some boxes have no floating point unit. Intensity controls the
+	   effective blend range: from 1/8 to 7/8 or all of it. */
+	const int steps = std::max(bSize1 - 1, 1);
+	const int blend_start = (intensity == light) ? 1 : 0;
+	const int blend_range = 8 - 2 * blend_start;
+	const int div = 8 * steps;
 
 	for (int i = 0; i < bSize1; i++) {
-		float t = blend_start + (blend_end - blend_start) * ((float)i / steps);
+		const int t = blend_start * steps + blend_range * i;
 
-		uint8_t tr = limitChar((int)((float)start_tr + (float)(end_tr - start_tr) * t));
-		uint8_t r  = limitChar((int)((float)start_r  + (float)(end_r  - start_r)  * t));
-		uint8_t g  = limitChar((int)((float)start_g  + (float)(end_g  - start_g)  * t));
-		uint8_t b  = limitChar((int)((float)start_b  + (float)(end_b  - start_b)  * t));
+		uint8_t tr = limitChar((start_tr * div + (end_tr - start_tr) * t) / div);
+		uint8_t r  = limitChar((start_r * div + (end_r - start_r) * t) / div);
+		uint8_t g  = limitChar((start_g * div + (end_g - start_g) * t) / div);
+		uint8_t b  = limitChar((start_b * div + (end_b - start_b) * t) / div);
 
 		gradientBuf[i] = ((unsigned int)(tr << 24) & 0xFF000000) |
 			         ((r  << 16) & 0x00FF0000) |
