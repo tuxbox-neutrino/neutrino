@@ -271,6 +271,7 @@ coreapi_tests_SOURCES = \
 	gui/test_opkgcategories.cpp \
 	gui/test_opkgsystem.cpp \
 	eitd/test_dvbstring.cpp \
+	eitd/test_xmltvtime.cpp \
 	nhttpd/test_yhttpd_api.cpp \
 	nhttpd/test_bridge.cpp \
 	nhttpd/test_carry.cpp \
@@ -431,6 +432,7 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/gui/opkg/opkg_system.o \
 	$(top_builddir)/src/eitd/edvbstring.o \
 	$(top_builddir)/src/eitd/SIutils.o \
+	$(top_builddir)/src/eitd/xmltvtime.o \
 	$(top_builddir)/src/timerd/timerwake.o \
 	$(top_builddir)/src/timerd/timerclock.o \
 	$(top_builddir)/src/timerd/timerepg.o \
