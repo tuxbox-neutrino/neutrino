@@ -527,6 +527,8 @@ bool readEventsFromXMLTV(std::string &epgname, int &ev_count, bool delete_after)
 	t_transport_stream_id tsid = 0;
 	t_service_id sid = 0;
 	std::map<std::string,t_channel_id> cache_epgid;
+	// seconds this reading waits for channels that are being read in anew
+	int patience = 60;
 
 	if (!(event_parser = parseXmlFile(epgname.c_str())))
 	{
@@ -573,10 +575,18 @@ bool readEventsFromXMLTV(std::string &epgname, int &ev_count, bool delete_after)
 			}
 			if (epgid == 0)
 			{
-				epgid = getepgid(chan);
+				bool whole = true;
+				epgid = getepgid(tchan, whole);
+				while (!whole && patience > 0)
+				{
+					sleep(1);
+					--patience;
+					epgid = getepgid(tchan, whole);
+				}
 				if (epgid == 0)
 					epgid = 1;//skip check channels not found in channellist
-				cache_epgid[tchan] = epgid;
+				if (whole)
+					cache_epgid[tchan] = epgid;
 			}
 
 		}
@@ -698,8 +708,12 @@ static void unlinkFromOwner(CZapitChannel *channel)
 	xmltv_links.erase(link);
 }
 
-t_channel_id getepgid(std::string epg_name)
+/* The channel the events of an XMLTV ID go to, 0 when none carries the ID.
+   whole is false while the channels are being read in anew: they say nothing
+   about the ID then. */
+t_channel_id getepgid(const std::string &epg_name, bool &whole)
 {
+	whole = true;
 	if (epg_name.empty())
 		return 0;
 
@@ -725,9 +739,11 @@ t_channel_id getepgid(std::string epg_name)
 
 		for (; g_bouquetManager->rebuilding() || !(cit.EndOfChannels()); cit++)
 		{
-			// of a list that is half built nothing is concluded
 			if(g_bouquetManager->rebuilding())
+			{
+				whole = false;
 				return 0;
+			}
 
 			const std::string map = (*cit)->getEPGmap();
 			if (map.compare(0, start.size(), start) != 0 || map.rfind('=') != start.size() - 1)
