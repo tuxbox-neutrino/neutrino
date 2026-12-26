@@ -30,7 +30,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <dirent.h>
+#include <map>
 #include <string>
+#include <utility>
+#include <vector>
 #include <atomic>
 #include <system/helpers.h>
 
@@ -659,16 +662,44 @@ static std::string xmltvID(CZapitChannel *channel, t_channel_id &epgid)
    makes them all anew, so this outlives it. Held under the channel lock. */
 static std::map<std::string, t_channel_id> xmltv_owners;
 
-static void linkToOwner(CZapitChannel *channel, t_channel_id owner)
+/* Which channels were pointed to an owner, and the EPG ID each had before: its
+   own, or one the user mapped it to. Only such a link is ever taken back. */
+struct XMLTVLink
 {
-	if ((channel->getChannelID() & 0xFFFFFFFFFFFFULL) != owner)
-		channel->setEPGid(owner);
+	t_channel_id to;
+	t_channel_id from;
+};
+static std::map<t_channel_id, XMLTVLink> xmltv_links;
+
+// false for the owner itself
+static bool linkToOwner(CZapitChannel *channel, t_channel_id owner)
+{
+	if ((channel->getChannelID() & 0xFFFFFFFFFFFFULL) == owner)
+		return false;
+
+	const t_channel_id now = channel->getEpgID();
+	XMLTVLink &link = xmltv_links[channel->getChannelID()];
+	// linked already: the one to go back to stays
+	if (link.to != now)
+		link.from = now;
+	link.to = owner;
+	channel->setEPGid(owner);
+	return true;
+}
+
+static void unlinkFromOwner(CZapitChannel *channel)
+{
+	const std::map<t_channel_id, XMLTVLink>::iterator link = xmltv_links.find(channel->getChannelID());
+	if (link == xmltv_links.end())
+		return;
+	// the lists may have given it another one since
+	if (channel->getEpgID() == link->second.to)
+		channel->setEPGid(link->second.from);
+	xmltv_links.erase(link);
 }
 
 t_channel_id getepgid(std::string epg_name)
 {
-	t_channel_id epgid = 0;
-
 	if (epg_name.empty())
 		return 0;
 
@@ -676,8 +707,13 @@ t_channel_id getepgid(std::string epg_name)
 	   channels frees the channels and the bouquets under this lock, and
 	   rebuilding() alone cannot keep one from starting after it was asked. */
 	CServiceManager::ChannelGuard guard;
-	CBouquetManager::ChannelIterator cit = g_bouquetManager->tvChannelsBegin();
 
+	const std::map<std::string, t_channel_id>::const_iterator known = xmltv_owners.find(epg_name);
+	const t_channel_id before = known != xmltv_owners.end() ? known->second : 0;
+	t_channel_id owner = 0;
+	std::vector<CZapitChannel *> sharing;
+
+	CBouquetManager::ChannelIterator cit = g_bouquetManager->tvChannelsBegin();
 	for (int m = CZapitClient::MODE_TV; m < CZapitClient::MODE_ALL; m++)
 	{
 		if (m == CZapitClient::MODE_RADIO)
@@ -685,34 +721,48 @@ t_channel_id getepgid(std::string epg_name)
 
 		for (; g_bouquetManager->rebuilding() || !(cit.EndOfChannels()); cit++)
 		{
+			// of a list that is half built nothing is concluded
 			if(g_bouquetManager->rebuilding())
-				break;
+				return 0;
 
 			// the whole ID: "ntv" is not the channel of "ntv-mir"
 			t_channel_id mapped = 0;
 			if (xmltvID(*cit, mapped) != epg_name || mapped == 0)
 				continue;
 
-			if (epgid == 0)
-			{
-				// the owner so far, else this first channel becomes it
-				epgid = xmltv_owners.insert(std::make_pair(epg_name, mapped)).first->second;
-			}
-			linkToOwner(*cit, epgid);
+			// the owner so far, else the first channel
+			if (owner == 0 || mapped == before)
+				owner = mapped;
+			sharing.push_back(*cit);
 		}
 	}
+	if (owner == 0)
+		return 0;
 
-	return epgid;
+	xmltv_owners[epg_name] = owner;
+	for (size_t i = 0; i < sharing.size(); i++)
+	{
+		// a new owner may still point to the one before
+		if (!linkToOwner(sharing[i], owner))
+			unlinkFromOwner(sharing[i]);
+	}
+	return owner;
 }
 
 /* After the channels were read in anew: those that share an XMLTV ID are
    pointed to the events read already, which else came back only with the next
-   reading of the guide. */
+   reading of the guide. An owner that carries another ID now is forgotten, as
+   the events of two IDs would come under one channel else. One that is not in
+   the list stays, its events are all there is until the next reading of the
+   guide, which finds a new owner. */
 void relinkXMLTVChannels()
 {
 	CServiceManager::ChannelGuard guard;
 	if (xmltv_owners.empty())
 		return;
+
+	std::map<t_channel_id, std::string> ids;
+	std::vector<std::pair<CZapitChannel *, std::string> > channels;
 
 	CBouquetManager::ChannelIterator cit = g_bouquetManager->tvChannelsBegin();
 	for (int m = CZapitClient::MODE_TV; m < CZapitClient::MODE_ALL; m++)
@@ -726,10 +776,29 @@ void relinkXMLTVChannels()
 			const std::string id = xmltvID(*cit, mapped);
 			if (id.empty())
 				continue;
-			std::map<std::string, t_channel_id>::const_iterator owner = xmltv_owners.find(id);
-			if (owner != xmltv_owners.end())
-				linkToOwner(*cit, owner->second);
+			ids[mapped] = id;
+			channels.push_back(std::make_pair(*cit, id));
 		}
+	}
+
+	std::map<std::string, t_channel_id>::iterator owner = xmltv_owners.begin();
+	while (owner != xmltv_owners.end())
+	{
+		const std::map<t_channel_id, std::string>::const_iterator id = ids.find(owner->second);
+		if (id != ids.end() && id->second != owner->first)
+			xmltv_owners.erase(owner++);
+		else
+			++owner;
+	}
+
+	for (size_t i = 0; i < channels.size(); i++)
+	{
+		CZapitChannel *channel = channels[i].first;
+		owner = xmltv_owners.find(channels[i].second);
+		/* not every channel is made anew: one that stayed may still point to
+		   the owner of the ID it had */
+		if (owner == xmltv_owners.end() || !linkToOwner(channel, owner->second))
+			unlinkFromOwner(channel);
 	}
 }
 
