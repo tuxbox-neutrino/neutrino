@@ -162,7 +162,7 @@ int CBluetoothSetup::show()
 		const bool on = bluez->powered();
 		if (rescan && on)
 		{
-			showHint(g_Locale->getText(LOCALE_BLUETOOTH_SCAN_WAIT));
+			showBusy(LOCALE_BLUETOOTH_SCAN_WAIT);
 			bluez->scan();
 			hideHint();
 		}
@@ -237,11 +237,17 @@ int CBluetoothSetup::show()
 	return res;
 }
 
-void CBluetoothSetup::showHint(const std::string &text)
+void CBluetoothSetup::showHint(CHintBox *box)
 {
 	hideHint();
-	hint = new CHintBox(LOCALE_NETWORKMENU_BLUETOOTH, text.c_str());
+	hint = box;
 	hint->paint();
+}
+
+/* something that takes a while and needs nobody */
+void CBluetoothSetup::showBusy(neutrino_locale_t text)
+{
+	showHint(new CHint(text, true, NEUTRINO_ICON_LOADER));
 }
 
 void CBluetoothSetup::hideHint()
@@ -307,12 +313,12 @@ void CBluetoothSetup::activate(const bluez_device &device)
 
 	if (device.paired)
 	{
-		showHint(g_Locale->getText(LOCALE_BLUETOOTH_CONNECTING));
+		showBusy(LOCALE_BLUETOOTH_CONNECTING);
 		result = bluez->connect(device);
 	}
 	else
 	{
-		showHint(g_Locale->getText(LOCALE_BLUETOOTH_PAIRING));
+		showBusy(LOCALE_BLUETOOTH_PAIRING);
 		result = bluez->pair(device, this);
 	}
 	hideHint();
@@ -344,7 +350,8 @@ void CBluetoothSetup::displayCode(const std::string &code)
 		return;
 
 	shown_code = code;
-	showHint(std::string(g_Locale->getText(LOCALE_BLUETOOTH_TYPE_CODE)) + "\n" + display_name(code));
+	std::string text = std::string(g_Locale->getText(LOCALE_BLUETOOTH_TYPE_CODE)) + "\n" + display_name(code);
+	showHint(new CHintBox(LOCALE_NETWORKMENU_BLUETOOTH, text.c_str()));
 }
 
 /* the pairing goes on without the code, and connecting comes after it */
@@ -354,7 +361,7 @@ void CBluetoothSetup::hideCode()
 		return;
 
 	shown_code.clear();
-	showHint(g_Locale->getText(LOCALE_BLUETOOTH_PAIRING));
+	showBusy(LOCALE_BLUETOOTH_PAIRING);
 }
 
 bool CBluetoothSetup::confirmCode(const std::string &code)
@@ -365,7 +372,7 @@ bool CBluetoothSetup::confirmCode(const std::string &code)
 	if (declined)
 		return false;
 
-	showHint(g_Locale->getText(LOCALE_BLUETOOTH_PAIRING));
+	showBusy(LOCALE_BLUETOOTH_PAIRING);
 	return true;
 }
 
@@ -381,6 +388,6 @@ bool CBluetoothSetup::requestPin(std::string &pin)
 	if (declined)
 		return false;
 
-	showHint(g_Locale->getText(LOCALE_BLUETOOTH_PAIRING));
+	showBusy(LOCALE_BLUETOOTH_PAIRING);
 	return true;
 }

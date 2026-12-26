@@ -163,7 +163,7 @@ int CWlanSetup::show()
 
 		if (rescan)
 		{
-			CHintBox hint(LOCALE_MESSAGEBOX_INFO, g_Locale->getText(LOCALE_NETWORKMENU_SSID_SCAN_WAIT));
+			CHint hint(LOCALE_NETWORKMENU_SSID_SCAN_WAIT, true, NEUTRINO_ICON_LOADER);
 			hint.paint();
 			answers = wlan->scan();
 			hint.hide();
@@ -305,7 +305,7 @@ void CWlanSetup::connectTo(const wireless_network &network)
 	if (network.type == "psk" && network.known_id.empty() && !askPassphrase(passphrase))
 		return;
 
-	CHintBox hint(LOCALE_MESSAGEBOX_INFO, g_Locale->getText(LOCALE_NETWORKMENU_WLAN_CONNECTING));
+	CHint hint(LOCALE_NETWORKMENU_WLAN_CONNECTING, true, NEUTRINO_ICON_LOADER);
 	hint.paint();
 	int result = wlan->connect(network, passphrase);
 	hint.hide();
@@ -336,7 +336,7 @@ void CWlanSetup::connectHidden()
 		return;
 	}
 
-	CHintBox hint(LOCALE_MESSAGEBOX_INFO, g_Locale->getText(LOCALE_NETWORKMENU_WLAN_CONNECTING));
+	CHint hint(LOCALE_NETWORKMENU_WLAN_CONNECTING, true, NEUTRINO_ICON_LOADER);
 	hint.paint();
 	const bool with_passphrase = !passphrase.empty();
 	int result = wlan->connectHidden(ssid, passphrase);

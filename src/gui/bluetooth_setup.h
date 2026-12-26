@@ -52,7 +52,8 @@ class CBluetoothSetup : public CMenuTarget, public CBluezPairingUI
 		void activate(const bluez_device &device);
 		void removeSelected();
 		void showResult(int result);
-		void showHint(const std::string &text);
+		void showHint(CHintBox *box);
+		void showBusy(neutrino_locale_t text);
 		void hideHint();
 
 		/* CBluezPairingUI */
