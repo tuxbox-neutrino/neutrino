@@ -32,6 +32,8 @@
 #define BLUEZ_AGENT_MANAGER	"org.bluez.AgentManager1"
 #define BLUEZ_AGENT_MANAGER_PATH "/org/bluez"
 #define BLUEZ_ERROR		"org.bluez.Error."
+/* service class "Audio Source", the adapter has it while an audio service runs */
+#define UUID_AUDIO_SOURCE	"0000110a-0000-1000-8000-00805f9b34fb"
 #define AGENT_PATH		"/org/tuxbox/neutrino/bluez_agent"
 #define AGENT_CAPABILITY	"KeyboardDisplay"
 /* BlueZ gives up on its own before these run out */
@@ -93,6 +95,11 @@ bool CBluezClient::setPowered(bool on)
 		usleep(100000);
 	}
 	return false;
+}
+
+bool CBluezClient::canPlayAudio()
+{
+	return available() && bus.prop(adapter_path, BLUEZ_ADAPTER, "UUIDs").find(UUID_AUDIO_SOURCE) != std::string::npos;
 }
 
 bool CBluezClient::scan(int seconds)

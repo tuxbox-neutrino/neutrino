@@ -32,7 +32,8 @@ class CDBusObjects
 {
 	public:
 		/* property name -> value as text: strings and object paths as they
-		 * are, booleans as "1" and "0", integers in decimal */
+		 * are, booleans as "1" and "0", integers in decimal, lists of
+		 * strings with a blank between them */
 		typedef std::map<std::string, std::string> props_t;
 		typedef std::map<std::string, props_t> ifaces_t;
 		typedef std::map<std::string, ifaces_t> objects_t;

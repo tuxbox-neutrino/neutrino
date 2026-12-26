@@ -300,6 +300,24 @@ static std::string variant_to_string(DBusMessageIter *variant)
 			snprintf(buf, sizeof(buf), "%u", (unsigned)i);
 			return buf;
 		}
+		case DBUS_TYPE_ARRAY:
+		{
+			std::string list;
+			if (dbus_message_iter_get_element_type(variant) != DBUS_TYPE_STRING)
+				return list;
+			DBusMessageIter entry;
+			for (dbus_message_iter_recurse(variant, &entry);
+			     dbus_message_iter_get_arg_type(&entry) == DBUS_TYPE_STRING;
+			     dbus_message_iter_next(&entry))
+			{
+				const char *s = NULL;
+				dbus_message_iter_get_basic(&entry, &s);
+				if (!list.empty())
+					list += " ";
+				list += s ? s : "";
+			}
+			return list;
+		}
 		default:
 			return "";
 	}

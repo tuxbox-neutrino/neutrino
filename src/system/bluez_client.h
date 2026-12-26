@@ -87,6 +87,8 @@ class CBluezClient
 		bool available();
 		bool powered();
 		bool setPowered(bool on);
+		/* an audio service on this box can play to a speaker */
+		bool canPlayAudio();
 
 		/* look for devices for this long */
 		bool scan(int seconds = 10);

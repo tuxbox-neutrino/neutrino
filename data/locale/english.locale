@@ -1403,6 +1403,7 @@ menu.hint_backup Backup configs and channels to selected dir
 menu.hint_bedit Edit favorites and bouquets
 menu.hint_bluetooth_connect Connect this device
 menu.hint_bluetooth_disconnect Disconnect this device
+menu.hint_bluetooth_no_audio This box cannot play sound over Bluetooth, it lacks the audio service for that
 menu.hint_bluetooth_pair Pair and connect this device
 menu.hint_bluetooth_power Switch the Bluetooth adapter on or off
 menu.hint_bluetooth_scan Search for devices that are in pairing mode

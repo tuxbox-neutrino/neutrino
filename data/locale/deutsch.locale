@@ -1403,6 +1403,7 @@ menu.hint_backup Sichern von Konfigurationen und Kanallisten
 menu.hint_bedit Bearbeiten Ihrer Favoriten und der Bouquets
 menu.hint_bluetooth_connect Dieses Gerät verbinden
 menu.hint_bluetooth_disconnect Dieses Gerät trennen
+menu.hint_bluetooth_no_audio Diese Box kann über Bluetooth keinen Ton ausgeben, ihr fehlt der Audio-Dienst dafür
 menu.hint_bluetooth_pair Dieses Gerät koppeln und verbinden
 menu.hint_bluetooth_power Den Bluetooth-Adapter ein- oder ausschalten
 menu.hint_bluetooth_scan Nach Geräten suchen, die im Kopplungsmodus sind

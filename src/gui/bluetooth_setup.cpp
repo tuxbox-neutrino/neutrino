@@ -188,6 +188,7 @@ int CBluetoothSetup::show()
 		if (on)
 			menu->addItem(GenericMenuSeparatorLine);
 
+		const bool can_play = on && bluez->canPlayAudio();
 		bool paired = false;
 		first_device = menu->getItemsCount();
 		options.assign(devices.size(), "");
@@ -208,8 +209,12 @@ int CBluetoothSetup::show()
 			snprintf(tmp, sizeof(tmp), "%d", (int)i);
 			mf = new CMenuForwarder(display_name(devices[i].name), true, options[i], this, tmp);
 			mf->setItemButton(NEUTRINO_ICON_BUTTON_OKAY, true);
-			mf->setHint("", devices[i].connected ? LOCALE_MENU_HINT_BLUETOOTH_DISCONNECT :
-					(devices[i].paired ? LOCALE_MENU_HINT_BLUETOOTH_CONNECT : LOCALE_MENU_HINT_BLUETOOTH_PAIR));
+			neutrino_locale_t hint_locale = devices[i].paired ? LOCALE_MENU_HINT_BLUETOOTH_CONNECT : LOCALE_MENU_HINT_BLUETOOTH_PAIR;
+			if (devices[i].connected)
+				hint_locale = LOCALE_MENU_HINT_BLUETOOTH_DISCONNECT;
+			else if (devices[i].kind == bluez_device::KIND_AUDIO && !can_play)
+				hint_locale = LOCALE_MENU_HINT_BLUETOOTH_NO_AUDIO;
+			mf->setHint("", hint_locale);
 			menu->addItem(mf, select_path.empty() ? devices[i].connected : devices[i].path == select_path);
 			paired = paired || devices[i].paired;
 		}

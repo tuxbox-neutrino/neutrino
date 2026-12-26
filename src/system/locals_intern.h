@@ -1430,6 +1430,7 @@ const char * locale_real_names[] =
 	"menu.hint_bedit",
 	"menu.hint_bluetooth_connect",
 	"menu.hint_bluetooth_disconnect",
+	"menu.hint_bluetooth_no_audio",
 	"menu.hint_bluetooth_pair",
 	"menu.hint_bluetooth_power",
 	"menu.hint_bluetooth_scan",
