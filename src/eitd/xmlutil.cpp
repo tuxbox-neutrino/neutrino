@@ -514,8 +514,8 @@ static time_t xmltvTime(const char *s)
 bool readEventsFromXMLTV(std::string &epgname, int &ev_count, bool delete_after)
 {
 	/* counted while it reads its file, one of the box or the one fetched,
-	   and puts its events in, and only then: the fetch before it can take a
-	   quarter of an hour */
+	   and puts its events in, and only then: the fetch before it, with its
+	   tries, can take an hour */
 	XMLTVReadAtWork at_work;
 	xmlDocPtr event_parser = NULL;
 	xmlNodePtr tv;
@@ -831,21 +831,21 @@ void *insertEventsfromXMLTV(void * data)
 	int64_t now = time_monotonic_ms();
 
 	/* A source that cannot be fetched, unpacked or parsed is discarded, the
-	   events read before stay. It is tried once more after five minutes (the
-	   first read comes at boot, when the network may not be up yet), and then
-	   only with the next hourly read (EVT_RELOAD_XMLTV). */
-	static const unsigned int kRetryWait = 5 * 60;
+	   events read before stay. What could not be fetched is asked for again
+	   soon: the first read comes at boot, when the network may not be up yet.
+	   A guide that came broken, or a file of the box that cannot be read, is
+	   tried once more after five minutes. After that it waits for the next
+	   hourly read (EVT_RELOAD_XMLTV). */
+	static const unsigned int kFetchWaits[] = { 30, 60, 120 };
+	static const unsigned int kBrokenWait = 5 * 60;
+	size_t unfetched = 0;
+	bool broken = false;
 	bool ok = false;
-	bool refused = false;
 
-	for (int i = 0; i < 2 && !ok; i++)
+	while (true)
 	{
-		if (i > 0)
-		{
-			debug(DEBUG_ERROR, "Guide %s discarded, trying again in %u s", url.c_str(), kRetryWait);
-			sleep(kRetryWait);
-			now = time_monotonic_ms();
-		}
+		bool fetched = true;
+		bool refused = false;
 
 		/* A source a channel list names is never read as a path of the box: it
 		   is only fetched, and downloadListedUrl takes http and https only. */
@@ -858,13 +858,27 @@ void *insertEventsfromXMLTV(void * data)
 			/* A guide for many channels is tens of megabytes, and downloadUrl's
 			   minute for the whole transfer ended it half way on a slow line:
 			   it gets a quarter of an hour. */
-			const bool fetched = listed ? ::downloadListedUrl(url, tmp_name, AGENT, 15 * 60, &refused, DOWNLOAD_LIMIT_GUIDE)
-						    : ::downloadUrl(url, tmp_name, AGENT, 15 * 60, DOWNLOAD_LIMIT_GUIDE);
-			// a fetch the rules refused is refused again, any other failure may pass
-			if (refused)
-				break;
+			fetched = listed ? ::downloadListedUrl(url, tmp_name, AGENT, 15 * 60, &refused, DOWNLOAD_LIMIT_GUIDE)
+					 : ::downloadUrl(url, tmp_name, AGENT, 15 * 60, DOWNLOAD_LIMIT_GUIDE);
 			ok = fetched && readEventsFromXMLTV(tmp_name, ev_count, true);
 		}
+		// a fetch the rules refused is refused again, any other failure may pass
+		if (ok || refused)
+			break;
+
+		unsigned int wait;
+		if (!fetched && unfetched < sizeof(kFetchWaits) / sizeof(kFetchWaits[0]))
+			wait = kFetchWaits[unfetched++];
+		else if (fetched && !broken)
+		{
+			wait = kBrokenWait;
+			broken = true;
+		}
+		else
+			break;
+		debug(DEBUG_ERROR, "Guide %s discarded, trying again in %u s", url.c_str(), wait);
+		sleep(wait);
+		now = time_monotonic_ms();
 	}
 
 	if (!ok)
