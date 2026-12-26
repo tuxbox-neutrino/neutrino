@@ -23,6 +23,7 @@
 #include <config.h>
 #include <algorithm>
 #include <cctype>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -664,6 +665,10 @@ int CWpaClient::select(int fd, const std::string &id, const std::string &name, b
 		 (before["wpa_state"] == "DISCONNECTED" || before["wpa_state"] == "INACTIVE"))
 		request(fd, "DISCONNECT", reply);
 
+	/* while no other network is enabled yet that could be joined instead */
+	if (connected)
+		prefer(id);
+
 	/* SELECT_NETWORK disables every other network, on the way back also the
 	 * one that was tried, and enables the one it is for. They are to stay
 	 * usable or unusable as they were, only a network that was chosen and
@@ -699,6 +704,36 @@ void CWpaClient::removeNetworks(const std::string &name, const std::string &keep
 	for (size_t i = 0; i < stored.size(); i++)
 		if (stored[i].id != keep && (stored[i].any || (!stored[i].name.empty() && stored[i].name == name)))
 			requestOk("REMOVE_NETWORK " + stored[i].id);
+}
+
+/* Among networks of the same priority wpa_supplicant takes the one it likes
+ * best, whenever it starts. The network that was chosen last is to come first,
+ * the others keep their order and are joined when it is out of reach */
+void CWpaClient::prefer(const std::string &id)
+{
+	std::vector<stored_network> stored;
+	storedNetworks(stored);
+	/* no priority reaches these two, so without an answer for this network
+	 * or without another one the order stays as it is */
+	long long own = LLONG_MAX, highest = LLONG_MIN;
+	for (size_t i = 0; i < stored.size(); i++)
+	{
+		std::string reply;
+		if (!request("GET_NETWORK " + stored[i].id + " priority", reply))
+			return;
+		char *end = NULL;
+		const long long priority = strtoll(reply.c_str(), &end, 10);
+		/* it was removed in between */
+		if (end == reply.c_str())
+			continue;
+		if (stored[i].id == id)
+			own = priority;
+		else
+			highest = std::max(highest, priority);
+	}
+	/* wpa_supplicant keeps it in an int */
+	if (own <= highest && highest < INT_MAX)
+		requestOk("SET_NETWORK " + id + " priority " + to_string(highest + 1));
 }
 
 /* stores the networks for the next start. wpa_supplicant refuses to write its

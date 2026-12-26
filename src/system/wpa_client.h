@@ -82,6 +82,7 @@ class CWpaClient : public CWlanClient
 		int activate(int fd, const std::string &id);
 		int select(int fd, const std::string &id, const std::string &name, bool added);
 		void removeNetworks(const std::string &name, const std::string &keep);
+		void prefer(const std::string &id);
 		bool saveConfig();
 		void startDhcp();
 };
