@@ -117,6 +117,8 @@ void CZapitChannel::Init()
 	bUseCI = false;
 	altlogo = "";
 	epgmapper = "";
+	epg_shared = false;
+	epg_id_unshared = 0;
 #if ENABLE_AITSCAN
 	aitPid = 0;
 #endif

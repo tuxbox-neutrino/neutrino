@@ -147,6 +147,10 @@ class CZapitChannel : public CZapitChannelProvider
 		/* EPG Name/ID mapping */
 		std::string epgmapper;
 		t_channel_id epg_id;
+		/* Whether epg_id points to a channel that holds the events for this
+		   one as well (shareEPG), and what it was before. */
+		bool epg_shared;
+		t_channel_id epg_id_unshared;
 
 		/* WebTV/WebRadio */
 		std::string url;
@@ -354,7 +358,23 @@ class CZapitChannel : public CZapitChannelProvider
 		};
 		bool Locked() { return (bLocked || !!bLockCount); }
 		t_channel_id getEpgID(void) const { return epg_id; }
-		void setEPGid(t_channel_id pEPGid) { epg_id = pEPGid; } //remap epg_id
+		void setEPGid(t_channel_id pEPGid) { epg_id = pEPGid; epg_shared = false; } //remap epg_id
+		/* Points the channel to another one that holds the events of the
+		   guide both carry. unshareEPG() takes that back, and only that: an
+		   EPG ID set since stays. */
+		void shareEPG(t_channel_id holder)
+		{
+			if (!epg_shared)
+				epg_id_unshared = epg_id;
+			epg_shared = true;
+			epg_id = holder;
+		}
+		void unshareEPG()
+		{
+			if (epg_shared)
+				epg_id = epg_id_unshared;
+			epg_shared = false;
+		}
 		std::string	getAlternateLogo(void) const { return altlogo; }
 		inline void	setAlternateLogo(const std::string &pLogo) { altlogo = pLogo; }
 };
