@@ -19,4 +19,5 @@ libsectionsd_a_SOURCES = \
 	SIlanguage.cpp \
 	SIsections.cpp \
 	SIutils.cpp \
+	xmltvtime.cpp \
 	xmlutil.cpp
