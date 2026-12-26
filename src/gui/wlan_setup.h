@@ -40,7 +40,6 @@ class CWlanSetup : public CMenuTarget
 		bool rescan;
 
 		int show();
-		bool hasAddress();
 		neutrino_locale_t networkHint(const wireless_network &network);
 		void connectTo(const wireless_network &network);
 		void connectHidden();
@@ -56,8 +55,11 @@ class CWlanSetup : public CMenuTarget
 
 		/* there is a wireless device and the backend lets us use it */
 		static bool available();
-		/* name of the connected network for the menu entry */
-		static std::string connectedNetwork();
+		/* address of the wireless device, empty while it has none */
+		static std::string address();
+		/* name of the connected network for the menu entry, with its address
+		 * unless the menu shows the addresses of this device anyway */
+		static std::string connectedNetwork(const std::string &shown_ifname);
 };
 
 #endif

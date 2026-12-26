@@ -65,9 +65,22 @@ bool CWlanSetup::available()
 	return CWlanClient::getInstance()->available();
 }
 
-std::string CWlanSetup::connectedNetwork()
+std::string CWlanSetup::address()
 {
-	return display_name(CWlanClient::getInstance()->connectedNetwork());
+	std::string ifname = CWlanClient::getInstance()->deviceName(), ip, netmask, broadcast;
+	netGetIP(ifname, ip, netmask, broadcast);
+	return ip;
+}
+
+std::string CWlanSetup::connectedNetwork(const std::string &shown_ifname)
+{
+	CWlanClient *client = CWlanClient::getInstance();
+	std::string name = display_name(client->connectedNetwork());
+
+	if (name.empty() || client->deviceName() == shown_ifname)
+		return name;
+	std::string ip = address();
+	return ip.empty() ? name : name + ", " + ip;
 }
 
 static int signal_percent(int signal)
@@ -123,18 +136,11 @@ int CWlanSetup::exec(CMenuTarget *parent, const std::string &actionKey)
 	return show();
 }
 
-/* one that is connected may still lack an address, connecting once more asks for it */
-bool CWlanSetup::hasAddress()
-{
-	std::string ifname = wlan->deviceName(), address, netmask, broadcast;
-	netGetIP(ifname, address, netmask, broadcast);
-	return !address.empty();
-}
-
-/* what connectTo() will do with it */
+/* what connectTo() will do with it: one that is connected may still lack an
+   address, connecting once more asks for it */
 neutrino_locale_t CWlanSetup::networkHint(const wireless_network &network)
 {
-	if (network.connected && hasAddress())
+	if (network.connected && !address().empty())
 		return LOCALE_MENU_HINT_NET_WLAN_CONNECTED;
 	if (!network.known_id.empty())
 		return LOCALE_MENU_HINT_NET_WLAN_KNOWN;
@@ -279,7 +285,7 @@ void CWlanSetup::showResult(int result, bool with_passphrase)
 
 void CWlanSetup::connectTo(const wireless_network &network)
 {
-	if (network.connected && hasAddress())
+	if (network.connected && !address().empty())
 	{
 		std::string question = display_name(network.name) + "\n" + g_Locale->getText(LOCALE_NETWORKMENU_WLAN_DISCONNECT_ASK);
 		if (ShowMsg(LOCALE_NETWORKMENU_WLAN_DISCONNECT, question, CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo, NEUTRINO_ICON_QUESTION) == CMsgBox::mbrYes)

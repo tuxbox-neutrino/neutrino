@@ -153,7 +153,9 @@ int CNetworkSetup::exec(CMenuTarget *parent, const std::string &actionKey)
 #endif
 	else if (actionKey == "select_if")
 	{
-		return showInterfaceSelectMenu();
+		res = showInterfaceSelectMenu();
+		updateWlan();
+		return res;
 	}
 #ifdef ENABLE_GUI_MOUNT
 	else if (actionKey == "networkmounts")
@@ -172,6 +174,7 @@ int CNetworkSetup::exec(CMenuTarget *parent, const std::string &actionKey)
 		if (result ==  CMsgBox::mbrYes)
 		{
 			restoreNetworkSettings();
+			updateWlan();
 		}
 		return res;
 	}
@@ -543,7 +546,7 @@ void CNetworkSetup::updateWlan()
 		return;
 
 	const bool have_wlan = CWlanSetup::available();
-	wlan_item->setOption(have_wlan ? CWlanSetup::connectedNetwork() : "");
+	wlan_item->setOption(have_wlan ? CWlanSetup::connectedNetwork(g_settings.ifname) : "");
 	wlan_item->setActive(have_wlan);
 }
 
