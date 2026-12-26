@@ -33,10 +33,9 @@
 #include <neutrino.h>
 #include <driver/rcinput.h>
 
+/* the other colour keys are shown on the rows they belong to */
 static const struct button_label CBluetoothSetupFooterButtons[] =
 {
-	{ NEUTRINO_ICON_BUTTON_RED,	LOCALE_BLUETOOTH_SCAN },
-	{ NEUTRINO_ICON_BUTTON_GREEN,	LOCALE_BLUETOOTH_POWER },
 	{ NEUTRINO_ICON_BUTTON_YELLOW,	LOCALE_BLUETOOTH_REMOVE }
 };
 #define CBluetoothSetupFooterButtonCount (sizeof(CBluetoothSetupFooterButtons)/sizeof(CBluetoothSetupFooterButtons[0]))
@@ -189,6 +188,7 @@ int CBluetoothSetup::show()
 		if (on)
 			menu->addItem(GenericMenuSeparatorLine);
 
+		bool paired = false;
 		first_device = menu->getItemsCount();
 		options.assign(devices.size(), "");
 		for (size_t i = 0; i < devices.size(); i++)
@@ -211,12 +211,16 @@ int CBluetoothSetup::show()
 			mf->setHint("", devices[i].connected ? LOCALE_MENU_HINT_BLUETOOTH_DISCONNECT :
 					(devices[i].paired ? LOCALE_MENU_HINT_BLUETOOTH_CONNECT : LOCALE_MENU_HINT_BLUETOOTH_PAIR));
 			menu->addItem(mf, select_path.empty() ? devices[i].connected : devices[i].path == select_path);
+			paired = paired || devices[i].paired;
 		}
 		if (on && devices.empty())
 			menu->addItem(new CMenuForwarder(LOCALE_BLUETOOTH_NONE_FOUND, false));
 
-		menu->setFooter(CBluetoothSetupFooterButtons, CBluetoothSetupFooterButtonCount);
-		menu->addKey(CRCInput::RC_yellow, this, "remove");
+		if (paired)
+		{
+			menu->setFooter(CBluetoothSetupFooterButtons, CBluetoothSetupFooterButtonCount);
+			menu->addKey(CRCInput::RC_yellow, this, "remove");
+		}
 
 		res = menu->exec(NULL, "");
 

@@ -33,12 +33,10 @@
 #include <driver/rcinput.h>
 #include <libnet.h>
 
+/* the other colour keys are shown on the rows they belong to */
 static const struct button_label CWlanSetupFooterButtons[] =
 {
-	{ NEUTRINO_ICON_BUTTON_RED,	LOCALE_NETWORKMENU_SSID_SCAN },
-	{ NEUTRINO_ICON_BUTTON_GREEN,	LOCALE_NETWORKMENU_WLAN_DISCONNECT },
-	{ NEUTRINO_ICON_BUTTON_YELLOW,	LOCALE_NETWORKMENU_WLAN_FORGET },
-	{ NEUTRINO_ICON_BUTTON_BLUE,	LOCALE_NETWORKMENU_WLAN_HIDDEN }
+	{ NEUTRINO_ICON_BUTTON_YELLOW,	LOCALE_NETWORKMENU_WLAN_FORGET }
 };
 #define CWlanSetupFooterButtonCount (sizeof(CWlanSetupFooterButtons)/sizeof(CWlanSetupFooterButtons[0]))
 
@@ -170,6 +168,7 @@ int CWlanSetup::show()
 		menu->addItem(mf);
 		menu->addItem(GenericMenuSeparatorLine);
 
+		bool stored = false;
 		first_network = menu->getItemsCount();
 		options.assign(networks.size(), "");
 		for (size_t i = 0; i < networks.size(); i++)
@@ -188,10 +187,14 @@ int CWlanSetup::show()
 						CRCInput::RC_nokey, NULL, networks[i].type == "open" ? NULL : NEUTRINO_ICON_MARKER_LOCK);
 			mf->setItemButton(NEUTRINO_ICON_BUTTON_OKAY, true);
 			menu->addItem(mf, select_id.empty() ? networks[i].connected : networks[i].id == select_id);
+			stored = stored || !networks[i].known_id.empty();
 		}
 
-		menu->setFooter(CWlanSetupFooterButtons, CWlanSetupFooterButtonCount);
-		menu->addKey(CRCInput::RC_yellow, this, "forget");
+		if (stored)
+		{
+			menu->setFooter(CWlanSetupFooterButtons, CWlanSetupFooterButtonCount);
+			menu->addKey(CRCInput::RC_yellow, this, "forget");
+		}
 
 		res = menu->exec(NULL, "");
 
