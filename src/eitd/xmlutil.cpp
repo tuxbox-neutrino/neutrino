@@ -713,6 +713,10 @@ t_channel_id getepgid(std::string epg_name)
 	t_channel_id owner = 0;
 	std::vector<CZapitChannel *> sharing;
 
+	/* The whole ID: "ntv" is not the channel of "ntv-mir". Compared before the
+	   map is taken apart, as this runs for each channel and each ID of a guide. */
+	const std::string start = "#" + epg_name + "=";
+
 	CBouquetManager::ChannelIterator cit = g_bouquetManager->tvChannelsBegin();
 	for (int m = CZapitClient::MODE_TV; m < CZapitClient::MODE_ALL; m++)
 	{
@@ -725,9 +729,12 @@ t_channel_id getepgid(std::string epg_name)
 			if(g_bouquetManager->rebuilding())
 				return 0;
 
-			// the whole ID: "ntv" is not the channel of "ntv-mir"
+			const std::string map = (*cit)->getEPGmap();
+			if (map.compare(0, start.size(), start) != 0 || map.rfind('=') != start.size() - 1)
+				continue;
 			t_channel_id mapped = 0;
-			if (xmltvID(*cit, mapped) != epg_name || mapped == 0)
+			sscanf(map.c_str() + start.size(), "%" SCNx64, &mapped);
+			if (mapped == 0)
 				continue;
 
 			// the owner so far, else the first channel
