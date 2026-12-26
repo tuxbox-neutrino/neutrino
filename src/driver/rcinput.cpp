@@ -30,6 +30,7 @@
 
 #include <driver/rcinput.h>
 #include <driver/abstime.h>
+#include <driver/fb_generic.h>
 #include <system/helpers.h>
 #include <system/stopsignal.h>
 
@@ -774,6 +775,15 @@ static bool asksAnotherThread(const neutrino_msg_t msg, const neutrino_msg_data_
 }
 
 void CRCInput::getMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint64_t Timeout, bool bAllowRepeatLR)
+{
+	/* whoever comes for a message has finished drawing, and goes on with it
+	   after that */
+	CFrameBuffer::getInstance()->paintDone();
+	waitMsg_us(msg, data, Timeout, bAllowRepeatLR);
+	CFrameBuffer::getInstance()->paintBegin();
+}
+
+void CRCInput::waitMsg_us(neutrino_msg_t * msg, neutrino_msg_data_t * data, uint64_t Timeout, bool bAllowRepeatLR)
 {
 	static uint64_t last_keypress = 0ULL;
 	//uint64_t getKeyBegin;

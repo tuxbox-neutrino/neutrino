@@ -39,6 +39,7 @@
 #include <memory.h>
 
 #include <stdlib.h>
+#include <algorithm>
 
 #if ENABLE_ARM_ACC
 #include <driver/abstime.h>
@@ -52,6 +53,7 @@
 #define LOGTAG "[fb_accel_arm] "
 
 #if ENABLE_ARM_ACC
+#define FBIO_SET_MANUAL_BLIT _IOW('F', 0x21, __u8)
 #define FBIO_BLIT   0x22
 #endif
 #define FBIO_ACCEL  0x23
@@ -256,6 +258,9 @@ CFbAccelARM::CFbAccelARM()
 {
 #if ENABLE_ARM_ACC
 	blit_thread = false;
+	blit_pending = false;
+	paint_begin = 0;
+	painted = false;
 #endif
 	fb_name  = "armbox framebuffer";
 	fb_fd = open(FB_DEVICE, O_RDWR);
@@ -280,6 +285,7 @@ CFbAccelARM::CFbAccelARM()
 	supportblendingflags = false;
 #endif
 #if ENABLE_ARM_ACC
+	setManualBlit(true);
 	OpenThreads::Thread::start();
 #endif
 }
@@ -289,10 +295,13 @@ CFbAccelARM::~CFbAccelARM()
 #if ENABLE_ARM_ACC
 	if (blit_thread)
 	{
+		blit_mutex.lock();
 		blit_thread = false;
-		blit(); /* wakes up the thread */
+		blit_cond.signal();
+		blit_mutex.unlock();
 		OpenThreads::Thread::join();
 	}
+	setManualBlit(false);
 #endif
 	if (fb_fd >= 0)
 	{
@@ -436,43 +445,68 @@ bool CFbAccelARM::fullHdAvailable()
 }
 
 #if ENABLE_ARM_ACC
+/* Left to itself the driver also copies the framebuffer to the display when it
+ * likes, in the middle of drawing as well. It keeps this setting after the end
+ * of the program. */
+void CFbAccelARM::setManualBlit(bool on)
+{
+	__u8 manual = on;
+	if (fb_fd >= 0 && ioctl(fb_fd, FBIO_SET_MANUAL_BLIT, &manual) < 0)
+		printf(LOGTAG "FBIO_SET_MANUAL_BLIT failed: %m\n");
+}
+
 #define BLIT_INTERVAL_MIN 10
 #define BLIT_INTERVAL_MAX 50
+/* The display shows a copy of the framebuffer. What the GUI thread draws is
+ * copied when it is complete, see paintDone(). Other threads and plugins do not
+ * tell when they have drawn, for them there is a copy every BLIT_INTERVAL_MAX.
+ * That one waits while the GUI thread draws, so that nobody sees half a picture,
+ * but only for one more interval: many messages in a row must not hold it up. */
 void CFbAccelARM::run()
 {
 	printf(LOGTAG "run start\n");
-	int64_t last_blit = 0;
-	blit_pending = false;
-	blit_thread = true;
+	int64_t last_blit = time_monotonic_ms();
 	blit_mutex.lock();
+	blit_thread = true;
 	set_threadname("armfb::autoblit");
 	while (blit_thread) {
-		blit_cond.wait(&blit_mutex, blit_pending ? BLIT_INTERVAL_MIN : BLIT_INTERVAL_MAX);
-		int64_t now = time_monotonic_ms();
-		if (now - last_blit < BLIT_INTERVAL_MIN)
+		int64_t next_blit = last_blit + BLIT_INTERVAL_MIN;
+		if (!blit_pending)
+			next_blit = std::min(std::max(last_blit, paint_begin) + BLIT_INTERVAL_MAX, last_blit + 2 * BLIT_INTERVAL_MAX);
+		const int64_t wait = next_blit - time_monotonic_ms();
+		if (wait > 0)
 		{
-			blit_pending = true;
-			//printf(LOGTAG "run: skipped, time %" PRId64 "\n", now - last_blit);
+			blit_cond.wait(&blit_mutex, wait);
+			continue;
 		}
-		else
-		{
-			blit_pending = false;
-			blit_mutex.unlock();
-			_blit();
-			blit_mutex.lock();
-			last_blit = now;
-		}
+		blit_pending = false;
+		last_blit = time_monotonic_ms();
+		blit_mutex.unlock();
+		_blit();
+		blit_mutex.lock();
 	}
 	blit_mutex.unlock();
 	printf(LOGTAG "run end\n");
 }
 
-void CFbAccelARM::blit()
+void CFbAccelARM::mark(int, int, int, int)
 {
-	//printf(LOGTAG "blit\n");
-	blit_mutex.lock();
+	painted = true;
+}
+
+void CFbAccelARM::paintBegin()
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(blit_mutex);
+	paint_begin = time_monotonic_ms();
+}
+
+void CFbAccelARM::paintDone()
+{
+	if (!painted.exchange(false))
+		return;
+	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(blit_mutex);
+	blit_pending = true;
 	blit_cond.signal();
-	blit_mutex.unlock();
 }
 
 void CFbAccelARM::_blit()

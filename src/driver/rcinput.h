@@ -186,6 +186,8 @@ class CRCInput
 		bool nodePending(void);
 		void writeKeyRepeatDelay(size_t first);
 		int checkTimers();
+		// the wait of getMsg_us()
+		void waitMsg_us(neutrino_msg_t *msg, neutrino_msg_data_t *data, uint64_t Timeout, bool bAllowRepeatLR);
 		bool mayRepeat(uint32_t key, bool bAllowRepeatLR = false);
 		bool mayLongPress(uint32_t key, bool bAllowRepeatLR = false);
 #ifdef IOC_IR_SET_PRI_PROTOCOL

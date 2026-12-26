@@ -344,6 +344,12 @@ class CFrameBuffer : public sigc::trackable
 
 		virtual void mark(int x, int y, int dx, int dy);
 
+		/* For boxes whose display shows a copy of the framebuffer: the GUI
+		   thread got a message and may draw now, and it has drawn everything
+		   and waits for the next one. */
+		virtual void paintBegin() {}
+		virtual void paintDone() {}
+
 		/**
 		 * Registry of overlays that saved the screen underneath themselves.
 		 *

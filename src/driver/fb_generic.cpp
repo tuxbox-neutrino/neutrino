@@ -1545,6 +1545,7 @@ void CFrameBuffer::paintBackgroundBoxRel(int x, int y, int dx, int dy)
 			fbpos += swidth;
 			bkpos += BACKGROUNDIMAGEWIDTH;
 		}
+		mark(x, y, x + dx, y + dy);
 	}
 	checkFbArea(x, y, dx, dy, false);
 }
@@ -1559,6 +1560,7 @@ void CFrameBuffer::paintBackground()
 	{
 		for (int i = 0; i < 576; i++)
 			memmove(getFrameBufferPointer() + i * swidth, (background + i * BACKGROUNDIMAGEWIDTH), BACKGROUNDIMAGEWIDTH * sizeof(fb_pixel_t));
+		mark(0, 0, BACKGROUNDIMAGEWIDTH, 576);
 	}
 	else
 	{
@@ -1809,6 +1811,7 @@ void CFrameBuffer::fbCopyArea(uint32_t width, uint32_t height, uint32_t dst_x, u
 		dst_p += step;
 		src_p += step;
 	}
+	mark(dst_x, dst_y, dst_x + w_, dst_y + h_);
 }
 
 /*
@@ -1850,6 +1853,7 @@ void CFrameBuffer::blit2FB(void *fbbuff, uint32_t width, uint32_t height, uint32
 		d += swidth;
 		pixpos += width;
 	}
+	mark(x, y, x + dx, y + dy);
 }
 
 void CFrameBuffer::blitBox2FB(const fb_pixel_t* boxBuf, const uint32_t& width, const uint32_t& height, const uint32_t& xoff, const uint32_t& yoff)
@@ -1873,6 +1877,7 @@ void CFrameBuffer::blitBox2FB(const fb_pixel_t* boxBuf, const uint32_t& width, c
 		d += swidth;
 		pixpos += width;
 	}
+	mark(x, y, x + dx, y + dy);
 }
 
 void CFrameBuffer::displayRGB(unsigned char *rgbbuff, int x_size, int y_size, int x_pan, int y_pan, int x_offs, int y_offs, bool clearfb, int transp)
@@ -2078,4 +2083,6 @@ void CFrameBuffer::blit()
 #ifdef ENABLE_GRAPHLCD
 	cGLCD::Blit();
 #endif
+	mark(0, 0, xRes, yRes);
+	paintDone();
 }

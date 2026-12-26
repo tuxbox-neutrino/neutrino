@@ -23,6 +23,7 @@
 #ifndef __fbaccel__
 #define __fbaccel__
 #include <config.h>
+#include <atomic>
 #include <OpenThreads/Mutex>
 #include <OpenThreads/ScopedLock>
 #include <OpenThreads/Thread>
@@ -192,10 +193,12 @@ class CFbAccelARM
 	private:
 #if ENABLE_ARM_ACC
 		void run(void);
-		void blit(void);
 		void _blit(void);
+		void setManualBlit(bool on);
 		bool blit_thread;
 		bool blit_pending;
+		int64_t paint_begin;		// when the GUI thread got its last message
+		std::atomic<bool> painted;	// since the last paintDone()
 		OpenThreads::Condition blit_cond;
 		OpenThreads::Mutex blit_mutex;
 #endif
@@ -212,6 +215,9 @@ class CFbAccelARM
 		void setBlendLevel(int level);
 #if ENABLE_ARM_ACC
 		void paintRect(const int x, const int y, const int dx, const int dy, const fb_pixel_t col);
+		void mark(int x, int y, int dx, int dy);
+		void paintBegin();
+		void paintDone();
 #endif
 };
 
