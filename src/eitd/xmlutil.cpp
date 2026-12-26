@@ -540,12 +540,20 @@ bool readEventsFromXMLTV(std::string &epgname, int &ev_count, bool delete_after)
 		}
 
 		const time_t start_time = xmltvTime(start);
-		const time_t duration = xmltvTime(stop) - start_time;
+		const time_t stop_time = xmltvTime(stop);
+
+		// neither is one whose start is no time, or that ends before it starts
+		if (start_time < 0 || stop_time < start_time)
+		{
+			programme = xmlNextNode(programme);
+			continue;
+		}
+		const time_t duration = stop_time - start_time;
 
 		t_channel_id epgid = 0;
 		time_t current_time;
 		time(&current_time);
-		double time_diff = difftime(current_time, start_time + duration);
+		double time_diff = difftime(current_time, stop_time);
 
 		// just loads events if they end is in the future
 		if (time_diff < 0)
