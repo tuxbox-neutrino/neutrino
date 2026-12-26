@@ -117,14 +117,20 @@ bool CAit::Read()
 	filter[0] = 0x74;
 	mask[0] = 0xFF;
 
-	/* read in short steps: Stop() waits for this thread, and on a pid without
-	 * a table one long read would hold up the channel change */
 	int len = -1;
 	if (dmx->sectionFilter(pid, filter, mask, flen))
 	{
+#if HAVE_CST_HARDWARE
+		/* in one go: repeated reads break the demux of libcoolstream while
+		 * that is not running, see CTimeThread in sectionsd.cpp */
+		len = dmx->Read(buffer, AIT_SECTION_SIZE);
+#else
+		/* in short steps: Stop() waits for this thread, and on a pid without
+		 * a table one long read would hold up the channel change */
 		len = 0;
 		for (int i = 0; i < AIT_READ_STEPS && running && len == 0; i++)
 			len = dmx->Read(buffer, AIT_SECTION_SIZE, AIT_READ_STEP_MS);
+#endif
 	}
 
 	if (len <= 0)
@@ -274,9 +280,12 @@ bool CAit::Parse()
 
 bool CAit::Parse(CZapitChannel *const channel)
 {
+#if !HAVE_CST_HARDWARE
 	/* neutrino's start zaps to its channel twice in a row: end the run of the
-	 * first one before the file goes, or it is deleted and not written again */
+	 * first one before the file goes, or it is deleted and not written again.
+	 * Not where Read() is one long wait, the channel change would share it. */
 	Stop();
+#endif
 
 	pid = channel->getAitPid();
 	name = channel->getName();
