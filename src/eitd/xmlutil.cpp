@@ -495,9 +495,10 @@ struct XMLTVReadAtWork
 }
 
 /* An XMLTV time, "YYYYMMDDhhmmss +hhmm", as seconds since the epoch: the wall
-   clock of the zone it names, UTC without one. mktime() is no help here, it
-   reads the fields as local time and puts the local offset into tm_gmtoff, so
-   that only sources written in UTC came out right. */
+   clock of the zone it names, UTC without one. The digits may end early, so
+   they are cut off first, or the zone would be read as seconds. mktime() is no
+   help here, it reads the fields as local time and puts the local offset into
+   tm_gmtoff, so that only sources written in UTC came out right. */
 static time_t xmltvTime(const char *s)
 {
 	struct tm t;
@@ -507,8 +508,13 @@ static time_t xmltvTime(const char *s)
 
 	memset(&t, 0, sizeof(t));
 	t.tm_mday = 1;
-	if (s)
-		sscanf(s, "%4d%2d%2d%2d%2d%2d %c%2d%2d", &t.tm_year, &t.tm_mon, &t.tm_mday, &t.tm_hour, &t.tm_min, &t.tm_sec, &sign, &offset_h, &offset_m);
+	char digits[15];
+	int zone = 0;
+	if (s && sscanf(s, " %14[0-9]%n", digits, &zone) == 1)
+	{
+		sscanf(digits, "%4d%2d%2d%2d%2d%2d", &t.tm_year, &t.tm_mon, &t.tm_mday, &t.tm_hour, &t.tm_min, &t.tm_sec);
+		sscanf(s + zone, " %c%2d%2d", &sign, &offset_h, &offset_m);
+	}
 	t.tm_year -= 1900;
 	t.tm_mon -= 1;
 	return timegm(&t) - (sign == '-' ? -1 : 1) * (offset_h * 60 * 60 + offset_m * 60);
