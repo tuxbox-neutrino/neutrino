@@ -601,7 +601,7 @@ void CNetworkConfig::waitForAddress(void)
 			break;
 		usleep(250000);
 	}
-	init_vars();
+	readAssigned();
 }
 
 void CNetworkConfig::stopNetwork(void)

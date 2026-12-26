@@ -39,6 +39,8 @@ class CNetworkConfig
 
 	void copy_to_orig(void);
 	void init_vars(void);
+	/* after a start: what the network has assigned */
+	void readAssigned(void);
 
 	/* implemented once per backend, see configure_network_*.cpp */
 	void backendRead(void);

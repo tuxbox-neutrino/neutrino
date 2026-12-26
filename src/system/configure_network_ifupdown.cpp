@@ -166,7 +166,7 @@ void CNetworkConfig::startNetwork(void)
 	my_system(2, ifup.c_str(), ifname.c_str());
 
 	if (!inet_static)
-		init_vars();
+		readAssigned();
 }
 
 void CNetworkConfig::stopNetwork(void)

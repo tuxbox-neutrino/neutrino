@@ -127,6 +127,17 @@ void CNetworkConfig::init_vars(void)
 	printf("CNetworkConfig: %s loaded, wireless %s\n", ifname.c_str(), wireless ? "yes" : "no");
 }
 
+void CNetworkConfig::readAssigned(void)
+{
+	init_vars();
+	if (!inet_static)
+	{
+		/* not a change that commitConfig() would have to write */
+		netGetNameserver(nameserver);
+		orig_nameserver = nameserver;
+	}
+}
+
 void CNetworkConfig::copy_to_orig(void)
 {
 	orig_automatic_start = automatic_start;
