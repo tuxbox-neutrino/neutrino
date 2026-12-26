@@ -45,11 +45,13 @@ enum State
 	Late		// the watching thread took over
 };
 
-// read and written in the signal handler
-static_assert(ATOMIC_INT_LOCK_FREE == 2 && ATOMIC_BOOL_LOCK_FREE == 2, "a signal handler takes no lock");
+/* Read and written in the signal handler. Flags are ints too: ARMv6 (the
+   HD1) has exclusive loads and stores for a word only, so an atomic bool
+   would take a lock there. */
+static_assert(ATOMIC_INT_LOCK_FREE == 2, "a signal handler takes no lock");
 std::atomic<int> state(Off);
-std::atomic<bool> noted(false);
-std::atomic<bool> critical(false);
+std::atomic<int> noted(0);
+std::atomic<int> critical(0);
 std::atomic<int> guests(0);
 // those of them that are plays
 std::atomic<int> plays(0);
@@ -104,7 +106,7 @@ void onSignal(int signum)
 		setAction(signum, SIG_DFL);
 		kill(getpid(), signum);
 	}
-	else if (!noted.exchange(true))
+	else if (!noted.exchange(1))
 	{
 		sem_post(&told);
 		// a teardown closes descriptors: the number may be another file's
@@ -352,7 +354,7 @@ bool onLoopThread()
 Critical::Critical()
 {
 	// in this order: a signal that is not seen here finds the flag set
-	critical = true;
+	critical = 1;
 	if (noted.load())
 		_exit(0);
 }
@@ -365,7 +367,7 @@ Critical::~Critical()
 	int now = Ending;
 	if (state.compare_exchange_strong(now, Bare))
 		taking = false;
-	critical = false;
+	critical = 0;
 }
 
 void begin()
