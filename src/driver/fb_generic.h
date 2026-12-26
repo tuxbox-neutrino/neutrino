@@ -244,8 +244,7 @@ class CFrameBuffer : public sigc::trackable
 				HardwareDraw &operator=(const HardwareDraw &);
 		};
 		/* The processor is about to read or write the framebuffer itself: what a
-		   blitter has been told to draw there has to be finished first. Not
-		   waitForIdle(), which waits for the next picture on some boxes. */
+		   blitter has been told to draw there has to be finished first. */
 		virtual void waitForBlitter() { return; };
 		virtual void setupGXA() { return; };             // reinitialize stuff
 		virtual void add_gxa_sync_marker() { return; };

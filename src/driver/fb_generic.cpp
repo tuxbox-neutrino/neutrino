@@ -63,7 +63,6 @@
 #include <cs_api.h>
 
 #include <driver/display.h>
-#include <driver/abstime.h>
 
 extern cVideo * videoDecoder;
 extern CPictureViewer * g_PicViewer;
@@ -72,62 +71,8 @@ extern CPictureViewer * g_PicViewer;
 #define BACKGROUNDIMAGEWIDTH 720
 #define LOGTAG "[fb_generic] "
 
-void CFrameBuffer::waitForIdle(const char *func)
+void CFrameBuffer::waitForIdle(const char *)
 {
-#if HAVE_ARM_HARDWARE
-/*
- * On ARM systems (e.g. hd51) we try to wait for
- * vertical sync before critical framebuffer operations
- * to reduce tearing / artifacts while scrolling.
- *
- * This is only used when
- *  - HAVE_ARM_HARDWARE is defined and
- *  - FBIO_WAITFORVSYNC is provided by the kernel and
- *  - NEUTRINO_NO_FB_VSYNC is NOT set.
- */
-	static int vsync_state = -1; // -1: unknown, 0: disabled/unavailable, 1: active
-	static int64_t last_wait_ms = 0; // last successful (or attempted) VSYNC wait
-
-	if (vsync_state == 0)
-		return;
-
-	if (vsync_state == -1) {
-		const char *no_vsync = getenv("NEUTRINO_NO_FB_VSYNC");
-		if (no_vsync && no_vsync[0]) {
-			vsync_state = 0;
-			return;
-		}
-
-#ifdef FBIO_WAITFORVSYNC
-		vsync_state = 1;
-#else
-		vsync_state = 0;
-		return;
-#endif
-	}
-
-#ifdef FBIO_WAITFORVSYNC
-	if (fd >= 0) {
-		int64_t now = time_monotonic_ms();
-		/* at most roughly once per frame block for VSYNC */
-		if (last_wait_ms && (now - last_wait_ms) < 10)
-			return;
-
-		unsigned int arg = 0;
-		if (ioctl(fd, FBIO_WAITFORVSYNC, &arg) < 0) {
-			static bool warned = false;
-			if (!warned) {
-				fprintf(stderr, LOGTAG "FBIO_WAITFORVSYNC failed [%s]\n", func ? func : "");
-				warned = true;
-			}
-			vsync_state = 0;
-		} else
-			last_wait_ms = now;
-	}
-#endif
-#else
-	(void)func;
-#endif
 }
 
 /*******************************************************************************/
