@@ -87,12 +87,17 @@ static bool FindSubtitleRows(int &y1, int &y2)
 	return true;
 }
 
-fb_pixel_t *getFBp(int &y)
+/* The lines of the screen can be longer than what is visible of them, e.g. on
+ * the HD2 in 1280x720. The back buffer is always as wide as the screen. */
+fb_pixel_t *getFBp(int &y, int &stride)
 {
-	if (y < (int)var_screeninfo.yres)
+	if (y < (int)var_screeninfo.yres) {
+		stride = fbp->getStride() / sizeof(fb_pixel_t);
 		return lfb;
+	}
 
 	y -= var_screeninfo.yres;
+	stride = var_screeninfo.xres;
 	return lbb;
 }
 
@@ -100,15 +105,16 @@ void FillRect(int x, int y, int w, int h, fb_pixel_t color, bool modeFullColor =
 void FillRect(int x, int y, int w, int h, fb_pixel_t color, bool modeFullColor)
 {
 	int _y = y;
-	fb_pixel_t *p = getFBp(y);
-	p += x + y * var_screeninfo.xres;
+	int stride;
+	fb_pixel_t *p = getFBp(y, stride);
+	p += x + y * stride;
 	if (w > 0) {
 		fb_pixel_t col = (modeFullColor) ? color : argb[color];
 		for (int count = 0; count < h; count++) {
 			fb_pixel_t *dest0 = p;
 			for (int i = 0; i < w; i++)
 				*dest0++ = col;
-			p += var_screeninfo.xres;
+			p += stride;
 		}
 	}
 	if (_y == y) /* not backbuffer... */
@@ -4138,6 +4144,7 @@ void SwitchHintMode()
 void RenderDRCS( //FIX ME
 	unsigned char *s,	/* pointer to char data, parity undecoded */
 	fb_pixel_t    *d,	/* pointer to frame buffer of top left pixel */
+	int stride,		/* line length of this frame buffer in pixels */
 	unsigned char *ax, /* array[0..12] of x-offsets, array[0..10] of y-offsets for each pixel */
 	unsigned char fgcolor, unsigned char bgcolor)
 {
@@ -4180,33 +4187,35 @@ void RenderDRCS( //FIX ME
 					}
 
 				}
-				d += var_screeninfo.xres;
+				d += stride;
 			}
-			d -= h * var_screeninfo.xres;
+			d -= h * stride;
 		}
-		d += h * var_screeninfo.xres;
+		d += h * stride;
 	}
 }
 
 
 void DrawVLine(int x, int y, int l, fb_pixel_t color)
 {
-	fb_pixel_t *p = getFBp(y);
+	int stride;
+	fb_pixel_t *p = getFBp(y, stride);
 	fb_pixel_t col = argb[color];
-	p += x + y * var_screeninfo.xres;
+	p += x + y * stride;
 
 	for ( ; l > 0 ; l--)
 	{
 		*p = col;
-		p += var_screeninfo.xres;
+		p += stride;
 	}
 }
 
 void DrawHLine(int x, int y, int l, fb_pixel_t color)
 {
-	fb_pixel_t *p = getFBp(y);
+	int stride;
+	fb_pixel_t *p = getFBp(y, stride);
 	fb_pixel_t col = argb[color];
-	p += x + y * var_screeninfo.xres;
+	p += x + y * stride;
 	while (l > 0)
 	{
 		*p++ = col;
@@ -4236,8 +4245,9 @@ void FillTrapez(int x0, int y0, int l0, int xoffset1, int h, int l1, fb_pixel_t 
 void FlipHorz(int x, int y, int w, int h)
 {
 	uint32_t buf[w];
-	fb_pixel_t *p = getFBp(y);
-	p += x + y * var_screeninfo.xres;
+	int stride;
+	fb_pixel_t *p = getFBp(y, stride);
+	p += x + y * stride;
 
 	for (int h1 = 0 ; h1 < h ; h1++) {
 		memcpy(buf, p, w * 4);
@@ -4247,7 +4257,7 @@ void FlipHorz(int x, int y, int w, int h)
 			else
 				*(p + w1) = *(buf + w - w1 - 1);
 		}
-		p += var_screeninfo.xres;
+		p += stride;
 	}
 }
 
@@ -4255,14 +4265,15 @@ void FlipVert(int x, int y, int w, int h)
 {
 	fb_pixel_t buf[w];
 	fb_pixel_t *p1, *p2;
-	fb_pixel_t *p = getFBp(y);
-	p += x + y * var_screeninfo.xres;
+	int stride;
+	fb_pixel_t *p = getFBp(y, stride);
+	p += x + y * stride;
 
 	w *= 4;
 
 	for (int h1 = 0 ; h1 < h/2 ; h1++) {
-		p1 = p+(h1*var_screeninfo.xres);
-		p2 = p+(h-(h1+1))*var_screeninfo.xres;
+		p1 = p+(h1*stride);
+		p2 = p+(h-(h1+1))*stride;
 
 		memmove(buf, p1, w);
 		memmove(p1, p2, w);
@@ -4571,10 +4582,10 @@ void RenderChar(int Char, tstPageAttr *Attribute, int zoom, int yoffset)
 			}
 			else if (*aShapes[Char - 0x20] == S_ADT)
 			{
-				int x,y,f,c;
+				int x,y,f,c,stride;
 				y = yoffset;
-				fb_pixel_t *p = getFBp(y);
-				p += PosX + PosY * var_screeninfo.xres;
+				fb_pixel_t *p = getFBp(y, stride);
+				p += PosX + PosY * stride;
 
 				for (y=0; y<fontheight;y++)
 				{
@@ -4585,7 +4596,7 @@ void RenderChar(int Char, tstPageAttr *Attribute, int zoom, int yoffset)
 							c = (y&4 ? (x/3)&1 :((x+3)/3)&1);
 							*(p + x) = argb[c ? fgcolor : bgcolor];
 						}
-						p += var_screeninfo.xres;
+						p += stride;
 					}
 				}
 				PosX += curfontwidth;
@@ -4619,10 +4630,10 @@ void RenderChar(int Char, tstPageAttr *Attribute, int zoom, int yoffset)
 				return;
 			}
 			axdrcs[12] = curfontwidth; /* adjust last x-offset according to position, FIXME: double width */
-			int y = yoffset;
-			fb_pixel_t *q = getFBp(y);
+			int y = yoffset, stride;
+			fb_pixel_t *q = getFBp(y, stride);
 			RenderDRCS(p,
-					q + PosX + PosY * var_screeninfo.xres,
+					q + PosX + PosY * stride, stride,
 					axdrcs, fgcolor, bgcolor);
 		}
 		else
@@ -4904,9 +4915,9 @@ void RenderChar(int Char, tstPageAttr *Attribute, int zoom, int yoffset)
 	if (ascender - sbit->top + TTFShiftY + sbit->height > fontheight)
 		sbit->height = fontheight - ascender + sbit->top - TTFShiftY; /* limit char height to defined/calculated fontheight */
 
-	int y = yoffset;
-	p = getFBp(y);
-	p += PosX + (PosY + Row) * var_screeninfo.xres; /* running pointer into framebuffer */
+	int y = yoffset, stride;
+	p = getFBp(y, stride);
+	p += PosX + (PosY + Row) * stride; /* running pointer into framebuffer */
 
 	uint32_t *colors = lookup_colors(argb[fgcolor], argb[bgcolor]);
 
@@ -4919,7 +4930,7 @@ void RenderChar(int Char, tstPageAttr *Attribute, int zoom, int yoffset)
 		for (Bit = xfactor * (sbit->left + TTFShiftX); Bit > 0; Bit--) /* fill left margin */
 		{
 			for (f = factor-1; f >= 0; f--)
-				*(p + f*var_screeninfo.xres) = bgcol;
+				*(p + f*stride) = bgcol;
 			p++;
 			if (!usettf)
 				pixtodo--;
@@ -4938,13 +4949,13 @@ void RenderChar(int Char, tstPageAttr *Attribute, int zoom, int yoffset)
 				color = argb[bgcolor];
 
 			for (f = factor-1; f >= 0; f--)
-				*(p + f*var_screeninfo.xres) = color;
+				*(p + f*stride) = color;
 			p++;
 
 			if (xfactor > 1) /* double width */
 			{
 				for (f = factor-1; f >= 0; f--)
-					*(p + f*var_screeninfo.xres) = color;
+					*(p + f*stride) = color;
 				p++;
 
 				if (!usettf)
@@ -4956,11 +4967,11 @@ void RenderChar(int Char, tstPageAttr *Attribute, int zoom, int yoffset)
 				Bit > 0; Bit--) /* fill rest of char width */
 		{
 			for (f = factor-1; f >= 0; f--)
-				*(p + f*var_screeninfo.xres) = argb[bgcolor];
+				*(p + f*stride) = argb[bgcolor];
 			p++;
 		}
 
-		p = pstart + factor*var_screeninfo.xres;
+		p = pstart + factor*stride;
 	}
 
 	Row = ascender - sbit->top + sbit->height + TTFShiftY;
@@ -5620,8 +5631,9 @@ void CreateLine25()
 
 void CopyBB2FB()
 {
-	fb_pixel_t *src, *dst, *topsrc;
+	fb_pixel_t *src, *dst;
 	int fillcolor, i, screenwidth;
+	const int stride = fbp->getStride() / sizeof(fb_pixel_t); /* see getFBp() */
 
 	/* line 25 */
 	if (!pagecatching && use_gui)
@@ -5670,14 +5682,13 @@ void CopyBB2FB()
 		return;
 	}
 
-	src = topsrc = lbb + StartY * var_screeninfo.xres;
-	dst =          lfb + StartY * var_screeninfo.xres;
+	src = lbb + StartY * var_screeninfo.xres;
+	dst = lfb + StartY * stride;
 
 	/* copy line25 in normal height */
 	if (!pagecatching )
-		memmove(dst + (24 * fontheight) * var_screeninfo.xres,
-			src + (24 * fontheight) * var_screeninfo.xres,
-			var_screeninfo.xres * fontheight * sizeof(fb_pixel_t));
+		fbp->blit2FB(src + (24 * fontheight) * var_screeninfo.xres,
+			var_screeninfo.xres, fontheight, 0, StartY + 24 * fontheight, 0, 0, true);
 
 	if (transpmode[boxed])
 		fillcolor = transp;
@@ -5703,9 +5714,9 @@ void CopyBB2FB()
 	for (i = 12*fontheight; i; i--)
 	{
 		memmove(dst, src, screenwidth * sizeof(fb_pixel_t));
-		dst += var_screeninfo.xres;
+		dst += stride;
 		memmove(dst, src, screenwidth * sizeof(fb_pixel_t));
-		dst += var_screeninfo.xres;
+		dst += stride;
 		src += var_screeninfo.xres;
 	}
 
@@ -5873,6 +5884,7 @@ void DecodePage()
 						lbb
 						+ (StartY + fontheight + DRCSYSPC * row) * var_screeninfo.xres
 						+ (StartX + DRCSXSPC * col),
+						var_screeninfo.xres,
 						ax, white, black);
 
 			memset(page_char + 40, 0xff, 24*40); /* don't render any char below row 0 */
