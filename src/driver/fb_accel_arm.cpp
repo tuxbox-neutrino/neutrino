@@ -392,6 +392,14 @@ int CFbAccelARM::setMode(unsigned int nxRes, unsigned int nyRes, unsigned int nb
 	if (available >= needmem)
 	{
 		backbuffer = lfb + swidth * yRes;
+#if BOXMODEL_HISILICON
+		/* With every FBIO_BLIT the driver of these boxes copies the picture to
+		 * there, over what teletext and subtitles are just drawing. They get
+		 * memory of their own, enough for the largest resolution. */
+		static fb_pixel_t *own_memory = (fb_pixel_t *)malloc(available / 2);
+		if (own_memory != NULL)
+			backbuffer = own_memory;
+#endif
 		return 0;
 	}
 	fprintf(stderr, LOGTAG "not enough FB memory (have %d, need %d)\n", available, needmem);

@@ -5870,8 +5870,8 @@ void DecodePage()
 				for (col = 0; col < DRCSCOLS; col++)
 					RenderDRCS(
 						page_char + 20 * (DRCSCOLS * row + col + 2),
-						lfb
-						+ (StartY + fontheight + DRCSYSPC * row + var_screeninfo.yres) * var_screeninfo.xres
+						lbb
+						+ (StartY + fontheight + DRCSYSPC * row) * var_screeninfo.xres
 						+ (StartX + DRCSXSPC * col),
 						ax, white, black);
 
