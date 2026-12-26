@@ -626,45 +626,23 @@ fb_pixel_t* CFrameBuffer::paintBoxRel(const int x, const int y, const int dx, co
 
 	checkFbArea(x, y, dx, dy, true);
 
-	int _dx = dx;
-	int w_align;
-	int offs_align;
-
-#ifdef BOXMODEL_CST_HD2
-	if (_dx%4 != 0) {
-		w_align = getWidth4FB_HW_ACC(x, _dx, true);
-		if (w_align < _dx)
-			_dx = w_align;
-		offs_align = w_align - _dx;
-		if ((x - offs_align) < 0)
-			offs_align = 0;
-	}
-	else {
-		w_align    = _dx;
-		offs_align = 0;
-	}
-#else
-	w_align    = _dx;
-	offs_align = 0;
-#endif
-
-	fb_pixel_t* boxBuf    = (fb_pixel_t*) cs_malloc_uncached(w_align*dy*sizeof(fb_pixel_t));
+	fb_pixel_t* boxBuf    = (fb_pixel_t*) cs_malloc_uncached(dx*dy*sizeof(fb_pixel_t));
 	if (boxBuf == NULL) {
 		dprintf(DEBUG_NORMAL, "[%s #%d] Error cs_malloc_uncached\n", __func__, __LINE__);
 		checkFbArea(x, y, dx, dy, false);
 		return NULL;
 	}
-	paintBoxLines2Buf(boxBuf, _dx, dy, w_align, offs_align, radius, type, 0, gradientData);
+	paintBoxLines2Buf(boxBuf, dx, dy, dx, 0, radius, type, 0, gradientData);
 	gradientData->boxBuf  = boxBuf;
-	gradientData->x       = x - offs_align;
-	gradientData->dx      = w_align;
+	gradientData->x       = x;
+	gradientData->dx      = dx;
 
 	if ((gradientData->mode & pbrg_noPaint) == pbrg_noPaint) {
 		checkFbArea(x, y, dx, dy, false);
 		return boxBuf;
 	}
 
-	blitBox2FB(boxBuf, w_align, dy, x-offs_align, y);
+	blitBox2FB(boxBuf, dx, dy, x, y);
 
 	if ((gradientData->mode & pbrg_noFree) == pbrg_noFree) {
 		checkFbArea(x, y, dx, dy, false);

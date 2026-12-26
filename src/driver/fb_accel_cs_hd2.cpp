@@ -26,6 +26,11 @@
 
 #define LOGTAG "[fb_accel_cs_hd2] "
 
+/* Boxes and pictures are drawn by the processor, see CFrameBuffer. The driver
+ * has calls for them, but the overhead of a call is more than what a line, an
+ * icon or a small box takes. For pictures it is slower in every size, does not
+ * remove what is under transparent pixels, and leaves the picture out without
+ * telling when it gets no memory for a copy of it. */
 CFbAccelCSHD2::CFbAccelCSHD2()
 {
 	fb_name  = "Coolstream HD2 framebuffer";
@@ -38,109 +43,6 @@ CFbAccelCSHD2::~CFbAccelCSHD2()
 {
 }
 */
-
-void CFbAccelCSHD2::paintHLineRel(int x, int dx, int y, const fb_pixel_t col)
-{
-	if (!getActive())
-		return;
-
-	if (dx >= 10) {
-		fb_fillrect fillrect;
-		fillrect.dx = x;
-		fillrect.dy = y;
-		fillrect.width = dx;
-		fillrect.height = 1;
-		fillrect.color = col;
-		fillrect.rop = ROP_COPY;
-		ioctl(fd, FBIO_FILL_RECT, &fillrect);
-		return;
-	}
-	CFrameBuffer::paintHLineRelInternal(x, dx, y, col);
-}
-
-void CFbAccelCSHD2::paintVLineRel(int x, int y, int dy, const fb_pixel_t col)
-{
-	if (!getActive())
-		return;
-
-	fb_fillrect fillrect;
-	fillrect.dx = x;
-	fillrect.dy = y;
-	fillrect.width = 1;
-	fillrect.height = dy;
-	fillrect.color = col;
-	fillrect.rop = ROP_COPY;
-	ioctl(fd, FBIO_FILL_RECT, &fillrect);
-}
-
-void CFbAccelCSHD2::paintBoxRel(const int x, const int y, const int dx, const int dy, const fb_pixel_t col, int radius, int type)
-{
-	if (!getActive())
-		return;
-
-	if (dx == 0 || dy == 0) {
-		dprintf(DEBUG_DEBUG, "[CFbAccelCSHD2] [%s - %d]: radius %d, start x %d y %d end x %d y %d\n", __func__, __LINE__, radius, x, y, x+dx, y+dy);
-		return;
-	}
-	if (radius < 0)
-		dprintf(DEBUG_NORMAL, "[CFbAccelCSHD2] [%s - %d]: WARNING! radius < 0 [%d] FIXME\n", __func__, __LINE__, radius);
-
-	checkFbArea(x, y, dx, dy, true);
-
-	fb_fillrect fillrect;
-	fillrect.color	= col;
-	fillrect.rop	= ROP_COPY;
-
-	if (type && radius) {
-		radius = limitRadius(dx, dy, radius);
-
-		int line = 0;
-		while (line < dy) {
-			int ofl, ofr;
-			if (calcCorners(NULL, &ofl, &ofr, dy, line, radius, type)) {
-				int rect_height_mult = ((type & CORNER_TOP) && (type & CORNER_BOTTOM)) ? 2 : 1;
-				fillrect.dx	= x;
-				fillrect.dy	= y + line;
-				fillrect.width	= dx;
-				fillrect.height	= dy - (radius * rect_height_mult);
-
-				ioctl(fd, FBIO_FILL_RECT, &fillrect);
-				line += dy - (radius * rect_height_mult);
-				continue;
-			}
-
-			if (dx-ofr-ofl < 1) {
-				if (dx-ofr-ofl == 0){
-					dprintf(DEBUG_INFO, "[CFbAccelCSHD2] [%s - %d]: radius %d, start x %d y %d end x %d y %d\n", __func__, __LINE__, radius, x, y, x+dx-ofr-ofl, y+line);
-				}else{
-					dprintf(DEBUG_INFO, "[CFbAccelCSHD2] [%s - %04d]: Calculated width: %d\n                      (radius %d, dx %d, offsetLeft %d, offsetRight %d).\n                      Width can not be less than 0, abort.\n",
-						__func__, __LINE__, dx-ofr-ofl, radius, dx, ofl, ofr);
-				}
-				line++;
-				continue;
-			}
-			paintHLineRel(x+ofl, dx-ofl-ofr, y+line, col);
-			line++;
-		}
-	} else {
-		/* FIXME small size faster to do by software */
-		if (dx > 10 || dy > 10) {
-			fillrect.dx	= x;
-			fillrect.dy	= y;
-			fillrect.width	= dx;
-			fillrect.height	= dy;
-			ioctl(fd, FBIO_FILL_RECT, &fillrect);
-			checkFbArea(x, y, dx, dy, false);
-			return;
-		}
-		int line = 0;
-		while (line < dy) {
-			CFrameBuffer::paintHLineRelInternal(x, dx, y+line, col);
-			line++;
-		}
-	}
-	checkFbArea(x, y, dx, dy, false);
-}
 
 void CFbAccelCSHD2::fbCopyArea(uint32_t width, uint32_t height, uint32_t dst_x, uint32_t dst_y, uint32_t src_x, uint32_t src_y)
 {
@@ -180,53 +82,6 @@ void CFbAccelCSHD2::fbCopyArea(uint32_t width, uint32_t height, uint32_t dst_x, 
 		fbCopy(NULL, w_, h_, dst_x, dst_y, src_x, src_y_, mode);
 //		printf("\033[31m>>>>\033[0m%s fbCopy w: %d, h: %d, dst_x: %d, dst_y: %d, src_x: %d, src_y: %d\n", __func_ext__, w_, h_, dst_x, dst_y, src_x, src_y);
 	}
-}
-
-void CFbAccelCSHD2::blit2FB(void *fbbuff, uint32_t width, uint32_t height, uint32_t xoff, uint32_t yoff, uint32_t xp, uint32_t yp, bool transp)
-{
-	if (!getActive())
-		return;
-
-	int  xc, yc;
-	xc = (width > xRes) ? xRes : width;
-	yc = (height > yRes) ? yRes : height;
-
-	if(!(width%4)) {
-		fb_image image;
-		image.dx = xoff;
-		image.dy = yoff;
-		image.width = xc;
-		image.height = yc;
-		image.cmap.len = 0;
-		image.depth = 32;
-		image.data = (const char*)fbbuff;
-		ioctl(fd, FBIO_IMAGE_BLT, &image);
-		return;
-	}
-	CFrameBuffer::blit2FB(fbbuff, width, height, xoff, yoff, xp, yp, transp);
-}
-
-void CFbAccelCSHD2::blitBox2FB(const fb_pixel_t* boxBuf, uint32_t width, uint32_t height, uint32_t xoff, uint32_t yoff)
-{
-	if(width <1 || height <1 || !boxBuf )
-		return;
-
-	uint32_t xc = (width > xRes) ? (uint32_t)xRes : width;
-	uint32_t yc = (height > yRes) ? (uint32_t)yRes : height;
-
-	if (!(width%4)) {
-		fb_image image;
-		image.dx = xoff;
-		image.dy = yoff;
-		image.width = xc;
-		image.height = yc;
-		image.cmap.len = 0;
-		image.depth = 32;
-		image.data = (const char*)boxBuf;
-		ioctl(fd, FBIO_IMAGE_BLT, &image);
-		return;
-	}
-	CFrameBuffer::blitBox2FB(boxBuf, width, height, xoff, yoff);
 }
 
 void CFbAccelCSHD2::setOsdResolutions()
@@ -373,21 +228,4 @@ bool CFbAccelCSHD2::fullHdAvailable()
 		return true;
 #endif
 	return false;
-}
-
-/* align for hw blit */
-uint32_t CFbAccelCSHD2::getWidth4FB_HW_ACC(const uint32_t _x, const uint32_t _w, const bool max)
-{
-	uint32_t ret = _w;
-	if ((_x + ret) >= xRes)
-		ret = xRes-_x-1;
-	if (ret%4 == 0)
-		return ret;
-
-	int add = (max) ? 3 : 0;
-	ret = ((ret + add) / 4) * 4;
-	if ((_x + ret) >= xRes)
-		ret -= 4;
-
-	return ret;
 }

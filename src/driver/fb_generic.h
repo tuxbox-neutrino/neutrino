@@ -249,7 +249,6 @@ class CFrameBuffer : public sigc::trackable
 		virtual void waitForBlitter() { return; };
 		virtual void setupGXA() { return; };             // reinitialize stuff
 		virtual void add_gxa_sync_marker() { return; };
-		virtual bool needAlign4Blit() { return false; };
 		virtual uint32_t getWidth4FB_HW_ACC(const uint32_t x, const uint32_t w, const bool max=true);
 
 		void setTransparency( int tr = 0 );

@@ -148,20 +148,13 @@ class CFbAccelCSHD2
 		CFbAccelCSHD2();
 //		~CFbAccelCSHD2();
 		int setMode(unsigned int xRes, unsigned int yRes, unsigned int bpp);
-		void paintHLineRel(int x, int dx, int y, const fb_pixel_t col);
-		void paintVLineRel(int x, int y, int dy, const fb_pixel_t col);
-		void paintBoxRel(const int x, const int y, const int dx, const int dy, const fb_pixel_t col, int radius = 0, int type = CORNER_ALL);
 		void fbCopyArea(uint32_t width, uint32_t height, uint32_t dst_x, uint32_t dst_y, uint32_t src_x, uint32_t src_y);
-		void blit2FB(void *fbbuff, uint32_t width, uint32_t height, uint32_t xoff, uint32_t yoff, uint32_t xp = 0, uint32_t yp = 0, bool transp = false);
-		void blitBox2FB(const fb_pixel_t* boxBuf, uint32_t width, uint32_t height, uint32_t xoff, uint32_t yoff);
 		fb_pixel_t * getBackBufferPointer() const;
 		void setBlendMode(uint8_t);
 		void setBlendLevel(int);
 		int scale2Res(int size);
 		bool fullHdAvailable();
 		void setOsdResolutions();
-		uint32_t getWidth4FB_HW_ACC(const uint32_t x, const uint32_t w, const bool max=true);
-		bool needAlign4Blit() { return true; };
 };
 
 class CFbAccelGLFB
