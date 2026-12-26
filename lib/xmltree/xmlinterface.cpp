@@ -255,14 +255,15 @@ static char *unpackFile(const char *filename, size_t &size)
 	{
 		if (size == room)
 		{
-			char *more = room < UNPACK_LIMIT ? (char *) realloc(buffer, room * 2) : NULL;
+			const size_t larger = room < UNPACK_LIMIT / 2 ? room * 2 : UNPACK_LIMIT;
+			char *more = room < larger ? (char *) realloc(buffer, larger) : NULL;
 			if (more == NULL)
 			{
 				ok = false;
 				break;
 			}
 			buffer = more;
-			room *= 2;
+			room = larger;
 		}
 		const int got = gzread(gz, buffer + size, room - size);
 		if (got < 0)
