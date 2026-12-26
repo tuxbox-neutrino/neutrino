@@ -56,12 +56,12 @@ class Font
 	int fontwidth;
 	int fontwidth_widest;
 	int maxdigitwidth;
-	uint8_t fg_red, fg_green, fg_blue;
+	/* the grey values of the glyphs in the color colors_fg on the ground
+	   colors_bg; kept, as most of the time the next text has the same colors */
 	fb_pixel_t colors[256];
-	bool useFullBG;
+	fb_pixel_t colors_fg, colors_bg;
 
-	inline int int_min(int a, int b) { return (a < b) ? a : b; }
-	inline void paintFontPixel(fb_pixel_t *td, uint8_t src);
+	inline void paintGlyph(fb_pixel_t *dst, int stride, const uint8_t *mask, int pitch, int w, int h, const fb_pixel_t color, bool useFullBG);
 
  public:
 	enum fontmodifier

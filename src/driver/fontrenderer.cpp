@@ -27,14 +27,18 @@
 #include <config.h>
 #endif
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
+
+#include <algorithm>
 
 // this method is recommended for FreeType >2.0.x:
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
 #include <driver/framebuffer.h>
+#include <driver/fb_pixel.h>
 #include <driver/fontrenderer.h>
 
 #include <system/debug.h>
@@ -247,9 +251,8 @@ Font::Font(FBFontRenderClass *render, FTC_FaceID faceid, const int isize, const 
 	scaler.y_res   = render->yres;
 
 	setSize(isize);
-	fg_red = 0, fg_green = 0, fg_blue = 0;
 	memset((void*)colors, '\0', sizeof(colors));
-	useFullBG = false;
+	colors_fg = colors_bg = 0;	/* a ground of 0 is never used, see RenderString() */
 }
 
 FT_Error Font::getGlyphBitmap(FT_ULong glyph_index, FTC_SBit *sbit)
@@ -259,15 +262,20 @@ FT_Error Font::getGlyphBitmap(FT_ULong glyph_index, FTC_SBit *sbit)
 
 int Font::setSize(int isize)
 {
+	/* the font cache is not made for several threads at a time */
+	pthread_mutex_lock( &renderer->render_mutex );
+
 	int temp = font.width;
 	font.width = font.height = isize;
 	scaler.width  = isize * 64;
 	scaler.height = isize * 64;
+	maxdigitwidth = 0;
 
 	FT_Error err = FTC_Manager_LookupSize(renderer->cacheManager, &scaler, &size);
 	if (err != 0)
 	{
 		dprintf(DEBUG_NORMAL, "%s:FTC_Manager_LookupSize failed (0x%x)\n", __FUNCTION__, err);
+		pthread_mutex_unlock( &renderer->render_mutex );
 		return 0;
 	}
 	face = size->face;
@@ -328,6 +336,7 @@ return 0;
 	//printf("glyph: hM=%d tM=%d hg=%d tg=%d ascender=%d descender=%d height=%d linegap/2=%d upper=%d lower=%d\n",
 	//       hM,tM,hg,tg,ascender,descender,height,halflinegap,upper,lower);
 	//printf("font metrics: height=%ld\n", (size->metrics.height+32) >> 6);
+	pthread_mutex_unlock( &renderer->render_mutex );
 	return temp;
 }
 
@@ -416,6 +425,20 @@ int UTF8ToUnicode(const char * &text, const bool utf8_encoded) // returns -1 on 
 }
 
 #ifdef ENABLE_FRIBIDI
+/* Only texts with characters of a script that is written from right to left,
+   with marks for the direction or with control characters are changed by
+   fribidi. It takes longer than drawing the text, so the others are spared it:
+   printable ASCII and the scripts from Latin to Cyrillic, which begin with the
+   bytes 0xc3 to 0xd5 in UTF-8. */
+static bool needsBidi(const char *text)
+{
+	for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
+		if (*p < 0x20 || *p == 0x7f || *p == 0xc2 || *p >= 0xd6)
+			return true;
+	}
+	return false;
+}
+
 static std::string fribidi_shape_char(const char * text)
 {
 	if(text && *text)
@@ -458,35 +481,12 @@ static std::string fribidi_shape_char(const char * text)
 }
 #endif
 
-void Font::paintFontPixel(fb_pixel_t *td, uint8_t src)
+inline void Font::paintGlyph(fb_pixel_t *dst, int stride, const uint8_t *mask, int pitch, int w, int h, const fb_pixel_t color, bool useFullBG)
 {
-#define DST_BLUE  0x80
-#define DST_GREEN 0x80
-#define DST_RED   0x80
-#define DST_TRANS 0x80
-	if (useFullBG) {
-		uint8_t *dst = (uint8_t *)td;
-		if (*td == (fb_pixel_t)0) {
-			*dst = DST_BLUE  + ((fg_blue  - DST_BLUE)  * src) / 256;
-			dst++;
-			*dst = DST_GREEN + ((fg_green - DST_GREEN) * src) / 256;
-			dst++;
-			*dst = DST_RED   + ((fg_red   - DST_RED)   * src) / 256;
-			dst++;
-			*dst = (uint8_t)int_min(255, DST_TRANS + src);
-		}
-		else {
-			*dst = *dst + ((fg_blue  - *dst) * src) / 256;
-			dst++;
-			*dst = *dst + ((fg_green - *dst) * src) / 256;
-			dst++;
-			*dst = *dst + ((fg_red   - *dst) * src) / 256;
-			dst++;
-			*dst = (uint8_t)int_min(0xFF, *dst + src);
-		}
-	}
+	if (useFullBG)
+		fbPixelGlyphBlend(dst, stride, mask, pitch, w, h, color);
 	else
-		*td = colors[src];
+		fbPixelGlyph(dst, stride, mask, pitch, w, h, colors);
 }
 
 void Font::RenderString(int x, int y, const int width, const char *text, const fb_pixel_t color, const int boxheight, const unsigned int flags, fb_pixel_t *buffer, int _stride)
@@ -502,16 +502,24 @@ void Font::RenderString(int x, int y, const int width, const char *text, const f
 
 	fb_pixel_t *buff;
 	int stride;
+	/* nothing is drawn from this column and from this line on; the height of
+	   a buffer is known to the caller only */
+	int x_end, y_end;
 	if (buffer) {
 		buff = buffer;
 		stride = _stride;
+		x_end = stride / (int)sizeof(fb_pixel_t);
+		y_end = INT_MAX;
 	} else {
 		buff = frameBuffer->getFrameBufferPointer();
 		stride = frameBuffer->getStride();
+		x_end = frameBuffer->getScreenWidth(true);
+		y_end = frameBuffer->getScreenHeight(true);
 	}
+	x_end = std::min(x_end, x + width);
 
 	const bool utf8_encoded = flags & IS_UTF8;
-	useFullBG               = flags & FULLBG;
+	const bool useFullBG    = flags & FULLBG;
 /*
 	useFullBg = false
 	 fetch bgcolor from framebuffer, using lower left edge of the font
@@ -530,8 +538,11 @@ void Font::RenderString(int x, int y, const int width, const char *text, const f
 	pthread_mutex_lock( &renderer->render_mutex );
 
 #ifdef ENABLE_FRIBIDI
-	std::string Text = fribidi_shape_char(text);
-	text = Text.c_str();
+	std::string Text;
+	if (utf8_encoded && needsBidi(text)) {
+		Text = fribidi_shape_char(text);
+		text = Text.c_str();
+	}
 #endif
 
 	FT_Error err = FTC_Manager_LookupSize(renderer->cacheManager, &scaler, &size);
@@ -587,15 +598,7 @@ void Font::RenderString(int x, int y, const int width, const char *text, const f
 
 	int lastindex=0; // 0 == missing glyph (never has kerning values)
 	FT_Vector kerning;
-	int pen1 = -1; // "pen" positions for kerning, pen2 is "x"
-
-	fg_red     = (color & 0x00FF0000) >> 16;
-	fg_green   = (color & 0x0000FF00) >>  8;
-	fg_blue    = color  & 0x000000FF;
-	fb_pixel_t bg_color = 0;
-
-	if (y < 0)
-		y = 0;
+	int pen1 = left; // "pen" positions for kerning, pen2 is "x"
 
 	/* the GXA seems to do it's job asynchonously, so we need to wait until
 	   it's ready, otherwise the font will sometimes "be overwritten" with
@@ -604,20 +607,17 @@ void Font::RenderString(int x, int y, const int width, const char *text, const f
 		frameBuffer->waitForIdle("Font::RenderString 1");
 	if (!useFullBG) {
 		/* fetch bgcolor from framebuffer, using lower left edge of the font... */
-		bg_color = *(buff + x + y * stride / sizeof(fb_pixel_t));
+		fb_pixel_t bg_color = 0;
+		if (x >= 0 && x < x_end && y < y_end)
+			bg_color = *(buff + x + y * (stride / (int)sizeof(fb_pixel_t)));
 
 		if (bg_color == (fb_pixel_t)0)
 			bg_color = 0x80808080;
 
-		uint8_t bg_trans = (bg_color & 0xFF000000) >> 24;
-		uint8_t bg_red   = (bg_color & 0x00FF0000) >> 16;
-		uint8_t bg_green = (bg_color & 0x0000FF00) >>  8;
-		uint8_t bg_blue  =  bg_color & 0x000000FF;
-		for (int i = 0; i < 256; i++) {
-			colors[i] = (((int_min(0xFF, bg_trans + i))           << 24) & 0xFF000000) |
-				    (((bg_red  +((fg_red  -bg_red)  * i)/256) << 16) & 0x00FF0000) |
-				    (((bg_green+((fg_green-bg_green)* i)/256) <<  8) & 0x0000FF00) |
-				     ((bg_blue +((fg_blue -bg_blue) * i)/256)        & 0x000000FF);
+		if (colors_fg != color || colors_bg != bg_color) {
+			fbPixelGlyphColors(colors, color, bg_color);
+			colors_fg = color;
+			colors_bg = bg_color;
 		}
 	}
 
@@ -632,6 +632,11 @@ void Font::RenderString(int x, int y, const int width, const char *text, const f
 	for (; *text; text++)
 	{
 		FTC_SBit glyph;
+
+		/* the rest is behind the right border; no glyph reaches back
+		   further than it is high */
+		if (x - height >= x_end)
+			break;
 
 		int unicode_value = UTF8ToUnicode(text, utf8_encoded);
 
@@ -669,46 +674,29 @@ void Font::RenderString(int x, int y, const int width, const char *text, const f
 			x += (kerning.x) >> 6; // kerning!
 		}
 
-#if 0
-		// width clip
-		if (x + glyph->xadvance + spread_by > left + width)
-			break;
-#endif
-		int xoff    = x + glyph->left;
-		int ap      = xoff * sizeof(fb_pixel_t) + stride * (y - glyph->top);
-		uint8_t * d = ((uint8_t *)buff) + ap;
-		uint8_t * s = glyph->buffer;
-		int w       = glyph->width;
-		int h       = glyph->height;
-		int pitch   = glyph->pitch;
-		if (ap>-1) {
-			for (int ay = 0; ay < h; ay++) {
-				fb_pixel_t * td = (fb_pixel_t *)d;
-				int ax;
-				for (ax = 0; ax < w + spread_by; ax++) {
-					/* width clip */
-					if (xoff  + ax >= left + width)
-						break;
-					if (stylemodifier != Font::Embolden) {
-						/* do not paint the backgroundcolor (*s = 0) */
-						if (*s != 0)
-							paintFontPixel(td, *s);
-					}
-					else {
-						int lcolor = -1;
-						int start = (ax < w) ? 0 : ax - w + 1;
-						int end   = (ax < spread_by) ? ax + 1 : spread_by + 1;
-						for (int i = start; i < end; i++)
-							if (lcolor < *(s - i))
-								lcolor = *(s - i);
-						/* do not paint the backgroundcolor (lcolor = 0) */
-						if (lcolor != 0)
-							paintFontPixel(td, (uint8_t)lcolor);
-					}
-					td++; s++;
+		/* the part of the glyph that is visible: from column x0 and line y0 up to
+		   x1 and y1 */
+		const int xpos = x + glyph->left;
+		const int ypos = y - glyph->top;
+		const int x0 = std::max(-xpos, 0);
+		const int y0 = std::max(-ypos, 0);
+		const int x1 = std::min(glyph->width + spread_by, x_end - xpos);
+		const int y1 = std::min((int)glyph->height, y_end - ypos);
+
+		if (x0 < x1 && y0 < y1) {
+			fb_pixel_t *d    = (fb_pixel_t *)((uint8_t *)buff + (ypos + y0) * stride) + xpos + x0;
+			const uint8_t *s = glyph->buffer + y0 * glyph->pitch;
+
+			if (spread_by == 0)
+				paintGlyph(d, stride, s + x0, glyph->pitch, x1 - x0, y1 - y0, color, useFullBG);
+			else {
+				uint8_t line[FB_PIXEL_BOLD_MAX];
+				for (int ay = y0; ay < y1; ay++) {
+					fbPixelEmbolden(line, s, glyph->width, spread_by);
+					paintGlyph(d, stride, line + x0, 0, x1 - x0, 1, color, useFullBG);
+					s += glyph->pitch;
+					d  = (fb_pixel_t *)((uint8_t *)d + stride);
 				}
-				s += pitch - ax;
-				d += stride;
 			}
 		}
 		x += glyph->xadvance + 1;
@@ -736,8 +724,11 @@ int Font::getRenderWidth(const char *text, const bool utf8_encoded)
 	pthread_mutex_lock( &renderer->render_mutex );
 
 #ifdef ENABLE_FRIBIDI
-	std::string Text = fribidi_shape_char(text);
-	text = Text.c_str();
+	std::string Text;
+	if (utf8_encoded && needsBidi(text)) {
+		Text = fribidi_shape_char(text);
+		text = Text.c_str();
+	}
 #endif
 
 	FT_Error err = FTC_Manager_LookupSize(renderer->cacheManager, &scaler, &size);
