@@ -669,7 +669,8 @@ static bool linkToOwner(CZapitChannel *channel, t_channel_id owner)
 t_channel_id getepgid(const std::string &epg_name, bool &whole)
 {
 	whole = true;
-	if (epg_name.empty())
+	// without a tuner zapit ends its start before it makes the bouquets
+	if (epg_name.empty() || g_bouquetManager == NULL)
 		return 0;
 
 	/* The walk runs on an XMLTV reader thread of sectionsd; a reload of the
