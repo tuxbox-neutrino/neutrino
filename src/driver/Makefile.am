@@ -37,6 +37,7 @@ libneutrino_driver_a_SOURCES = \
 	fb_accel.cpp \
 	fb_window.cpp \
 	fb_generic.cpp \
+	fb_pixel.cpp \
 	file.cpp \
 	fontrenderer.cpp \
 	genpsi.cpp \
