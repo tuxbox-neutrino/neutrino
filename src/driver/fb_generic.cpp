@@ -34,7 +34,10 @@
 
 #include <driver/fb_generic.h>
 #include <driver/fb_accel.h>
+#include <driver/fb_pixel.h>
 
+#include <algorithm>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <fcntl.h>
@@ -145,6 +148,8 @@ CFrameBuffer::CFrameBuffer()
 	fb_name = "generic framebuffer";
 	iconBasePath = "";
 	available  = 0;
+	lfb = lbb  = NULL;
+	xRes = yRes = stride = swidth = bpp = 0;
 	cache_size = 0;
 	icon_cache_clears = 0;
 	cmap.start = 0;
@@ -170,10 +175,6 @@ CFrameBuffer::CFrameBuffer()
 	m_transparent = m_transparent_default;
 	q_circle = NULL;
 	initQCircle();
-	corner_tl = false;
-	corner_tr = false;
-	corner_bl = false;
-	corner_br = false;
 //FIXME: test
 	memset(red, 0, 256*sizeof(__u16));
 	memset(green, 0, 256*sizeof(__u16));
@@ -255,7 +256,7 @@ void CFrameBuffer::init(const char * const fbDevice)
 	available=fix.smem_len;
 	printf(LOGTAG "[%s] framebuffer %dk video mem\n", fix.id, available/1024);
 	lbb = lfb = (fb_pixel_t*)mmap(0, available, PROT_WRITE|PROT_READ, MAP_SHARED, fd, 0);
-	if (!lfb) {
+	if (lfb == MAP_FAILED) {
 		perror("mmap");
 		goto nolfb;
 	}
@@ -409,6 +410,7 @@ CFrameBuffer::HardwareDraw::HardwareDraw()
 	fb->mutex.lock();
 	was_active = fb->active;
 	fb->active = false;
+	fb->waitForBlitter();
 }
 
 CFrameBuffer::HardwareDraw::~HardwareDraw()
@@ -560,12 +562,34 @@ void CFrameBuffer::paletteSet(struct fb_cmap *map)
 	OnAfterSetPallette();
 }
 
-void CFrameBuffer::paintHLineRelInternal2Buf(const int& x, const int& dx, const int& y, const int& box_dx, const fb_pixel_t& col, fb_pixel_t* buf)
+/* Builds a box in a buffer with lines of w_align pixels, offs_align of them in
+   front of the box. The colors come from gradientData if there is one, from col
+   otherwise; what the box does not cover gets the value 0. The buffer is not
+   cached: every line is written once, from left to right. */
+void CFrameBuffer::paintBoxLines2Buf(fb_pixel_t *buf, int dx, int dy, int w_align, int offs_align, int radius, int type, const fb_pixel_t col, const gradientData_t *gradientData)
 {
-	fb_pixel_t * pos = buf + x + box_dx * y;
-	fb_pixel_t * dest = (fb_pixel_t *)pos;
-	for (int i = 0; i < dx; i++)
-		*(dest++) = col;
+	const bool round = type && radius > 0;
+	if (round)
+		radius = limitRadius(dx, dy, radius);
+
+	for (int line = 0; line < dy; line++) {
+		int ofl = 0, ofr = 0;
+		if (round)
+			calcCorners(NULL, &ofl, &ofr, dy, line, radius, type);
+
+		const int start = offs_align + ofl;
+		const int len   = std::max(dx - ofl - ofr, 0);
+
+		fbPixelFill(buf, 0, start);
+		if (gradientData == NULL)
+			fbPixelFill(buf + start, col, len);
+		else if (gradientData->direction == gradientVertical)
+			fbPixelFill(buf + start, gradientData->gradientBuf[line], len);
+		else
+			fbPixelWrite(buf + start, gradientData->gradientBuf, len);
+		fbPixelFill(buf + start + len, 0, w_align - start - len);
+		buf += w_align;
+	}
 }
 
 fb_pixel_t* CFrameBuffer::paintBoxRel2Buf(const int dx, const int dy, const int w_align, const int offs_align, const fb_pixel_t col, fb_pixel_t* buf/* = NULL*/, int radius/* = 0*/, int type/* = CORNER_ALL*/)
@@ -577,49 +601,15 @@ fb_pixel_t* CFrameBuffer::paintBoxRel2Buf(const int dx, const int dy, const int 
 		return buf;
 	}
 
-	fb_pixel_t* pixBuf = buf;
-	if (pixBuf == NULL) {
-		pixBuf = (fb_pixel_t*) cs_malloc_uncached(w_align*dy*sizeof(fb_pixel_t));
-		if (pixBuf == NULL) {
+	if (buf == NULL) {
+		buf = (fb_pixel_t*) cs_malloc_uncached(w_align*dy*sizeof(fb_pixel_t));
+		if (buf == NULL) {
 			dprintf(DEBUG_NORMAL, "[%s #%d] Error cs_malloc_uncached\n", __func__, __LINE__);
 			return NULL;
 		}
 	}
-	memset((void*)pixBuf, '\0', w_align*dy*sizeof(fb_pixel_t));
-
-	if (type && radius) {
-		setCornerFlags(type);
-		radius = limitRadius(dx, dy, radius);
-
-		int line = 0;
-		while (line < dy) {
-			int ofl, ofr;
-			calcCorners(NULL, &ofl, &ofr, dy, line, radius, type);
-			if (dx-ofr-ofl < 1) {
-				if (dx-ofr-ofl == 0) {
-					dprintf(DEBUG_INFO, "[%s - %d]: radius %d, end x %d y %d\n", __func__, __LINE__, radius, dx-ofr-ofl, line);
-				}
-				else {
-					dprintf(DEBUG_INFO, "[%s - %04d]: Calculated width: %d\n		      (radius %d, dx %d, offsetLeft %d, offsetRight %d).\n		      Width can not be less than 0, abort.\n",
-					       __func__, __LINE__, dx-ofr-ofl, radius, dx, ofl, ofr);
-				}
-				line++;
-				continue;
-			}
-			paintHLineRelInternal2Buf(ofl+offs_align, dx-ofl-ofr, line, w_align, col, pixBuf);
-			line++;
-		}
-	} else {
-		fb_pixel_t *bp = pixBuf;
-		int line = 0;
-		while (line < dy) {
-			for (int pos = offs_align; pos < dx+offs_align; pos++)
-				*(bp + pos) = col;
-			bp += w_align;
-			line++;
-		}
-	}
-	return pixBuf;
+	paintBoxLines2Buf(buf, dx, dy, w_align, offs_align, radius, type, col, NULL);
+	return buf;
 }
 
 fb_pixel_t* CFrameBuffer::paintBoxRel(const int x, const int y, const int dx, const int dy,
@@ -629,9 +619,13 @@ fb_pixel_t* CFrameBuffer::paintBoxRel(const int x, const int y, const int dx, co
 	if (!getActive())
 		return NULL;
 
+	if (dx < 1 || dy < 1 || gradientData->gradientBuf == NULL) {
+		dprintf(DEBUG_INFO, "[CFrameBuffer] [%s - %d]: radius %d, dx %d dy %d, gradient %p\n", __func__, __LINE__, radius, dx, dy, gradientData->gradientBuf);
+		return NULL;
+	}
+
 	checkFbArea(x, y, dx, dy, true);
 
-	fb_pixel_t MASK = 0xFFFFFFFF;
 	int _dx = dx;
 	int w_align;
 	int offs_align;
@@ -654,40 +648,16 @@ fb_pixel_t* CFrameBuffer::paintBoxRel(const int x, const int y, const int dx, co
 	offs_align = 0;
 #endif
 
-	fb_pixel_t* boxBuf    = paintBoxRel2Buf(_dx, dy, w_align, offs_align, MASK, NULL, radius, type);
+	fb_pixel_t* boxBuf    = (fb_pixel_t*) cs_malloc_uncached(w_align*dy*sizeof(fb_pixel_t));
 	if (boxBuf == NULL) {
+		dprintf(DEBUG_NORMAL, "[%s #%d] Error cs_malloc_uncached\n", __func__, __LINE__);
 		checkFbArea(x, y, dx, dy, false);
 		return NULL;
 	}
-	fb_pixel_t *bp        = boxBuf;
-	fb_pixel_t *gra       = gradientData->gradientBuf;
+	paintBoxLines2Buf(boxBuf, _dx, dy, w_align, offs_align, radius, type, 0, gradientData);
 	gradientData->boxBuf  = boxBuf;
 	gradientData->x       = x - offs_align;
 	gradientData->dx      = w_align;
-
-	if (gradientData->direction == gradientVertical) {
-		// vertical
-		for (int pos = offs_align; pos < _dx+offs_align; pos++) {
-			for(int count = 0; count < dy; count++) {
-				if (*(bp + pos) == MASK)
-					*(bp + pos) = (fb_pixel_t)(*(gra + count));
-				bp += w_align;
-			}
-			bp = boxBuf;
-		}
-	} else {
-		// horizontal
-		for (int line = 0; line < dy; line++) {
-			int gra_pos = 0;
-			for (int pos = 0; pos < w_align; pos++) {
-				if ((*(bp + pos) == MASK) && (pos >= offs_align) && (gra_pos < _dx)) {
-					*(bp + pos) = (fb_pixel_t)(*(gra + gra_pos));
-					gra_pos++;
-				}
-			}
-			bp += w_align;
-		}
-	}
 
 	if ((gradientData->mode & pbrg_noPaint) == pbrg_noPaint) {
 		checkFbArea(x, y, dx, dy, false);
@@ -702,6 +672,7 @@ fb_pixel_t* CFrameBuffer::paintBoxRel(const int x, const int y, const int dx, co
 	}
 
 	cs_free_uncached(boxBuf);
+	gradientData->boxBuf = NULL;
 
 	checkFbArea(x, y, dx, dy, false);
 	return NULL;
@@ -714,51 +685,60 @@ void CFrameBuffer::paintBoxRel(const int x, const int y, const int dx, const int
 	if (!getActive())
 		return;
 
-	if (dx == 0 || dy == 0) {
+	if (dx < 1 || dy < 1) {
 		dprintf(DEBUG_DEBUG, "[CFrameBuffer] [%s - %d]: radius %d, start x %d y %d end x %d y %d\n", __func__, __LINE__, radius, x, y, x+dx, y+dy);
 		return;
 	}
-	if (radius < 0)
-		dprintf(DEBUG_NORMAL, "[CFrameBuffer] [%s - %d]: WARNING! radius < 0 [%d] FIXME\n", __func__, __LINE__, radius);
 
 	checkFbArea(x, y, dx, dy, true);
+	waitForBlitter();
 
-	if (type && radius) {
-		setCornerFlags(type);
+	const bool round = type && radius > 0;
+	if (round)
 		radius = limitRadius(dx, dy, radius);
 
-		int line = 0;
-		while (line < dy) {
-			int ofl, ofr;
-			if (calcCorners(NULL, &ofl, &ofr, dy, line, radius, type)) {
-				//printf("3: x %d y %d dx %d dy %d rad %d line %d\n", x, y, dx, dy, radius, line);
-			}
-
-			if (dx-ofr-ofl < 1) {
-				if (dx-ofr-ofl == 0){
-					dprintf(DEBUG_INFO, "[CFrameBuffer] [%s - %d]: radius %d, start x %d y %d end x %d y %d\n", __func__, __LINE__, radius, x, y, x+dx-ofr-ofl, y+line);
-				}else{
-					dprintf(DEBUG_INFO, "[CFrameBuffer] [%s - %04d]: Calculated width: %d\n                      (radius %d, dx %d, offsetLeft %d, offsetRight %d).\n                      Width can not be less than 0, abort.\n",
-						__func__, __LINE__, dx-ofr-ofl, radius, dx, ofl, ofr);
-				}
-				line++;
-				continue;
-			}
-			paintHLineRelInternal(x+ofl, dx-ofl-ofr, y+line, col);
-			line++;
-		}
-	} else {
-		fb_pixel_t *fbp = getFrameBufferPointer() + (swidth * y);
-		int line = 0;
-		while (line < dy) {
-			for (int pos = x; pos < x + dx; pos++)
-				*(fbp + pos) = col;
-
-			fbp += swidth;
-			line++;
-		}
+	for (int line = 0; line < dy; line++) {
+		int ofl = 0, ofr = 0;
+		if (round)
+			calcCorners(NULL, &ofl, &ofr, dy, line, radius, type);
+		paintHLineRelInternal(x + ofl, dx - ofl - ofr, y + line, col);
 	}
 	checkFbArea(x, y, dx, dy, false);
+}
+
+/* cuts a rectangle to what is on the screen, false: nothing of it is */
+bool CFrameBuffer::clipToScreen(int &x, int &y, int &dx, int &dy) const
+{
+	if (dx < 1 || dy < 1)
+		return false;
+	if (x < 0) {
+		dx += x;
+		x = 0;
+	}
+	if (y < 0) {
+		dy += y;
+		y = 0;
+	}
+	dx = std::min(dx, (int)xRes - x);
+	dy = std::min(dy, (int)yRes - y);
+	return dx > 0 && dy > 0;
+}
+
+bool CFrameBuffer::clipPicture(int width, int height, int &x, int &y, int &xp, int &yp, int &dx, int &dy) const
+{
+	if (xp < 0 || yp < 0 || xp >= width || yp >= height) {
+		printf(LOGTAG "%s: invalid parameters, width: %d <= xp: %d or height: %d <= yp: %d\n", __func__, width, xp, height, yp);
+		return false;
+	}
+
+	const int x0 = x, y0 = y;
+	dx = width - xp;
+	dy = height - yp;
+	if (!clipToScreen(x, y, dx, dy))
+		return false;
+	xp += x - x0;
+	yp += y - y0;
+	return true;
 }
 
 void CFrameBuffer::paintVLineRelInternal(int x, int y, int dy, const fb_pixel_t col)
@@ -791,6 +771,7 @@ void CFrameBuffer::paintVLineRel(int x, int y, int dy, const fb_pixel_t col)
 	if (!getActive())
 		return;
 
+	waitForBlitter();
 	paintVLineRelInternal(x, y, dy, col);
 	mark(x, y, x, y + dy);
 }
@@ -813,9 +794,7 @@ void CFrameBuffer::paintHLineRelInternal(int x, int dx, int y, const fb_pixel_t 
 	if (x1 > (int)xRes)
 		x1 = (int)xRes;
 
-	fb_pixel_t *dest = getFrameBufferPointer() + x0 + swidth * y;
-	for (int i = 0; i < (x1 - x0); i++)
-		*(dest++) = col;
+	fbPixelFill(getFrameBufferPointer() + x0 + swidth * y, col, x1 - x0);
 }
 
 void CFrameBuffer::paintHLineRel(int x, int dx, int y, const fb_pixel_t col)
@@ -823,6 +802,7 @@ void CFrameBuffer::paintHLineRel(int x, int dx, int y, const fb_pixel_t col)
 	if (!getActive())
 		return;
 
+	waitForBlitter();
 	paintHLineRelInternal(x, dx, y, col);
 	mark(x, y, x + dx, y);
 }
@@ -834,6 +814,11 @@ void CFrameBuffer::setIconBasePath(const std::string & iconPath)
 
 std::string CFrameBuffer::getIconPath(std::string icon_name, std::string file_type)
 {
+	/* pictures that are not there are asked for with an empty name, and that would
+	   be looked for in every directory and with every file type */
+	if (icon_name.empty())
+		return "";
+
 	if ((icon_name.find("/", 0) != std::string::npos) && file_exists(icon_name))
 		return icon_name;
 
@@ -937,6 +922,13 @@ bool CFrameBuffer::paintIcon8(const std::string & filename, const int x, const i
 		return false;
 	}
 	unsigned char pixbuf[768];
+
+	if (x < 0 || y < 0 || x + width > (int)xRes || y + height > (int)yRes) {
+		printf("%s: icon %s does not fit on the screen (%d, %d)\n", __func__, filename.c_str(), x, y);
+		close(lfd);
+		return false;
+	}
+	waitForBlitter();
 
 	fb_pixel_t *d = getFrameBufferPointer() + x + swidth * y;
 	fb_pixel_t * d2;
@@ -1171,37 +1163,14 @@ void CFrameBuffer::paintPixel(const int x, const int y, const fb_pixel_t col)
 	if (!getActive())
 		return;
 
-	fb_pixel_t * pos = getFrameBufferPointer();
-	pos += swidth * y;
-	pos += x;
-
-	*pos = col;
+	waitForBlitter();
+	setPixel(x, y, col);
 }
 
-void CFrameBuffer::paintShortHLineRelInternal(const int& x, const int& dx, const int& y, const fb_pixel_t& col)
+/* a corner has to fit into the box and into the table of initQCircle() */
+int CFrameBuffer::limitRadius(const int& dx, const int& dy, const int& radius) const
 {
-	fb_pixel_t *dest = getFrameBufferPointer() + x + swidth * y;
-	for (int i = 0; i < dx; i++)
-		*(dest++) = col;
-}
-
-int CFrameBuffer::limitRadius(const int& dx, const int& dy, int& radius)
-{
-	if (radius > dx)
-		return dx;
-	if (radius > dy)
-		return dy;
-	if (radius > 540)
-		return 540;
-	return radius;
-}
-
-void CFrameBuffer::setCornerFlags(const int& type)
-{
-	corner_tl = (type & CORNER_TOP_LEFT)     == CORNER_TOP_LEFT;
-	corner_tr = (type & CORNER_TOP_RIGHT)    == CORNER_TOP_RIGHT;
-	corner_bl = (type & CORNER_BOTTOM_LEFT)  == CORNER_BOTTOM_LEFT;
-	corner_br = (type & CORNER_BOTTOM_RIGHT) == CORNER_BOTTOM_RIGHT;
+	return std::min(std::min(dx, dy), std::min(radius, 540));
 }
 
 void CFrameBuffer::initQCircle()
@@ -1259,8 +1228,8 @@ bool CFrameBuffer::calcCorners(int *ofs, int *ofl, int *ofr, const int& dy, cons
 		if ((scf * (radius - line) % MUL) >= (MUL / 2)) /* round up */
 			scl++;
 		_ofs =  radius - (q_circle[scl] * MUL / scf);
-		if (ofl != NULL) *ofl = corner_tl ? _ofs : 0;
-		if (ofr != NULL) *ofr = corner_tr ? _ofs : 0;
+		if (ofl != NULL) *ofl = (type & CORNER_TOP_LEFT) ? _ofs : 0;
+		if (ofr != NULL) *ofr = (type & CORNER_TOP_RIGHT) ? _ofs : 0;
 	}
 	/* one of the bottom corners */
 	else if ((line >= dy - radius) && (type & CORNER_BOTTOM)) {
@@ -1269,8 +1238,8 @@ bool CFrameBuffer::calcCorners(int *ofs, int *ofl, int *ofr, const int& dy, cons
 		if ((scf * (radius - (dy - (line + 1))) % MUL) >= (MUL / 2)) /* round up */
 			scl++;
 		_ofs =  radius - (q_circle[scl] * MUL / scf);
-		if (ofl != NULL) *ofl = corner_bl ? _ofs : 0;
-		if (ofr != NULL) *ofr = corner_br ? _ofs : 0;
+		if (ofl != NULL) *ofl = (type & CORNER_BOTTOM_LEFT) ? _ofs : 0;
+		if (ofr != NULL) *ofr = (type & CORNER_BOTTOM_RIGHT) ? _ofs : 0;
 	}
 	else
 		ret = true;
@@ -1283,29 +1252,30 @@ void CFrameBuffer::paintBoxFrame(const int x, const int y, const int dx, const i
 	if (!getActive())
 		return;
 
-	if (dx == 0 || dy == 0) {
+	if (dx < 1 || dy < 1) {
 		dprintf(DEBUG_NORMAL, "[CFrameBuffer] [%s - %d]: radius %d, start x %d y %d end x %d y %d\n",  __func__, __LINE__, radius, x, y, x+dx, y+dy);
 		return;
 	}
-	if (radius < 0)
-		dprintf(DEBUG_NORMAL, "[CFrameBuffer] [%s - %d]: WARNING! radius < 0 [%d] FIXIT\n", __func__, __LINE__, radius);
 
-	setCornerFlags(type);
-	int rad_tl = 0, rad_tr = 0, rad_bl = 0, rad_br = 0;
-	if (type && radius) {
-		int x_rad = radius - 1;
-		if (corner_tl) rad_tl = x_rad;
-		if (corner_tr) rad_tr = x_rad;
-		if (corner_bl) rad_bl = x_rad;
-		if (corner_br) rad_br = x_rad;
-	}
+	const bool round = type && radius > 0;
+	if (round)
+		radius = limitRadius(dx, dy, radius);
+
+	const bool corner_tl = round && (type & CORNER_TOP_LEFT);
+	const bool corner_tr = round && (type & CORNER_TOP_RIGHT);
+	const bool corner_bl = round && (type & CORNER_BOTTOM_LEFT);
+	const bool corner_br = round && (type & CORNER_BOTTOM_RIGHT);
+	const int  rad_tl = corner_tl ? radius - 1 : 0;
+	const int  rad_tr = corner_tr ? radius - 1 : 0;
+	const int  rad_bl = corner_bl ? radius - 1 : 0;
+	const int  rad_br = corner_br ? radius - 1 : 0;
+
 	paintBoxRel(x + rad_tl , y          , dx - rad_tl - rad_tr, px                  , col); // top horizontal
 	paintBoxRel(x + rad_bl , y + dy - px, dx - rad_bl - rad_br, px                  , col); // bottom horizontal
 	paintBoxRel(x          , y + rad_tl , px                  , dy - rad_tl - rad_bl, col); // left vertical
 	paintBoxRel(x + dx - px, y + rad_tr , px                  , dy - rad_tr - rad_br, col); // right vertical
 
-	if (type && radius) {
-		radius = limitRadius(dx, dy, radius);
+	if (round) {
 		int line = 0;
 		waitForIdle("CFrameBuffer::paintBoxFrame");
 		while (line < dy) {
@@ -1322,19 +1292,19 @@ void CFrameBuffer::paintBoxFrame(const int x, const int y, const int dx, const i
 			if ((line < px) || (line >= (dy - px))) {
 				// left
 				if (((corner_tl) && (line < radius)) || ((corner_bl) && (line >= dy - radius)))
-					paintShortHLineRelInternal(_x, radius - ofs, _y, col);
+					paintHLineRelInternal(_x, radius - ofs, _y, col);
 				// right
 				if (((corner_tr) && (line < radius)) || ((corner_br) && (line >= dy - radius)))
-					paintShortHLineRelInternal(_x_end - radius, radius - ofs, _y, col);
+					paintHLineRelInternal(_x_end - radius, radius - ofs, _y, col);
 			}
 			else if (line < (dy - px)) {
 				int _dx = (ofs_i-ofs) + px;
 				// left
 				if (((corner_tl) && (line < radius)) || ((corner_bl) && (line >= dy - radius)))
-					paintShortHLineRelInternal(_x, _dx, _y, col);
+					paintHLineRelInternal(_x, _dx, _y, col);
 				// right
 				if (((corner_tr) && (line < radius)) || ((corner_br) && (line >= dy - radius)))
-					paintShortHLineRelInternal(_x_end - ofs_i - px, _dx, _y, col);
+					paintHLineRelInternal(_x_end - ofs_i - px, _dx, _y, col);
 			}
 			if ((line == radius) && (dy > 2*radius))
 				// line outside the rounded corners
@@ -1357,6 +1327,8 @@ void CFrameBuffer::paintLine(int xa, int ya, int xb, int yb, const fb_pixel_t co
 	int End;
 	int step;
 
+	waitForBlitter();
+
 	if ( dx > dy )
 	{
 		int	p = 2 * dy - dx;
@@ -1378,7 +1350,7 @@ void CFrameBuffer::paintLine(int xa, int ya, int xb, int yb, const fb_pixel_t co
 			step = yb < ya ? -1 : 1;
 		}
 
-		paintPixel (x, y, col);
+		setPixel(x, y, col);
 
 		while( x < End )
 		{
@@ -1390,7 +1362,7 @@ void CFrameBuffer::paintLine(int xa, int ya, int xb, int yb, const fb_pixel_t co
 				y += step;
 				p += twoDyDx;
 			}
-			paintPixel (x, y, col);
+			setPixel(x, y, col);
 		}
 	}
 	else
@@ -1414,7 +1386,7 @@ void CFrameBuffer::paintLine(int xa, int ya, int xb, int yb, const fb_pixel_t co
 			step = xb < xa ? -1 : 1;
 		}
 
-		paintPixel (x, y, col);
+		setPixel(x, y, col);
 
 		while( y < End )
 		{
@@ -1426,7 +1398,7 @@ void CFrameBuffer::paintLine(int xa, int ya, int xb, int yb, const fb_pixel_t co
 				x += step;
 				p += twoDxDy;
 			}
-			paintPixel (x, y, col);
+			setPixel(x, y, col);
 		}
 	}
 	mark(xa, ya, xb, yb);
@@ -1636,7 +1608,7 @@ void CFrameBuffer::paintBackgroundBoxRel(int x, int y, int dx, int dy)
 		return;
 
 	checkFbArea(x, y, dx, dy, true);
-	if(!useBackgroundPaint)
+	if(!useBackgroundPaint || background == NULL)
 	{
 		paintBoxRel(x, y, dx, dy, backgroundColor);
 	}
@@ -1674,41 +1646,31 @@ void CFrameBuffer::paintBackground()
 
 bool CFrameBuffer::SaveScreen(int x, int y, int dx, int dy, fb_pixel_t * const memp)
 {
-	if (!getActive())
-	{
-		/* The frame buffer cannot be read now: the screen is off in standby,
-		 * and the CST boxes switch the frame buffer off during a hardware draw
-		 * as well. The caller keeps what it gets here and may put it back
-		 * later, so hand over an empty area. */
-		if (dx > 0 && dy > 0)
-			memset(memp, 0, dx * dy * sizeof(fb_pixel_t));
-		return false;
-	}
+	if (dx < 1 || dy < 1)
+		return getActive();
+
+	int xs = x, ys = y, w = dx, h = dy;
+	const bool visible = clipToScreen(xs, ys, w, h);
+
+	/* The caller keeps what it gets here and may put it back later, so what can
+	 * not be read is handed over empty: the parts that are not on the screen,
+	 * and all of it while the frame buffer is off. That is in standby, and on
+	 * the CST boxes during a hardware draw as well. */
+	const bool readable = getActive();
+	if (!readable || !visible || w < dx || h < dy)
+		memset(memp, 0, (size_t)dx * dy * sizeof(fb_pixel_t));
+	if (!readable || !visible)
+		return readable;
 
 	checkFbArea(x, y, dx, dy, true);
-	fb_pixel_t * pos = getFrameBufferPointer() + x + swidth * y;
-	fb_pixel_t * bkpos = memp;
-	for (int count = 0; count < dy; count++) {
-		fb_pixel_t * dest = (fb_pixel_t *)pos;
-		for (int i = 0; i < dx; i++)
-			//*(dest++) = col;
-			*(bkpos++) = *(dest++);
-		pos += swidth;
-	}
-#if 0 //FIXME test to flush cache
-	if (ioctl(fd, 1, FB_BLANK_UNBLANK) < 0);
-#endif
-	//RestoreScreen(x, y, dx, dy, memp); //FIXME
-#if 0
-	fb_pixel_t * fbpos = getFrameBufferPointer() + x + swidth * y;
-	fb_pixel_t * bkpos = memp;
-	for (int count = 0; count < dy; count++)
-	{
-		memmove(bkpos, fbpos, dx * sizeof(fb_pixel_t));
+	waitForBlitter();
+	const fb_pixel_t *fbpos = getFrameBufferPointer() + xs + swidth * ys;
+	fb_pixel_t *bkpos = memp + (xs - x) + dx * (ys - y);
+	for (int count = 0; count < h; count++) {
+		fbPixelRead(bkpos, fbpos, w);
 		fbpos += swidth;
 		bkpos += dx;
 	}
-#endif
 	checkFbArea(x, y, dx, dy, false);
 	return true;
 }
@@ -1724,12 +1686,17 @@ void CFrameBuffer::RestoreScreen(const int& x, const int& y, const int& dx, cons
 		return;
 	}
 
+	int xs = x, ys = y, w = dx, h = dy;
+	if (!clipToScreen(xs, ys, w, h))
+		return;
+
 	checkFbArea(x, y, dx, dy, true);
-	fb_pixel_t * fbpos = getFrameBufferPointer() + x + swidth * y;
-	fb_pixel_t * bkpos = memp;
-	for (int count = 0; count < dy; count++)
+	waitForBlitter();
+	fb_pixel_t *fbpos = getFrameBufferPointer() + xs + swidth * ys;
+	const fb_pixel_t *bkpos = memp + (xs - x) + dx * (ys - y);
+	for (int count = 0; count < h; count++)
 	{
-		memmove(fbpos, bkpos, dx * sizeof(fb_pixel_t));
+		fbPixelWrite(fbpos, bkpos, w);
 		fbpos += swidth;
 		bkpos += dx;
 	}
@@ -1835,48 +1802,33 @@ void CFrameBuffer::Unlock()
 
 void * CFrameBuffer::int_convertRGB2FB(unsigned char *rgbbuff, unsigned long x, unsigned long y, int transp, bool alpha)
 {
-	unsigned long i;
-	unsigned int *fbbuff;
-	unsigned long count;
-
-	if (!x || !y) {
+	if (!x || !y || x > INT_MAX / sizeof(fb_pixel_t) / y) {
 		printf("convertRGB2FB%s: Error: invalid dimensions (%luX x %luY)\n",
 		       ((alpha) ? " (Alpha)" : ""), x, y);
 		return NULL;
 	}
 
-	count = x * y;
+	const int count = x * y;
 
-	fbbuff = (unsigned int *) cs_malloc_uncached(count * sizeof(unsigned int));
+	fb_pixel_t *fbbuff = (fb_pixel_t *) cs_malloc_uncached(count * sizeof(fb_pixel_t));
 	if(fbbuff == NULL) {
 		printf("convertRGB2FB%s: Error: cs_malloc_uncached\n", ((alpha) ? " (Alpha)" : ""));
 		return NULL;
 	}
 
 	if (alpha) {
-		for(i = 0; i < count ; i++)
-			fbbuff[i] = ((rgbbuff[i*4+3] << 24) & 0xFF000000) |
-				    ((rgbbuff[i*4]   << 16) & 0x00FF0000) |
-				    ((rgbbuff[i*4+1] <<  8) & 0x0000FF00) |
-				    ((rgbbuff[i*4+2])       & 0x000000FF);
+		fbPixelFromRGBA(fbbuff, rgbbuff, count);
 	} else {
 		switch (m_transparent) {
 			case CFrameBuffer::TM_BLACK:
-				for(i = 0; i < count ; i++) {
-					transp = 0;
-					if(rgbbuff[i*3] || rgbbuff[i*3+1] || rgbbuff[i*3+2])
-						transp = 0xFF;
-					fbbuff[i] = (transp << 24) | ((rgbbuff[i*3] << 16) & 0xFF0000) | ((rgbbuff[i*3+1] << 8) & 0xFF00) | (rgbbuff[i*3+2] & 0xFF);
-				}
+				fbPixelFromRGB(fbbuff, rgbbuff, count, 0xFF000000, 0);
 				break;
 			case CFrameBuffer::TM_INI:
-				for(i = 0; i < count ; i++)
-					fbbuff[i] = (transp << 24) | ((rgbbuff[i*3] << 16) & 0xFF0000) | ((rgbbuff[i*3+1] << 8) & 0xFF00) | (rgbbuff[i*3+2] & 0xFF);
+				fbPixelFromRGB(fbbuff, rgbbuff, count, (uint32_t)transp << 24, (uint32_t)transp << 24);
 				break;
 			case CFrameBuffer::TM_NONE:
 			default:
-				for(i = 0; i < count ; i++)
-					fbbuff[i] = 0xFF000000 | ((rgbbuff[i*3] << 16) & 0xFF0000) | ((rgbbuff[i*3+1] << 8) & 0xFF00) | (rgbbuff[i*3+2] & 0xFF);
+				fbPixelFromRGB(fbbuff, rgbbuff, count, 0xFF000000, 0xFF000000);
 				break;
 		}
 	}
@@ -1895,57 +1847,44 @@ void * CFrameBuffer::convertRGBA2FB(unsigned char *rgbbuff, unsigned long x, uns
 
 void CFrameBuffer::fbCopyArea(uint32_t width, uint32_t height, uint32_t dst_x, uint32_t dst_y, uint32_t src_x, uint32_t src_y)
 {
-	uint32_t  w_, h_, i;
-	fb_pixel_t *fromBuf = NULL, *toBuf = NULL;
-	fb_pixel_t *dst_p, *src_p;
-	fb_pixel_t * fbp = getFrameBufferPointer();
-	fb_pixel_t * bbp = getBackBufferPointer();
-	w_ = (width > xRes) ? xRes : width;
-	h_ = (height > yRes) ? yRes : height;
+	fb_pixel_t *fromBuf = getFrameBufferPointer();
+	fb_pixel_t *toBuf = fromBuf;
 
-	if ((src_y < yRes) && (dst_y < yRes)) {		/* copy within framebuffer */
-		fromBuf = fbp;
-		toBuf   = fbp;
-	}
-	else if ((src_y >= yRes) && (dst_y >= yRes)) {	/* copy within backbuffer */
-		fromBuf = bbp;
-		toBuf   = bbp;
-		dst_y  -= yRes;
+	/* the lines from yRes on are those of the backbuffer */
+	if (src_y >= yRes) {
+		fromBuf = getBackBufferPointer();
 		src_y  -= yRes;
 	}
-	else if (src_y >= yRes) {			/* copy backbuffer => framebuffer */
-		fromBuf = bbp;
-		toBuf   = fbp;
-		src_y  -= yRes;
-	}
-	else if (dst_y >= yRes) {			/* copy framebuffer => backbuffer */
-		fromBuf = fbp;
-		toBuf   = bbp;
+	if (dst_y >= yRes) {
+		toBuf   = getBackBufferPointer();
 		dst_y  -= yRes;
 	}
-	if ((fromBuf == NULL) || (toBuf == NULL)) {
-	//printf(">>>>> [%s:%d] buff = NULL\n", __func__, __LINE__);
+	if ((fromBuf == NULL) || (toBuf == NULL))
 		return;
-	}
-	if ((src_x == dst_x) && (src_y == dst_y) && (fromBuf == toBuf)) {	/* self copy? */
-	//printf(">>>>> [%s:%d] self copy?\n", __func__, __LINE__);
+	if (std::max(src_x, dst_x) >= xRes || std::max(src_y, dst_y) >= yRes)
 		return;
+
+	const int w_ = std::min(width, xRes - std::max(src_x, dst_x));
+	const int h_ = std::min(height, yRes - std::max(src_y, dst_y));
+	fb_pixel_t *src_p = fromBuf + src_y*swidth + src_x;
+	fb_pixel_t *dst_p = toBuf + dst_y*swidth + dst_x;
+	int step = swidth;
+
+	if (dst_p == src_p)	/* self copy? */
+		return;
+	if (dst_p > src_p) {
+		/* the two may overlap: from the last line on, so that no line is
+		   written before it has been read */
+		src_p += (h_ - 1) * step;
+		dst_p += (h_ - 1) * step;
+		step = -step;
 	}
 
-	dst_p = toBuf + dst_y*swidth;
-	src_p = fromBuf + src_y*swidth;
-	if ((w_ == xRes) && (swidth == xRes)) {		/* copy full width */
-	//printf(">>>>> [%s:%d] copy full width - dst_p: %p, src_p: %p\n", __func__, __LINE__, dst_p, src_p);
-		memcpy(dst_p, src_p, w_*h_*sizeof(fb_pixel_t));
-	}
-	else {						/* copy all other */
-	//printf(">>>>> [%s:%d] copy all other - dst_p: %p, src_p: %p\n", __func__, __LINE__, dst_p, src_p);
-		uint32_t wMem = w_*sizeof(fb_pixel_t);
-		for (i = 0; i < h_; i++) {
-			memcpy(dst_p+dst_x, src_p+src_x, wMem);
-			dst_p += swidth;
-			src_p += swidth;
-		}
+	waitForBlitter();
+	for (int i = 0; i < h_; i++) {
+		fbPixelCopy(dst_p, src_p, w_);
+		dst_p += step;
+		src_p += step;
 	}
 }
 
@@ -1973,61 +1912,20 @@ void CFrameBuffer::blit2FB(void *fbbuff, uint32_t width, uint32_t height, uint32
 	if (!getActive())
 		return;
 
-	uint32_t xc, yc;
-	xc = (width > xRes) ? xRes + xp : width;
-	yc = (height > yRes) ? yRes + yp: height;
-
-	if (xp >= xc || yp >= yc) {
-		printf(LOGTAG "%s: invalid parameters, xc: %u <= xp: %u or yc: %u <= yp: %u\n", __func__, xc, xp, yc, yp);
+	int x = xoff, y = yoff, xs = xp, ys = yp, dx, dy;
+	if (!clipPicture(width, height, x, y, xs, ys, dx, dy))
 		return;
-	}
 
-	fb_pixel_t*  data = (fb_pixel_t *) fbbuff;
-
-	fb_pixel_t * d = getFrameBufferPointer() + xoff + swidth * yoff;
-	if (transp) {
-		fb_pixel_t *pixpos = data + yp * width;
-		int len = (xc - xp) * sizeof(fb_pixel_t);
-		if (width == xRes && swidth == xRes && xoff == 0 && xp == 0) {
-			memmove(d, pixpos, (yc - yp) * len);
-			return;
-		}
-		for (uint32_t count = 0; count < yc - yp; count++) {
-			memmove(d, pixpos + xp, len);
-			d += swidth;
-			pixpos += width;
-		}
-		return;
-	}
-	fb_pixel_t * d2;
-	for (uint32_t count = 0; count < yc - yp; count++ ) {
-		fb_pixel_t *pixpos = &data[(count + yp) * width];
-		d2 = (fb_pixel_t *) d;
-		for (uint32_t count2 = 0; count2 < xc - xp; count2++ ) {
-			fb_pixel_t pix = *(pixpos + xp);
-			if ((pix & 0xff000000) == 0xff000000)
-				*d2 = pix;
-			else {
-				uint8_t *in = (uint8_t *)(pixpos + xp);
-				uint8_t *out = (uint8_t *)d2;
-#if __BYTE_ORDER == __LITTLE_ENDIAN
-				int a = in[3];	/* TODO: big/little endian */
-#elif __BYTE_ORDER == __BIG_ENDIAN
-				int a = in[0];
-				out++; in++;
-#else
-#error neither big nor little endian???
-#endif
-				*out = (*out + ((*in - *out) * a) / 256);
-				in++; out++;
-				*out = (*out + ((*in - *out) * a) / 256);
-				in++; out++;
-				*out = (*out + ((*in - *out) * a) / 256);
-			}
-			d2++;
-			pixpos++;
-		}
+	waitForBlitter();
+	fb_pixel_t *d = getFrameBufferPointer() + x + swidth * y;
+	const fb_pixel_t *pixpos = (const fb_pixel_t *)fbbuff + xs + width * ys;
+	for (int count = 0; count < dy; count++) {
+		if (transp)
+			fbPixelCopy(d, pixpos, dx);
+		else
+			fbPixelBlend(d, pixpos, dx);
 		d += swidth;
+		pixpos += width;
 	}
 }
 
@@ -2039,23 +1937,18 @@ void CFrameBuffer::blitBox2FB(const fb_pixel_t* boxBuf, const uint32_t& width, c
 	if(width <1 || height <1 || !boxBuf )
 		return;
 
-	uint32_t xc = (width > xRes) ? (uint32_t)xRes : width;
-	uint32_t yc = (height > yRes) ? (uint32_t)yRes : height;
+	int x = xoff, y = yoff, xs = 0, ys = 0, dx, dy;
+	if (!clipPicture(width, height, x, y, xs, ys, dx, dy))
+		return;
 
-	fb_pixel_t *fbp = getFrameBufferPointer() + (swidth * yoff);
-	fb_pixel_t* data = (fb_pixel_t*)boxBuf;
-
-	uint32_t line = 0;
-	while (line < yc) {
-		fb_pixel_t *pixpos = &data[line * xc];
-		for (uint32_t pos = xoff; pos < xoff + xc; pos++) {
-			//don't paint backgroundcolor (*pixpos = 0x00000000)
-			if (*pixpos)
-				*(fbp + pos) = *pixpos;
-			pixpos++;
-		}
-		fbp += swidth;
-		line++;
+	waitForBlitter();
+	fb_pixel_t *d = getFrameBufferPointer() + x + swidth * y;
+	const fb_pixel_t *pixpos = boxBuf + xs + width * ys;
+	for (int line = 0; line < dy; line++) {
+		//don't paint backgroundcolor (*pixpos = 0x00000000)
+		fbPixelCopyKeyed(d, pixpos, dx);
+		d += swidth;
+		pixpos += width;
 	}
 }
 
@@ -2092,6 +1985,8 @@ void CFrameBuffer::displayRGB(unsigned char *rgbbuff, int x_size, int y_size, in
 
 void CFrameBuffer::setFbArea(int element, int _x, int _y, int _dx, int _dy)
 {
+	std::lock_guard<std::mutex> lock(fbarea_mutex);
+
 	if (_x == 0 && _y == 0 && _dx == 0 && _dy == 0) {
 		// delete area
 		for (fbarea_iterator_t it = v_fbarea.begin(); it != v_fbarea.end(); ++it) {
@@ -2149,34 +2044,33 @@ int CFrameBuffer::checkFbAreaElement(const int& _x, const int& _y, const int& _d
 
 bool CFrameBuffer::_checkFbArea(const int& _x, const int& _y, const int& _dx, const int& _dy, const bool& prev)
 {
-	if (v_fbarea.empty())
-		return true;
-
 	static bool firstMutePaint = true;
+	bool mute_icon = false;
 
-	for (unsigned int i = 0; i < v_fbarea.size(); i++) {
-		int ret = checkFbAreaElement(_x, _y, _dx, _dy, &v_fbarea[i]);
-		if (ret == FB_PAINTAREA_MATCH_OK) {
-			switch (v_fbarea[i].element) {
-				case FB_PAINTAREA_MUTEICON1:
-					if (!do_paint_mute_icon)
-						break;
-//					waitForIdle();
-					fb_no_check = true;
-					if (prev) {
-						firstMutePaint = false;
-						CAudioMute::getInstance()->hide();
-					}
-					else {
-						if (!firstMutePaint)
-							CAudioMute::getInstance()->paint();
-					}
-					fb_no_check = false;
-					break;
-				default:
-					break;
-			}
+	/* The lock is for the list only. hide() and paint() below take
+	 * overlay_paint_mutex, and other threads hold that one when they get here:
+	 * with both locks at a time the two would wait for each other. */
+	{
+		std::lock_guard<std::mutex> lock(fbarea_mutex);
+		for (size_t i = 0; i < v_fbarea.size(); i++) {
+			if (v_fbarea[i].element == FB_PAINTAREA_MUTEICON1 &&
+			    checkFbAreaElement(_x, _y, _dx, _dy, &v_fbarea[i]) == FB_PAINTAREA_MATCH_OK)
+				mute_icon = true;
 		}
+	}
+
+	if (mute_icon && do_paint_mute_icon) {
+//		waitForIdle();
+		fb_no_check = true;
+		if (prev) {
+			firstMutePaint = false;
+			CAudioMute::getInstance()->hide();
+		}
+		else {
+			if (!firstMutePaint)
+				CAudioMute::getInstance()->paint();
+		}
+		fb_no_check = false;
 	}
 
 	return true;

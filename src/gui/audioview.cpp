@@ -191,6 +191,7 @@ void CAudioView::fill()
 	std::lock_guard<std::mutex> l(m);
 	if (!active || !osd_picture || !frameBuffer->getActive() || !loadPicture())
 		return;
+	frameBuffer->waitForBlitter();
 	fb_pixel_t *fb = frameBuffer->getFrameBufferPointer();
 	int stride = frameBuffer->getStride() / sizeof(fb_pixel_t);
 	bool changed = false;
@@ -261,6 +262,7 @@ bool CAudioView::areaFree()
 {
 	if (w <= 0 || h <= 0)
 		return false;
+	frameBuffer->waitForBlitter();
 	const fb_pixel_t *fb = frameBuffer->getFrameBufferPointer();
 	int stride = frameBuffer->getStride() / sizeof(fb_pixel_t);
 	bool have_buf = buf.size() == (size_t)w * h;
@@ -288,6 +290,7 @@ void CAudioView::restoreArea()
 	if (!areaFree())
 		return;
 	if (osd_picture && !pic.empty()) {
+		frameBuffer->waitForBlitter();
 		fb_pixel_t *fb = frameBuffer->getFrameBufferPointer();
 		int stride = frameBuffer->getStride() / sizeof(fb_pixel_t);
 		for (int j = 0; j < h && y + j < pic_h; j++)

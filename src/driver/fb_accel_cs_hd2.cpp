@@ -92,7 +92,6 @@ void CFbAccelCSHD2::paintBoxRel(const int x, const int y, const int dx, const in
 	fillrect.rop	= ROP_COPY;
 
 	if (type && radius) {
-		setCornerFlags(type);
 		radius = limitRadius(dx, dy, radius);
 
 		int line = 0;

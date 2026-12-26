@@ -50,12 +50,10 @@ int CFbAccelCSHDx::fbCopy(uint32_t *mem_p, int width, int height,
 		return -1;
 	}
 
-	mutex.lock();
-	setActive(false);
+	HardwareDraw hardware_drawing;
 	int ret = videoDecoder->fbCopy(mem_p, width, height, dst_x, dst_y, src_x, src_y, mode);
-	add_gxa_sync_marker();
-	setActive(true);
-	mutex.unlock();
+	/* the driver leaves its own settings in the registers of the GXA */
+	setupGXA();
 	return ret;
 }
 
@@ -66,12 +64,9 @@ int CFbAccelCSHDx::fbFill(int sx, int sy, int width, int height, fb_pixel_t colo
 		return 0;
 	}
 
-	mutex.lock();
-	setActive(false);
+	HardwareDraw hardware_drawing;
 	int ret = videoDecoder->fbFill(sx, sy, width, height, color, mode);
-	add_gxa_sync_marker();
-	setActive(true);
-	mutex.unlock();
+	setupGXA();
 	return ret;
 }
 

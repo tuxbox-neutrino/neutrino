@@ -27,6 +27,7 @@
 #endif
 
 #include <driver/fb_generic.h>
+#include <driver/fb_pixel.h>
 #include <driver/fb_accel.h>
 #include <driver/fb_accel_arm.h>
 
@@ -495,15 +496,15 @@ void CFbAccelARM::paintRect(const int x, const int y, const int dx, const int dy
 		}
 	}
 
-	int line = 0;
-	fb_pixel_t *fbp = getFrameBufferPointer() + (swidth * y);
-	int pos;
-	while (line < dy)
+	int xs = x, ys = y, w = dx, h = dy;
+	if (!clipToScreen(xs, ys, w, h))
+		return;
+
+	fb_pixel_t *fbp = getFrameBufferPointer() + (swidth * ys) + xs;
+	for (int line = 0; line < h; line++)
 	{
-		for (pos = x; pos < x + dx; pos++)
-			*(fbp + pos) = col;
+		fbPixelFill(fbp, col, w);
 		fbp += swidth;
-		line++;
 	}
 	mark(x, y, x+dx, y+dy);
 }

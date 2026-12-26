@@ -90,7 +90,10 @@ class CFrameBuffer : public sigc::trackable
 	protected:
 
 		CFrameBuffer();
-		OpenThreads::Mutex mutex;
+		/* Whoever gives work to the blitter or to the video hardware holds this
+		   lock. It is recursive: HardwareDraw keeps it while setupGXA() takes it
+		   again. */
+		std::recursive_mutex mutex;
 
 		/* see addOverlay()/removeOverlay()/isObscured() */
 		struct overlay_t
@@ -158,7 +161,6 @@ class CFrameBuffer : public sigc::trackable
 		void cacheIcon(const std::string & filename, const rawIcon & icon, const unsigned int clears);
 
 		int *q_circle;
-		bool corner_tl, corner_tr, corner_bl, corner_br;
 
 		void * int_convertRGB2FB(unsigned char *rgbbuff, unsigned long x, unsigned long y, int transp, bool alpha);
 		int m_transparent_default, m_transparent;
@@ -166,10 +168,18 @@ class CFrameBuffer : public sigc::trackable
 		void paintHLineRelInternal(int x, int dx, int y, const fb_pixel_t col);
 		void paintVLineRelInternal(int x, int y, int dy, const fb_pixel_t col);
 
-		inline void paintHLineRelInternal2Buf(const int& x, const int& dx, const int& y, const int& box_dx, const fb_pixel_t& col, fb_pixel_t* buf);
-		void paintShortHLineRelInternal(const int& x, const int& dx, const int& y, const fb_pixel_t& col);
-		int  limitRadius(const int& dx, const int& dy, int& radius);
-		void setCornerFlags(const int& type);
+		/* cuts a rectangle to what is on the screen, false: nothing of it is */
+		bool clipToScreen(int &x, int &y, int &dx, int &dy) const;
+		/* the same for a picture of width x height pixels that is painted from its
+		   pixel xp, yp on: xp and yp move along with what is cut off */
+		bool clipPicture(int width, int height, int &x, int &y, int &xp, int &yp, int &dx, int &dy) const;
+		inline void setPixel(int x, int y, const fb_pixel_t col)
+			{
+				if (x >= 0 && x < (int)xRes && y >= 0 && y < (int)yRes)
+					getFrameBufferPointer()[swidth * y + x] = col;
+			};
+		void paintBoxLines2Buf(fb_pixel_t *buf, int dx, int dy, int w_align, int offs_align, int radius, int type, const fb_pixel_t col, const gradientData_t *gradientData);
+		int  limitRadius(const int& dx, const int& dy, const int& radius) const;
 		void initQCircle();
 		inline int calcCornersOffset(const int& dy, const int& line, const int& radius, const int& type) { int ofs = 0; calcCorners(&ofs, NULL, NULL, dy, line, radius, type); return ofs; }
 		bool calcCorners(int *ofs, int *ofl, int *ofr, const int& dy, const int& line, const int& radius, const int& type);
@@ -233,6 +243,10 @@ class CFrameBuffer : public sigc::trackable
 				HardwareDraw(const HardwareDraw &);
 				HardwareDraw &operator=(const HardwareDraw &);
 		};
+		/* The processor is about to read or write the framebuffer itself: what a
+		   blitter has been told to draw there has to be finished first. Not
+		   waitForIdle(), which waits for the next picture on some boxes. */
+		virtual void waitForBlitter() { return; };
 		virtual void setupGXA() { return; };             // reinitialize stuff
 		virtual void add_gxa_sync_marker() { return; };
 		virtual bool needAlign4Blit() { return false; };
@@ -404,6 +418,7 @@ class CFrameBuffer : public sigc::trackable
 		typedef std::vector<fb_area_t> v_fbarea_t;
 		typedef v_fbarea_t::iterator fbarea_iterator_t;
 		v_fbarea_t v_fbarea;
+		std::mutex fbarea_mutex;	/* for v_fbarea; never held while something is painted */
 		bool do_paint_mute_icon;
 
 		bool _checkFbArea(const int& _x, const int& _y, const int& _dx, const int& _dy, const bool& prev);

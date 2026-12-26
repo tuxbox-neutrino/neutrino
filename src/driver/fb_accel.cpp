@@ -28,6 +28,7 @@
 
 #include <driver/fb_generic.h>
 #include <driver/fb_accel.h>
+#include <driver/fb_pixel.h>
 
 CFbAccel::CFbAccel()
 {
@@ -45,14 +46,13 @@ void CFbAccel::paintBoxRel(const int x, const int y, const int dx, const int dy,
 
 	checkFbArea(x, y, dx, dy, true);
 
-	if (!type || !radius)
+	if (!type || radius < 1)
 	{
 		paintRect(x, y, dx, dy, col);
 		checkFbArea(x, y, dx, dy, false);
 		return;
 	}
 
-	setCornerFlags(type);
 	/* limit the radius */
 	radius = limitRadius(dx, dy, radius);
 	if (radius < 1)		/* dx or dy = 0... */
@@ -62,7 +62,7 @@ void CFbAccel::paintBoxRel(const int x, const int y, const int dx, const int dy,
 	while (line < dy) {
 		int ofl, ofr;
 		if (calcCorners(NULL, &ofl, &ofr, dy, line, radius, type)) {
-			int height = dy - ((corner_tl || corner_tr)?radius: 0 ) - ((corner_bl || corner_br) ? radius : 0);
+			int height = dy - ((type & CORNER_TOP) ? radius : 0) - ((type & CORNER_BOTTOM) ? radius : 0);
 			paintRect(x, y + line, dx, height, col);
 			line += height;
 			continue;
@@ -81,15 +81,16 @@ void CFbAccel::paintBoxRel(const int x, const int y, const int dx, const int dy,
 
 void CFbAccel::paintRect(const int x, const int y, const int dx, const int dy, const fb_pixel_t col)
 {
-	int line = 0;
-	fb_pixel_t *fbp = getFrameBufferPointer() + (swidth * y);
-	int pos;
-	while (line < dy)
+	int xs = x, ys = y, w = dx, h = dy;
+	if (!clipToScreen(xs, ys, w, h))
+		return;
+
+	waitForBlitter();
+	fb_pixel_t *fbp = getFrameBufferPointer() + (swidth * ys) + xs;
+	for (int line = 0; line < h; line++)
 	{
-		for (pos = x; pos < x + dx; pos++)
-			*(fbp + pos) = col;
+		fbPixelFill(fbp, col, w);
 		fbp += swidth;
-		line++;
 	}
 	mark(x, y, x+dx, y+dy);
 	blit();

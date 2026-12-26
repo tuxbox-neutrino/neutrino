@@ -525,6 +525,7 @@ void CPictureViewer::showBusy (int sx, int sy, int width, char r, char g, char b
 	unsigned char *fb = (unsigned char *) CFrameBuffer::getInstance()->getFrameBufferPointer();
 	unsigned int stride = CFrameBuffer::getInstance ()->getStride ();
 
+	CFrameBuffer::getInstance()->waitForBlitter();
 	for (int y = sy; y < sy + width; y++) {
 		for (int x = sx; x < sx + width; x++) {
 			memmove (busy_buffer_wrk, fb + y * stride + x * cpp, cpp);
@@ -548,6 +549,7 @@ void CPictureViewer::hideBusy ()
 		unsigned int stride = CFrameBuffer::getInstance ()->getStride ();
 		unsigned char *busy_buffer_wrk = m_busy_buffer;
 
+		CFrameBuffer::getInstance()->waitForBlitter();
 		for (int y = m_busy_y; y < m_busy_y + m_busy_width; y++) {
 			for (int x = m_busy_x; x < m_busy_x + m_busy_width; x++) {
 				memmove (fb + y * stride + x * m_busy_cpp, busy_buffer_wrk, m_busy_cpp);
