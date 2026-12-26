@@ -31,6 +31,7 @@
 #include <global.h>
 #include <neutrino.h>
 #include <system/debug.h>
+#include <driver/fb_pixel.h>
 #include "cc_item_progressbar.h"
 #define ITEMW 4
 #define POINT 2
@@ -173,35 +174,33 @@ CProgressBarCache *CProgressBarCache::pbcLookup(int dy, int dx, int active_col, 
 	return pbc;
 }
 
-void CProgressBarCache::pbcPaint(int x, int y, int pbc_active_width, int pbc_passive_width) const
+void CProgressBarCache::pbcPaint(int x, int y, int pbc_active_width) const
 {
 	static CFrameBuffer *frameBuffer = CFrameBuffer::getInstance();
 	/* The pixels go straight into the framebuffer memory, past the paint
 	   functions of CFrameBuffer, which do nothing while it is switched off. */
-	if (!frameBuffer->getActive())
+	if (!frameBuffer->getActive() || !pbc_active || !pbc_passive)
 		return;
 
 	y += yoff;
-	unsigned int stride = frameBuffer->getStride() / (unsigned int)sizeof(fb_pixel_t);
-	fb_pixel_t *p = frameBuffer->getFrameBufferPointer() + y * stride + x;
-	int off = stride - pbc_width;
-	if (pbc_active_width > pbc_width)
-		pbc_active_width = pbc_width;
-	if (pbc_active_width + pbc_passive_width != pbc_width)
-		pbc_passive_width = pbc_width - pbc_active_width;
-	fb_pixel_t *ap = pbc_active;
-	fb_pixel_t *pp = pbc_passive;
-	for (int h = 0; h < pbc_height; h++) {
-		int w = 0;
-		for (; w < pbc_active_width; w++, p++, ap++)
-			if (*ap)
-				*p = *ap;
-		pp += pbc_active_width;
-		for (; w < pbc_width; w++, p++, pp++)
-			if (*pp)
-				*p = *pp;
-		ap += pbc_passive_width;
-		p += off;
+	const int stride = frameBuffer->getStride() / sizeof(fb_pixel_t);
+
+	/* the part of the bar that is on the screen, and where in it the passive
+	   area begins */
+	const int left   = std::max(0, -x);
+	const int right  = std::min(pbc_width, (int)frameBuffer->getScreenWidth(true) - x);
+	const int top    = std::max(0, -y);
+	const int bottom = std::min(pbc_height, (int)frameBuffer->getScreenHeight(true) - y);
+	const int middle = std::max(left, std::min(pbc_active_width, right));
+
+	/* a blitter that has yet to draw the body would do it on top of the bar */
+	frameBuffer->waitForBlitter();
+	for (int h = top; h < bottom; h++) {
+		fb_pixel_t *p = frameBuffer->getFrameBufferPointer() + (y + h) * stride;
+		const int line = h * pbc_width;
+
+		fbPixelCopyKeyed(p + (x + left), pbc_active + line + left, middle - left);
+		fbPixelCopyKeyed(p + (x + middle), pbc_passive + line + middle, right - middle);
 	}
 	frameBuffer->mark(x, y, x + pbc_width, y + pbc_height);
 }
@@ -446,7 +445,7 @@ void CProgressBar::paintProgress(const bool &do_save_bg)
 			std::lock_guard<std::recursive_mutex> lock(CProgressBarCache::pbc_mutex);
 			CProgressBarCache *pbc = CProgressBarCache::pbcLookup(pb_height, pb_max_width, pb_active_col, pb_passive_col, *pb_design, pb_invert, *pb_gradient, pb_red, pb_green, pb_yellow);
 			if (pbc)
-				pbc->pbcPaint(pb_x, pb_y, pb_active_width, pb_passive_width);
+				pbc->pbcPaint(pb_x, pb_y, pb_active_width);
 			is_painted = true;
 		}
 	}
