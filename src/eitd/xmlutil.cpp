@@ -510,6 +510,7 @@ bool readEventsFromXMLTV(std::string &epgname, int &ev_count, bool delete_after)
 	std::map<std::string,t_channel_id> cache_epgid;
 	// seconds this reading waits for channels that are being read in anew
 	int patience = 60;
+	bool complete = true;
 
 	if (!(event_parser = parseXmlFile(epgname.c_str())))
 	{
@@ -564,10 +565,14 @@ bool readEventsFromXMLTV(std::string &epgname, int &ev_count, bool delete_after)
 					--patience;
 					epgid = getepgid(tchan, whole);
 				}
+				if (!whole)
+				{
+					complete = false;
+					break;
+				}
 				if (epgid == 0)
 					epgid = 1;//skip check channels not found in channellist
-				if (whole)
-					cache_epgid[tchan] = epgid;
+				cache_epgid[tchan] = epgid;
 			}
 
 		}
@@ -625,13 +630,16 @@ bool readEventsFromXMLTV(std::string &epgname, int &ev_count, bool delete_after)
 
 	xmlFreeDoc(event_parser);
 
+	if (!complete)
+		debug(DEBUG_ERROR, "%s left after %d events, the channels are still being read in anew", epgname.c_str(), ev_count);
+
 	if (delete_after)
 	{
 		if (unlink(epgname.c_str()))
 			printf("Failed to delete file: %s\n", epgname.c_str());
 	}
 
-	return true;
+	return complete;
 }
 
 /* The ID a channel has in the XMLTV guides, out of its EPG map ("#ID=channel"),
@@ -883,9 +891,11 @@ void *insertEventsfromXMLTV(void * data)
 	/* A source that cannot be fetched, unpacked or parsed is discarded, the
 	   events read before stay. What could not be fetched is asked for again
 	   soon: the first read comes at boot, when the network may not be up yet.
-	   A guide that came broken, or a file of the box that cannot be read, is
-	   tried once more after five minutes. After that it waits for the next
-	   hourly read (EVT_RELOAD_XMLTV). */
+	   A guide that came broken, a file of the box that cannot be read, or a
+	   guide given up half read because the channels were being read in anew,
+	   which a channel scan can take long over, is tried once more after five
+	   minutes. After that it waits for the next hourly read
+	   (EVT_RELOAD_XMLTV). */
 	static const unsigned int kFetchWaits[] = { 30, 60, 120 };
 	static const unsigned int kBrokenWait = 5 * 60;
 	size_t unfetched = 0;
@@ -926,14 +936,15 @@ void *insertEventsfromXMLTV(void * data)
 		}
 		else
 			break;
-		debug(DEBUG_ERROR, "Guide %s discarded, trying again in %u s", url.c_str(), wait);
+		debug(DEBUG_ERROR, "Guide %s not read, trying again in %u s", url.c_str(), wait);
 		sleep(wait);
 		now = time_monotonic_ms();
+		ev_count = 0;
 	}
 
 	if (!ok)
 	{
-		debug(DEBUG_ERROR, "Guide %s discarded, next try with the hourly read", url.c_str());
+		debug(DEBUG_ERROR, "Guide %s not read, next try with the hourly read", url.c_str());
 		readerEnds(false);
 		return NULL;
 	}
