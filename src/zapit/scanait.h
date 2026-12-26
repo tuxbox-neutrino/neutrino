@@ -23,6 +23,8 @@
 #ifndef __zapit_scan_ait_h__
 #define __zapit_scan_ait_h__
 
+#include <atomic>
+
 #include <OpenThreads/Thread>
 #include <dmx_hal.h>
 
@@ -44,7 +46,8 @@ class CAit : public OpenThreads::Thread
 	private:
 		int dmxnum;
 		unsigned short pid;
-		bool running;
+		// Stop() clears it while the thread asks for it
+		std::atomic<bool> running;
 		std::string name;
 		ApplicationInformationSectionList sections;
 		void clearSections();
