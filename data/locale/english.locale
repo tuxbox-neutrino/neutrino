@@ -1711,6 +1711,12 @@ menu.hint_net_telnet Enable telnet login to your box
 menu.hint_net_test Test network connection: ping gateway,\nname server and external IP
 menu.hint_net_ushare Share connected HDD over uPnp
 menu.hint_net_wlan Search for wireless networks and connect to one
+menu.hint_net_wlan_connected The box is connected to this network. OK disconnects it, yellow forgets the network and its passphrase
+menu.hint_net_wlan_disconnect End the wireless connection. The network and its passphrase stay stored
+menu.hint_net_wlan_hidden Connect to a wireless network that does not broadcast its name, so the list does not show it. You enter its name and passphrase yourself
+menu.hint_net_wlan_known OK connects to this stored network, yellow forgets the network and its passphrase
+menu.hint_net_wlan_open OK connects to this network. It is open: it needs no passphrase and encrypts nothing
+menu.hint_net_wlan_protected OK asks for the passphrase and connects to this network
 menu.hint_net_xupnpd Share live channels over UPNP
 menu.hint_network IP address, gateway, DNS, Time sync.\nNetwork shares and services
 menu.hint_new_zap_mode Allow channel switch while browsing\n(toggle mode with 'mute' in channel list)
@@ -2494,6 +2500,7 @@ networkmenu.wlan_check_passphrase Please check the passphrase.
 networkmenu.wlan_connected connected
 networkmenu.wlan_connecting Connecting ...
 networkmenu.wlan_disconnect Disconnect
+networkmenu.wlan_disconnect_ask Disconnect from this network?
 networkmenu.wlan_failed Connection failed.
 networkmenu.wlan_forget Forget network
 networkmenu.wlan_forget_ask Forget this network and its passphrase?

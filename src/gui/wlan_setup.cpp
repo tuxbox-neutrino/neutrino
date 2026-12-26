@@ -123,6 +123,28 @@ int CWlanSetup::exec(CMenuTarget *parent, const std::string &actionKey)
 	return show();
 }
 
+/* one that is connected may still lack an address, connecting once more asks for it */
+bool CWlanSetup::hasAddress()
+{
+	std::string ifname = wlan->deviceName(), address, netmask, broadcast;
+	netGetIP(ifname, address, netmask, broadcast);
+	return !address.empty();
+}
+
+/* what connectTo() will do with it */
+neutrino_locale_t CWlanSetup::networkHint(const wireless_network &network)
+{
+	if (network.connected && hasAddress())
+		return LOCALE_MENU_HINT_NET_WLAN_CONNECTED;
+	if (!network.known_id.empty())
+		return LOCALE_MENU_HINT_NET_WLAN_KNOWN;
+	if (network.type == "open")
+		return LOCALE_MENU_HINT_NET_WLAN_OPEN;
+	if (network.type == "psk")
+		return LOCALE_MENU_HINT_NET_WLAN_PROTECTED;
+	return LOCALE_NETWORKMENU_WLAN_UNSUPPORTED;
+}
+
 int CWlanSetup::show()
 {
 	int res = menu_return::RETURN_REPAINT;
@@ -163,8 +185,10 @@ int CWlanSetup::show()
 		mf->setHint("", LOCALE_MENU_HINT_NET_SSID_SCAN);
 		menu->addItem(mf);
 		mf = new CMenuForwarder(LOCALE_NETWORKMENU_WLAN_DISCONNECT, !connected.empty(), connected, this, "disconnect", CRCInput::RC_green);
+		mf->setHint("", LOCALE_MENU_HINT_NET_WLAN_DISCONNECT);
 		menu->addItem(mf);
 		mf = new CMenuForwarder(LOCALE_NETWORKMENU_WLAN_HIDDEN, true, NULL, this, "hidden", CRCInput::RC_blue);
+		mf->setHint("", LOCALE_MENU_HINT_NET_WLAN_HIDDEN);
 		menu->addItem(mf);
 		menu->addItem(GenericMenuSeparatorLine);
 
@@ -186,6 +210,7 @@ int CWlanSetup::show()
 			mf = new CMenuForwarder(display_name(networks[i].name), true, options[i], this, tmp,
 						CRCInput::RC_nokey, NULL, networks[i].type == "open" ? NULL : NEUTRINO_ICON_MARKER_LOCK);
 			mf->setItemButton(NEUTRINO_ICON_BUTTON_OKAY, true);
+			mf->setHint("", networkHint(networks[i]));
 			menu->addItem(mf, select_id.empty() ? networks[i].connected : networks[i].id == select_id);
 			stored = stored || !networks[i].known_id.empty();
 		}
@@ -254,14 +279,12 @@ void CWlanSetup::showResult(int result, bool with_passphrase)
 
 void CWlanSetup::connectTo(const wireless_network &network)
 {
-	if (network.connected)
+	if (network.connected && hasAddress())
 	{
-		/* one that is connected may still lack an address, connecting
-		 * once more asks for it */
-		std::string ifname = wlan->deviceName(), address, netmask, broadcast;
-		netGetIP(ifname, address, netmask, broadcast);
-		if (!address.empty())
-			return;
+		std::string question = display_name(network.name) + "\n" + g_Locale->getText(LOCALE_NETWORKMENU_WLAN_DISCONNECT_ASK);
+		if (ShowMsg(LOCALE_NETWORKMENU_WLAN_DISCONNECT, question, CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo, NEUTRINO_ICON_QUESTION) == CMsgBox::mbrYes)
+			disconnect();
+		return;
 	}
 
 	/* what a stored network needs has been set up already, whatever kind it is */

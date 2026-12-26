@@ -40,6 +40,8 @@ class CWlanSetup : public CMenuTarget
 		bool rescan;
 
 		int show();
+		bool hasAddress();
+		neutrino_locale_t networkHint(const wireless_network &network);
 		void connectTo(const wireless_network &network);
 		void connectHidden();
 		void forgetSelected();

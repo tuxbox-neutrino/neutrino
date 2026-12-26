@@ -1711,6 +1711,12 @@ menu.hint_net_telnet Aktiviert Telnet auf Ihrer Box
 menu.hint_net_test Testet die Netzwerkverbindung:\nPing auf Gateway, Name-Server und externe IP-Adressen
 menu.hint_net_ushare Freigabe verbundener Datenträger über UPnP
 menu.hint_net_wlan WLAN-Netzwerke suchen und verbinden
+menu.hint_net_wlan_connected Die Box ist mit diesem Netzwerk verbunden. OK trennt die Verbindung, Gelb vergisst das Netzwerk und sein Passwort
+menu.hint_net_wlan_disconnect Die WLAN-Verbindung trennen. Das Netzwerk und sein Passwort bleiben gespeichert
+menu.hint_net_wlan_hidden Mit einem WLAN verbinden, das seinen Namen nicht aussendet und deshalb nicht in der Liste steht. Name und Passwort geben Sie selbst ein
+menu.hint_net_wlan_known OK verbindet mit diesem gespeicherten Netzwerk, Gelb vergisst das Netzwerk und sein Passwort
+menu.hint_net_wlan_open OK verbindet mit diesem Netzwerk. Es ist offen: Es braucht kein Passwort und verschlüsselt nichts
+menu.hint_net_wlan_protected OK fragt nach dem Passwort und verbindet mit diesem Netzwerk
 menu.hint_net_xupnpd Freigabe von Live Channels über UPNP
 menu.hint_network IP-Adresse, Gateway, DNS, Zeit-Sync, Netzwerk-Freigaben, Dienste usw.
 menu.hint_new_zap_mode Aktiviert Quickzap in der Kanalliste. Nach Betätigen der Mute-Taste wird mit den Hoch/Runter-Tasten direkt umgeschaltet
@@ -2494,6 +2500,7 @@ networkmenu.wlan_check_passphrase Bitte das Passwort prüfen.
 networkmenu.wlan_connected verbunden
 networkmenu.wlan_connecting Verbindung wird hergestellt ...
 networkmenu.wlan_disconnect Trennen
+networkmenu.wlan_disconnect_ask Die Verbindung mit diesem Netzwerk trennen?
 networkmenu.wlan_failed Verbindung fehlgeschlagen.
 networkmenu.wlan_forget Netzwerk vergessen
 networkmenu.wlan_forget_ask Dieses Netzwerk und sein Passwort vergessen?
