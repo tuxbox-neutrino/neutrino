@@ -288,8 +288,8 @@ void deleteOldfileEvents(const char *epgdir)
 				file +="/";
 				file +=filename;
 				unlink(file.c_str());
-				filter = xmlNextNode(filter);
 			}
+			filter = xmlNextNode(filter);
 		}
 		xmlFreeDoc(filter_parser);
 	}
