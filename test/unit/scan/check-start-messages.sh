@@ -16,7 +16,14 @@
 #     only behind what is held;
 #  6. a zap from outside changes the mode only behind that question, and a
 #     shutdown that a recording puts off goes into standby only behind it;
-#  7. CNeutrinoApp::RealRun does not go into standby a second time.
+#  7. CNeutrinoApp::RealRun does not go into standby a second time;
+#  8. the event that starts a web channel is asked for behind the setStandby
+#     that makes zapit zap to the last channel by itself, and ahead of
+#     InitZapper, which zaps to it again: asked for earlier, both zaps start
+#     the channel and run its script;
+#  9. channelRezap, which makes that second zap, zaps to the last channel
+#     itself when the list does not have it, as a pick from the favourites
+#     does: with 8 no other zap of the start would start it.
 # The program cannot be linked into the test binary, so it is checked as text,
 # without comments, literals and blank space. A window is known by the name of
 # the call that opens it, see window below, and the conditions are compared
@@ -62,7 +69,7 @@ done | awk -v file="$F" -v header="$H" '
 	# outermost level of a function, 0 that of what block returns
 	function statement(s, a, level,   t) {
 		t = substr(s, 1, a - 1)
-		return a && t ~ /(^|[;{}])$/ && count(t, "[{]") - count(t, "[}]") == level
+		return a && t ~ /(^|[;{}]|#endif)$/ && count(t, "[{]") - count(t, "[}]") == level
 	}
 	# s ends with the statement t, which no if or else without braces governs
 	function ends(s, t,   n) {
@@ -79,6 +86,8 @@ done | awk -v file="$F" -v header="$H" '
 	index($0, "int CNeutrinoApp::handleMsg(") == 1 { f = "msg" }
 	index($0, "bool CNeutrinoApp::refusedWhileStarting(") == 1 { f = "refuse" }
 	index($0, "void CNeutrinoApp::RealRun(") == 1 { f = "real" }
+	index($0, "void CNeutrinoApp::InitZapitClient(") == 1 { f = "events" }
+	index($0, "void CNeutrinoApp::channelRezap(") == 1 { f = "rezap" }
 	f { t = $0; gsub(/[[:blank:]]/, "", t); s[f] = s[f] t }
 	/^}/ { f = "" }
 	END {
@@ -172,6 +181,20 @@ done | awk -v file="$F" -v header="$H" '
 		if (count(l, "standbyMode[(]true") != 1 ||
 		    (!index(l, head "standbyMode(true,true);") && !(a && index(block(l, a, head "{"), "standbyMode(true,true);"))))
 			fail("CNeutrinoApp::RealRun goes into standby without asking whether the box is in standby")
+
+		web = "EVT_WEBTV_ZAP_COMPLETE"
+		a = index(r, "InitZapitClient();")
+		w = a ? behind(r, a, "g_Zapit->setStandby(false);") : 0
+		a = w ? behind(r, w, "g_Zapit->registerEvent(CZapitClient::" web ",") : 0
+		if (s["events"] == "" || index(s["events"], web) || count(r, web) != 1 || !w || !statement(r, a, 1) || a > z)
+			fail("the start of a web channel is not asked for between the zap of zapit and InitZapper")
+
+		q = s["rezap"]
+		head = "if(!channelList->zapTo_ChannelID(last_chid,true))"
+		a = index(q, head)
+		if (!index(q, "channel=CServiceManager::getInstance()->FindChannel(last_chid);") ||
+		    !a || substr(q, a + length(head)) !~ /^[{]?channelList->zapToChannel[(]channel,true[)];/)
+			fail("channelRezap does not zap to a last channel that the list does not have")
 		exit bad
 	}
 ' || exit 1
