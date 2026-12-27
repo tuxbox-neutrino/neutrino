@@ -509,7 +509,9 @@ void Font::RenderString(int x, int y, const int width, const char *text, const f
 		buff = buffer;
 		stride = _stride;
 		x_end = stride / (int)sizeof(fb_pixel_t);
-		y_end = INT_MAX;
+		/* half of it: the line a glyph begins in is subtracted, and that is
+		   negative for one that reaches over the top */
+		y_end = INT_MAX / 2;
 	} else {
 		buff = frameBuffer->getFrameBufferPointer();
 		stride = frameBuffer->getStride();
