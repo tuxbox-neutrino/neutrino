@@ -4082,17 +4082,6 @@ TIMER_START();
 	// stop_daemons() has all it takes down
 	stopsignal::ready();
 
-	if (! zapit_init) {
-		/* Zapit stays down for this session either way, but the two causes
-		 * deserve different words: a machine without a usable tuner is the
-		 * normal case for the PC build and merely loses live TV, while a
-		 * failed socket or thread is a real defect worth an error box. */
-		if (CFEManager::getInstance()->getFrontendCount() == 0)
-			DisplayInfoMessage(g_Locale->getText(LOCALE_ZAPIT_NO_TUNER));
-		else
-			DisplayErrorMessage(g_Locale->getText(LOCALE_ZAPIT_INIT_FAILED));
-	}
-
 #ifndef ASSUME_MDEV
 	mkdir("/media/sda1", 0755);
 	mkdir("/media/sdb1", 0755);
@@ -4148,6 +4137,19 @@ TIMER_START();
 	else
 		cGLCD::unlockIcon(cGLCD::MUTE);
 #endif
+
+	if (! zapit_init) {
+		/* Zapit stays down for this session either way, but the two causes
+		 * deserve different words: a machine without a usable tuner is the
+		 * normal case for the PC build and merely loses live TV, while a
+		 * failed socket or thread is a real defect worth an error box.
+		 * The box reads messages, and handleMsg answers them with the
+		 * volume, the mute icon and the plugins: not ahead of those. */
+		if (CFEManager::getInstance()->getFrontendCount() == 0)
+			DisplayInfoMessage(g_Locale->getText(LOCALE_ZAPIT_NO_TUNER));
+		else
+			DisplayErrorMessage(g_Locale->getText(LOCALE_ZAPIT_INIT_FAILED));
+	}
 
 	if (show_startwizard) {
 		hintBox->hide();
