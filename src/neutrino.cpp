@@ -4625,7 +4625,10 @@ void CNeutrinoApp::RealRun()
 			else if ((msg == (neutrino_msg_t) g_settings.key_pip_swap) && g_info.hw_caps->can_pip) {
 				t_channel_id pip_channel_id = CZapit::getInstance()->GetPipChannelID();
 				t_channel_id live_channel_id = CZapit::getInstance()->GetCurrentChannelID();
-				if (pip_channel_id && (pip_channel_id != live_channel_id)) {
+				/* In radio mode the PiP channel is not in the channel list, and
+				   the radio channel has no picture for the PiP window. */
+				bool radio = mode == NeutrinoModes::mode_radio || mode == NeutrinoModes::mode_webradio;
+				if (!radio && pip_channel_id && (pip_channel_id != live_channel_id)) {
 					g_Zapit->stopPip();
 					channelList->zapTo_ChannelID(pip_channel_id);
 					StartPip(live_channel_id);
