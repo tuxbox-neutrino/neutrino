@@ -2074,8 +2074,9 @@ bool CMoviePlayerGui::StartWebtv(void)
 	printf("[movieplayer] %s: VU+ ARM, setBlank(false) skipped\n", __func__);
 #elif !HAVE_CST_HARDWARE
 	/* CST: libcoolstream unblanks with the first new picture. Here, before
-	 * the stream is open, the last picture of the old one would show again. */
-	if (videoDecoder->getBlank())
+	 * the stream is open, the last picture of the old one would show again.
+	 * Web radio: unblanking would take the radio picture away. */
+	if (videoDecoder->getBlank() && CNeutrinoApp::getInstance()->getMode() != NeutrinoModes::mode_webradio)
 		videoDecoder->setBlank(false);
 #endif
 

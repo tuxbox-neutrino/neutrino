@@ -7169,7 +7169,7 @@ void CNeutrinoApp::tvMode(bool rezap)
 	   picture from here on. */
 	CZapit::getInstance()->SetBoxStandby(false);
 	if (mode == NeutrinoModes::mode_webradio) {
-		CMoviePlayerGui::getInstance().setLastMode(NeutrinoModes::mode_unknown);
+		CMoviePlayerGui::getInstance(true).setLastMode(NeutrinoModes::mode_unknown); // web channels play in the background instance
 		CMoviePlayerGui::getInstance().stopPlayBack();
 		CVFD::getInstance()->ShowIcon(FP_ICON_TV, false);
 		rezap = true;
@@ -7556,7 +7556,7 @@ void CNeutrinoApp::radioMode(bool rezap)
 	//printf("radioMode: rezap %s\n", rezap ? "yes" : "no");
 	INFO("rezap %d current mode %s", rezap, neutrinoMode_to_string(mode));
 	if (mode == NeutrinoModes::mode_webtv) {
-		CMoviePlayerGui::getInstance().setLastMode(NeutrinoModes::mode_unknown);
+		CMoviePlayerGui::getInstance(true).setLastMode(NeutrinoModes::mode_unknown); // web channels play in the background instance
 		CMoviePlayerGui::getInstance().stopPlayBack();
 		CVFD::getInstance()->ShowIcon(FP_ICON_TV, false);
 	}
@@ -7600,8 +7600,12 @@ void CNeutrinoApp::radioMode(bool rezap)
 	if (g_settings.radiotext_enable && !g_Radiotext)
 		g_Radiotext = new CRadioText;
 
-	if( rezap )
+	if( rezap ) {
+		/* The zap to a web channel leaves the TV channel running, and a decoder
+		   that is still fed does not take the radio picture. */
+		g_Zapit->stopPlayBack();
 		channelRezap();
+	}
 	frameBuffer->showFrame("radiomode.jpg");
 
 	videoDecoder->SetSyncMode((AVSYNC_TYPE)AVSYNC_DISABLED);
