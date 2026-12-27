@@ -27,11 +27,13 @@
 #include <global.h>
 #include <system/debug.h>
 #include <system/helpers.h>
+#include <gui/widget/msgbox.h>
 #include <neutrino.h>
 
 #include "luainstance.h"
 #include <scriptapi/script_color.h>
 #include <scriptapi/script_deprecated.h>
+#include <scriptapi/script_ui.h>
 
 /* Ported by Benny Chen, http://www.bennychen.cn/tag/lual_checkbool/ */
 bool _luaL_checkbool(lua_State *L, int numArg)
@@ -80,6 +82,16 @@ void functionDeprecated(lua_State *L, const char* oldFunc, const char* newFunc)
 void obsoleteHideParameter(lua_State *L)
 {
 	ScriptDeprecated::hideParameter("Lua", luaScriptWhere(L));
+}
+
+void luaShowError(const char *msg, const char *title)
+{
+	ScriptUi::open();
+	if (title != NULL)
+		DisplayErrorMessage(msg, std::string(title));
+	else
+		DisplayErrorMessage(msg);
+	ScriptUi::close();
 }
 
 

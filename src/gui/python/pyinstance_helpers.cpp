@@ -33,6 +33,7 @@
 #include <neutrino.h>
 #include <scriptapi/script_color.h>
 #include <scriptapi/script_deprecated.h>
+#include <scriptapi/script_ui.h>
 
 bool pyLookupBoolCompat(PyObject *kw, const char *what, bool &value)
 {
@@ -332,10 +333,12 @@ void pyShowError(const char *msg, const char *title)
 	PyGILState_STATE gstate = PyGILState_UNLOCKED;
 	if (take)
 		gstate = PyGILState_Ensure();
+	ScriptUi::open();
 	if (title != NULL)
 		DisplayErrorMessage(msg, std::string(title));
 	else
 		DisplayErrorMessage(msg);
+	ScriptUi::close();
 	if (take)
 		PyGILState_Release(gstate);
 }

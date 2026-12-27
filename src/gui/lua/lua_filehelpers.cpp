@@ -30,7 +30,6 @@
 #include <system/debug.h>
 #include <system/helpers.h>
 #include <neutrino.h>
-#include <gui/widget/msgbox.h>
 
 #include <scriptapi/script_filehelpers.h>
 
@@ -395,7 +394,7 @@ int CLuaInstFileHelpers::FileHelpersIsEmpty(lua_State *L)
 	ScriptFileHelpers::Error error;
 	if (!ScriptFileHelpers::IsEmpty(file, ret, error)) {
 		fileHelpersError(L, error);
-		DisplayErrorMessage(error.msg.c_str(), "Lua Script Error:");
+		luaShowError(error.msg.c_str(), "Lua Script Error:");
 		lua_pushnil(L);
 		return 1;
 	}

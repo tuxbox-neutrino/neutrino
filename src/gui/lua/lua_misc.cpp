@@ -27,7 +27,6 @@
 #include <global.h>
 #include <system/debug.h>
 #include <gui/widget/menue.h>
-#include <gui/widget/msgbox.h>
 #include <gui/audiomute.h>
 #include <gui/infoclock.h>
 #include <driver/volume.h>
@@ -319,7 +318,7 @@ int CLuaInstMisc::checkVersion(lua_State *L)
 	minor = luaL_checkint(L, 3);
 	std::string msg;
 	if (!ScriptMisc::versionOk(major, minor, LUA_API_VERSION_MAJOR, LUA_API_VERSION_MINOR, msg)) {
-		DisplayErrorMessage(msg.c_str(), "Lua Script Error:");
+		luaShowError(msg.c_str(), "Lua Script Error:");
 		/* the script is no longer stopped here, so tell it */
 		lua_pushinteger(L, 0);
 		return 1;

@@ -217,7 +217,8 @@ class CPyRemoteLetGo
 };
 
 /* An error message of a script, shown with the remote and the interpreter
- * held. Without a title it bears the one the box gives an error. */
+ * held. Like any dialog of a script it takes away the hint its caller may
+ * show. Without a title it bears the one the box gives an error. */
 void pyShowError(const char *msg, const char *title = NULL);
 
 #endif // _PYINSTANCEHELPERS_H

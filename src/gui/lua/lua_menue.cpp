@@ -28,7 +28,6 @@
 
 #include <global.h>
 #include <gui/widget/stringinput.h>
-#include <gui/widget/msgbox.h>
 #include <system/debug.h>
 #include <system/helpers.h>
 #include <neutrino.h>
@@ -60,7 +59,7 @@ bool CLuaMenuChangeObserver::changeNotify(lua_State *L, const std::string &luaAc
 		bool isString = lua_isstring(L,-1);
 		const char *null = "NULL";
 		fprintf(stderr, "[CLuaMenuChangeObserver::%s:%d] error in script: %s\n", __func__, __LINE__, isString ? lua_tostring(L, -1): null);
-		DisplayErrorMessage(isString ? lua_tostring(L, -1):null, "Lua Script Error:");
+		luaShowError(isString ? lua_tostring(L, -1):null, "Lua Script Error:");
 	}
 	double res = lua_isnumber(L, -1) ? lua_tonumber(L, -1) : 0;
 	lua_pop(L, 1);
@@ -204,7 +203,7 @@ int CLuaMenuForwarder::exec(CMenuTarget* /*parent*/, const std::string & /*actio
 			bool isString = lua_isstring(L,-1);
 			const char *null = "NULL";
 			fprintf(stderr, "[CLuaMenuForwarder::%s:%d] error in script: %s\n", __func__, __LINE__, isString ? lua_tostring(L, -1):null);
-			DisplayErrorMessage(isString ? lua_tostring(L, -1):null, "Lua Script Error:");
+			luaShowError(isString ? lua_tostring(L, -1):null, "Lua Script Error:");
 		}
 		if (lua_isnumber(L, -1))
 			res = (int) lua_tonumber(L, -1);
@@ -240,7 +239,7 @@ int CLuaMenuFilebrowser::exec(CMenuTarget* /*parent*/, const std::string& /*acti
 			bool isString = lua_isstring(L,-1);
 			const char *null = "NULL";
 			fprintf(stderr, "[CLuaMenuFilebrowser::%s:%d] error in script: %s\n", __func__, __LINE__, isString ? lua_tostring(L, -1):null);
-			DisplayErrorMessage(isString ? lua_tostring(L, -1):null, "Lua Script Error:");
+			luaShowError(isString ? lua_tostring(L, -1):null, "Lua Script Error:");
 		}
 		if (lua_isnumber(L, -1))
 			res = (int) lua_tonumber(L, -1);
@@ -292,7 +291,7 @@ int CLuaMenuStringinput::exec(CMenuTarget* /*parent*/, const std::string & /*act
 			bool isString = lua_isstring(L,-1);
 			const char *null = "NULL";
 			fprintf(stderr, "[CLuaMenuStringinput::%s:%d] error in script: %s\n", __func__, __LINE__, isString ? lua_tostring(L, -1):null);
-			DisplayErrorMessage(isString ? lua_tostring(L, -1):null, "Lua Script Error:");
+			luaShowError(isString ? lua_tostring(L, -1):null, "Lua Script Error:");
 		}
 		if (lua_isnumber(L, -1))
 			res = (int) lua_tonumber(L, -1);
@@ -337,7 +336,7 @@ int CLuaMenuKeyboardinput::exec(CMenuTarget* /*parent*/, const std::string & /*a
 			bool isString = lua_isstring(L,-1);
 			const char *null = "NULL";
 			fprintf(stderr, "[CLuaMenuKeyboardinput::%s:%d] error in script: %s\n", __func__, __LINE__, isString ? lua_tostring(L, -1):null);
-			DisplayErrorMessage(isString ? lua_tostring(L, -1):null, "Lua Script Error:");
+			luaShowError(isString ? lua_tostring(L, -1):null, "Lua Script Error:");
 		}
 		if (lua_isnumber(L, -1))
 			res = (int) lua_tonumber(L, -1);

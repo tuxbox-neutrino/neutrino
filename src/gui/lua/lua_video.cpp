@@ -27,7 +27,6 @@
 #include <global.h>
 #include <system/debug.h>
 #include <gui/movieplayer.h>
-#include <gui/widget/msgbox.h>
 #include <video_hal.h>
 #include <neutrino.h>
 
@@ -262,7 +261,7 @@ bool CLuaInstVideo::execLuaInfoFunc(lua_State *L, int xres, int yres, int aspect
 		const char *null = "NULL";
 		snprintf(msg, sizeof(msg)-1, "[%s:%d] error running function '%s': %s", ar.short_src, ar.currentline, D->infoFunc.c_str(), isString ? lua_tostring(L, -1):null);
 		fprintf(stderr, "[CLuaInstVideo::%s:%d] %s\n", __func__, __LINE__, msg);
-		DisplayErrorMessage(msg);
+		luaShowError(msg);
 		return false;
 	}
 	return true;

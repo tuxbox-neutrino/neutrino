@@ -248,7 +248,7 @@ void CLuaInstance::runScript(const char *fileName, std::vector<std::string> *arg
 		bool isString = lua_isstring(lua, -1);
 		const char *null = "NULL";
 		fprintf(stderr, "[CLuaInstance::%s] Can't load file: %s\n", __func__, isString ? lua_tostring(lua, -1) : null);
-		DisplayErrorMessage(isString ? lua_tostring(lua, -1) : null, "Lua Script Error:");
+		luaShowError(isString ? lua_tostring(lua, -1) : null, "Lua Script Error:");
 		if (error_string)
 			*error_string = std::string(lua_tostring(lua, -1));
 		return;
@@ -289,7 +289,7 @@ void CLuaInstance::runScript(const char *fileName, std::vector<std::string> *arg
 		bool isString = lua_isstring(lua, -1);
 		const char *null = "NULL";
 		fprintf(stderr, "[CLuaInstance::%s] error in script: %s\n", __func__, isString ? lua_tostring(lua, -1) : null);
-		DisplayErrorMessage(isString ? lua_tostring(lua, -1) : null, "Lua Script Error:");
+		luaShowError(isString ? lua_tostring(lua, -1) : null, "Lua Script Error:");
 		if (error_string)
 			*error_string = std::string(lua_tostring(lua, -1));
 		/* restoreNeutrino at plugin crash, when blocked from plugin */

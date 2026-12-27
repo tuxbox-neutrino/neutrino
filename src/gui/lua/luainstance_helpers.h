@@ -100,6 +100,11 @@ void paramDeprecated(lua_State *L, const char* oldParam, const char* newParam);
 void functionDeprecated(lua_State *L, const char* oldFunc, const char* newFunc);
 void obsoleteHideParameter(lua_State *L);
 
+/* An error message of a script. Like any dialog of a script it takes away the
+ * hint its caller may show. Without a title it bears the one the box gives an
+ * error. */
+void luaShowError(const char *msg, const char *title = NULL);
+
 bool tableLookup(lua_State*, const char*, std::string&);
 bool tableLookup(lua_State*, const char*, lua_Integer&);
 bool tableLookup(lua_State*, const char*, lua_Unsigned&);
