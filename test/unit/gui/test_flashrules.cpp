@@ -19,7 +19,8 @@
  *
  * The mount tables are those of a box whose slots are directories of one
  * shared partition, as on a box with a slot in linuxrootfs4, and of one
- * whose running system has a partition of its own.
+ * whose running system has a partition of its own. The prefixes for the
+ * imageversion texts are those a machine profile carries by default.
  */
 
 #include "support/catch.hpp"
@@ -28,6 +29,7 @@
 
 #include <gui/flash_rules.h>
 
+using flash_rules::imageVersionOrigin;
 using flash_rules::pathInRunningRoot;
 
 namespace
@@ -54,6 +56,13 @@ const std::string kOwnPartition =
 	"22 21 0:21 / /tmp rw,relatime shared:2 - tmpfs tmpfs rw\n"
 	"23 21 8:1 / /media/usb rw,relatime shared:3 - vfat /dev/sda1 rw\n"
 	"24 21 179:3 / /media/self rw,relatime shared:4 - ext4 /dev/mmcblk0p3 rw\n";
+
+/* FLASH_ARCHIVE_NAME_PREFIXES of two boxes whose images carry the same
+ * distribution name. */
+const std::string kPrefixesHd51 = "tuxbox-image=hd51;tuxbox=hd51;Tuxbox-OS=hd51";
+const std::string kPrefixesH7 = "tuxbox-image=h7;tuxbox=h7;Tuxbox-OS=h7";
+/* Those of a box whose machine and build are named apart. */
+const std::string kPrefixesApart = "tuxbox-image=h7;tuxbox=zgemmah7;Tuxbox-OS=zgemmah7";
 
 } // namespace
 
@@ -153,4 +162,57 @@ TEST_CASE("without a table or a path nothing is in the root", "[flashrules]")
 	CHECK_FALSE(pathInRunningRoot(kSharedPartition, ""));
 	CHECK_FALSE(pathInRunningRoot(kSharedPartition, "image.zip"));
 	CHECK_FALSE(pathInRunningRoot("garbage line\n", "/home/root/image.zip"));
+}
+
+TEST_CASE("our image for this box is told from one for another box", "[flashrules]")
+{
+	const std::string hd51 = "tuxbox-3.4.1-hd51-20270101";
+	CHECK(imageVersionOrigin(hd51, kPrefixesHd51) == flash_rules::ARCHIVE_THIS_BOX);
+	CHECK(imageVersionOrigin(hd51, kPrefixesH7) == flash_rules::ARCHIVE_OTHER_BOX);
+	CHECK(imageVersionOrigin("tuxbox-image-h7-20270101", kPrefixesH7) == flash_rules::ARCHIVE_THIS_BOX);
+	CHECK(imageVersionOrigin("tuxbox-image-h7-20270101", kPrefixesHd51) == flash_rules::ARCHIVE_OTHER_BOX);
+	/* The box is found in any case. */
+	CHECK(imageVersionOrigin("Tuxbox-OS HD51 2027-01-01", kPrefixesHd51) == flash_rules::ARCHIVE_THIS_BOX);
+}
+
+TEST_CASE("a box whose machine and build are named apart knows its images by either", "[flashrules]")
+{
+	CHECK(imageVersionOrigin("tuxbox-image-h7-20270101", kPrefixesApart) == flash_rules::ARCHIVE_THIS_BOX);
+	CHECK(imageVersionOrigin("tuxbox-3.4.1-zgemmah7-20270101", kPrefixesApart) == flash_rules::ARCHIVE_THIS_BOX);
+	CHECK(imageVersionOrigin("Tuxbox-OS zgemmah7 2027-01-01", kPrefixesApart) == flash_rules::ARCHIVE_THIS_BOX);
+	/* h7 is no word in zgemmah7, which the next entry knows. */
+	CHECK(imageVersionOrigin("tuxbox-image-zgemmah7-20270101", kPrefixesApart) == flash_rules::ARCHIVE_THIS_BOX);
+	CHECK(imageVersionOrigin("tuxbox-3.4.1-hd51-20270101", kPrefixesApart) == flash_rules::ARCHIVE_OTHER_BOX);
+}
+
+TEST_CASE("the box is looked for after the prefix", "[flashrules]")
+{
+	/* A prefix that holds the name of the box says nothing about it. */
+	CHECK(imageVersionOrigin("tuxbox-image-hd51-20270101", "tuxbox-image=image") == flash_rules::ARCHIVE_OTHER_BOX);
+	CHECK(imageVersionOrigin("tuxbox-image-hd51-image", "tuxbox-image=image") == flash_rules::ARCHIVE_THIS_BOX);
+}
+
+TEST_CASE("a box name is a word of its own in the imageversion", "[flashrules]")
+{
+	/* hd5 is no word in hd51, nor h7 in h7s. */
+	CHECK(imageVersionOrigin("tuxbox-3.4.1-hd51-20270101", "tuxbox=hd5") == flash_rules::ARCHIVE_OTHER_BOX);
+	CHECK(imageVersionOrigin("tuxbox-3.4.1-h7s-20270101", kPrefixesH7) == flash_rules::ARCHIVE_OTHER_BOX);
+}
+
+TEST_CASE("an image of another project, or none, is of unknown origin", "[flashrules]")
+{
+	CHECK(imageVersionOrigin("", kPrefixesHd51) == flash_rules::ARCHIVE_UNKNOWN);
+	CHECK(imageVersionOrigin("openatv-7.5-hd51-20270101", kPrefixesHd51) == flash_rules::ARCHIVE_UNKNOWN);
+	/* A prefix counts only as a word: tuxboxer is not tuxbox. */
+	CHECK(imageVersionOrigin("tuxboxer-1.0-h7", kPrefixesHd51) == flash_rules::ARCHIVE_UNKNOWN);
+	/* Without prefixes nothing is known to be ours. */
+	CHECK(imageVersionOrigin("tuxbox-3.4.1-hd51-20270101", "") == flash_rules::ARCHIVE_UNKNOWN);
+}
+
+TEST_CASE("prefix entries are read leniently", "[flashrules]")
+{
+	CHECK(imageVersionOrigin("tuxbox-3.4.1-hd51", " ; broken ;=hd51; tuxbox = hd51 ;") == flash_rules::ARCHIVE_THIS_BOX);
+	CHECK(imageVersionOrigin("tuxbox-3.4.1-hd51", "tuxbox=") == flash_rules::ARCHIVE_UNKNOWN);
+	/* The text may be the prefix and nothing else. */
+	CHECK(imageVersionOrigin("tuxbox", "tuxbox=h7") == flash_rules::ARCHIVE_OTHER_BOX);
 }

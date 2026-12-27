@@ -98,46 +98,6 @@ bool startsWith(const std::string &value, const std::string &prefix)
 		&& value.compare(0, prefix.length(), prefix) == 0;
 }
 
-std::vector<std::string> splitString(const std::string &value, char delimiter)
-{
-	std::vector<std::string> parts;
-	size_t start = 0;
-	while (start <= value.length())
-	{
-		const size_t end = value.find(delimiter, start);
-		parts.push_back(value.substr(start, end == std::string::npos ? std::string::npos : end - start));
-		if (end == std::string::npos)
-			break;
-		start = end + 1;
-	}
-	return parts;
-}
-
-bool isNameBoundary(char ch)
-{
-	return !isalnum((unsigned char)ch);
-}
-
-bool containsNameToken(const std::string &name, const std::string &token)
-{
-	if (token.empty())
-		return false;
-
-	const std::string lowerName = toLowerCopy(name);
-	const std::string lowerToken = toLowerCopy(token);
-	size_t pos = 0;
-	while ((pos = lowerName.find(lowerToken, pos)) != std::string::npos)
-	{
-		const bool leftOk = pos == 0 || isNameBoundary(lowerName[pos - 1]);
-		const size_t right = pos + lowerToken.length();
-		const bool rightOk = right >= lowerName.length() || isNameBoundary(lowerName[right]);
-		if (leftOk && rightOk)
-			return true;
-		++pos;
-	}
-	return false;
-}
-
 std::string readCommandOutput(const std::string &command, size_t maxBytes)
 {
 	FILE *pipe = popen(command.c_str(), "r");
@@ -346,6 +306,15 @@ bool archiveInRunningRoot(const std::string &archivePath)
 			return true;
 	}
 	return false;
+}
+
+/* The first line of an imageversion file, short enough for a message. */
+std::string imageVersionForMessage(const std::string &imageVersion)
+{
+	std::string line = imageVersion.substr(0, imageVersion.find_first_of("\r\n"));
+	if (line.length() > 96)
+		line = line.substr(0, 93) + "...";
+	return line;
 }
 
 /* Result of a flash that did not begin because settings are being
@@ -982,65 +951,44 @@ std::string CFlashManager::readArchiveImageVersion(const std::string &archivePat
 	return trimWhitespace(content);
 }
 
-bool CFlashManager::imageVersionMatchesProfile(const std::string &imageVersion) const
+std::string CFlashManager::archiveNamePrefixes() const
 {
-	if (imageVersion.empty())
-		return false;
+	std::string prefixes = mapValue(machineProfileKeys, "FLASH_ARCHIVE_NAME_PREFIXES");
+	if (!prefixes.empty())
+		return prefixes;
 
-	std::string prefixSpec = mapValue(machineProfileKeys, "FLASH_ARCHIVE_NAME_PREFIXES");
-	if (prefixSpec.empty())
+	/* The entries the profile has by default, the name of the
+	 * distribution among them. */
+	const std::string machine = mapValue(machineProfileKeys, "FLASH_MACHINE");
+	const std::string machineBuild = mapValue(machineProfileKeys, "FLASH_MACHINEBUILD");
+	if (!machine.empty())
+		prefixes = "tuxbox-image=" + machine;
+	if (!machineBuild.empty())
 	{
-		const std::string machine = mapValue(machineProfileKeys, "FLASH_MACHINE");
-		const std::string machineBuild = mapValue(machineProfileKeys, "FLASH_MACHINEBUILD");
-		if (!machine.empty())
-			prefixSpec = "tuxbox-image=" + machine;
-		if (!machineBuild.empty())
-		{
-			if (!prefixSpec.empty())
-				prefixSpec += ";";
-			prefixSpec += "Tuxbox-OS=" + machineBuild;
-		}
+		if (!prefixes.empty())
+			prefixes += ";";
+		prefixes += "tuxbox=" + machineBuild + ";Tuxbox-OS=" + machineBuild;
 	}
-
-	const std::vector<std::string> entries = splitString(prefixSpec, ';');
-	for (size_t i = 0; i < entries.size(); ++i)
-	{
-		const std::string entry = trimWhitespace(entries[i]);
-		const size_t eq = entry.find('=');
-		if (eq == std::string::npos)
-			continue;
-
-		const std::string prefix = trimWhitespace(entry.substr(0, eq));
-		const std::string token = trimWhitespace(entry.substr(eq + 1));
-		if (prefix.empty() || token.empty())
-			continue;
-
-		if (startsWith(imageVersion, prefix)
-			&& (imageVersion.length() == prefix.length()
-				|| isNameBoundary(imageVersion[prefix.length()]))
-			&& containsNameToken(imageVersion, token))
-			return true;
-	}
-
-	return false;
+	return prefixes;
 }
 
-bool CFlashManager::archiveAllowsSettingsRestore(const std::string &archivePath, std::string &reason) const
+flash_rules::ArchiveOrigin CFlashManager::archiveOrigin(const std::string &archivePath, std::string &imageVersion) const
 {
-	const std::string imageVersion = readArchiveImageVersion(archivePath);
-	if (imageVersion.empty())
-	{
-		reason = "archive has no imageversion";
-		return false;
-	}
+	imageVersion = readArchiveImageVersion(archivePath);
+	return flash_rules::imageVersionOrigin(imageVersion, archiveNamePrefixes());
+}
 
-	if (!imageVersionMatchesProfile(imageVersion))
-	{
-		reason = "archive imageversion does not match profile: " + imageVersion;
-		return false;
-	}
+void CFlashManager::refuseOtherBoxImage(const std::string &imageVersion) const
+{
+	std::string thisBox = mapValue(machineProfileKeys, "FLASH_MACHINEBUILD");
+	if (thisBox.empty())
+		thisBox = mapValue(machineProfileKeys, "FLASH_MACHINE");
+	const std::string image = imageVersionForMessage(imageVersion);
+	dprintf(DEBUG_NORMAL, "[flash_manager] image for another box (%s): %s\n", thisBox.c_str(), image.c_str());
 
-	return true;
+	char text[768];
+	snprintf(text, sizeof(text), g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_OTHER_BOX), thisBox.c_str(), image.c_str());
+	DisplayErrorMessage(text);
 }
 
 bool CFlashManager::manifestAllowsSettingsRestore(const Json::Value &manifest, const std::string &archiveSha256, std::string &reason) const
@@ -1800,13 +1748,28 @@ int CFlashManager::execOnline()
 
 	std::string restoreCompatibilityReason;
 	bool restoreCompatible = manifestAllowsSettingsRestore(manifest, archiveSha256, restoreCompatibilityReason);
-	if (restoreCompatible)
+	std::string archiveImageVersion;
+	flash_rules::ArchiveOrigin origin;
 	{
 		/* tar archives are scanned sequentially; show feedback while reading */
 		CHintBox hintBox(LOCALE_FLASHMANAGER_ONLINE_HEAD, LOCALE_FLASHMANAGER_CHECKING_ARCHIVE);
 		hintBox.paint();
-		restoreCompatible = archiveAllowsSettingsRestore(archivePath, restoreCompatibilityReason);
+		origin = archiveOrigin(archivePath, archiveImageVersion);
 		hintBox.hide();
+	}
+	if (origin == flash_rules::ARCHIVE_OTHER_BOX)
+	{
+		unlink(archivePath.c_str());
+		refuseOtherBoxImage(archiveImageVersion);
+		cleanupBootMount();
+		return menu_return::RETURN_REPAINT;
+	}
+	if (restoreCompatible && origin != flash_rules::ARCHIVE_THIS_BOX)
+	{
+		restoreCompatible = false;
+		restoreCompatibilityReason = archiveImageVersion.empty()
+			? "archive has no imageversion"
+			: "archive imageversion does not match profile: " + archiveImageVersion;
 	}
 	if (!restoreCompatible)
 		dprintf(DEBUG_NORMAL, "[flash_manager] online image not eligible for settings restore: %s\n",
@@ -1905,18 +1868,28 @@ int CFlashManager::exec(CMenuTarget *parent, const std::string &actionKey)
 		return menu_return::RETURN_REPAINT;
 	}
 
-	std::string restoreCompatibilityReason;
-	bool restoreCompatible;
+	std::string archiveImageVersion;
+	flash_rules::ArchiveOrigin origin;
 	{
 		/* tar archives are scanned sequentially; show feedback while reading */
 		CHintBox hintBox(LOCALE_FLASHMANAGER_HEAD, LOCALE_FLASHMANAGER_CHECKING_ARCHIVE);
 		hintBox.paint();
-		restoreCompatible = archiveAllowsSettingsRestore(archivePath, restoreCompatibilityReason);
+		origin = archiveOrigin(archivePath, archiveImageVersion);
 		hintBox.hide();
 	}
+	if (origin == flash_rules::ARCHIVE_OTHER_BOX)
+	{
+		refuseOtherBoxImage(archiveImageVersion);
+		cleanupBootMount();
+		return menu_return::RETURN_REPAINT;
+	}
+	/* An archive without imageversion, or with that of another project, may
+	 * go into a free slot, but without the settings of this box. */
+	const bool restoreCompatible = origin == flash_rules::ARCHIVE_THIS_BOX;
 	if (!restoreCompatible)
 		dprintf(DEBUG_NORMAL, "[flash_manager] local image not eligible for settings restore: %s\n",
-			restoreCompatibilityReason.c_str());
+			archiveImageVersion.empty() ? "archive has no imageversion"
+				: ("archive imageversion does not match profile: " + archiveImageVersion).c_str());
 
 	if (selectedSlot == activeSlot && !restoreCompatible)
 	{

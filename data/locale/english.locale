@@ -736,6 +736,7 @@ flashmanager.error.generic Flash failed.
 flashmanager.error.incompatible_image This image is not recognized as a compatible Tuxbox-Neutrino image.\nSettings cannot be imported safely.
 flashmanager.error.input Invalid flash input or archive layout.
 flashmanager.error.no_backend Flash backend not available.
+flashmanager.error.other_box This image was built for another box and does not start on this one (%s).\nImage: %s\nNothing was written.
 flashmanager.error.preflight Flash preflight failed.
 flashmanager.error.startup_switch Slot %d was written, but the start slot could not be changed.\nThe box goes on starting as before.
 flashmanager.error.verify Flash verification failed.

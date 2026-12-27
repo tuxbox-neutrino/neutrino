@@ -47,6 +47,8 @@ public:
 #else
 #include <json/json.h>
 
+#include <gui/flash_rules.h>
+
 #include <map>
 #include <string>
 
@@ -77,8 +79,11 @@ private:
 	int confirmSettingsRestore(bool canRestore);
 	bool isSupportedArchive(const std::string &archivePath) const;
 	std::string readArchiveImageVersion(const std::string &archivePath) const;
-	bool imageVersionMatchesProfile(const std::string &imageVersion) const;
-	bool archiveAllowsSettingsRestore(const std::string &archivePath, std::string &reason) const;
+	/* FLASH_ARCHIVE_NAME_PREFIXES of the machine profile, or for a profile
+	 * without it the entries its default gives for the machine names. */
+	std::string archiveNamePrefixes() const;
+	flash_rules::ArchiveOrigin archiveOrigin(const std::string &archivePath, std::string &imageVersion) const;
+	void refuseOtherBoxImage(const std::string &imageVersion) const;
 	bool manifestAllowsSettingsRestore(const Json::Value &manifest, const std::string &archiveSha256, std::string &reason) const;
 	void cleanupBootMount();
 	bool hasSuffix(const std::string &value, const std::string &suffix) const;

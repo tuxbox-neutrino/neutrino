@@ -736,6 +736,7 @@ flashmanager.error.generic Flashen fehlgeschlagen.
 flashmanager.error.incompatible_image Dieses Image ist nicht als kompatibles Tuxbox-Neutrino-Image erkennbar.\nEinstellungen können dafür nicht sicher übernommen werden.
 flashmanager.error.input Ungültige Flash-Eingabe oder fehlerhaftes Archivlayout.
 flashmanager.error.no_backend Flash-Backend nicht verfügbar.
+flashmanager.error.other_box Dieses Image ist für eine andere Box gebaut und startet auf dieser Box (%s) nicht.\nImage: %s\nEs wurde nichts geschrieben.
 flashmanager.error.preflight Flash-Vorprüfung fehlgeschlagen.
 flashmanager.error.startup_switch Slot %d ist geschrieben, aber der Startslot ließ sich nicht umstellen.\nDie Box startet weiter wie bisher.
 flashmanager.error.verify Flash-Verifikation fehlgeschlagen.

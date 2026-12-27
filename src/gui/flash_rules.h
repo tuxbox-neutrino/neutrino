@@ -39,6 +39,23 @@ namespace flash_rules
  * at. */
 bool pathInRunningRoot(const std::string &mountinfo, const std::string &path);
 
+/* What the imageversion file of an archive says about the box it was
+ * built for. */
+enum ArchiveOrigin
+{
+	ARCHIVE_THIS_BOX,	/* one of our images, for this box */
+	ARCHIVE_OTHER_BOX,	/* one of our images, for another box */
+	ARCHIVE_UNKNOWN		/* no imageversion, or that of another project */
+};
+
+/* Where an image comes from, by the text of its imageversion file and by
+ * prefixes, entries of the form prefix=box split by ';', as the machine
+ * profile has them in FLASH_ARCHIVE_NAME_PREFIXES. A text that starts with
+ * one of the prefixes, followed by its end or by a character that is no
+ * letter or digit, is one of our images. It is for this box when the text
+ * after that prefix names the box of the entry as a word of its own, in
+ * any case. */
+ArchiveOrigin imageVersionOrigin(const std::string &imageVersion, const std::string &prefixes);
 
 } // namespace flash_rules
 

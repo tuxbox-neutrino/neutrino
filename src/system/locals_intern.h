@@ -763,6 +763,7 @@ const char * locale_real_names[] =
 	"flashmanager.error.incompatible_image",
 	"flashmanager.error.input",
 	"flashmanager.error.no_backend",
+	"flashmanager.error.other_box",
 	"flashmanager.error.preflight",
 	"flashmanager.error.startup_switch",
 	"flashmanager.error.verify",

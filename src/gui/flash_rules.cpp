@@ -18,6 +18,7 @@
 
 #include "flash_rules.h"
 
+#include <ctype.h>
 #include <sstream>
 #include <vector>
 
@@ -131,6 +132,51 @@ int mountOf(const std::vector<Mount> &mounts, int top, const std::string &path)
 	return at;
 }
 
+std::string trimmed(const std::string &s)
+{
+	size_t first = 0;
+	while (first < s.length() && isspace((unsigned char)s[first]))
+		++first;
+	size_t last = s.length();
+	while (last > first && isspace((unsigned char)s[last - 1]))
+		--last;
+	return s.substr(first, last - first);
+}
+
+std::string lowered(const std::string &value)
+{
+	std::string lower = value;
+	for (size_t i = 0; i < lower.length(); ++i)
+		lower[i] = (char)tolower((unsigned char)lower[i]);
+	return lower;
+}
+
+bool isNameBoundary(char ch)
+{
+	return !isalnum((unsigned char)ch);
+}
+
+/* Whether token stands in name as a word of its own, in any case. */
+bool containsNameToken(const std::string &name, const std::string &token)
+{
+	if (token.empty())
+		return false;
+
+	const std::string lowerName = lowered(name);
+	const std::string lowerToken = lowered(token);
+	size_t pos = 0;
+	while ((pos = lowerName.find(lowerToken, pos)) != std::string::npos)
+	{
+		const bool leftOk = pos == 0 || isNameBoundary(lowerName[pos - 1]);
+		const size_t right = pos + lowerToken.length();
+		const bool rightOk = right >= lowerName.length() || isNameBoundary(lowerName[right]);
+		if (leftOk && rightOk)
+			return true;
+		++pos;
+	}
+	return false;
+}
+
 } // namespace
 
 bool pathInRunningRoot(const std::string &mountinfo, const std::string &path)
@@ -161,5 +207,38 @@ bool pathInRunningRoot(const std::string &mountinfo, const std::string &path)
 	return isWithin(fsPath, r.root);
 }
 
+ArchiveOrigin imageVersionOrigin(const std::string &imageVersion, const std::string &prefixes)
+{
+	if (imageVersion.empty())
+		return ARCHIVE_UNKNOWN;
+
+	bool ownImage = false;
+	std::istringstream entries(prefixes);
+	std::string field;
+	while (std::getline(entries, field, ';'))
+	{
+		const std::string entry = trimmed(field);
+		const size_t eq = entry.find('=');
+		if (eq == std::string::npos)
+			continue;
+
+		const std::string prefix = trimmed(entry.substr(0, eq));
+		const std::string box = trimmed(entry.substr(eq + 1));
+		if (prefix.empty() || box.empty())
+			continue;
+
+		if (imageVersion.compare(0, prefix.length(), prefix) != 0
+			|| (imageVersion.length() > prefix.length()
+				&& !isNameBoundary(imageVersion[prefix.length()])))
+			continue;
+
+		/* After the prefix: a prefix that holds the name says nothing. */
+		if (containsNameToken(imageVersion.substr(prefix.length()), box))
+			return ARCHIVE_THIS_BOX;
+		ownImage = true;
+	}
+
+	return ownImage ? ARCHIVE_OTHER_BOX : ARCHIVE_UNKNOWN;
+}
 
 } // namespace flash_rules
