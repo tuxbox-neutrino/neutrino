@@ -4596,6 +4596,8 @@ void CNeutrinoApp::RealRun()
 					t_channel_id pip_channel_id = CZapit::getInstance()->GetPipChannelID();
 					if (pip_channel_id)
 						g_Zapit->stopPip();
+					else if (mode == NeutrinoModes::mode_radio || mode == NeutrinoModes::mode_webradio)
+						StartRadioPip();
 					else
 						StartPip(CZapit::getInstance()->GetCurrentChannelID());
 				}
@@ -8630,6 +8632,24 @@ void CNeutrinoApp::getAnnounceEpgName(CTimerd::RecordingInfo * eventinfo, std::s
 }
 
 #if ENABLE_PIP
+/* Radio has no picture of its own for PiP: show the television channel seen last. */
+void CNeutrinoApp::StartRadioPip()
+{
+#if HAVE_ARM_HARDWARE // elsewhere no picture takes the decoder of PiP
+	if (!cVideo::PipDecoderFree())
+		return;
+#endif
+	const t_channel_id channel_id = CZapit::getInstance()->GetLastTVChannel();
+	CZapitChannel * channel = CServiceManager::getInstance()->FindChannel(channel_id);
+	/* the key does not get around the PIN */
+	if (!channel || streamsetup::pinNeeded(g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_NEVER,
+					       channel->Locked(), g_settings.parentallock_defaultlocked != 0))
+		return;
+
+	if (StartPip(channel_id) && pipVideoDecoder[0])
+		pipVideoDecoder[0]->Pig(pip_recalc_pos_x(g_settings.pip_radio_x), pip_recalc_pos_y(g_settings.pip_radio_y), g_settings.pip_radio_width, g_settings.pip_radio_height, frameBuffer->getScreenWidth(true), frameBuffer->getScreenHeight(true));
+}
+
 bool CNeutrinoApp::StartPip(const t_channel_id channel_id, int pip)
 {
 	bool ret = false;

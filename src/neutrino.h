@@ -380,6 +380,7 @@ public:
 	void StopSubtitles(bool enable_glcd_mirroring = true);
 	void StartSubtitles(bool show = true);
 	bool StartPip(const t_channel_id channel_id, int pip = 0);
+	void StartRadioPip();
 	void SelectSubtitles();
 	void showInfo(void);
 	void showMainMenu(void);
