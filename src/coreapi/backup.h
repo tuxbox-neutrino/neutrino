@@ -124,9 +124,12 @@ bool restartWithoutSaving();
    that froze them lets them go, so a restore that failed cannot let go of the
    hold of one that waits for its restart.
 
-   CFlashTool::program() and the update through ofgwrite take the turn as well,
-   for as long as they flash, and restore nothing: the restart would come down on
-   the write. */
+   CFlashTool::program(), the update through ofgwrite and the flash manager take
+   the turn as well, for as long as they flash, and restore nothing: the restart
+   would come down on the write. A flash that goes on after its holder gave the
+   turn back, as ofgwrite writes the running slot in a unit of its own, says so
+   with holdUntilRestart(): every later restore is refused until the program is
+   gone, as after putBack(), and the settings writes stay as they are. */
 /* What a restore left in the directory of the access store when the program ended
    before it was done: its working files, the copy of nhttpd.conf with the box's
    account lines among them, which nothing kept across the start. Each is kept as one
@@ -153,6 +156,7 @@ class MenuRestore
 		~MenuRestore();
 		bool taken() const { return taken_; }
 		void putBack();
+		void holdUntilRestart();
 
 	private:
 		MenuRestore(const MenuRestore &);
@@ -191,8 +195,8 @@ extern bool restart_in_place;
    machine it runs on. NULL puts the real start back. */
 typedef bool (*Restarter)();
 void setRestarterForTest(Restarter r);
-/* What the restart would have ended: the restore waiting for it, and the
-   settings files left alone until then. */
+/* What the restart would have ended: the restore waiting for it, a flash
+   that went on past its turn, and the settings files left alone until then. */
 void restartedForTest();
 
 /* Called once the box's own account lines are in the working copy a restore

@@ -95,13 +95,15 @@ internal::Restarter restarter = NULL;
 /* One restore at a time, from taking the upload over to the restart: two at
    once would write the same files, and one started while another waits for
    its restart would be cut short by it. Pending is set once settings are put
-   back and stays until the program is gone. */
+   back, flashing once a flash goes on past the turn it took, and either stays
+   until the program is gone. */
 OpenThreads::Mutex &restoring()
 {
 	static OpenThreads::Mutex m;
 	return m;
 }
 bool pending = false;
+bool flashing = false;
 
 bool runnable(const std::string &p)
 {
@@ -1138,6 +1140,9 @@ Result<void> restore(const std::string &file)
 	{
 		~Release() { restoring().unlock(); }
 	} release;
+	if (flashing)
+		return fail(Status::Conflict, ErrorCode::RestoreRefused,
+			    "another restore or the flash of an image is under way");
 	if (pending)
 		return fail(Status::Conflict, ErrorCode::RestoreRefused,
 			    "settings put back before wait for the restart that reads them");
@@ -1270,7 +1275,7 @@ MenuRestore::MenuRestore() : taken_(false)
 {
 	if (restoring().trylock() != 0)
 		return;
-	if (pending)
+	if (pending || flashing)
 	{
 		restoring().unlock();
 		return;
@@ -1403,6 +1408,12 @@ void MenuRestore::putBack()
 		pending = true;
 }
 
+void MenuRestore::holdUntilRestart()
+{
+	if (taken_)
+		flashing = true;
+}
+
 namespace internal
 {
 
@@ -1414,6 +1425,7 @@ void setRestarterForTest(Restarter r)
 void restartedForTest()
 {
 	pending = false;
+	flashing = false;
 	SettingsWrite::thaw();
 }
 

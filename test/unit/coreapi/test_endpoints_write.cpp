@@ -8666,6 +8666,47 @@ TEST_CASE("the settings menu's restore and the web's take turns", "[write][backu
 	REQUIRE(b.leftovers().empty());
 }
 
+TEST_CASE("a flash that goes on past its turn keeps every restore off until the restart", "[write][backup]")
+{
+	ShippedRoutes shipped;
+	BackupFixture b;
+	const std::string rel = b.box.dir.substr(1);
+	const std::string okPaths = "'" + rel + "/config/neutrino.conf' '" + rel + "/extra/a.conf'";
+
+	// A flash that gave its turn back and went on writing, as ofgwrite does
+	// for the running slot: neither the menu nor the web restores until the
+	// restart, and the settings writes stay as they were.
+	{
+		coreapi::backup::MenuRestore flash;
+		REQUIRE(flash.taken());
+		flash.holdUntilRestart();
+	}
+	{
+		coreapi::backup::MenuRestore menu;
+		REQUIRE_FALSE(menu.taken());
+	}
+	REQUIRE(b.archive("duringflash.tar.gz", okPaths));
+	const Reply during = authedPost("/api/v1/system/restore", "{\"file\":\"duringflash.tar.gz\"}");
+	REQUIRE(during.code == 409);
+	REQUIRE(during.body.find("the flash of an image") != std::string::npos);
+	REQUIRE_FALSE(coreapi::SettingsWrite::frozen());
+
+	// A turn that was not taken holds nothing.
+	coreapi::backup::internal::restartedForTest();
+	{
+		coreapi::backup::MenuRestore first;
+		REQUIRE(first.taken());
+		coreapi::backup::MenuRestore second;
+		REQUIRE_FALSE(second.taken());
+		second.holdUntilRestart();
+	}
+	{
+		coreapi::backup::MenuRestore menu;
+		REQUIRE(menu.taken());
+	}
+	REQUIRE(b.leftovers().empty());
+}
+
 TEST_CASE("the box's settings go out as one archive and come back only where it backs up", "[write][backup]")
 {
 	ShippedRoutes shipped;

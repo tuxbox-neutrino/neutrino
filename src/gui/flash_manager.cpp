@@ -26,6 +26,7 @@
 #include "flash_manager.h"
 #include "filebrowser.h"
 
+#include <coreapi/backup.h>
 #include <driver/record.h>
 #include <gui/widget/hintbox.h>
 #include <gui/widget/icons.h>
@@ -319,12 +320,19 @@ std::string findPartitionDeviceByLabel(const char *label)
 	return "";
 }
 
+/* Result of a flash that did not begin because settings are being
+ * restored; outside the exit codes of the ofgwrite handoff and of what
+ * my_system() gives back. */
+const int kFlashRestoreRunning = 1000;
+
 neutrino_locale_t resultLocale(int exitCode)
 {
 	switch (exitCode)
 	{
 		case 0:
 			return LOCALE_FLASHMANAGER_SUCCESS;
+		case kFlashRestoreRunning:
+			return LOCALE_FLASHUPDATE_RESTORE_RUNNING;
 		case 2:
 			return LOCALE_FLASHMANAGER_ERROR_INPUT;
 		case 3:
@@ -1156,6 +1164,13 @@ void CFlashManager::cleanupBootMount()
 
 int CFlashManager::flashSlot(int slot, const std::string &archivePath, bool allowActiveSlot, bool restoreSettings, bool injectBackupToTarget)
 {
+	/* A restore of the settings ends with a restart that would come down on
+	 * the write: none begins while a slot is written, and with one under way
+	 * or waiting for its restart nothing is written. */
+	coreapi::backup::MenuRestore turn;
+	if (!turn.taken())
+		return kFlashRestoreRunning;
+
 	const std::string slotArg = to_string(slot);
 
 	/* Neutrino calls only the internal ofgwrite handoff; /usr/bin/flash is
@@ -1269,6 +1284,13 @@ int CFlashManager::flashSlot(int slot, const std::string &archivePath, bool allo
 
 int CFlashManager::flashActiveSlot(int slot, const std::string &archivePath, bool restoreSettings, bool injectBackupToTarget)
 {
+	/* As in flashSlot(): no restore restarts the box during the handoff,
+	 * nor after it: once it is back, ofgwrite goes on writing the running
+	 * slot in a unit of its own until the box restarts. */
+	coreapi::backup::MenuRestore turn;
+	if (!turn.taken())
+		return kFlashRestoreRunning;
+
 	CHintBox hintBox(LOCALE_FLASHMANAGER_HEAD, LOCALE_FLASHMANAGER_HANDOFF_ACTIVE);
 	hintBox.paint();
 	const std::string slotArg = to_string(slot);
@@ -1284,6 +1306,8 @@ int CFlashManager::flashActiveSlot(int slot, const std::string &archivePath, boo
 	cmd += shellQuote(archivePath);
 	cmd += " --allow-active-slot";
 	const int rc = my_system(3, "/bin/sh", "-c", cmd.c_str());
+	if (rc == 0)
+		turn.holdUntilRestart();
 	hintBox.hide();
 	return rc;
 }
