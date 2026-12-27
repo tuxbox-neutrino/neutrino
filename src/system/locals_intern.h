@@ -763,6 +763,7 @@ const char * locale_real_names[] =
 	"flashmanager.error.input",
 	"flashmanager.error.no_backend",
 	"flashmanager.error.preflight",
+	"flashmanager.error.startup_switch",
 	"flashmanager.error.verify",
 	"flashmanager.error.write",
 	"flashmanager.handoff_active",

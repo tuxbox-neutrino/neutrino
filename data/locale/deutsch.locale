@@ -736,6 +736,7 @@ flashmanager.error.incompatible_image Dieses Image ist nicht als kompatibles Tux
 flashmanager.error.input Ungültige Flash-Eingabe oder fehlerhaftes Archivlayout.
 flashmanager.error.no_backend Flash-Backend nicht verfügbar.
 flashmanager.error.preflight Flash-Vorprüfung fehlgeschlagen.
+flashmanager.error.startup_switch Slot %d ist geschrieben, aber der Startslot ließ sich nicht umstellen.\nDie Box startet weiter wie bisher.
 flashmanager.error.verify Flash-Verifikation fehlgeschlagen.
 flashmanager.error.write Flash-Schreibvorgang fehlgeschlagen.
 flashmanager.handoff_active Aktiver Slot wird an ofgwrite übergeben ...

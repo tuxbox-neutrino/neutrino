@@ -1293,18 +1293,27 @@ bool CFlashManager::switchStartupAndReboot()
 	if (selectedSlot <= 0)
 		return false;
 
-	std::string startupNew;
-	if (!startupFileForSlot(selectedSlot, startupNew))
-	{
-		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_INPUT));
-		return false;
-	}
-
 	const std::string startupTarget = joinPath(bootDir, "STARTUP");
-	CFileHelpers fileHelpers;
-	if (startupNew != startupTarget && !fileHelpers.copyFile(startupNew.c_str(), startupTarget.c_str()))
+	std::string startupNew;
+	bool switched = startupFileForSlot(selectedSlot, startupNew);
+	if (switched && startupNew != startupTarget)
 	{
-		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_WRITE));
+		/* copyFileAtomic() leaves STARTUP as it was unless the whole copy
+		 * is in place; an empty start file starts nothing. A copy answered
+		 * as failed is in place all the same when only the sync of the
+		 * directory failed, and the reboot syncs it. */
+		const std::string wanted = readTextFile(startupNew.c_str());
+		switched = !wanted.empty()
+			&& (copyFileAtomic(startupNew, startupTarget)
+				|| readTextFile(startupTarget.c_str()) == wanted);
+	}
+	if (!switched)
+	{
+		dprintf(DEBUG_NORMAL, "[flash_manager] could not switch %s to the start file of slot %d\n",
+			startupTarget.c_str(), selectedSlot);
+		char text[512];
+		snprintf(text, sizeof(text), g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_STARTUP_SWITCH), selectedSlot);
+		DisplayErrorMessage(text);
 		return false;
 	}
 
