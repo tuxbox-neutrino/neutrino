@@ -7614,10 +7614,13 @@ void CNeutrinoApp::channelRezap()
 	else
 		return;
 
-	if(CServiceManager::getInstance()->FindChannel(last_chid))
-		channelList->zapTo_ChannelID(last_chid, true);
-	else
+	CZapitChannel *channel = CServiceManager::getInstance()->FindChannel(last_chid);
+	if (channel == NULL)
 		channelList->zapTo(0, true);
+	/* A channel that only a favourite still names is not in this list. It
+	   is zapped to like a pick from the favourites. */
+	else if (!channelList->zapTo_ChannelID(last_chid, true))
+		channelList->zapToChannel(channel, true);
 }
 
 /* The radio text reader is pointed at a channel's audio when the infobar
