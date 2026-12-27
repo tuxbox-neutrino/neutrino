@@ -219,6 +219,24 @@ CLuaInstance::~CLuaInstance()
 	lua_pushinteger(lua, VALUE); \
 	lua_setglobal(lua, #NAME);
 
+/* its address is the key of the mark leaveChannel() sets in the registry,
+ * where the functions Lua calls find it by their lua_State */
+static const char leaveChannelMark = 0;
+
+void CLuaInstance::leaveChannel(lua_State *L)
+{
+	lua_pushboolean(L, true);
+	lua_rawsetp(L, LUA_REGISTRYINDEX, &leaveChannelMark);
+}
+
+bool CLuaInstance::leavesChannel(lua_State *L)
+{
+	lua_rawgetp(L, LUA_REGISTRYINDEX, &leaveChannelMark);
+	const bool leaves = lua_toboolean(L, -1);
+	lua_pop(L, 1);
+	return leaves;
+}
+
 /* Run the given script. */
 void CLuaInstance::runScript(const char *fileName, std::vector<std::string> *argv, std::string *result_code, std::string *result_string, std::string *error_string)
 {
@@ -275,7 +293,7 @@ void CLuaInstance::runScript(const char *fileName, std::vector<std::string> *arg
 		if (error_string)
 			*error_string = std::string(lua_tostring(lua, -1));
 		/* restoreNeutrino at plugin crash, when blocked from plugin */
-		if (!ScriptVideo::restoreAfterScript() && videoDecoder->getBlank())
+		if (!ScriptVideo::restoreAfterScript() && !leavesChannel(lua) && videoDecoder->getBlank())
 			CLuaInstVideo::getInstance()->channelRezap(lua);
 	}
 	else
@@ -526,7 +544,7 @@ int CLuaInstance::GCWindow(lua_State *L)
 	if (w)
 	{
 		bool restored = ScriptNeutrino::WindowDrop(w->fbwin, w->rcinput, w->screenmap, w->fontmap);
-		if (!restored && videoDecoder->getBlank())
+		if (!restored && !leavesChannel(L) && videoDecoder->getBlank())
 			CLuaInstVideo::getInstance()->channelRezap(L);
 		delete w;
 	}

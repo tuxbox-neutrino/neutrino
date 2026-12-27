@@ -271,6 +271,9 @@ int CLuaInstMisc::runScriptExt(lua_State *L)
 	}
 
 	CLuaInstance *lua = new CLuaInstance();
+	/* a part of the calling script, so what holds for that one holds here */
+	if (CLuaInstance::leavesChannel(L))
+		lua->leaveChannel();
 	lua->runScript(script, &args);
 	args.clear();
 	delete lua;

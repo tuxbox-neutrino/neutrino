@@ -163,6 +163,10 @@ llthread_t *CLLThread::llthread_create(lua_State *L, const char *code, size_t co
 	llthread_t *_this	= llthread_new();
 	llthread_child_t *child = _this->child;
 
+	/* a part of the calling script, so what holds for that one holds here */
+	if (CLuaInstance::leavesChannel(L))
+		CLuaInstance::leaveChannel(child->L);
+
 	/* load Lua code into child state. */
 	int rc = luaL_loadbuffer(child->L, code, code_len, code);
 	if (rc != 0) {

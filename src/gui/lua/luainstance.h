@@ -45,6 +45,15 @@ class CLuaInstance
 		~CLuaInstance();
 		void runScript(const char *fileName, std::vector<std::string> *argv = NULL, std::string *result_code = NULL, std::string *result_string = NULL, std::string *error_string = NULL);
 		void abortScript();
+		/* For a script that is asked for an answer and not started as a
+		 * plugin, such as one that names the address of a web channel. It
+		 * ends without zapping to the channel again: what becomes of the
+		 * channel is up to the caller. To be called before runScript(). */
+		void leaveChannel() { leaveChannel(lua); }
+		/* the same for a state such a script makes, as that of a thread */
+		static void leaveChannel(lua_State *L);
+		/* whether the script L belongs to was told so */
+		static bool leavesChannel(lua_State *L);
 		bool DisableAbort;
 		enum
 		{

@@ -2408,6 +2408,9 @@ bool CMoviePlayerGui::scriptGetUrl(const std::string &script, const std::string 
 	} else {
 #ifdef ENABLE_LUA
 		CLuaInstance *lua = new CLuaInstance();
+		/* the video is blank while a web channel starts, and a zap to that
+		 * channel would run the script again, without end */
+		lua->leaveChannel();
 		lua->runScript(script_file.c_str(), &args, &result_code, &result_string, &script_error_text);
 		delete lua;
 #endif
