@@ -26,11 +26,13 @@
 #include "support/catch.hpp"
 
 #include <string>
+#include <vector>
 
 #include <gui/flash_rules.h>
 
 using flash_rules::imageVersionOrigin;
 using flash_rules::pathInRunningRoot;
+using flash_rules::startupNamesForSlot;
 
 namespace
 {
@@ -215,4 +217,47 @@ TEST_CASE("prefix entries are read leniently", "[flashrules]")
 	CHECK(imageVersionOrigin("tuxbox-3.4.1-hd51", "tuxbox=") == flash_rules::ARCHIVE_UNKNOWN);
 	/* The text may be the prefix and nothing else. */
 	CHECK(imageVersionOrigin("tuxbox", "tuxbox=h7") == flash_rules::ARCHIVE_OTHER_BOX);
+}
+
+TEST_CASE("a box in mode 1 tries the start file of mode 1 first", "[flashrules]")
+{
+	const std::vector<std::string> names = startupNamesForSlot(4, "", false);
+	REQUIRE(names.size() == 4);
+	CHECK(names[0] == "STARTUP_LINUX_4_BOXMODE_1");
+	CHECK(names[1] == "STARTUP_LINUX_4_BOXMODE_12");
+	CHECK(names[2] == "STARTUP_LINUX_4");
+	CHECK(names[3] == "STARTUP_4");
+}
+
+TEST_CASE("a box in mode 12 keeps mode 12 and falls back to mode 1", "[flashrules]")
+{
+	const std::vector<std::string> names = startupNamesForSlot(1, "", true);
+	REQUIRE(names.size() == 4);
+	CHECK(names[0] == "STARTUP_LINUX_1_BOXMODE_12");
+	CHECK(names[1] == "STARTUP_LINUX_1_BOXMODE_1");
+	CHECK(names[2] == "STARTUP_LINUX_1");
+	CHECK(names[3] == "STARTUP_1");
+}
+
+TEST_CASE("the start file name of the hardware is tried before the plain one", "[flashrules]")
+{
+	const std::vector<std::string> names = startupNamesForSlot(12, "STARTUP_MMC", true);
+	REQUIRE(names.size() == 5);
+	CHECK(names[0] == "STARTUP_LINUX_12_BOXMODE_12");
+	CHECK(names[1] == "STARTUP_LINUX_12_BOXMODE_1");
+	CHECK(names[2] == "STARTUP_LINUX_12");
+	CHECK(names[3] == "STARTUP_MMC_12");
+	CHECK(names[4] == "STARTUP_12");
+}
+
+TEST_CASE("a start file name of the hardware that is one of the others is tried once", "[flashrules]")
+{
+	/* The names the hardware gives: STARTUP_LINUX and STARTUP. */
+	const std::vector<std::string> names = startupNamesForSlot(3, "STARTUP_LINUX", false);
+	REQUIRE(names.size() == 4);
+	CHECK(names[0] == "STARTUP_LINUX_3_BOXMODE_1");
+	CHECK(names[1] == "STARTUP_LINUX_3_BOXMODE_12");
+	CHECK(names[2] == "STARTUP_LINUX_3");
+	CHECK(names[3] == "STARTUP_3");
+	CHECK(startupNamesForSlot(3, "STARTUP", false) == names);
 }

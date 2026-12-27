@@ -24,6 +24,7 @@
 #define __flash_rules__
 
 #include <string>
+#include <vector>
 
 namespace flash_rules
 {
@@ -56,6 +57,13 @@ enum ArchiveOrigin
  * after that prefix names the box of the entry as a word of its own, in
  * any case. */
 ArchiveOrigin imageVersionOrigin(const std::string &imageVersion, const std::string &prefixes);
+
+/* The names of the start files of a slot, in the order they are tried.
+ * startupBase is the name the hardware gives its start files, or empty.
+ * A box with numbered modes has a start file per slot and mode; one that
+ * runs in mode 12 tries that mode first, so that a change of the start
+ * slot keeps the mode, and mode 1 after it, for a slot without one. */
+std::vector<std::string> startupNamesForSlot(int slot, const std::string &startupBase, bool modeTwelve);
 
 } // namespace flash_rules
 

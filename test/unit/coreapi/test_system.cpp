@@ -1001,6 +1001,21 @@ TEST_CASE("the boot command line allows picture in picture only in mode 12 on a 
 	CHECK(bootModeAllowsPip(true, true, NULL));
 }
 
+/* The mode a box runs in, as the flash manager keeps it across a change of
+   the start slot. */
+TEST_CASE("the boot command line names mode 12 only by boxmode=12", "[system]")
+{
+	CHECK(bootModeIsTwelve("console=ttyS0 hd51_4.boxmode=12 root=/dev/mmcblk0p3"));
+	CHECK_FALSE(bootModeIsTwelve("console=ttyS0 h7_4.boxmode=1 root=/dev/mmcblk0p3"));
+	CHECK_FALSE(bootModeIsTwelve("console=ttyS0 root=/dev/mmcblk0p3"));
+	CHECK_FALSE(bootModeIsTwelve(""));
+	CHECK_FALSE(bootModeIsTwelve(NULL));
+	/* A mode with more digits is another mode. */
+	CHECK_FALSE(bootModeIsTwelve("console=ttyS0 hd51_4.boxmode=120"));
+	CHECK(bootModeIsTwelve("console=ttyS0 boxmode=120 hd51_4.boxmode=12"));
+	CHECK(bootModeIsTwelve("boxmode=12"));
+}
+
 TEST_CASE("the play time predicate needs eight characters of display", "[system]")
 {
 	FakeSystemSource source;

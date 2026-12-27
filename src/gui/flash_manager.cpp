@@ -28,6 +28,7 @@
 #include "filebrowser.h"
 
 #include <coreapi/backup.h>
+#include <coreapi/base/bootmode.h>
 #include <driver/record.h>
 #include <gui/widget/hintbox.h>
 #include <gui/widget/icons.h>
@@ -827,17 +828,13 @@ bool CFlashManager::startupFileForSlot(int slot, std::string &startupPath) const
 		return false;
 
 	const std::string slotArg = to_string(slot);
-	std::vector<std::string> names;
-
-	names.push_back("STARTUP_LINUX_" + slotArg + "_BOXMODE_1");
-	names.push_back("STARTUP_LINUX_" + slotArg + "_BOXMODE_12");
-	names.push_back("STARTUP_LINUX_" + slotArg);
-	if (g_info.hw_caps && g_info.hw_caps->startup_file[0])
-	{
-		const std::string startupBase = g_info.hw_caps->startup_file;
-		names.push_back(startupBase + "_" + slotArg);
-	}
-	names.push_back("STARTUP_" + slotArg);
+	const std::string startupBase = g_info.hw_caps && g_info.hw_caps->startup_file[0]
+		? std::string(g_info.hw_caps->startup_file)
+		: std::string();
+	/* The start file of the mode the box runs in comes first, so that the
+	 * new slot starts in that mode as well. */
+	const bool modeTwelve = coreapi::bootModeIsTwelve(readTextFile("/proc/cmdline").c_str());
+	const std::vector<std::string> names = flash_rules::startupNamesForSlot(slot, startupBase, modeTwelve);
 
 	for (size_t i = 0; i < names.size(); ++i)
 	{

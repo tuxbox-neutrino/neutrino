@@ -18,6 +18,7 @@
 
 #include "flash_rules.h"
 
+#include <algorithm>
 #include <ctype.h>
 #include <sstream>
 #include <vector>
@@ -239,6 +240,30 @@ ArchiveOrigin imageVersionOrigin(const std::string &imageVersion, const std::str
 	}
 
 	return ownImage ? ARCHIVE_OTHER_BOX : ARCHIVE_UNKNOWN;
+}
+
+std::vector<std::string> startupNamesForSlot(int slot, const std::string &startupBase, bool modeTwelve)
+{
+	std::ostringstream number;
+	number << slot;
+	const std::string n = number.str();
+
+	const std::string modeOne = "STARTUP_LINUX_" + n + "_BOXMODE_1";
+	const std::string modeTwelveName = "STARTUP_LINUX_" + n + "_BOXMODE_12";
+	std::vector<std::string> wanted;
+	wanted.push_back(modeTwelve ? modeTwelveName : modeOne);
+	wanted.push_back(modeTwelve ? modeOne : modeTwelveName);
+	wanted.push_back("STARTUP_LINUX_" + n);
+	if (!startupBase.empty())
+		wanted.push_back(startupBase + "_" + n);
+	wanted.push_back("STARTUP_" + n);
+
+	/* The name of the hardware is mostly one of the others. */
+	std::vector<std::string> names;
+	for (size_t i = 0; i < wanted.size(); ++i)
+		if (std::find(names.begin(), names.end(), wanted[i]) == names.end())
+			names.push_back(wanted[i]);
+	return names;
 }
 
 } // namespace flash_rules

@@ -21,10 +21,23 @@
 #ifndef __COREAPI_BOOTMODE_H__
 #define __COREAPI_BOOTMODE_H__
 
+#include <ctype.h>
 #include <string.h>
 
 namespace coreapi
 {
+
+/* Whether the command line starts the box in mode 12, the one with room
+   for a second picture: boxmode=12 with no digit after it. A line that
+   cannot be read is no mode 12. */
+inline bool bootModeIsTwelve(const char *cmdline)
+{
+	static const char key[] = "boxmode=12";
+	for (const char *at = cmdline ? strstr(cmdline, key) : NULL; at != NULL; at = strstr(at + 1, key))
+		if (!isdigit((unsigned char)at[sizeof(key) - 1]))
+			return true;
+	return false;
+}
 
 /* Whether the way the box was started leaves room for a second picture.
 
@@ -37,7 +50,7 @@ inline bool bootModeAllowsPip(bool has_modes, bool readable, const char *cmdline
 {
 	if (!has_modes || !readable || cmdline == NULL)
 		return true;
-	return strstr(cmdline, "boxmode=12") != NULL;
+	return bootModeIsTwelve(cmdline);
 }
 
 } // namespace coreapi
