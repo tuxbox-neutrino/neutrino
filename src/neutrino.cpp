@@ -5455,6 +5455,20 @@ void CNeutrinoApp::xmltv_webtv_started()
 	printf("[xmltv] web channel started, epg read put off to %d s\n", sec);
 }
 
+/* A standby or a change of mode read by a window ahead of InitZapper, the start
+   wizard for one. The web server answers by then, but InitZapper has yet to
+   build the channel lists a change of mode zaps in, and it sets the mode without
+   waking a box that went into standby before. */
+bool CNeutrinoApp::refusedWhileStarting(const neutrino_msg_t msg) const
+{
+	if (!stillStarting())
+		return false;
+	if (msg != NeutrinoMessages::STANDBY_ON && msg != NeutrinoMessages::STANDBY_TOGGLE && msg != NeutrinoMessages::CHANGEMODE)
+		return false;
+	printf("[neutrino] still starting, standby or change of mode not taken (msg %x)\n", (int) msg);
+	return true;
+}
+
 int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 {
 	/* Whether this came straight from the main loop, taken first and cleared,
@@ -5467,6 +5481,10 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 	   publishing, which would announce a change of mode that has not run. */
 	if (held_msgs.hold(_msg, data))
 		return messages_return::cancel_all | messages_return::handled;
+
+	// Ahead of the announcement below as well: what is refused does not happen.
+	if (refusedWhileStarting(_msg))
+		return messages_return::handled;
 
 	/* Ahead of everything below, because the branches that follow return early
 	   and free the payload as they go. */
@@ -6151,7 +6169,8 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 			return messages_return::handled | messages_return::cancel_all;
 		CTimerd::EventInfo * eventinfo = (CTimerd::EventInfo *) data;
 		const t_channel_id channel_id = eventinfo->channel_id;
-		if (zapPossible(channel_id)) {
+		// While the box still starts, InitZapper picks the mode and the channel.
+		if (!stillStarting() && zapPossible(channel_id)) {
 			bool isTVMode = CServiceManager::getInstance()->IsChannelTVChannel(channel_id);
 
 			// Before the current channel test, which means nothing in standby.
@@ -6343,6 +6362,11 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		// Resolves automatically once nothing is pending (see tryDeferredDeepStandby).
 		if (g_info.hw_caps->can_shutdown &&
 		    g_settings.shutdown_block_while_recording && hasPendingRecording()) {
+			// No standby before the start has set the mode, see refusedWhileStarting.
+			if (stillStarting()) {
+				printf("[neutrino] still starting, shutdown not taken: a recording is pending\n");
+				return messages_return::handled;
+			}
 			deferred_deepstandby = true;
 			if (!deferred_recheck_timer)
 				deferred_recheck_timer = g_RCInput->addTimer(60*1000*1000, false);
@@ -6589,7 +6613,7 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 			standbyMode(false);
 		}
 		// Still starting, the screens the player draws on are not there yet.
-		if (mode == NeutrinoModes::mode_unknown || !channelList)
+		if (stillStarting())
 			return messages_return::handled;
 		/* A shift still waiting would start once this play ended, long
 		   after it was asked for: a play that is taken calls it off. */

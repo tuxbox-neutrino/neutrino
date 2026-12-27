@@ -56,14 +56,17 @@ CODE=$(uncommented "$FILE" | awk -f "$HERE/blank-if0.awk")
 # delete above it is a message that never reaches the bus. Statements that do
 # neither may stand in front of it.
 #
-# One early return is let through, the one under
+# Two early returns are let through. The one under
 # "if (held_msgs.hold(_msg, data))": a held message is not dropped, it comes
 # back through handleMsg once the hold is let go, and is published then.
 # Publishing it on the first pass would announce a change of mode that has not
-# run yet, which is why that check comes first.
+# run yet, which is why that check comes first. And the one under
+# "if (refusedWhileStarting(_msg))": what it refuses is a wish that carries no
+# payload, and a change of mode that does not happen must not be announced.
 HOLD="if (held_msgs.hold(_msg, data))"
+REFUSE="if (refusedWhileStarting(_msg))"
 
-VERDICT=$(printf '%s\n' "$CODE" | awk -v want="$WANT" -v hold="$HOLD" '
+VERDICT=$(printf '%s\n' "$CODE" | awk -v want="$WANT" -v hold="$HOLD" -v refuse="$REFUSE" '
 	function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 	# read to the end rather than leaving early, so printf on the other side
 	# of the pipe never writes into a closed one
@@ -93,15 +96,15 @@ VERDICT=$(printf '%s\n' "$CODE" | awk -v want="$WANT" -v hold="$HOLD" '
 			next
 		}
 
-		# the statement the hold check governs, one line or one block
+		# the statement one of the two checks governs, one line or one block
 		if (inhold) {
 			if (holddepth == 0 && at == 1 && line == "{") { holddepth = 1; next }
 			if (holddepth) { if (depth <= 1) inhold = holddepth = 0; next }
 			inhold = 0
 			next
 		}
-		if (at == 1 && line == hold) { inhold = 1; next }
-		if (at == 1 && line == hold " {") { inhold = 1; holddepth = 1; next }
+		if (at == 1 && (line == hold || line == refuse)) { inhold = 1; next }
+		if (at == 1 && (line == hold " {" || line == refuse " {")) { inhold = 1; holddepth = 1; next }
 
 		if (line ~ /(^|[^A-Za-z0-9_])(return|delete|goto)([^A-Za-z0-9_]|$)/) {
 			res = "early\t" NR "\t" line
@@ -128,7 +131,7 @@ nested*)
 early*)
 	echo "CNeutrinoApp::handleMsg can leave or free the payload before the publish hook:" >&2
 	printf '%s\n' "$VERDICT" | awk -F'\t' -v f="$FILE" '{ print "  " f ":" $2 ": " $3 }' >&2
-	echo "  want: $WANT ahead of every return, delete and goto but the one under $HOLD" >&2
+	echo "  want: $WANT ahead of every return, delete and goto but those under $HOLD and $REFUSE" >&2
 	exit 1 ;;
 *)
 	echo "check-hook.sh: unexpected verdict: $VERDICT" >&2

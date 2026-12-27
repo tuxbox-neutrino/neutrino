@@ -341,6 +341,9 @@ public:
 			ListViewOpen(const ListViewOpen &);
 			ListViewOpen &operator=(const ListViewOpen &);
 	};
+	/* InitZapper has yet to set the mode and to build the channel lists: the
+	   box cannot change its mode, go into standby or zap. */
+	bool stillStarting() const { return mode == NeutrinoModes::mode_unknown || !channelList; }
 	// A message is held, and the windows open on screen are to close.
 	bool systemMsgWaiting() const { return held_msgs.waiting(); }
 	// A SystemMsgHold lives.
@@ -395,6 +398,7 @@ public:
 	void standbyToStandby(void);
 	bool hasPendingRecording(void);
 	void tryDeferredDeepStandby(void);
+	bool refusedWhileStarting(const neutrino_msg_t msg) const;
 	void lockPlayBack(bool blank = true);
 	void stopPlayBack(bool lock = false);
 	/* mirror_deferred: handed on to SetChannelMode() */
