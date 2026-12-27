@@ -608,7 +608,7 @@ void Font::RenderString(int x, int y, const int width, const char *text, const f
 	if (!useFullBG) {
 		/* fetch bgcolor from framebuffer, using lower left edge of the font... */
 		fb_pixel_t bg_color = 0;
-		if (x >= 0 && x < x_end && y < y_end)
+		if (x >= 0 && x < x_end && y >= 0 && y < y_end)
 			bg_color = *(buff + x + y * (stride / (int)sizeof(fb_pixel_t)));
 
 		if (bg_color == (fb_pixel_t)0)
