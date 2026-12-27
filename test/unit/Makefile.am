@@ -642,6 +642,7 @@ EXTRA_DIST = interop/peer/README support/catch.hpp support/run-tests.sh support/
 	scan/check-mcp-stop-order.sh \
 	scan/check-factory-reset.sh \
 	scan/check-restart-order.sh \
+	scan/check-start-messages.sh \
 	scan/check-record-readers.sh \
 	scan/check-timerd-receive-checked.sh \
 	scan/check-bedit-leave.sh \
@@ -885,6 +886,7 @@ check-local: check-TESTS
 	@$(SHELL) $(srcdir)/scan/check-mcp-stop-order.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-factory-reset.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-restart-order.sh $(top_srcdir)
+	@$(SHELL) $(srcdir)/scan/check-start-messages.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-record-readers.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-timerd-receive-checked.sh $(top_srcdir)
 	@$(SHELL) $(srcdir)/scan/check-bedit-leave.sh $(top_srcdir)
