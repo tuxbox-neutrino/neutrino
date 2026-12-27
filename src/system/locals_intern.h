@@ -758,6 +758,7 @@ const char * locale_real_names[] =
 	"flashmanager.confirm_active",
 	"flashmanager.confirm_inactive",
 	"flashmanager.error.active_slot",
+	"flashmanager.error.archive_on_rootfs",
 	"flashmanager.error.generic",
 	"flashmanager.error.incompatible_image",
 	"flashmanager.error.input",

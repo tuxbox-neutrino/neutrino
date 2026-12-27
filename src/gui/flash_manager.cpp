@@ -24,6 +24,7 @@
 #include <neutrino.h>
 
 #include "flash_manager.h"
+#include "flash_rules.h"
 #include "filebrowser.h"
 
 #include <coreapi/backup.h>
@@ -318,6 +319,33 @@ std::string findPartitionDeviceByLabel(const char *label)
 	}
 
 	return "";
+}
+
+/* Whether the archive, or the directory the handoff unpacks it in, lies
+ * in the tree of the running system. Before it writes the running slot,
+ * ofgwrite moves to a root of its own, takes along only the other mounts
+ * and replaces the directory of the running slot, so the files the
+ * handoff unpacks are out of its reach then. The handoff unpacks beside
+ * the name it is given, which a link may take elsewhere than the archive
+ * itself. */
+bool archiveInRunningRoot(const std::string &archivePath)
+{
+	const std::string mountinfo = readTextFile("/proc/self/mountinfo");
+	const size_t slash = archivePath.find_last_of('/');
+	const std::string dir = slash == std::string::npos ? std::string(".")
+		: slash == 0 ? std::string("/") : archivePath.substr(0, slash);
+	const std::string names[] = { archivePath, dir };
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+	{
+		char *resolved = realpath(names[i].c_str(), NULL);
+		if (resolved == NULL)
+			continue;
+		const std::string path = resolved;
+		free(resolved);
+		if (flash_rules::pathInRunningRoot(mountinfo, path))
+			return true;
+	}
+	return false;
 }
 
 /* Result of a flash that did not begin because settings are being
@@ -1859,6 +1887,14 @@ int CFlashManager::exec(CMenuTarget *parent, const std::string &actionKey)
 	selectedSlot = selectSlot(activeSlot, countSlots());
 	if (selectedSlot <= 0)
 	{
+		cleanupBootMount();
+		return menu_return::RETURN_REPAINT;
+	}
+
+	if (selectedSlot == activeSlot && archiveInRunningRoot(archivePath))
+	{
+		dprintf(DEBUG_NORMAL, "[flash_manager] archive on the running root file system: %s\n", archivePath.c_str());
+		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_ARCHIVE_ON_ROOTFS));
 		cleanupBootMount();
 		return menu_return::RETURN_REPAINT;
 	}

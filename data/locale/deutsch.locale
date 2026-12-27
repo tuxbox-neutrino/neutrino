@@ -731,6 +731,7 @@ flashmanager.checking_archive Archiv wird geprüft ...
 flashmanager.confirm_active Aktiven Slot flashen?\nDas Runtime-Backend erstellt zuvor ein Einstellungs-Backup.
 flashmanager.confirm_inactive Ausgewählten Slot flashen?
 flashmanager.error.active_slot Das Flashen des aktiven Slots ist derzeit blockiert.
+flashmanager.error.archive_on_rootfs Das Archiv liegt im laufenden System. Von dort lässt sich der laufende Slot nicht flashen.\nBitte das Archiv auf einen USB-Stick oder die Festplatte kopieren und von dort flashen.
 flashmanager.error.generic Flashen fehlgeschlagen.
 flashmanager.error.incompatible_image Dieses Image ist nicht als kompatibles Tuxbox-Neutrino-Image erkennbar.\nEinstellungen können dafür nicht sicher übernommen werden.
 flashmanager.error.input Ungültige Flash-Eingabe oder fehlerhaftes Archivlayout.

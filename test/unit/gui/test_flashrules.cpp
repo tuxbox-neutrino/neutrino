@@ -1,0 +1,156 @@
+/*
+ * test_flashrules.cpp - tests for what the flash manager decides from text
+ *
+ * Copyright (C) 2026 Tuxbox-Project (tests)
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+ *
+ * The mount tables are those of a box whose slots are directories of one
+ * shared partition, as on a box with a slot in linuxrootfs4, and of one
+ * whose running system has a partition of its own.
+ */
+
+#include "support/catch.hpp"
+
+#include <string>
+
+#include <gui/flash_rules.h>
+
+using flash_rules::pathInRunningRoot;
+
+namespace
+{
+
+/* The running slot is linuxrootfs4 of the shared partition 179:7; a stick
+ * and a disk under /media, /tmp in memory. */
+const std::string kSharedPartition =
+	"21 1 179:7 /linuxrootfs4 / rw,relatime shared:1 - ext4 /dev/root rw\n"
+	"22 21 0:5 / /dev rw,relatime shared:2 - devtmpfs devtmpfs rw\n"
+	"23 21 0:20 / /proc rw,relatime shared:3 - proc proc rw\n"
+	"24 21 0:21 / /var/volatile rw,relatime shared:4 - tmpfs tmpfs rw\n"
+	"25 21 179:1 / /boot rw,relatime shared:5 - vfat /dev/mmcblk0p1 rw\n"
+	"26 21 8:1 / /media/usb rw,relatime shared:6 - vfat /dev/sda1 rw\n"
+	"27 21 8:17 / /media/hdd rw,relatime shared:7 - ext4 /dev/sdb1 rw\n";
+
+/* The same box with the whole shared partition mounted a second time. */
+const std::string kSharedTwice = kSharedPartition
+	+ "28 21 179:7 / /media/mmc rw,relatime shared:8 - ext4 /dev/mmcblk0p7 rw\n";
+
+/* A running system on a partition of its own. */
+const std::string kOwnPartition =
+	"21 1 179:3 / / rw,relatime shared:1 - ext4 /dev/root rw\n"
+	"22 21 0:21 / /tmp rw,relatime shared:2 - tmpfs tmpfs rw\n"
+	"23 21 8:1 / /media/usb rw,relatime shared:3 - vfat /dev/sda1 rw\n"
+	"24 21 179:3 / /media/self rw,relatime shared:4 - ext4 /dev/mmcblk0p3 rw\n";
+
+} // namespace
+
+TEST_CASE("an archive on the running root is in the running root", "[flashrules]")
+{
+	CHECK(pathInRunningRoot(kSharedPartition, "/home/root/image.zip"));
+	CHECK(pathInRunningRoot(kSharedPartition, "/image.zip"));
+	CHECK(pathInRunningRoot(kOwnPartition, "/home/root/image.zip"));
+	/* A directory under /media that holds no mount is part of the root. */
+	CHECK(pathInRunningRoot(kSharedPartition, "/media/net/image.zip"));
+}
+
+TEST_CASE("an archive on another mount is not", "[flashrules]")
+{
+	CHECK_FALSE(pathInRunningRoot(kSharedPartition, "/media/usb/image.zip"));
+	CHECK_FALSE(pathInRunningRoot(kSharedPartition, "/media/hdd/images/image.zip"));
+	CHECK_FALSE(pathInRunningRoot(kSharedPartition, "/var/volatile/tmp/image.zip"));
+	CHECK_FALSE(pathInRunningRoot(kOwnPartition, "/tmp/image.zip"));
+	/* A name that only starts like a mount point is not below it. */
+	CHECK(pathInRunningRoot(kSharedPartition, "/media/usbstick/image.zip"));
+}
+
+TEST_CASE("a second mount of the shared partition is in the root only within its slot", "[flashrules]")
+{
+	/* Another slot's directory, or the top of the partition: the flash of
+	 * linuxrootfs4 leaves them alone. */
+	CHECK_FALSE(pathInRunningRoot(kSharedTwice, "/media/mmc/linuxrootfs1/image.zip"));
+	CHECK_FALSE(pathInRunningRoot(kSharedTwice, "/media/mmc/image.zip"));
+	/* The running slot's own directory, reached through the second mount. */
+	CHECK(pathInRunningRoot(kSharedTwice, "/media/mmc/linuxrootfs4/home/root/image.zip"));
+	CHECK(pathInRunningRoot(kSharedTwice, "/media/mmc/linuxrootfs4"));
+	CHECK_FALSE(pathInRunningRoot(kSharedTwice, "/media/mmc/linuxrootfs40/image.zip"));
+}
+
+TEST_CASE("a second mount of a partition the root has whole is in the root", "[flashrules]")
+{
+	CHECK(pathInRunningRoot(kOwnPartition, "/media/self/home/root/image.zip"));
+}
+
+TEST_CASE("a later mount on the same point hides the earlier one", "[flashrules]")
+{
+	const std::string stick = kSharedPartition
+		+ "29 26 8:33 / /media/usb rw,relatime shared:9 - vfat /dev/sdc1 rw\n";
+	CHECK_FALSE(pathInRunningRoot(stick, "/media/usb/root/image.zip"));
+	const std::string overmounted = stick
+		+ "30 29 179:7 /linuxrootfs4/home /media/usb rw,relatime shared:10 - ext4 /dev/root rw\n";
+	CHECK(pathInRunningRoot(overmounted, "/media/usb/root/image.zip"));
+}
+
+TEST_CASE("a later mount on a point above hides the mounts below it", "[flashrules]")
+{
+	/* A directory of the running slot over /media: the disk at /media/hdd
+	 * is out of sight, and a name under it is in the root. */
+	const std::string above = kSharedPartition
+		+ "32 21 179:7 /linuxrootfs4/srv /media rw,relatime shared:12 - ext4 /dev/root rw\n";
+	CHECK(pathInRunningRoot(above, "/media/hdd/image.zip"));
+	/* A stick mounted on it afterwards is a mount of its own again. */
+	const std::string remounted = above
+		+ "33 32 8:1 / /media/usb rw,relatime shared:13 - vfat /dev/sda1 rw\n";
+	CHECK_FALSE(pathInRunningRoot(remounted, "/media/usb/image.zip"));
+	CHECK(pathInRunningRoot(remounted, "/media/hdd/image.zip"));
+}
+
+TEST_CASE("a mount on / hides what was mounted before it", "[flashrules]")
+{
+	/* The table of an initramfs start: rootfs is its own parent, and the
+	 * running slot lies over it and over a stick mounted before. */
+	const std::string stacked =
+		"1 1 0:1 / / rw - rootfs rootfs rw\n"
+		"20 1 8:1 / /media/usb rw - vfat /dev/sda1 rw\n"
+		"21 1 179:7 /linuxrootfs4 / rw,relatime shared:1 - ext4 /dev/root rw\n"
+		"22 21 8:17 / /media/hdd rw,relatime shared:2 - ext4 /dev/sdb1 rw\n";
+	CHECK(pathInRunningRoot(stacked, "/media/usb/image.zip"));
+	CHECK(pathInRunningRoot(stacked, "/home/root/image.zip"));
+	CHECK_FALSE(pathInRunningRoot(stacked, "/media/hdd/image.zip"));
+}
+
+TEST_CASE("mount points and roots are read with their escapes", "[flashrules]")
+{
+	const std::string spaced = kSharedPartition
+		+ "31 21 8:49 / /media/my\\040stick rw,relatime shared:11 - vfat /dev/sdd1 rw\n"
+		+ "32 21 8:65 / /media/back\\134slash rw,relatime shared:12 - vfat /dev/sde1 rw\n";
+	CHECK_FALSE(pathInRunningRoot(spaced, "/media/my stick/image.zip"));
+	CHECK_FALSE(pathInRunningRoot(spaced, "/media/back\\slash/image.zip"));
+	/* A slot directory with a space in its name, reached through a second
+	 * mount of its partition. */
+	const std::string slot =
+		"21 1 179:7 /slot\\0404 / rw,relatime shared:1 - ext4 /dev/root rw\n"
+		"22 21 179:7 / /media/mmc rw,relatime shared:2 - ext4 /dev/mmcblk0p7 rw\n";
+	CHECK(pathInRunningRoot(slot, "/media/mmc/slot 4/image.zip"));
+	CHECK_FALSE(pathInRunningRoot(slot, "/media/mmc/slot 1/image.zip"));
+}
+
+TEST_CASE("without a table or a path nothing is in the root", "[flashrules]")
+{
+	CHECK_FALSE(pathInRunningRoot("", "/home/root/image.zip"));
+	CHECK_FALSE(pathInRunningRoot(kSharedPartition, ""));
+	CHECK_FALSE(pathInRunningRoot(kSharedPartition, "image.zip"));
+	CHECK_FALSE(pathInRunningRoot("garbage line\n", "/home/root/image.zip"));
+}

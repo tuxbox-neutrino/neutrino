@@ -1,0 +1,165 @@
+/*
+ * flash_rules.cpp - what the flash manager decides from text alone
+ *
+ * Copyright (C) 2026 Tuxbox-Project
+ *
+ * License: GPL-2.0-or-later
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ */
+
+#include "flash_rules.h"
+
+#include <sstream>
+#include <vector>
+
+namespace flash_rules
+{
+
+namespace
+{
+
+struct Mount
+{
+	std::string id;
+	std::string parent;	/* the id of the mount it is mounted on */
+	std::string device;	/* major:minor */
+	std::string root;	/* the directory of the file system it shows */
+	std::string point;	/* where it is mounted */
+};
+
+/* mountinfo writes space, tab, newline and backslash as \ and three octal
+ * digits. */
+std::string unescape(const std::string &field)
+{
+	std::string out;
+	for (size_t i = 0; i < field.length(); ++i)
+	{
+		if (field[i] == '\\' && i + 3 < field.length()
+			&& field[i + 1] >= '0' && field[i + 1] <= '3'
+			&& field[i + 2] >= '0' && field[i + 2] <= '7'
+			&& field[i + 3] >= '0' && field[i + 3] <= '7')
+		{
+			out += (char)((field[i + 1] - '0') * 64 + (field[i + 2] - '0') * 8 + (field[i + 3] - '0'));
+			i += 3;
+		}
+		else
+			out += field[i];
+	}
+	return out;
+}
+
+std::vector<Mount> parseMountinfo(const std::string &text)
+{
+	std::vector<Mount> mounts;
+	std::istringstream lines(text);
+	std::string line;
+	while (std::getline(lines, line))
+	{
+		std::istringstream fields(line);
+		std::string id, parent, device, root, point;
+		if (!(fields >> id >> parent >> device >> root >> point))
+			continue;
+		Mount m;
+		m.id = id;
+		m.parent = parent;
+		m.device = device;
+		m.root = unescape(root);
+		m.point = unescape(point);
+		mounts.push_back(m);
+	}
+	return mounts;
+}
+
+/* Whether path is dir or lies below it. */
+bool isWithin(const std::string &path, const std::string &dir)
+{
+	if (dir == "/")
+		return !path.empty() && path[0] == '/';
+	return path == dir
+		|| (path.length() > dir.length()
+			&& path.compare(0, dir.length(), dir) == 0
+			&& path[dir.length()] == '/');
+}
+
+/* The mount at the top of the table: the one at / whose parent is not in
+ * it, or is the mount itself. */
+int tableRoot(const std::vector<Mount> &mounts)
+{
+	for (size_t i = 0; i < mounts.size(); ++i)
+	{
+		if (mounts[i].point != "/")
+			continue;
+		bool parentListed = false;
+		for (size_t j = 0; j < mounts.size() && !parentListed; ++j)
+			parentListed = j != i && mounts[j].id == mounts[i].parent;
+		if (!parentListed)
+			return (int)i;
+	}
+	return -1;
+}
+
+/* The mount path lies on, followed from the top of the table down as a
+ * lookup of the path goes: at each mount, on to the mount on it that holds
+ * path. Of two, the one on the shorter point hides the other, and of two
+ * on one point the later. */
+int mountOf(const std::vector<Mount> &mounts, int top, const std::string &path)
+{
+	int at = top;
+	for (size_t step = 0; step < mounts.size(); ++step)
+	{
+		int next = -1;
+		for (size_t i = 0; i < mounts.size(); ++i)
+		{
+			if ((int)i == at || mounts[i].parent != mounts[at].id || !isWithin(path, mounts[i].point))
+				continue;
+			if (next < 0 || mounts[i].point.length() <= mounts[next].point.length())
+				next = (int)i;
+		}
+		if (next < 0)
+			break;
+		at = next;
+	}
+	return at;
+}
+
+} // namespace
+
+bool pathInRunningRoot(const std::string &mountinfo, const std::string &path)
+{
+	if (path.empty() || path[0] != '/')
+		return false;
+
+	const std::vector<Mount> mounts = parseMountinfo(mountinfo);
+	const int top = tableRoot(mounts);
+	if (top < 0)
+		return false;
+	const int rootMount = mountOf(mounts, top, "/");
+	const int pathMount = mountOf(mounts, top, path);
+	if (pathMount == rootMount)
+		return true;
+
+	const Mount &r = mounts[rootMount];
+	const Mount &p = mounts[pathMount];
+	if (p.device != r.device)
+		return false;
+
+	/* Where path is within the file system, against where the root mount
+	 * starts in it. */
+	std::string inner = path.substr(p.point == "/" ? 0 : p.point.length());
+	std::string fsPath = p.root == "/" ? inner : p.root + inner;
+	if (fsPath.empty())
+		fsPath = "/";
+	return isWithin(fsPath, r.root);
+}
+
+
+} // namespace flash_rules

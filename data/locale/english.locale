@@ -731,6 +731,7 @@ flashmanager.checking_archive Checking archive ...
 flashmanager.confirm_active Flash the currently running slot?\nThe runtime backend will create a settings backup first.
 flashmanager.confirm_inactive Flash the selected slot?
 flashmanager.error.active_slot Active-slot flashing is currently blocked.
+flashmanager.error.archive_on_rootfs The archive lies on the running system, from where the running slot cannot be flashed.\nPlease copy it to a USB stick or the hard disk and flash it from there.
 flashmanager.error.generic Flash failed.
 flashmanager.error.incompatible_image This image is not recognized as a compatible Tuxbox-Neutrino image.\nSettings cannot be imported safely.
 flashmanager.error.input Invalid flash input or archive layout.

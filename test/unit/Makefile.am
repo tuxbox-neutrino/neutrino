@@ -270,6 +270,7 @@ coreapi_tests_SOURCES = \
 	gui/test_opkgcompanions.cpp \
 	gui/test_opkgcategories.cpp \
 	gui/test_opkgsystem.cpp \
+	gui/test_flashrules.cpp \
 	eitd/test_dvbstring.cpp \
 	eitd/test_xmltvtime.cpp \
 	nhttpd/test_yhttpd_api.cpp \
@@ -371,7 +372,9 @@ coreapi_tests_SOURCES = \
 # opkg_companions.o, which tells what the package manager installs and removes
 # along with a package, opkg_categories.o, which sorts its packages into
 # categories and searches them, and opkg_system.o, which knows those a box can
-# not do without.
+# not do without. flash_rules.o holds what the flash manager decides from text
+# it reads on the box and needs nothing but the C++ library; it is linked
+# alone as well, without the flash manager.
 # helpers.o carries the spawn helper the shipped program uses, so the case that
 # pins what it does with an ampersand drives that object and not a copy. debug.o,
 # the json archive and the network library are what it needs besides;
@@ -431,6 +434,7 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/gui/opkg/opkg_companions.o \
 	$(top_builddir)/src/gui/opkg/opkg_categories.o \
 	$(top_builddir)/src/gui/opkg/opkg_system.o \
+	$(top_builddir)/src/gui/flash_rules.o \
 	$(top_builddir)/src/eitd/edvbstring.o \
 	$(top_builddir)/src/eitd/SIutils.o \
 	$(top_builddir)/src/eitd/xmltvtime.o \
