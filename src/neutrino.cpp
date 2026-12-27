@@ -8648,6 +8648,9 @@ void CNeutrinoApp::StartRadioPip()
 #endif
 	const t_channel_id channel_id = CZapit::getInstance()->GetLastTVChannel();
 	CZapitChannel * channel = CServiceManager::getInstance()->FindChannel(channel_id);
+	/* PiP needs a tuner, a web channel has none */
+	if (IS_WEBCHAN(channel_id))
+		return;
 	/* the key does not get around the PIN */
 	if (!channel || streamsetup::pinNeeded(g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_NEVER,
 					       channel->Locked(), g_settings.parentallock_defaultlocked != 0))
