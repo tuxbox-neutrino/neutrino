@@ -376,6 +376,7 @@ const RowRule kRules[] =
 	{ "subs_charset", kFromList },
 	{ "movieplayer_repeat_on", kBoxKeeps },
 	{ "movieplayer_select_ac3_atype0", kDecoder }, // Coolstream boxes only
+	{ "movieplayer_spectrum", NULL }, // ARM and MIPS boxes only
 
 	// recording
 	{ "network_nfs_recordingdir", kPath },

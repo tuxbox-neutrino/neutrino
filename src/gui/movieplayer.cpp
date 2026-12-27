@@ -4459,6 +4459,8 @@ void CMoviePlayerGui::waitAudioView(neutrino_msg_t *msg, neutrino_msg_data_t *da
 	CAudioView *view = CAudioView::getInstance();
 	// the screensaver has the OSD to itself, transparent or not
 	const bool saver = CScreenSaver::getInstance()->isActive();
+	// without bars nothing is painted: one wait for a message, no look at the pts
+	const bool bars = !saver && view->followSwitch();
 	// the picture back where something left the OSD transparent
 	if (!saver)
 		view->fill();
@@ -4469,7 +4471,7 @@ void CMoviePlayerGui::waitAudioView(neutrino_msg_t *msg, neutrino_msg_data_t *da
 			*data = 0;
 			return;
 		}
-		g_RCInput->getMsg_ms(msg, data, (int)std::min<int64_t>(40, left));
+		g_RCInput->getMsg_ms(msg, data, (int)(bars ? std::min<int64_t>(40, left) : left));
 		if (*msg != CRCInput::RC_timeout) {
 			// a key or an event: whatever it opens may cover the bar
 			if (*msg <= CRCInput::RC_MaxRC)
@@ -4479,7 +4481,7 @@ void CMoviePlayerGui::waitAudioView(neutrino_msg_t *msg, neutrino_msg_data_t *da
 		uint64_t pts = 0;
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 		mutex.lock();
-		if (playback && playstate == CMoviePlayerGui::PLAY && !saver)
+		if (playback && playstate == CMoviePlayerGui::PLAY && bars)
 			playback->GetPts(pts);
 		mutex.unlock();
 #endif

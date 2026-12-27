@@ -234,6 +234,18 @@ constexpr Descriptor kSettings[] =
 		.defaultValue(0)
 		.field(COREAPI_NUMBER_FIELD(movieplayer_select_ac3_atype0)),
 #endif
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	/* The bars over the picture while sound alone plays. Only the player of
+	   these boxes hands out the sound they are made of. Read while it plays:
+	   switched off, the bars go at once; switched on in the middle of a
+	   file, they mostly come with the next one. */
+	boolRow("movieplayer_spectrum")
+		.section("player")
+		.label("movieplayer.spectrum")
+		.hint("menu.hint_movieplayer_spectrum")
+		.defaultValue(1)
+		.field(COREAPI_NUMBER_FIELD(movieplayer_spectrum)),
+#endif
 };
 
 } // anonymous namespace

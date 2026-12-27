@@ -1669,6 +1669,7 @@ menu.hint_moviebrowser_fonts Ändern Sie die Schriftgrößen im Moviebrowser (Me
 menu.hint_moviebrowser_setup Auswahl- und Anzeigeoptionen einstellen.
 menu.hint_movieplayer_display_playtime Zeigt während der Wiedergabe die Spielzeit anstatt des Filmtitels im VFD
 menu.hint_movieplayer_plugin Wählen Sie ein Plugin, das mit einer Schnellstart-Taste im Movieplayer-Modus gestartet wird
+menu.hint_movieplayer_spectrum Zeigt bei WebRadio und bei Audiodateien im Movieplayer den Klang als Balken, von tief bis hoch. Während einer Datei eingeschaltet, erscheinen sie meist erst beim nächsten Titel
 menu.hint_net_bluetooth Lautsprecher, Kopfhörer, Tastaturen, Mäuse und Gamepads koppeln und verbinden
 menu.hint_net_broadcast Ändern Sie die Broadcast-Adresse.\nWenn Sie unsicher sind, verwenden Sie zuletzt .255
 menu.hint_net_dhcp Verwenden Sie einen DHCP-Server für die automatische Vergabe einer IP-Adresse im Netzwerk
@@ -2413,6 +2414,7 @@ movieplayer.help_button_menu Hauptmenü öffnen
 movieplayer.help_button_pause Pause / Weiter
 movieplayer.help_button_stop Stopp
 movieplayer.plugin Movieplayer-Plugin
+movieplayer.spectrum Spektrumanzeige bei Ton ohne Bild
 movieplayer.starting Wiedergabe starten ...
 movieplayer.titles Titel
 movieplayer.toomanybookmarks Sie haben bereits zu viele Lesezeichen angelegt.\nEs muss erst ein anderes gelöscht werden.

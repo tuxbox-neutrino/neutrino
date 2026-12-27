@@ -1156,6 +1156,9 @@ struct SNeutrinoSettings
 #if HAVE_CST_HARDWARE
 	bool movieplayer_select_ac3_atype0;
 #endif
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	int movieplayer_spectrum;
+#endif
 	int movieplayer_timeosd_while_searching;
 
 	// filebrowser

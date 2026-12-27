@@ -2,6 +2,7 @@
  * audioview.cpp - what the movie player shows while sound alone plays
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (additions, fixes)
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -56,6 +57,7 @@ CAudioView::CAudioView()
 	osd_picture = false;
 	radio = false;
 	painted = false;
+	tapped = false;
 	x = y = w = h = 0;
 	bars_h = floor_h = 0;
 	infobar_y = -1;
@@ -63,16 +65,37 @@ CAudioView::CAudioView()
 	acc = 0;
 }
 
+/* the switch in the settings; its member exists only where the player
+   hands out the sound */
+static bool barsWanted()
+{
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	return g_settings.movieplayer_spectrum != 0;
+#else
+	return true;
+#endif
+}
+
+void CAudioView::tapOn(bool on)
+{
+	tapped = on;
+	if (on)
+		CAudioSpectrum::getInstance()->attach();
+	else
+		CAudioSpectrum::getInstance()->detach();
+}
+
 void CAudioView::prepare()
 {
-	CAudioSpectrum::getInstance()->attach();
+	std::lock_guard<std::mutex> l(m);
+	tapOn(barsWanted());
 }
 
 void CAudioView::cancel()
 {
 	std::lock_guard<std::mutex> l(m);
 	if (!active)
-		CAudioSpectrum::getInstance()->detach();
+		tapOn(false);
 }
 
 void CAudioView::start(bool osd_pic)
@@ -117,7 +140,7 @@ void CAudioView::stop()
 	std::lock_guard<std::mutex> l(m);
 	if (!active)
 		return;
-	CAudioSpectrum::getInstance()->detach();
+	tapOn(false);
 	active = false;
 	if (radio) {
 		radio = false;
@@ -132,6 +155,20 @@ void CAudioView::stop()
 		frameBuffer->blit();
 	}
 	painted = false;
+}
+
+bool CAudioView::followSwitch()
+{
+	std::lock_guard<std::mutex> l(m);
+	if (!active)
+		return false;
+	const bool on = barsWanted();
+	if (on != tapped)
+		tapOn(on);
+	// under a window or a plugin the bars stay for now, and go with a later call
+	if (!on && painted && frameBuffer->getActive() && areaFree())
+		restoreArea();
+	return on;
 }
 
 /* true: the radio is off. Its bars go, and with them the tick; while a
@@ -160,6 +197,8 @@ void CAudioView::radioTick()
 		return;
 	// the screensaver has the OSD to itself, transparent or not
 	if (CScreenSaver::getInstance()->isActive())
+		return;
+	if (!getInstance()->followSwitch())
 		return;
 	uint64_t pts = 0;
 	if (CMoviePlayerGui::GetAudioPts(pts))
@@ -349,7 +388,7 @@ void CAudioView::render(const std::vector<int> &b)
 void CAudioView::paint(int64_t pts)
 {
 	std::lock_guard<std::mutex> l(m);
-	if (!active || !frameBuffer->getActive())
+	if (!active || !tapped || !frameBuffer->getActive())
 		return;
 	if (osd_picture && pic.empty())
 		return;

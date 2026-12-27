@@ -1360,6 +1360,9 @@ int CNeutrinoApp::loadSetup(const char *fname)
 #if HAVE_CST_HARDWARE
 	g_settings.movieplayer_select_ac3_atype0 = configfile.getBool("movieplayer_select_ac3_atype0", false);
 #endif
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	g_settings.movieplayer_spectrum = configfile.getInt32("movieplayer_spectrum", 1);
+#endif
 	g_settings.movieplayer_timeosd_while_searching = configfile.getInt32("movieplayer_timeosd_while_searching", 1);
 
 	// filebrowser
@@ -2304,6 +2307,9 @@ bool CNeutrinoApp::saveSetup(const char *fname)
 	configfile.setInt32("movieplayer_repeat_on", g_settings.movieplayer_repeat_on);
 #if HAVE_CST_HARDWARE
 	configfile.setBool("movieplayer_select_ac3_atype0", g_settings.movieplayer_select_ac3_atype0);
+#endif
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	configfile.setInt32("movieplayer_spectrum", g_settings.movieplayer_spectrum);
 #endif
 	configfile.setInt32("movieplayer_timeosd_while_searching", g_settings.movieplayer_timeosd_while_searching);
 

@@ -2,6 +2,7 @@
  * audioview.h - what the movie player shows while sound alone plays
  *
  * Copyright (C) 2026 NI-Team
+ * Copyright (C) 2026 Tuxbox-Project (additions, fixes)
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -38,7 +39,11 @@
 
    The bars are only painted while their area is theirs: each pixel
    transparent, the picture's or what they painted last. A window over it
-   stops them until it is gone. */
+   stops them until it is gone.
+
+   The setting movieplayer_spectrum switches the bars off, picture and
+   infobar stay. Without the bars the tap is off as well, so the sound is
+   neither decoded a second time nor analysed. */
 
 #ifndef __AUDIOVIEW_H__
 #define __AUDIOVIEW_H__
@@ -55,7 +60,8 @@ class CAudioView
 		static CAudioView *getInstance();
 
 		/* before a playback starts: the spectrum's tap on, so the analysis
-		   sees the file from its start (the player reads far ahead) */
+		   sees the file from its start (the player reads far ahead); off
+		   where the bars are switched off */
 		void prepare();
 		/* the playback has video after all: the tap off again */
 		void cancel();
@@ -72,6 +78,11 @@ class CAudioView
 		   the tick go on a later tick, in the thread that paints. */
 		void stop();
 
+		/* takes over a change of the switch while the playback runs: the
+		   tap on or off, and bars still painted go once no window covers
+		   them; true: the bars are wanted. To be called from the thread
+		   that paints. */
+		bool followSwitch();
 		/* the picture into what is transparent on the OSD */
 		void fill();
 		/* one frame of the bars for the moment heard (pts, 90 kHz); none
@@ -82,6 +93,7 @@ class CAudioView
 		CAudioView();
 		bool loadPicture();
 		void calcArea();
+		void tapOn(bool on);
 		bool areaFree();
 		static void radioTick();
 		bool endRadio();
@@ -94,6 +106,7 @@ class CAudioView
 		bool osd_picture;	// the movie player's: the picture on the OSD
 		bool radio;		// web radio's bars, on the tick
 		bool painted;
+		bool tapped;		// the tap is on, there may be bars
 		int x, y, w, h;		// the bars' area: bars and floor
 		int bars_h, floor_h;
 		int infobar_y;		// the infobar's top the area was fitted to
