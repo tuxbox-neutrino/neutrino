@@ -286,7 +286,7 @@ int CHintBox::exec()
 
 	while ( ! ( res & ( messages_return::cancel_info | messages_return::cancel_all ) ) )
 	{
-		// a message held for the bouquet editors below closes the hint
+		// a message held for the bouquet editors below or for the start closes the hint
 		if (CNeutrinoApp::getInstance()->systemMsgWaiting())
 		{
 			res = messages_return::cancel_all;

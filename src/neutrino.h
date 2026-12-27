@@ -307,9 +307,10 @@ public:
 	bool takeBouquetEdit(coreapi::editgate::BoxEdit &edit);
 	/* While one lives, handleMsg holds back standby, shutdown, a reboot or
 	   restart and the other messages CHeldMessages names, instead of running
-	   them under windows that keep unsaved changes; the windows close first,
-	   asking systemMsgWaiting() before they read. As it ends, it puts what was
-	   held ahead of everything else, in the order it came. */
+	   them under windows that keep unsaved changes, or while the start has
+	   not set the mode yet; the windows close first, asking
+	   systemMsgWaiting() before they read. As it ends, it puts what was held
+	   ahead of everything else, in the order it came. */
 	class SystemMsgHold
 	{
 		public:

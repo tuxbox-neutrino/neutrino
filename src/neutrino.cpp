@@ -4167,8 +4167,17 @@ TIMER_START();
 	{
 		hintBox->hide();
 		dprintf(DEBUG_INFO, "config file or options missing\n");
-		ShowHint(LOCALE_MESSAGEBOX_INFO, loadSettingsErg ==  1 ? g_Locale->getText(LOCALE_SETTINGS_NOCONFFILE)
-				: g_Locale->getText(LOCALE_SETTINGS_MISSINGOPTIONSCONFFILE));
+		{
+			/* A standby asked for from outside meanwhile must not run
+			   inside this hint: InitZapper sets the mode to TV or radio
+			   below and does not wake the box, so what standby switched
+			   off would stay off, the framebuffer among it. The hold
+			   closes the hint instead and puts the message ahead of the
+			   others; nothing reads it before the mode is set. */
+			SystemMsgHold hold;
+			ShowHint(LOCALE_MESSAGEBOX_INFO, loadSettingsErg ==  1 ? g_Locale->getText(LOCALE_SETTINGS_NOCONFFILE)
+					: g_Locale->getText(LOCALE_SETTINGS_MISSINGOPTIONSCONFFILE));
+		}
 		configfile.setModifiedFlag(true);
 		saveSetup(NEUTRINO_SETTINGS_FILE);
 	}
