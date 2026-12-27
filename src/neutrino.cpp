@@ -3554,7 +3554,7 @@ void CNeutrinoApp::InitTimerdClient()
 void CNeutrinoApp::InitZapitClient()
 {
 	g_Zapit         = new CZapitClient;
-#define ZAPIT_EVENT_COUNT 29
+#define ZAPIT_EVENT_COUNT 28
 	const CZapitClient::events zapit_event[ZAPIT_EVENT_COUNT] =
 	{
 		CZapitClient::EVT_ZAP_COMPLETE,
@@ -3584,7 +3584,6 @@ void CNeutrinoApp::InitZapitClient()
 		CZapitClient::EVT_PMT_CHANGED,
 		CZapitClient::EVT_TUNE_COMPLETE,
 		CZapitClient::EVT_BACK_ZAP_COMPLETE,
-		CZapitClient::EVT_WEBTV_ZAP_COMPLETE,
 		CZapitClient::EVT_TUNER_BACK,
 	};
 
@@ -3903,6 +3902,11 @@ TIMER_START();
 
 	InitZapitClient();
 	g_Zapit->setStandby(false);
+	/* Leaving its standby, zapit zaps to the last channel by itself, and
+	   InitZapper zaps to it again. A web channel starts on this event, and
+	   its script runs with it, so the event is asked for only here: zapit
+	   answers setStandby when its own zap is through. */
+	g_Zapit->registerEvent(CZapitClient::EVT_WEBTV_ZAP_COMPLETE, 222, NEUTRINO_UDS_NAME);
 
 	CheckFastScan();
 
