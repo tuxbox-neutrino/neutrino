@@ -1149,6 +1149,7 @@ bool CZapit::StartPip(const t_channel_id channel_id, int pip)
 	pipVideoDecoder[pip]->SetStreamType((VIDEO_FORMAT) newchannel->type);
 	pipVideoDemux[pip]->pesFilter(newchannel->getVideoPid());
 
+	CNeutrinoApp::getInstance()->placePip(CNeutrinoApp::getInstance()->getMode(), pip);
 	pipVideoDecoder[pip]->Start(0, newchannel->getPcrPid(), newchannel->getVideoPid());
 	pipVideoDemux[pip]->Start();
 	pip_channel_id[pip] = channel_id;
@@ -1175,7 +1176,7 @@ bool CZapit::StartPip(const t_channel_id channel_id, int pip)
 	pipVideoDecoder[pip]->Start(0, newchannel->getPcrPid(), newchannel->getVideoPid());
 	pip_channel_id[pip] = newchannel->getChannelID();
 
-	pipVideoDecoder[pip]->Pig(CNeutrinoApp::getInstance()->pip_recalc_pos_x(g_settings.pip_x), CNeutrinoApp::getInstance()->pip_recalc_pos_y(g_settings.pip_y), g_settings.pip_width, g_settings.pip_height, g_settings.screen_width, g_settings.screen_height);
+	CNeutrinoApp::getInstance()->placePip(CNeutrinoApp::getInstance()->getMode(), pip);
 	pipVideoDecoder[pip]->ShowPig(1);
 
 	if (newchannel->getAudioChannel())

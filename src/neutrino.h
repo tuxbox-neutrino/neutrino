@@ -254,8 +254,11 @@ public:
 	void StartAVInputPiP();
 	void StopAVInputPiP();
 #endif
-	int pip_recalc_pos_x(int x);
-	int pip_recalc_pos_y(int y);
+	int pip_recalc_pos_x(int x, int width);
+	int pip_recalc_pos_y(int y, int height);
+	/* puts a PiP window where the settings want it in that mode: radio has
+	   a place and a size of its own */
+	void placePip(int for_mode, int pip = 0);
 	void pip_rotate(int cw);
 #endif
 

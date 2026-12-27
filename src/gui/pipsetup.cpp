@@ -26,7 +26,8 @@ CPipSetup::CPipSetup()
 {
 	frameBuffer = CFrameBuffer::getInstance();
 
-	if (CNeutrinoApp::getInstance()->getMode() == NeutrinoModes::mode_radio)
+	const int mode = CNeutrinoApp::getInstance()->getMode();
+	if (mode == NeutrinoModes::mode_radio || mode == NeutrinoModes::mode_webradio)
 	{
 		gx = &g_settings.pip_radio_x;
 		gy = &g_settings.pip_radio_y;
@@ -84,7 +85,7 @@ void CPipSetup::move(int x, int y, bool abs)
 
 	printf("CPipSetup::move: x %d y %d\n", x_coord, y_coord);
 	if (pipVideoDecoder[0] != NULL)
-		pipVideoDecoder[0]->Pig(CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord), width, height, maxw, maxh);
+		pipVideoDecoder[0]->Pig(CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord, width), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord, height), width, height, maxw, maxh);
 }
 
 void CPipSetup::rotate(int cw)
@@ -97,9 +98,9 @@ void CPipSetup::rotate(int cw)
 
 	*gp = pos;
 
-	printf("CPipSetup::rotate: x %d y %d\n", CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord));
+	printf("CPipSetup::rotate: x %d y %d\n", CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord, width), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord, height));
 	if (pipVideoDecoder[0] != NULL)
-		pipVideoDecoder[0]->Pig(CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord), width, height, maxw, maxh);
+		pipVideoDecoder[0]->Pig(CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord, width), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord, height), width, height, maxw, maxh);
 }
 
 // w and h is percent, if not absolute
@@ -139,7 +140,7 @@ void CPipSetup::resize(int w, int h, bool abs)
 
 	printf("CPipSetup::resize: w %d h %d \n", width, height);
 	if (pipVideoDecoder[0] != NULL)
-		pipVideoDecoder[0]->Pig(CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord), width, height, maxw, maxh);
+		pipVideoDecoder[0]->Pig(CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord, width), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord, height), width, height, maxw, maxh);
 }
 
 int CPipSetup::exec(CMenuTarget *parent, const std::string &)
@@ -239,7 +240,7 @@ void CPipSetup::hide()
 
 void CPipSetup::clear()
 {
-	frameBuffer->paintBackgroundBoxRel(CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord), width, height);
+	frameBuffer->paintBackgroundBoxRel(CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord, width), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord, height), width, height);
 }
 
 void CPipSetup::paint()
@@ -270,10 +271,10 @@ void CPipSetup::paint()
 	if (pipVideoDecoder[0] != NULL)
 	{
 		if (pipVideoDecoder[0]->getBlank())
-			frameBuffer->paintBoxRel(CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord), width, height, COL_MENUCONTENT_PLUS_0);
+			frameBuffer->paintBoxRel(CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord, width), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord, height), width, height, COL_MENUCONTENT_PLUS_0);
 	}
 	else
-		frameBuffer->paintBoxRel(CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord), width, height, COL_MENUCONTENT_PLUS_0);
+		frameBuffer->paintBoxRel(CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord, width), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord, height), width, height, COL_MENUCONTENT_PLUS_0);
 
 	frameBuffer->paintBoxRel(x, y, w, h, COL_MENUCONTENT_PLUS_0);
 
