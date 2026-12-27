@@ -1119,7 +1119,8 @@ bool CZapit::StartPip(const t_channel_id channel_id, int pip)
 	if(!TuneChannel(frontend, newchannel, transponder_change))
 		return false;
 
-	if(!ParsePatPmt(newchannel))
+	/* a radio channel has no picture for PiP */
+	if(!ParsePatPmt(newchannel) || !newchannel->getVideoPid())
 		return false;
 
 	CFEManager::getInstance()->Lock();
