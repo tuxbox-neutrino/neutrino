@@ -97,12 +97,12 @@ ahead "$tmp/main" 'stopsignal::install(' 'CNeutrinoApp::getInstance()' ||
 	bad "$N: main() does not install the signal handler before it makes the application"
 
 # 3. The waits.
-body "$tmp/input" 'void CRCInput::getMsg_us(' > "$tmp/getmsg"
+body "$tmp/input" 'void CRCInput::waitMsg_us(' > "$tmp/getmsg"
 awk '/^\twhile[[:blank:]]*[(]1[)][[:blank:]]*[{]/ { getline; while ($0 ~ /^[[:blank:]]*$/) getline; print; exit }' "$tmp/getmsg" |
 	grep -q -E '^[[:blank:]]*stopsignal::checkpoint[(][)];' ||
-	bad "$R: getMsg_us() does not begin every pass with a checkpoint"
+	bad "$R: waitMsg_us() does not begin every pass with a checkpoint"
 ahead "$tmp/getmsg" 'stopsignal::wakeFd()' 'select(' ||
-	bad "$R: getMsg_us() does not wait on the descriptor of the signal"
+	bad "$R: waitMsg_us() does not wait on the descriptor of the signal"
 for f in $L $P; do
 	strip $f > "$tmp/server"
 	awk '/^bool C[A-Za-z]*Server::Block[(]/ { f = 1 } f { print } f && /^}/ { exit }' "$tmp/server" > "$tmp/block"
