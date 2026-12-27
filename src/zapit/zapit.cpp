@@ -1113,7 +1113,9 @@ bool CZapit::StartPip(const t_channel_id channel_id, int pip)
 
 	StopPip(pip);
 
-	if (!need_lock && !SAME_TRANSPONDER(newchannel->getChannelID(), live_channel_id))
+	/* The tuner may be taken from the live channel here: the id tells the unlock
+	   to zap again. A web channel has no tuner that could be taken. */
+	if (!need_lock && !IS_WEBCHAN(live_channel_id) && !SAME_TRANSPONDER(newchannel->getChannelID(), live_channel_id))
 		SetCurrentChannelID(newchannel->getChannelID());
 
 	if(!TuneChannel(frontend, newchannel, transponder_change))
