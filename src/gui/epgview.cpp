@@ -957,7 +957,8 @@ int CEpgData::show(const t_channel_id channel_id, uint64_t a_id, time_t* a_start
 		int timeout = g_settings.timing[SNeutrinoSettings::TIMING_EPG];
 		uint64_t timeoutEnd = CRCInput::calcTimeoutEnd(timeout);
 
-		while (loop)
+		// a list change or a lock that came in under a window ends the view with the list below it
+		while (loop && !CNeutrinoApp::getInstance()->listViewsEnd())
 		{
 			g_RCInput->getMsgAbsoluteTimeout( &msg, &data, &timeoutEnd );
 			if ( msg <= CRCInput::RC_MaxRC )
@@ -1461,6 +1462,9 @@ int CEpgData::show(const t_channel_id channel_id, uint64_t a_id, time_t* a_start
 				}
 			}
 		}
+		if (CNeutrinoApp::getInstance()->listViewsEnd())
+			res = menu_return::RETURN_EXIT_ALL;
+
 		hide();
 		fader.StopFade();
 		if(epgTextSwitchClear)

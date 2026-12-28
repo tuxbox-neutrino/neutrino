@@ -409,7 +409,8 @@ int CEventList::exec(const t_channel_id channel_id, const std::string& channelna
 	uint64_t timeoutEnd = CRCInput::calcTimeoutEnd(timeout);
 
 	bool loop = true;
-	while (loop)
+	// a list change or a lock that came in under a window ends the view with the list below it
+	while (loop && !CNeutrinoApp::getInstance()->listViewsEnd())
 	{
 		g_RCInput->getMsgAbsoluteTimeout(&msg, &data, &timeoutEnd);
 
@@ -618,7 +619,7 @@ int CEventList::exec(const t_channel_id channel_id, const std::string& channelna
 				infozone_background = false;
 				loop = false;
 				dont_hide = true;
-				exec(_channel_id, current_channel_name, prev_channel_name, next_channel_name);
+				res = exec(_channel_id, current_channel_name, prev_channel_name, next_channel_name);
 			}
 		}
 		else if (msg == CRCInput::RC_timer || msg == CRCInput::RC_program || msg == CRCInput::RC_0)
@@ -709,6 +710,9 @@ int CEventList::exec(const t_channel_id channel_id, const std::string& channelna
 			}
 		}
 	}
+
+	if (CNeutrinoApp::getInstance()->listViewsEnd())
+		res = menu_return::RETURN_EXIT_ALL;
 
 	if (infozone)
 		delete infozone;

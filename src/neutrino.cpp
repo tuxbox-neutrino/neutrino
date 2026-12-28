@@ -343,6 +343,8 @@ CNeutrinoApp::CNeutrinoApp()
 	current_muted		= 0;
 	recordingstatus		= 0;
 	list_views_open		= 0;
+	list_change		= 0;
+	rc_lock_waits		= false;
 	channels_changed	= false;
 	favorites_changed	= false;
 	bouquets_changed	= false;
@@ -2457,7 +2459,8 @@ static void clearBouquetChannels(CBouquetList *list)
    costs a reader that arrives in the window nothing it would not also see on
    a box whose bouquets are empty, which is a state every one of these lists
    reaches anyway. The set is the one channelsInit() replaces, so a list
-   added there belongs here too. */
+   added there belongs here too, and the lists CChannelList builds for one
+   view, which are empty for the rest of it. */
 void CNeutrinoApp::invalidateChannelLists(bool lock_held)
 {
 	/* Under the channel manager's own lock, although nothing here touches the
@@ -2494,6 +2497,8 @@ void CNeutrinoApp::invalidateChannelLists(bool lock_held)
 	clearBouquetChannels(RADIOallList);
 	clearBouquetChannels(RADIOwebList);
 	clearBouquetChannels(AllFavBouquetList);
+
+	CChannelList::clearLiveLists();
 
 	{
 		OpenThreads::ScopedLock<OpenThreads::Mutex> ids_lock(listChannelIdsMutex);
@@ -3205,6 +3210,35 @@ CNeutrinoApp::SystemMsgHold::~SystemMsgHold()
 		g_RCInput->postMsgFirst(it->msg, it->data);
 	if (!back.empty())
 		printf("[neutrino] %u held message(s) handed back\n", (unsigned) back.size());
+}
+
+CNeutrinoApp::ListViewOpen::~ListViewOpen()
+{
+	CNeutrinoApp *app = CNeutrinoApp::getInstance();
+	if (--app->list_views_open > 0)
+		return;
+	/* Ahead of the queue: they came in before what waits there. They are read in
+	   this order: the lists are built before the remote is locked. */
+	if (app->list_change != 0)
+	{
+		g_RCInput->postMsgFirst(app->list_change, 0);
+		app->list_change = 0;
+	}
+	if (app->rc_lock_waits)
+	{
+		app->rc_lock_waits = false;
+		g_RCInput->postMsgFirst(NeutrinoMessages::LOCK_RC, 0);
+	}
+}
+
+/* channelsInit would delete the lists an open view goes on with. What comes in
+   until the last one has closed ends in one rebuild. */
+bool CNeutrinoApp::keepListChange(const neutrino_msg_t msg)
+{
+	if (list_views_open == 0)
+		return false;
+	list_change = msg;
+	return true;
 }
 
 bool CNeutrinoApp::copyActiveChannel(t_channel_id &id, t_channel_id &epg_id, int &number, std::string *name)
@@ -5967,6 +6001,8 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 	}
 	else if( msg == NeutrinoMessages::EVT_SERVICESCHANGED ) {
 		printf("NeutrinoMessages::EVT_SERVICESCHANGED\n");fflush(stdout);
+		if (keepListChange(msg))
+			return messages_return::handled;
 		channelsInit();
 		satip::catalogChanged();
 		t_channel_id live_channel_id = CZapit::getInstance()->GetCurrentChannelID();
@@ -5980,6 +6016,8 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 	}
 	else if( msg == NeutrinoMessages::EVT_BOUQUETSCHANGED ) {
 		printf("NeutrinoMessages::EVT_BOUQUETSCHANGED\n");fflush(stdout);
+		if (keepListChange(msg))
+			return messages_return::handled;
 		channelsInit();
 		satip::catalogChanged();
 		t_channel_id live_channel_id = CZapit::getInstance()->GetCurrentChannelID();
@@ -6493,7 +6531,20 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 	}
 	else if (msg == NeutrinoMessages::LOCK_RC)
 	{
+		/* The lock reads all messages until it is taken off, and a change of
+		   the lists would wait that long for the views below it: they close
+		   first, and the last one sends the message again. */
+		if (list_views_open > 0)
+		{
+			rc_lock_waits = true;
+			return messages_return::cancel_all | messages_return::handled;
+		}
 		CRCLock::getInstance()->exec(NULL, CRCLock::NO_USER_INPUT);
+		return messages_return::handled;
+	}
+	else if (msg == NeutrinoMessages::UNLOCK_RC && rc_lock_waits)
+	{
+		rc_lock_waits = false;
 		return messages_return::handled;
 	}
 	else if (msg == NeutrinoMessages::LOCK_RC_EXTERN || msg == NeutrinoMessages::UNLOCK_RC_EXTERN)

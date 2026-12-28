@@ -983,6 +983,12 @@ int EpgPlus::exec(CChannelList *pchannelList, int selectedChannelIndex, CBouquet
 		bool loop = true;
 		while (loop)
 		{
+			// it came in while a window was open over this view
+			if (CNeutrinoApp::getInstance()->listViewsEnd())
+			{
+				res = menu_return::RETURN_EXIT_ALL;
+				break;
+			}
 			g_RCInput->getMsgAbsoluteTimeout(&msg, &data, &timeoutEnd);
 
 			if (msg <= CRCInput::RC_MaxRC)

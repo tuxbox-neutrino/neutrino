@@ -166,6 +166,11 @@ private:
 	bool				favorites_changed;
 	bool				bouquets_changed;
 	bool				channels_init;
+	// The change of the lists kept for the open list views, 0 while none is.
+	neutrino_msg_t			list_change;
+	bool keepListChange(const neutrino_msg_t msg);
+	// The remote control is to be locked once the open list views have closed.
+	bool				rc_lock_waits;
 	bool                            timer_wakeup;
 	// A reload of the settings asked for while a string input was open.
 	bool				reload_setup_pending;
@@ -330,20 +335,25 @@ public:
 	bool copyActiveChannel(t_channel_id &id, t_channel_id &epg_id, int &number, std::string *name = NULL);
 	/* List views open on screen, and zaps through a list: they hand
 	   messages on to handleMsg, in their own loop or in that of a window
-	   they show, and use their lists afterwards, so standbyMode leaves the
-	   reload of the SDT changes, which deletes the lists, for later while
-	   one is. */
+	   they show, and use their lists afterwards. While one is, handleMsg
+	   keeps a change of the lists, which deletes them, and standbyMode
+	   leaves the reload of the SDT changes for later. */
 	std::atomic<int> list_views_open;
-	// Counts a list view or a zap as open for its scope.
+	/* Counts a list view or a zap as open for its scope. The last one to
+	   close sends again what was kept for it. */
 	class ListViewOpen
 	{
 		public:
 			ListViewOpen() { CNeutrinoApp::getInstance()->list_views_open++; }
-			~ListViewOpen() { CNeutrinoApp::getInstance()->list_views_open--; }
+			~ListViewOpen();
 		private:
 			ListViewOpen(const ListViewOpen &);
 			ListViewOpen &operator=(const ListViewOpen &);
 	};
+	/* A change of the lists, or a lock of the remote control, waits for the open
+	   views to close: it came in the loop of a window over them. A view asks
+	   before it goes on with its list. */
+	bool listViewsEnd() const { return list_change != 0 || rc_lock_waits; }
 	/* InitZapper has yet to set the mode and to build the channel lists: the
 	   box cannot change its mode, go into standby or zap. */
 	bool stillStarting() const { return mode == NeutrinoModes::mode_unknown || !channelList; }

@@ -519,6 +519,12 @@ int CBouquetList::show(bool bShowChannelList)
 	bool loop = true;
 	while (loop)
 	{
+		// it came in while a window was open over this list
+		if (CNeutrinoApp::getInstance()->listViewsEnd())
+		{
+			res = CHANLIST_CANCEL_ALL;
+			break;
+		}
 		g_RCInput->getMsgAbsoluteTimeout(&msg, &data, &timeoutEnd);
 
 		if (msg <= CRCInput::RC_MaxRC)

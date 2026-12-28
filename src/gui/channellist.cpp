@@ -33,6 +33,7 @@
 #ifdef HAVE_CONFIG_H
 #include <config.h>
 #endif
+#include <algorithm>
 #include <sstream>
 #include <string.h>
 
@@ -176,8 +177,28 @@ CChannelList::CChannelList(const char * const pName, bool phistoryMode, bool _vl
 
 CChannelList::~CChannelList()
 {
+	if (liveBouquet)
+	{
+		CServiceManager::ChannelGuard guard;
+		live_lists.erase(std::remove(live_lists.begin(), live_lists.end(), this), live_lists.end());
+	}
 	paint_events(-2);
 	ResetModules();
+}
+
+std::vector<CChannelList *> CChannelList::live_lists;
+
+void CChannelList::setLiveBouquet()
+{
+	CServiceManager::ChannelGuard guard;
+	liveBouquet = true;
+	live_lists.push_back(this);
+}
+
+void CChannelList::clearLiveLists()
+{
+	for (size_t i = 0; i < live_lists.size(); i++)
+		live_lists[i]->ClearChannelList();
 }
 
 void CChannelList::SetChannelList(ZapitChannelList* zlist)
@@ -684,6 +705,11 @@ int CChannelList::show()
 	bool loop=true;
 	bool dont_hide = false;
 	while (loop) {
+		// it came in while a window was open over this list
+		if (CNeutrinoApp::getInstance()->listViewsEnd()) {
+			res = CHANLIST_CANCEL_ALL;
+			break;
+		}
 		/* Something covering the infozone made a paint of it get skipped. Being
 		 * back in the loop usually means whatever put it there is gone, but not
 		 * always - a timer thread can hold one up - so the area is checked
@@ -1010,12 +1036,17 @@ int CChannelList::show()
 			else
 				p_event = &((*chanlist)[selected]->nextEvent);
 
+			int epg_res;
 			if(p_event && p_event->eventID)
-				g_EpgData->show((*chanlist)[selected]->getChannelID(), p_event->eventID, &(p_event->startTime));
+				epg_res = g_EpgData->show((*chanlist)[selected]->getChannelID(), p_event->eventID, &(p_event->startTime));
 			else
-				g_EpgData->show((*chanlist)[selected]->getChannelID());
+				epg_res = g_EpgData->show((*chanlist)[selected]->getChannelID());
 
-			paint();
+			if (epg_res == menu_return::RETURN_EXIT_ALL) {
+				res = CHANLIST_CANCEL_ALL;
+				loop = false;
+			} else
+				paint();
 		} else if (msg == NeutrinoMessages::EVT_SERVICESCHANGED || msg == NeutrinoMessages::EVT_BOUQUETSCHANGED) {
 			g_RCInput->postMsg(msg, data);
 			loop = false;
@@ -1480,6 +1511,9 @@ int CChannelList::numericZap(int key)
 	g_InfoViewer->setSwitchMode(CInfoViewer::IV_MODE_NUMBER_ZAP);
 
 	while(1) {
+		// it came in while a window was open over this zap
+		if (CNeutrinoApp::getInstance()->listViewsEnd())
+			break;
 		if (lastchan != chn) {
 			snprintf(valstr, sizeof(valstr), "%d", chn);
 			while(strlen(valstr) < maxchansize)
@@ -1648,6 +1682,9 @@ void CChannelList::virtual_zap_mode(bool up)
 	int epgpos = 0;
 
 	while(1) {
+		// it came in while a window was open over this zap
+		if (CNeutrinoApp::getInstance()->listViewsEnd())
+			break;
 		if (channel)
 			g_InfoViewer->showTitle(channel, true, epgpos);
 

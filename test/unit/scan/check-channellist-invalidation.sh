@@ -18,6 +18,12 @@
 # assigned-lists.awk), so a list added there and forgotten here fails rather
 # than staying behind holding dead pointers. channelsInit assigns a list only
 # where it replaces it.
+#
+# CChannelList builds lists of its own for one view, the zap history and the
+# current transponder, on the stack of the main loop, where no name in
+# invalidateChannelLists can stand for them. Each one is entered in live_lists
+# by the setLiveBouquet() behind its definition, and invalidateChannelLists
+# empties what is entered there through clearLiveLists().
 set -e
 LC_ALL=C
 export LC_ALL
@@ -31,10 +37,11 @@ SRC="$1"
 HERE=`dirname "$0"`
 NEUTRINO="$SRC/src/neutrino.cpp"
 ZAPIT="$SRC/src/zapit/zapit.cpp"
+LIST="$SRC/src/gui/channellist.cpp"
 STRIP="$HERE/strip-comments.awk"
 BLANK="$HERE/blank-if0.awk"
 ASSIGNED="$HERE/assigned-lists.awk"
-for f in "$NEUTRINO" "$ZAPIT" "$STRIP" "$BLANK" "$ASSIGNED"; do
+for f in "$NEUTRINO" "$ZAPIT" "$LIST" "$STRIP" "$BLANK" "$ASSIGNED"; do
 	[ -r "$f" ] || { echo "check-channellist-invalidation.sh: cannot read $f" >&2; exit 1; }
 done
 
@@ -56,6 +63,7 @@ prepare() {
 
 prepare "$NEUTRINO" > "$tmp/neutrino"
 prepare "$ZAPIT" > "$tmp/zapit"
+prepare "$LIST" > "$tmp/list"
 
 # The body of the one function whose signature the pattern matches, brace
 # balanced from that signature, the same way check-hook.sh isolates
@@ -123,6 +131,71 @@ if [ -n "$extra" ]; then
 	echo "check-channellist-invalidation.sh: invalidateChannelLists names lists" >&2
 	echo "  channelsInit does not rebuild:" >&2
 	printf '  %s\n' $extra >&2
+	exit 1
+fi
+
+# The lists built for one view.
+if ! grep -q 'CChannelList::clearLiveLists[[:blank:]]*(' "$tmp/invalidate"; then
+	echo "check-channellist-invalidation.sh: invalidateChannelLists leaves the lists" >&2
+	echo "  built for one view holding freed channels" >&2
+	exit 1
+fi
+if ! body_of "$tmp/list" '^void CChannelList::clearLiveLists[(]' | grep -q 'ClearChannelList[[:blank:]]*(' ||
+   ! body_of "$tmp/list" '^void CChannelList::setLiveBouquet[(]' | grep -q 'live_lists[.]push_back[[:blank:]]*(' ; then
+	echo "check-channellist-invalidation.sh: a list built for one view is not entered in" >&2
+	echo "  live_lists or not emptied from there" >&2
+	exit 1
+fi
+# One is made on the stack or with new, and its arguments may go over several
+# lines. The lists channelsInit makes and the one of each bouquet are not among
+# them: they are the ones invalidateChannelLists names.
+grep -rlE '(^|[^A-Za-z0-9_])CChannelList([^A-Za-z0-9_]|$)' "$SRC/src" --include='*.cpp' --include='*.h' > "$tmp/files" || true
+while read -r f; do
+	case "${f#$SRC/}" in
+	src/neutrino.cpp) named=`tr '\n' ' ' < "$tmp/rebuilt"` ;;
+	src/gui/bouquetlist.h) named=channelList ;;
+	*) named= ;;
+	esac
+	prepare "$f" | awk -v f="${f#$SRC/}" -v named=" $named " '
+		{ text = text $0 "\n" }
+		END {
+			made = "(^|[;{}])[ \t\n]*CChannelList[ \t\n]+[A-Za-z_][A-Za-z0-9_]*[ \t\n]*[(]"
+			new = "[A-Za-z_][A-Za-z0-9_]*[ \t\n]*(=[ \t\n]*|[(][ \t\n]*)new[ \t\n]+CChannelList[ \t\n]*[(]"
+			for (o = 1; match(substr(text, o), made "|" new); o = end) {
+				at = o + RSTART - 1; end = at + RLENGTH
+				name = substr(text, at, RLENGTH)
+				if (name ~ /new[ \t\n]+CChannelList/) {
+					sub(/[ \t\n]*[=(].*/, "", name)
+					if (index(named, " " name " "))
+						continue
+					call = "^[ \t\n]*[)]?[ \t\n]*;[ \t\n]*" name "[ \t\n]*->[ \t\n]*setLiveBouquet[ \t\n]*[(]"
+				} else {
+					sub(/^[;{}]?[ \t\n]*CChannelList[ \t\n]+/, "", name); sub(/[ \t\n]*[(]$/, "", name)
+					call = "^[ \t\n]*;[ \t\n]*" name "[ \t\n]*[.][ \t\n]*setLiveBouquet[ \t\n]*[(]"
+				}
+				for (d = 1; d > 0 && end <= length(text); end++) {
+					c = substr(text, end, 1)
+					if (c == "(") d++
+					else if (c == ")") d--
+				}
+				# a brace behind the parentheses: a definition with this type of result
+				if (substr(text, end) ~ /^[ \t\n]*(const[ \t\n]*)?[{]/)
+					continue
+				print "seen"
+				if (substr(text, end) !~ call) {
+					line = split(substr(text, 1, end - 1), l, "\n")
+					print f ":" line ": " name " holds freed channels after a reload: no setLiveBouquet() behind it"
+				}
+			}
+		}
+	'
+done < "$tmp/files" > "$tmp/views"
+if [ "`grep -c '^seen$' "$tmp/views"`" -lt 2 ]; then
+	echo "check-channellist-invalidation.sh: the zap history and the current transponder" >&2
+	echo "  are not found any more, the scan has stopped matching" >&2
+	exit 1
+fi
+if grep -v '^seen$' "$tmp/views" >&2; then
 	exit 1
 fi
 

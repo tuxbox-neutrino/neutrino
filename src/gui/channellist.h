@@ -101,6 +101,9 @@ private:
 	// channelsChanged as a move found it, given back when the move is cancelled
 	bool			changedBeforeMove;
 	bool			liveBouquet;
+	/* The zap history and the current transponder: built for one view, beside
+	   the lists of channelsInit. Read and changed under the channel lock. */
+	static std::vector<CChannelList *> live_lists;
 
 	unsigned int		tuned;
 	t_channel_id		selected_chid;
@@ -274,7 +277,9 @@ public:
 	CLastChannel & getLastChannels() { return lastChList; }
 	bool showEmptyError();
 	int getSelected() { return selected; }
-	void setLiveBouquet(bool state = true) { liveBouquet = state; };
+	void setLiveBouquet();
+	// empties the lists built for one view, for a caller with the channel lock
+	static void clearLiveLists();
 	CZapitChannel* getPrevNextChannel(int key, unsigned int &sl);
 	//friend class CZapitChannel;
 	enum
