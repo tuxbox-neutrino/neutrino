@@ -228,7 +228,8 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 			CVFD::getInstance()->setEPGTitle(info_CN.current_name);
 			if (info_CN.current_uniqueKey != current_EPGid)
 			{
-				if (current_EPGid != 0)
+				const bool next_programme = current_EPGid != 0;
+				if (next_programme)
 				{
 					// ist nur ein neues Programm, kein neuer Kanal
 					// PIDs neu holen
@@ -241,8 +242,10 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 
 				current_EPGid = info_CN.current_uniqueKey;
 
+				/* After a zap the track was chosen already, by the language
+				   codes that the names have replaced by now. */
 				if (has_unresolved_ctags)
-					processAPIDnames();
+					processAPIDnames(next_programme);
 
 				if (selected_subchannel <= 0 && info_CN.flags & CSectionsdClient::epgflags::current_has_linkagedescriptors)
 				{
@@ -450,7 +453,7 @@ void CRemoteControl::getNVODs()
 	}
 }
 
-void CRemoteControl::processAPIDnames()
+void CRemoteControl::processAPIDnames(const bool choose)
 {
 	has_unresolved_ctags = false;
 	has_ac3 = false; //use in infoviewer
@@ -462,7 +465,7 @@ void CRemoteControl::processAPIDnames()
 	const char *desc;
 	char lang[4];
 
-	if (g_settings.auto_lang && (current_PIDs.APIDs.size() > 1))
+	if (choose && g_settings.auto_lang && (current_PIDs.APIDs.size() > 1))
 	{
 		// first we check prefs to find pid according to pref index
 		for (int i = 0; i < 3; i++)
@@ -478,7 +481,6 @@ void CRemoteControl::processAPIDnames()
 					lang[3] = 0;
 					desc = lang;
 				}
-				// processAPIDnames called 2 times, TODO find better way to detect second call
 				if (strlen(desc) != 3)
 					continue;
 				if (g_settings.pref_lang[i].empty())
@@ -634,7 +636,7 @@ void CRemoteControl::processAPIDnames()
 #endif
 		setAPID(pref_found);
 	}
-	else if (ac3_found >= 0)
+	else if (choose && ac3_found >= 0)
 	{
 #ifdef APID_DEBUG
 		printf("Neutrino: set apid name= %s pid= %X\n", current_PIDs.APIDs[ac3_found].desc, current_PIDs.APIDs[ac3_found].pid);

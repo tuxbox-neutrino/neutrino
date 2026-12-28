@@ -110,7 +110,10 @@ class CRemoteControl
 		void stopvideo();
 		void queryAPIDs();
 		void setAPID(uint32_t APID);
-		void processAPIDnames();
+		/* Names the audio tracks. choose: and picks one, by the preferred
+		   languages. Only for tracks just read: a name replaces the code of
+		   the language. */
+		void processAPIDnames(const bool choose = true);
 		const std::string &setSubChannel(const int numSub, const bool force_zap = false);
 		const std::string &subChannelUp(void);
 		const std::string &subChannelDown(void);
