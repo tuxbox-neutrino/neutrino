@@ -79,6 +79,7 @@ class CRemoteControl
 		void getNVODs();
 		void getSubChannels();
 		void copySubChannelsToZapit(void);
+		bool waitsForPin() const;
 
 	public:
 		t_channel_id current_channel_id;

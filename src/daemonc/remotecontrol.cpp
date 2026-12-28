@@ -115,6 +115,13 @@ CRemoteControl::CRemoteControl()
 	has_unresolved_ctags = false;
 }
 
+/* Whether a lock status is to ask for the PIN of the channel. A web channel
+   asks as it starts, and a PIN given for a lock status would not start it. */
+bool CRemoteControl::waitsForPin() const
+{
+	return !is_video_started && !IS_WEBCHAN(current_channel_id);
+}
+
 int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data)
 {
 	//printf("[neutrino] MSG %x\n", msg);
@@ -141,11 +148,11 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 				g_InfoViewer->chanready = 1;
 			}
 			// for CHANGETOLOCKED, we don't need to wait for EPG to arrive...
-			if ((!is_video_started) && (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_CHANGETOLOCKED))
+			if (waitsForPin() && (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_CHANGETOLOCKED))
 				g_RCInput->postMsg(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS, 0x100, false);
 
 			// check epg fsk in onsignal mode
-			if ((!is_video_started) && (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_ONSIGNAL))
+			if (waitsForPin() && (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_ONSIGNAL))
 			{
 				CSectionsdClient::responseGetCurrentNextInfoChannelID currentNextInfo;
 				CEitManager::getInstance()->getCurrentNextServiceKey(currentEpgID(), currentNextInfo);
@@ -207,7 +214,7 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 				if (g_InfoViewer->is_visible)
 					g_RCInput->postMsg(NeutrinoMessages::SHOW_INFOBAR, 0);
 			}
-			if ((!is_video_started) && (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_CHANGETOLOCKED))
+			if (waitsForPin() && (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_CHANGETOLOCKED))
 				g_RCInput->postMsg(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS, 0x100, false);
 		}
 		else if ((msg == NeutrinoMessages::EVT_ZAP_SUB_COMPLETE) || (msg == NeutrinoMessages:: EVT_ZAP_SUB_FAILED))

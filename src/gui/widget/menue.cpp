@@ -52,6 +52,8 @@
 #include "driver/lcd4l.h"
 #endif
 
+extern CRemoteControl *g_RemoteControl; /* neutrino.cpp */
+
 /* the following generic menu items are integrated into multiple menus at the same time */
 CMenuSeparator CGenericMenuSeparator(0, NONEXISTANT_LOCALE, true);
 CMenuSeparator CGenericMenuSeparatorLine(CMenuSeparator::LINE, NONEXISTANT_LOCALE, true);
@@ -2790,11 +2792,27 @@ int askParentalPin(const neutrino_locale_t hint)
 	return (pin == g_settings.parentallock_pincode) ? menu_return::RETURN_NONE : menu_return::RETURN_REPAINT;
 }
 
+int CZapProtection::prompts_open = 0;
+t_channel_id CZapProtection::asked_channel = 0;
+std::vector<CZapProtection::held_msg_t> CZapProtection::held_msgs;
+
+bool CZapProtection::holdBack(neutrino_msg_t msg, neutrino_msg_data_t data)
+{
+	if (prompts_open == 0)
+		return false;
+	held_msgs.push_back(held_msg_t(msg, data));
+	return true;
+}
+
 bool CZapProtection::check()
 {
 	hint = NONEXISTANT_LOCALE;
 	int res;
 	std::string cPIN;
+	const t_channel_id asked_below = asked_channel;
+	if (live)
+		asked_channel = g_RemoteControl->current_channel_id;
+	prompts_open++;
 //	char systemstr[128];
 	do
 	{
@@ -2814,6 +2832,15 @@ bool CZapProtection::check()
 		  ( res == menu_return::RETURN_REPAINT ) &&
 		  ( fsk >= g_settings.parentallock_lockage ) );
 	entered = (cPIN == *validPIN);
+
+	prompts_open--;
+	asked_channel = asked_below;
+	/* A prompt still open below holds back again what it has to. */
+	std::vector<held_msg_t> back;
+	back.swap(held_msgs);
+	for (size_t i = 0; i < back.size(); i++)
+		g_RCInput->postMsg(back[i].first, back[i].second);
+
 	return ( entered ||
 			 ( fsk < g_settings.parentallock_lockage ) );
 }

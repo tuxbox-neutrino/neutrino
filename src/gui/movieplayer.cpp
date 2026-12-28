@@ -2755,6 +2755,8 @@ bool CMoviePlayerGui::PlayBackgroundStart(const std::string &file, const std::st
 			zp = NULL;
 			if (!unlocked)
 				return false;
+			// the PIN counts for a locked channel as well
+			g_RemoteControl->startvideo();
 		} else {
 			CZapitChannel * channel = CServiceManager::getInstance()->FindChannel(chan);
 			if (channel && channel->Locked() != g_settings.parentallock_defaultlocked && !CNeutrinoApp::getInstance()->channelList->checkLockStatus(0x100))

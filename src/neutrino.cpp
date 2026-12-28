@@ -5597,6 +5597,17 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 					delete [] (unsigned char*) data;
 					return messages_return::handled;
 				}
+				const t_channel_id asked_id = CZapProtection::askedChannel();
+				if (asked_id == chid) {
+					// the start that asks for the PIN goes on with it
+					delete [] (unsigned char*) data;
+					return messages_return::handled;
+				}
+				/* No second prompt opens over the one for the channel before,
+				 * and this one may need its own. That one closes once the zap
+				 * is taken over; the start follows then. */
+				if (asked_id != 0 && CZapProtection::holdBack(msg, data))
+					return messages_return::handled;
 				if (g_RemoteControl->current_channel_id != chid) {
 					/* zapit reports the zap itself only after this event.
 					 * A channel zapped to from outside is taken over
