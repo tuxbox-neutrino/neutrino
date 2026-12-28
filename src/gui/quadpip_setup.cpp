@@ -136,7 +136,9 @@ bool CQuadPiPSetupNotifier::changeNotify(const neutrino_locale_t, void */*Data*/
 		videoDecoder->QuadPiP(true);
 		for (unsigned i = 0; i < pip_devs; i++)
 		{
-			CZapit::getInstance()->OpenPip(i);
+			/* the first window is the live picture: one decoder less than windows */
+			if (i < (unsigned int) g_info.hw_caps->pip_devs)
+				CZapit::getInstance()->OpenPip(i);
 			usleep (150);	// delay time for zap etc.
 			if (i == 0)
 			{
