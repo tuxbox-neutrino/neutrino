@@ -519,6 +519,12 @@ bool asksForPin(const LockFacts &f)
 	return !(f.channel_locked && f.in_zaptime) || (f.status < 0x100 && !f.programme_unlocked);
 }
 
+int lockStatus(bool held_back, int rating, bool channel_locked, bool next_programme, bool channels_only)
+{
+	const bool stays = channels_only || (rating == 0 && (channel_locked || !next_programme));
+	return held_back && stays ? 0x100 : rating;
+}
+
 bool switchEligible(const SwitchFacts &s)
 {
 	const bool kind_shown = (s.tv_mode && !s.radio_channel) || (s.radio_mode && s.radio_channel);

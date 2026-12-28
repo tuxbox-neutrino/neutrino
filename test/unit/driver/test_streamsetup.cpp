@@ -1650,6 +1650,27 @@ TEST_CASE("the PIN counts for a programme until it ends and for a locked channel
 	REQUIRE_FALSE(asksForPin(held));
 }
 
+TEST_CASE("a programme without a rating frees the picture only after another one on a channel without a lock", "[driver][streamsetup]")
+{
+	// The picture is shown: the rating is all there is to say.
+	REQUIRE(lockStatus(false, 0, false, false, false) == 0);
+	REQUIRE(lockStatus(false, 16, false, true, false) == 16);
+	REQUIRE(lockStatus(false, 0, true, true, true) == 0);
+	// Held back, and the programme has a rating of its own.
+	REQUIRE(lockStatus(true, 6, false, true, false) == 6);
+	REQUIRE(lockStatus(true, 16, true, false, false) == 16);
+	// Held back for the programme before.
+	REQUIRE(lockStatus(true, 0, false, true, false) == 0);
+	// Held back for the lock of the channel, which outlasts a programme.
+	REQUIRE(lockStatus(true, 0, true, true, false) == 0x100);
+	REQUIRE(lockStatus(true, 0, true, false, false) == 0x100);
+	// The same programme, read once more without its rating.
+	REQUIRE(lockStatus(true, 0, false, false, false) == 0x100);
+	// Ratings do not count: only a locked channel is held back.
+	REQUIRE(lockStatus(true, 0, true, true, true) == 0x100);
+	REQUIRE(lockStatus(true, 16, true, true, true) == 0x100);
+}
+
 TEST_CASE("a client that hung up is told apart from one that sends more or waits", "[driver][streamsetup][switch]")
 {
 	int sv[2];

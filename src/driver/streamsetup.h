@@ -310,6 +310,13 @@ struct LockFacts
    given for a locked channel for the time set. */
 bool asksForPin(const LockFacts &f);
 
+/* The lock status that goes with the programme on air: its age rating, or
+   0x100 to ask for the PIN whatever that is. A picture is held back for the
+   lock of its channel or for the rating of a programme. A programme without
+   a rating keeps it back, except when it follows another one on a channel
+   that is not locked. channels_only is the setting that ignores ratings. */
+int lockStatus(bool held_back, int rating, bool channel_locked, bool next_programme, bool channels_only);
+
 /* Live television for a television channel or live radio for a radio
    channel, no zap under way, nothing recording, and no PIN to ask for,
    neither for the channel nor for the picture it would replace, which

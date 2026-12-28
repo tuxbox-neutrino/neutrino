@@ -242,9 +242,9 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 		{
 			// CURRENT-EPG for current channel arrived!;
 			CVFD::getInstance()->setEPGTitle(info_CN.current_name);
+			const bool next_programme = current_EPGid != 0 && info_CN.current_uniqueKey != current_EPGid;
 			if (info_CN.current_uniqueKey != current_EPGid)
 			{
-				const bool next_programme = current_EPGid != 0;
 				if (next_programme)
 				{
 					// ist nur ein neues Programm, kein neuer Kanal
@@ -273,12 +273,11 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 					getNVODs();
 			}
 
-			// is_video_started is only false if channel is locked
-			if ((!is_video_started) &&
-				(info_CN.current_fsk == 0 || g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_CHANGETOLOCKED))
-				g_RCInput->postMsg(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS, 0x100, false);
-			else
-				g_RCInput->postMsg(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS, info_CN.current_fsk, false);
+			CZapitChannel *channel = CServiceManager::getInstance()->FindChannel(current_channel_id);
+			const int status = streamsetup::lockStatus(!is_video_started, (unsigned char) info_CN.current_fsk,
+				!channel || channel->Locked() != g_settings.parentallock_defaultlocked, next_programme,
+				g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_CHANGETOLOCKED);
+			g_RCInput->postMsg(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS, status, false);
 		}
 		return messages_return::handled;
 	}
