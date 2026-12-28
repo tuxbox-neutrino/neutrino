@@ -1565,6 +1565,12 @@ int CInfoViewer::handleMsg (const neutrino_msg_t msg, neutrino_msg_data_t data)
 			return messages_return::handled;
 		} else if (data == lcdUpdateTimer) {
 //printf("CInfoViewer::handleMsg: lcdUpdateTimer\n");
+			/* sectionsd watches the EPG of the service tuned to: in that of
+			   another channel neither the first programme nor the next one
+			   brings a message */
+			const t_event_id known = live_info.current_uniqueKey ? live_info.current_uniqueKey : live_info.next_uniqueKey;
+			if (!g_RemoteControl->isLiveService(known != 0 ? known >> 16 : g_RemoteControl->currentEpgID() & 0xFFFFFFFFFFFFULL))
+				reportEPG(known == 0);
 			if (is_visible) {
 				if (fileplay || CMoviePlayerGui::getInstance().timeshift)
 					CMoviePlayerGui::getInstance().UpdatePosition();
@@ -1715,7 +1721,7 @@ void CInfoViewer::followLive()
 	showLcdPercentOver ();
 }
 
-void CInfoViewer::reportEPG()
+void CInfoViewer::reportEPG(const bool only_known)
 {
 	// sectionsd does not follow a web channel, whose start asks for the PIN
 	if (IS_WEBCHAN(g_RemoteControl->current_channel_id))
@@ -1736,6 +1742,8 @@ void CInfoViewer::reportEPG()
 		else if (live_info.flags & CSectionsdClient::epgflags::has_next)
 			msg = NeutrinoMessages::EVT_NEXTEPG;
 	}
+	else if (only_known)
+		return;
 	// without an EPG a message as well, for the parental lock
 
 	const t_channel_id service = g_RemoteControl->current_channel_id & 0xFFFFFFFFFFFFULL;

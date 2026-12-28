@@ -202,8 +202,9 @@ class CInfoViewer : public sigc::trackable
 	/* the progress of what showMovieTitle() shows, the bar alone */
 	void	updateMovieProgress(int percent);
 	/* Looks up the EPG of the live channel, whatever the bar shows, and sends
-	   a message where it is not the one reported last. */
-	void	reportEPG();
+	   a message where it is not the one reported last. The message that there
+	   is none stays out with only_known. */
+	void	reportEPG(const bool only_known = false);
 	/* the next EPG is reported in any case */
 	void	forgetEPG();
 	/* of the live channel, as reported last */

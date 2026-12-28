@@ -148,7 +148,7 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 			if ((!is_video_started) && (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_ONSIGNAL))
 			{
 				CSectionsdClient::responseGetCurrentNextInfoChannelID currentNextInfo;
-				CEitManager::getInstance()->getCurrentNextServiceKey(current_channel_id, currentNextInfo);
+				CEitManager::getInstance()->getCurrentNextServiceKey(currentEpgID(), currentNextInfo);
 				if (currentNextInfo.current_fsk && currentNextInfo.current_fsk >= g_settings.parentallock_lockage)
 				{
 					g_RCInput->postMsg(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS, 0x100, false);
@@ -242,9 +242,14 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 			return messages_return::handled;
 
 		const CSectionsdClient::CurrentNextInfo info_CN = g_InfoViewer->getCurrentNextInfo();
-		if ((info_CN.current_uniqueKey >> 16) == (current_channel_id & 0xFFFFFFFFFFFFULL) || (info_CN.current_uniqueKey >> 16) == (current_sub_channel_id & 0xFFFFFFFFFFFFULL))
+		const t_channel_id epg_service = info_CN.current_uniqueKey >> 16;
+		if (epg_service != 0 && epg_service == (currentEpgID() & 0xFFFFFFFFFFFFULL))
 		{
 			// CURRENT-EPG for current channel arrived!;
+			/* It can be the EPG of another channel. The tracks and the
+			   subservices belong to the signal, and only the channel's own
+			   EPG knows them. */
+			const bool own_epg = epg_service == (current_channel_id & 0xFFFFFFFFFFFFULL);
 			CVFD::getInstance()->setEPGTitle(info_CN.current_name);
 			const bool next_programme = current_EPGid != 0 && info_CN.current_uniqueKey != current_EPGid;
 			if (info_CN.current_uniqueKey != current_EPGid)
@@ -252,10 +257,13 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 				if (next_programme)
 				{
 					// ist nur ein neues Programm, kein neuer Kanal
-					// PIDs neu holen
-					g_Zapit->getPIDS(current_PIDs);
-					// APID Bearbeitung neu anstossen
-					has_unresolved_ctags = true;
+					if (own_epg)
+					{
+						// PIDs neu holen
+						g_Zapit->getPIDS(current_PIDs);
+						// APID Bearbeitung neu anstossen
+						has_unresolved_ctags = true;
+					}
 					// infobar indicate on epg change
 					g_InfoViewer->showEpgInfo();
 				}
@@ -264,10 +272,10 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 
 				/* After a zap the track was chosen already, by the language
 				   codes that the names have replaced by now. */
-				if (has_unresolved_ctags)
+				if (own_epg && has_unresolved_ctags)
 					processAPIDnames(next_programme);
 
-				if (selected_subchannel <= 0 && info_CN.flags & CSectionsdClient::epgflags::current_has_linkagedescriptors)
+				if (own_epg && selected_subchannel <= 0 && info_CN.flags & CSectionsdClient::epgflags::current_has_linkagedescriptors)
 				{
 					subChannels.clear();
 					getSubChannels();
