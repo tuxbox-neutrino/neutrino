@@ -445,8 +445,12 @@ void CInfoViewerBB::paintshowButtonBar(bool noTimer/*=false*/)
 		tmp_bbButtonInfoText[i] = "";
 	}
 
-	if (!noTimer)
+	if (!noTimer) {
+		/* one that still runs goes first: with its id overwritten nobody
+		   could stop it any more */
+		g_RCInput->killTimer(g_InfoViewer->sec_timer_id);
 		g_InfoViewer->sec_timer_id = g_RCInput->addTimer(1*1000*1000, false);
+	}
 
 	if (g_settings.infobar_casystem_display < 2)
 		paint_ca_bar();

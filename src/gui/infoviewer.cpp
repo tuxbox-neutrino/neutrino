@@ -845,8 +845,9 @@ void CInfoViewer::showMovieTitle(const int playState, const t_channel_id &Channe
 	showRecordIcon (show_dot);
 	show_dot = !show_dot;
 
+	// a bar that stays up never comes to loop(), which stops the timer again
 	if (!zap_mode)
-		infoViewerBB->paintshowButtonBar();
+		infoViewerBB->paintshowButtonBar(stay_up);
 
 	int renderFlag = ((g_settings.theme.infobar_gradient_top) ? Font::FULLBG : 0) | Font::IS_UTF8;
 	int ChannelLogoMode = 0;
