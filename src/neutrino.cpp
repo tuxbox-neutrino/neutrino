@@ -5586,6 +5586,17 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 					delete [] (unsigned char*) data;
 					return messages_return::handled;
 				}
+				if (g_RemoteControl->current_channel_id != chid) {
+					/* zapit reports the zap itself only after this event.
+					 * A channel zapped to from outside is taken over
+					 * first: the PIN for it goes by the channel selected.
+					 * A zap of the box under way wins and is sent again. */
+					g_RemoteControl->handleMsg(NeutrinoMessages::EVT_ZAP_COMPLETE, data);
+					if (g_RemoteControl->current_channel_id != chid) {
+						delete [] (unsigned char*) data;
+						return messages_return::handled;
+					}
+				}
 				if (CMoviePlayerGui::getInstance().RestartBackground(cc->getUrl(), cc->getName(), cc->getChannelID(), cc->getScriptName())) {
 					printf("[webtv] zap complete: restart accepted channel=%llx\n", (unsigned long long)chid);
 #ifdef ENABLE_GRAPHLCD
