@@ -287,7 +287,7 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 	}
 	else if (msg == NeutrinoMessages::EVT_NEXTEPG)
 	{
-		if ((*(t_channel_id *)data) != current_channel_id)
+		if ((*(t_channel_id *)data) != (current_channel_id & 0xFFFFFFFFFFFFULL))
 			return messages_return::handled;
 #if 0
 		const CSectionsdClient::CurrentNextInfo info_CN = g_InfoViewer->getCurrentNextInfo();
