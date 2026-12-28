@@ -5605,6 +5605,12 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 #endif
 					delete [] (unsigned char*) data;
 				}
+				else if (CZapit::getInstance()->GetCurrentChannelID() != chid)
+				{
+					/* a timer or the network changed the channel while the PIN was asked for */
+					printf("[webtv] zap complete: another channel by now, dropped channel=%llx\n", (unsigned long long)chid);
+					delete [] (unsigned char*) data;
+				}
 				else
 				{
 					printf("[webtv] zap complete: playback start failed -> ZAP_FAILED channel=%llx\n", (unsigned long long)chid);

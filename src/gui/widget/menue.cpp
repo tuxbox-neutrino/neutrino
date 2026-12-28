@@ -2813,7 +2813,8 @@ bool CZapProtection::check()
 	} while ( (cPIN != *validPIN) && !cPIN.empty() &&
 		  ( res == menu_return::RETURN_REPAINT ) &&
 		  ( fsk >= g_settings.parentallock_lockage ) );
-	return ( (cPIN == *validPIN) ||
+	entered = (cPIN == *validPIN);
+	return ( entered ||
 			 ( fsk < g_settings.parentallock_lockage ) );
 }
 

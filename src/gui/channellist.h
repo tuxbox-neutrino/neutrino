@@ -293,6 +293,8 @@ public:
 	size_t Size() { return (*chanlist).size(); }
 	ZapitChannelList &getChannels() { return channels; };
 	bool checkLockStatus(neutrino_msg_data_t data, bool pip = false);
+	/* The programme on air on a channel if its age rating asks for the PIN, else 0. */
+	static t_event_id lockedProgramme(CZapitChannel *channel);
 	CComponentsHeader* getHeaderObject();
 	void ResetModules();
 };

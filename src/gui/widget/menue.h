@@ -721,10 +721,13 @@ class CZapProtection : public CPINProtection
 		virtual CMenuTarget* getParent() { return( NULL);};
 	public:
 		int	fsk;
+		///whether the PIN was given; check() is true as well when none is needed any more
+		bool	entered;
 
 		CZapProtection(std::string &validpin, int	FSK ) : CPINProtection(validpin)
 		{
 			fsk = FSK;
+			entered = false;
 			title = LOCALE_PARENTALLOCK_HEAD;
 		};
 		bool check();

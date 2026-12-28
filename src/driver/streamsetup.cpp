@@ -505,6 +505,20 @@ bool pinNeeded(bool prompt_never, bool channel_locked, bool default_locked)
 	return !prompt_never && channel_locked != default_locked;
 }
 
+bool ratingNeedsPin(int rating, int lockage, bool unlocked)
+{
+	return rating > 0 && rating >= lockage && !unlocked;
+}
+
+bool asksForPin(const LockFacts &f)
+{
+	if (f.status < f.lockage || (f.channels_only && f.status < 0x100))
+		return false;
+	if (f.programme_unlocked && !(f.channel_locked && f.held_back))
+		return false;
+	return !(f.channel_locked && f.in_zaptime) || (f.status < 0x100 && !f.programme_unlocked);
+}
+
 bool switchEligible(const SwitchFacts &s)
 {
 	const bool kind_shown = (s.tv_mode && !s.radio_channel) || (s.radio_mode && s.radio_channel);

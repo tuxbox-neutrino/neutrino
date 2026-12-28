@@ -283,6 +283,33 @@ struct SwitchFacts
    lock differs from the default. */
 bool pinNeeded(bool prompt_never, bool channel_locked, bool default_locked);
 
+/* Whether the age rating of the programme on air asks for the PIN, where the
+   settings go by the signal: from the set age up, and not once the PIN was
+   given for that programme. A rating of 0 is none. */
+bool ratingNeedsPin(int rating, int lockage, bool unlocked);
+
+/* What decides whether a lock status asks for the PIN, for the live picture
+   and for PiP. */
+struct LockFacts
+{
+	int status;              // the age rating of the programme on air, or 0x100
+	int lockage;             // the age from which a programme asks
+	bool channels_only;      // the setting that ignores ratings
+	bool channel_locked;     // the lock of the channel differs from the default
+	/* Its picture is not on the screen. A zap to a locked channel always
+	   holds it back, also within the time below. */
+	bool held_back;
+	bool programme_unlocked; // the PIN was given for the programme on air
+	bool in_zaptime;         // and for the channel, within the time set for it
+
+	LockFacts() : status(0), lockage(0), channels_only(false), channel_locked(false), held_back(false),
+			programme_unlocked(false), in_zaptime(false) {}
+};
+
+/* Whether it does. A PIN given for a programme counts until that ends, one
+   given for a locked channel for the time set. */
+bool asksForPin(const LockFacts &f);
+
 /* Live television for a television channel or live radio for a radio
    channel, no zap under way, nothing recording, and no PIN to ask for,
    neither for the channel nor for the picture it would replace, which

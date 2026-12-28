@@ -50,6 +50,7 @@
 #include <driver/display.h>
 #include <driver/radiotext.h>
 #include <driver/fontrenderer.h>
+#include <driver/streamsetup.h>
 
 #include "color.h"
 #include "color_custom.h"
@@ -127,6 +128,18 @@ static bool asksPin(CZapitChannel *chan)
 		return false;
 	const int age = coreapi::channels::nameAge(chan->getName());
 	return age > -1 && age >= g_settings.parentallock_lockage;
+}
+
+t_event_id CChannelList::lockedProgramme(CZapitChannel *channel)
+{
+	if (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_NEVER ||
+	    g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_CHANGETOLOCKED)
+		return 0;
+	CSectionsdClient::CurrentNextInfo info;
+	CEitManager::getInstance()->getCurrentNextServiceKey(channel->getEpgID(), info);
+	const bool unlocked = info.current_uniqueKey == channel->last_unlocked_EPGid;
+	return streamsetup::ratingNeedsPin((unsigned char) info.current_fsk, g_settings.parentallock_lockage, unlocked) ?
+		info.current_uniqueKey : 0;
 }
 
 CChannelList::CChannelList(const char * const pName, bool phistoryMode, bool _vlist)
@@ -1140,7 +1153,22 @@ int CChannelList::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data, 
 bool CChannelList::checkLockStatus(neutrino_msg_data_t data, bool pip)
 {
 	bool startvideo = true;
+	const t_channel_id live_id = g_RemoteControl->current_channel_id;
+	CZapitChannel *channel = NULL;
+	/* a lock status is about the live channel, wherever the list stands. Where
+	   that channel is gone, the PIN is asked for but not remembered */
+	if (!pip)
+		channel = CServiceManager::getInstance()->FindChannel(live_id);
+	else if (selected < (*chanlist).size())
+		channel = (*chanlist)[selected];
+	const t_channel_id channel_id = channel ? channel->getChannelID() : 0;
+	streamsetup::LockFacts facts;
+	// the programme the PIN is asked for
+	t_event_id running = g_RemoteControl->current_EPGid;
 	//printf("===> program-lock-status: %d zp: %d\n", data, zapProtection != NULL);
+	if (pip && !channel)
+		return false;
+
 	if (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_NEVER)
 		goto out;
 
@@ -1157,23 +1185,20 @@ bool CChannelList::checkLockStatus(neutrino_msg_data_t data, bool pip)
 	// require password if either
 	// CHANGETOLOCK mode and channel/bouquet is pre locked (0x100)
 	// ONSIGNAL mode and fsk(data) is beyond configured value
-	// if program has already been unlocked, dont require pin
-	if (data < (neutrino_msg_data_t)g_settings.parentallock_lockage)
+	facts.status = data;
+	facts.lockage = g_settings.parentallock_lockage;
+	facts.channels_only = g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_CHANGETOLOCKED;
+	// PiP and a web channel ask as they start
+	facts.held_back = pip || !g_RemoteControl->is_video_started || IS_WEBCHAN(channel_id);
+	if (channel) {
+		facts.channel_locked = channel->Locked() != g_settings.parentallock_defaultlocked;
+		facts.programme_unlocked = running != 0 && channel->last_unlocked_EPGid == running;
+		facts.in_zaptime = channel->last_unlocked_time + g_settings.parentallock_zaptime * 60 > time_monotonic();
+	}
+	if (!streamsetup::asksForPin(facts))
 		goto out;
 
-	/* already unlocked */
-	if ((*chanlist)[selected]->last_unlocked_EPGid == g_RemoteControl->current_EPGid && g_RemoteControl->current_EPGid != 0)
-		goto out;
-
-	/* PARENTALLOCK_PROMPT_CHANGETOLOCKED: only pre-locked channels, don't care for fsk sent in SI */
-	if (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_CHANGETOLOCKED && data < 0x100)
-		goto out;
-
-	/* if a pre-locked channel is inside the zap time, open it. */
-	if (data >= 0x100 && (*chanlist)[selected]->last_unlocked_time + g_settings.parentallock_zaptime * 60 > time_monotonic())
-		goto out;
-
-	if (pip && (*chanlist)[selected]->Locked() == g_settings.parentallock_defaultlocked)
+	if (pip && channel->Locked() == g_settings.parentallock_defaultlocked)
 		goto out;
 
 	/* OK, let's ask for a PIN */
@@ -1184,37 +1209,48 @@ bool CChannelList::checkLockStatus(neutrino_msg_data_t data, bool pip)
 	}
 	zapProtection = new CZapProtection(g_settings.parentallock_pincode, data);
 
-	if (zapProtection->check())
+	startvideo = zapProtection->check();
+	/* the channels may have been loaded anew while the window was open */
+	channel = CServiceManager::getInstance()->FindChannel(channel_id);
+	if (channel && zapProtection->entered)
 	{
 		// remember it for the next time
-		/* data < 0x100: lock age -> remember EPG ID */
-		if (data < 0x100)
-			(*chanlist)[selected]->last_unlocked_EPGid = g_RemoteControl->current_EPGid;
-		else
+		/* data < 0x100: lock age -> remember EPG ID. The programme on air on a
+		   pre-locked channel needs no second PIN for its age either */
+		if (data >= 0x100 || !running)
+			running = lockedProgramme(channel);
+		if (running)
+			channel->last_unlocked_EPGid = running;
+		if (facts.channel_locked)
 		{
-			/* data >= 0x100: pre-locked bouquet -> remember unlock time */
-			(*chanlist)[selected]->last_unlocked_time = time_monotonic();
+			/* pre-locked channel or bouquet -> remember unlock time, also
+			   where the prompt named the age of its programme */
+			channel->last_unlocked_time = time_monotonic();
 			int bnum = bouquetList->getActiveBouquetNumber();
 			/* unlock only real locked bouquet, not whole satellite or all channels! */
 			if (bnum >= 0 && bouquetList->Bouquets[bnum]->zapitBouquet &&
-			    bouquetList->Bouquets[bnum]->zapitBouquet->bLocked != g_settings.parentallock_defaultlocked)
+			    bouquetList->Bouquets[bnum]->zapitBouquet->bLocked != g_settings.parentallock_defaultlocked &&
+			    bouquetList->Bouquets[bnum]->channelList->hasChannelID(channel_id) >= 0)
 			{
 				/* unlock the whole bouquet */
 				int i;
 				for (i = 0; i < bouquetList->Bouquets[bnum]->channelList->getSize(); i++)
-					bouquetList->Bouquets[bnum]->channelList->getChannelFromIndex(i)->last_unlocked_time = (*chanlist)[selected]->last_unlocked_time;
+					bouquetList->Bouquets[bnum]->channelList->getChannelFromIndex(i)->last_unlocked_time = channel->last_unlocked_time;
 			}
 		}
 	}
-	else
+	else if (channel && !startvideo)
 	{
 		/* last_unlocked_time == 0 is the magic to tell zapTo() to not record the time.
 		   Without that, zapping to a locked channel twice would open it without the PIN */
-		(*chanlist)[selected]->last_unlocked_time = 0;
-		startvideo = false;
+		channel->last_unlocked_time = 0;
 	}
 	delete zapProtection;
 	zapProtection = NULL;
+	/* a timer or the network may have changed the channel as well: the picture of
+	   the new one waits for its own lock status */
+	if (!pip && g_RemoteControl->current_channel_id != live_id)
+		startvideo = false;
 
 out:
 	if (startvideo)
@@ -1222,7 +1258,7 @@ out:
 #if ENABLE_PIP
 		if (pip)
 		{
-			if (CNeutrinoApp::getInstance()->StartPip((*chanlist)[selected]->getChannelID()))
+			if (CNeutrinoApp::getInstance()->StartPip(channel_id))
 			{
 				calcSize();
 				paintBody();
