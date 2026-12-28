@@ -303,3 +303,22 @@ TEST_CASE("a channel name that fills the room leaves the recording folder whole"
 	const std::string stem(20, 's');
 	CHECK(recordname::recordingPath(parts(dir, channel, stem, true), kRoom) == dir + "/" + stem);
 }
+
+TEST_CASE("only a file of a timeshift counts as one", "[recordname]")
+{
+	const char *const timeshift[] = { "ZDF_20261228_201500_temp.ts", "ZDF_20261228_201500_temp.xml", "_temp.ts", "_temp.xml",
+		"a_temp.ts_temp.ts" };
+	for (const char *name : timeshift)
+	{
+		CAPTURE(name);
+		CHECK(recordname::isTimeshiftFile(name));
+	}
+	// seven and eight characters are one less than the two endings have
+	const char *const others[] = { "", ".", "..", "a.ts", "film.ts", "movie.ts", "abc.mkv", "abcd.xml", "film.txt", "temp.ts",
+		"temp.xml", "123456789", "ZDF.ts", "ZDF_temp.ts.bak", "ZDF_temp.jpg", "ZDF_temporary.ts" };
+	for (const char *name : others)
+	{
+		CAPTURE(name);
+		CHECK_FALSE(recordname::isTimeshiftFile(name));
+	}
+}
