@@ -334,6 +334,9 @@ bool CMovieBrowser::onButtonPressMainFrame(neutrino_msg_t msg)
 			}
 
 			smsInput.resetOldKey();
+		} else {
+			/* what ended the input is for the loop of the browser */
+			g_RCInput->putMsgBack(msg, data);
 		}
 	}
 	else

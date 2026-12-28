@@ -934,6 +934,11 @@ int CAudioPlayerGui::show()
 					//printf("selected key: %c\n",smsKey);
 					selectTitle(smsKey);
 				}
+				else
+				{
+					/* what ended the input is for the loop of the player */
+					g_RCInput->putMsgBack(msg, data);
+				}
 				update = true;
 				m_SMSKeyInput.resetOldKey();
 			}

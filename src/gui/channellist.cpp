@@ -943,6 +943,9 @@ int CChannelList::show()
 						updateSelection(i);
 
 					smsInput.resetOldKey();
+				} else {
+					/* what ended the input is for the loop of the list */
+					g_RCInput->putMsgBack(msg, data);
 				}
 			}
 		}
