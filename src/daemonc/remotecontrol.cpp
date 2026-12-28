@@ -200,6 +200,10 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 				needs_nvods = (msg == NeutrinoMessages:: EVT_ZAP_ISNVOD);
 
 				CNeutrinoApp::getInstance()->adjustToChannelID(current_channel_id);
+				/* its EPG may be in already, and no message follows then */
+				g_InfoViewer->forgetEPG();
+				if (msg != NeutrinoMessages::EVT_ZAP_FAILED)
+					g_InfoViewer->reportEPG();
 				if (g_InfoViewer->is_visible)
 					g_RCInput->postMsg(NeutrinoMessages::SHOW_INFOBAR, 0);
 			}
@@ -589,18 +593,15 @@ void CRemoteControl::processAPIDnames(const bool choose)
 #endif
 	if (has_unresolved_ctags)
 	{
-		if (current_EPGid == 0)
-		{
-			const CSectionsdClient::CurrentNextInfo info_CN = g_InfoViewer->getCurrentNextInfo();
-			if ((info_CN.current_uniqueKey >> 16) == (current_channel_id & 0xFFFFFFFFFFFFULL))
-			{
-				current_EPGid = info_CN.current_uniqueKey;
-			}
-		}
-		if (current_EPGid != 0)
+		/* The tags stand in the programme the channel sends. Often that is in
+		   while its message is still to come, and a second run with the
+		   message would no longer find the preferred languages. */
+		CSectionsdClient::CurrentNextInfo info_CN;
+		CEitManager::getInstance()->getCurrentNextServiceKey(current_channel_id, info_CN);
+		if (info_CN.current_uniqueKey != 0)
 		{
 			CSectionsdClient::ComponentTagList tags;
-			if (CEitManager::getInstance()->getComponentTagsUniqueKey(current_EPGid, tags))
+			if (CEitManager::getInstance()->getComponentTagsUniqueKey(info_CN.current_uniqueKey, tags))
 			{
 				has_unresolved_ctags = false;
 
@@ -800,6 +801,12 @@ void CRemoteControl::zapTo_ChannelID(const t_channel_id channel_id, const std::s
 	current_channel_id = channel_id;
 	current_channel_name = channame;
 	current_channel_num = channum;
+}
+
+t_channel_id CRemoteControl::currentEpgID() const
+{
+	CZapitChannel *channel = CServiceManager::getInstance()->FindChannel(current_channel_id);
+	return channel ? channel->getEpgID() : current_channel_id;
 }
 
 bool CRemoteControl::zapPending() const

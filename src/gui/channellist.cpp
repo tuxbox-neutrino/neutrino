@@ -1180,6 +1180,13 @@ bool CChannelList::checkLockStatus(neutrino_msg_data_t data, bool pip)
 	if (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_NEVER)
 		goto out;
 
+	if (!pip && !running && channel) {
+		// the lock status sent with a zap is ahead of the message for the EPG
+		CSectionsdClient::CurrentNextInfo info;
+		CEitManager::getInstance()->getCurrentNextServiceKey(channel->getEpgID(), info);
+		running = info.current_uniqueKey;
+	}
+
 	if (pip) {
 		/* no lock status comes for the PiP channel: the rating of its programme
 		   counts as it does for the live picture, and a pre-locked channel keeps

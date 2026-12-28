@@ -129,6 +129,16 @@ class CRemoteControl
 		void tvMode();
 
 		int handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data);
+		/* the number the EPG of the live channel goes by */
+		t_channel_id currentEpgID() const;
+		/* whether a number of sectionsd's, which has 48 bits, stands for the
+		   live channel or the subservice that plays */
+		bool isLiveService(const t_channel_id service) const
+		{
+			const t_channel_id mask = 0xFFFFFFFFFFFFULL;
+			return service == (current_channel_id & mask) ||
+			       (current_sub_channel_id != 0 && service == (current_sub_channel_id & mask));
+		}
 		inline const std::string &getCurrentChannelName(void) const { return current_channel_name; }
 		inline const int &getCurrentChannelNumber(void) const { return current_channel_num; }
 };

@@ -163,8 +163,7 @@ CInfoViewer::CInfoViewer ()
 	ChanInfoX = 0;
 	Init();
 	infoViewerBB->Init();
-	oldinfo.current_uniqueKey = 0;
-	oldinfo.next_uniqueKey = 0;
+	forgetEPG();
 	isVolscale = false;
 	info_time_width = 0;
 	timeoutEnd = 0;
@@ -1526,11 +1525,11 @@ void CInfoViewer::enableRadiotext() //TODO: remove this roundabout way
 int CInfoViewer::handleMsg (const neutrino_msg_t msg, neutrino_msg_data_t data)
 {
 	if ((msg == NeutrinoMessages::EVT_CURRENTNEXT_EPG) || (msg == NeutrinoMessages::EVT_NEXTPROGRAM)) {
-//printf("CInfoViewer::handleMsg: NeutrinoMessages::EVT_CURRENTNEXT_EPG data %llx current %llx\n", *(t_channel_id *) data, current_channel_id & 0xFFFFFFFFFFFFULL);
-		if ((*(t_channel_id *) data) == (current_channel_id & 0xFFFFFFFFFFFFULL)) {
-			getEPG (*(t_channel_id *) data, info_CurrentNext);
-			if (is_visible)
-				show_Data (true);
+		if (g_RemoteControl->isLiveService(*(t_channel_id *) data))
+			reportEPG();
+		if (is_visible && (*(t_channel_id *) data) == (current_channel_id & 0xFFFFFFFFFFFFULL)) {
+			CEitManager::getInstance()->getCurrentNextServiceKey(current_epg_id, info_CurrentNext);
+			show_Data (true);
 			showLcdPercentOver ();
 		}
 		return messages_return::handled;
@@ -1547,7 +1546,9 @@ int CInfoViewer::handleMsg (const neutrino_msg_t msg, neutrino_msg_data_t data)
 		return messages_return::handled;
 	} else if ((msg == NeutrinoMessages::EVT_ZAP_COMPLETE) ||
 			(msg == NeutrinoMessages::EVT_ZAP_ISNVOD)) {
-		current_channel_id = (*(t_channel_id *)data);
+		// a bar on the screen stays with the channel it shows
+		if (!is_visible)
+			followLive();
 		//killInfobarText();
 		return messages_return::handled;
 	} else if (msg == NeutrinoMessages::EVT_ZAP_CA_ID) {
@@ -1705,64 +1706,47 @@ int CInfoViewer::handleMsg (const neutrino_msg_t msg, neutrino_msg_data_t data)
 	return messages_return::unhandled;
 }
 
-void CInfoViewer::sendNoEpg(const t_channel_id for_channel_id)
+/* no bar on the screen: the front display goes by the live channel */
+void CInfoViewer::followLive()
 {
-	if (!zap_mode/* & IV_MODE_DEFAULT*/) {
-		char *p = new char[sizeof(t_channel_id)];
-		memcpy(p, &for_channel_id, sizeof(t_channel_id));
-		g_RCInput->postMsg (NeutrinoMessages::EVT_NOEPG_YET, (neutrino_msg_data_t) p, false);
-	}
+	current_channel_id = g_RemoteControl->current_channel_id;
+	current_epg_id = g_RemoteControl->currentEpgID();
+	CEitManager::getInstance()->getCurrentNextServiceKey(current_epg_id, info_CurrentNext);
+	showLcdPercentOver ();
 }
 
-void copy_info(CSectionsdClient::CurrentNextInfo *_info, CSectionsdClient::CurrentNextInfo *_oldinfo)
+void CInfoViewer::reportEPG()
 {
-	_oldinfo->current_uniqueKey = _info->current_uniqueKey;
-	_oldinfo->current_name = _info->current_name;
-	_oldinfo->current_fsk = _info->current_fsk;
-	_oldinfo->next_uniqueKey = _info->next_uniqueKey;
-	_oldinfo->next_name = _info->next_name;
-	_oldinfo->flags = _info->flags;
-	_oldinfo->current_zeit.startzeit = _info->current_zeit.startzeit;
-	_oldinfo->current_zeit.dauer = _info->current_zeit.dauer;
-	_oldinfo->next_zeit.startzeit = _info->next_zeit.startzeit;
-	_oldinfo->next_zeit.dauer = _info->next_zeit.dauer;
+	// sectionsd does not follow a web channel, whose start asks for the PIN
+	if (IS_WEBCHAN(g_RemoteControl->current_channel_id))
+		return;
+
+	const t_event_id current_key = live_info.current_uniqueKey;
+	const t_event_id next_key = live_info.next_uniqueKey;
+	CEitManager::getInstance()->getCurrentNextServiceKey(g_RemoteControl->currentEpgID(), live_info);
+	if (!is_visible)
+		followLive();
+
+	neutrino_msg_t msg = NeutrinoMessages::EVT_NOEPG_YET;
+	if (live_info.current_uniqueKey || live_info.next_uniqueKey) {
+		if (live_info.current_uniqueKey == current_key && live_info.next_uniqueKey == next_key)
+			return;
+		if (live_info.flags & CSectionsdClient::epgflags::has_current)
+			msg = NeutrinoMessages::EVT_CURRENTEPG;
+		else if (live_info.flags & CSectionsdClient::epgflags::has_next)
+			msg = NeutrinoMessages::EVT_NEXTEPG;
+	}
+	// without an EPG a message as well, for the parental lock
+
+	const t_channel_id service = g_RemoteControl->current_channel_id & 0xFFFFFFFFFFFFULL;
+	char *p = new char[sizeof(t_channel_id)];
+	memcpy(p, &service, sizeof(t_channel_id));
+	g_RCInput->postMsg(msg, (neutrino_msg_data_t)p, false); // data is pointer to allocated memory
 }
 
-void CInfoViewer::getEPG(const t_channel_id for_channel_id, CSectionsdClient::CurrentNextInfo &info)
+void CInfoViewer::forgetEPG()
 {
-	/* to clear the oldinfo for channels without epg, call getEPG() with for_channel_id = 0 */
-	if (for_channel_id == 0 /*|| IS_WEBCHAN(for_channel_id)*/)
-	{
-		oldinfo.current_uniqueKey = 0;
-		return;
-	}
-
-	CEitManager::getInstance()->getCurrentNextServiceKey(current_epg_id, info);
-
-	/* of there is no EPG, send an event so that parental lock can work */
-	if (info.current_uniqueKey == 0 && info.next_uniqueKey == 0) {
-		copy_info(&info,&oldinfo);
-		sendNoEpg(for_channel_id);
-		return;
-	}
-
-	if (info.current_uniqueKey != oldinfo.current_uniqueKey || info.next_uniqueKey != oldinfo.next_uniqueKey)
-	{
-		char *p = new char[sizeof(t_channel_id)];
-		memcpy(p, &for_channel_id, sizeof(t_channel_id));
-		neutrino_msg_t msg;
-		if (info.flags & (CSectionsdClient::epgflags::has_current | CSectionsdClient::epgflags::has_next))
-		{
-			if (info.flags & CSectionsdClient::epgflags::has_current)
-				msg = NeutrinoMessages::EVT_CURRENTEPG;
-			else
-				msg = NeutrinoMessages::EVT_NEXTEPG;
-		}
-		else
-			msg = NeutrinoMessages::EVT_NOEPG_YET;
-		g_RCInput->postMsg(msg, (neutrino_msg_data_t)p, false); // data is pointer to allocated memory
-		copy_info(&info,&oldinfo);
-	}
+	live_info = CSectionsdClient::CurrentNextInfo();
 }
 
 void CInfoViewer::showSNR()
@@ -2132,11 +2116,6 @@ void CInfoViewer::show_Data (bool calledFromEvent)
 	{
 		// no EPG available
 		display_Info(g_Locale->getText(timeset ? LOCALE_INFOVIEWER_NOEPG : LOCALE_INFOVIEWER_WAITTIME), NULL);
-		/* send message. Parental pin check gets triggered on EPG events... */
-		/* clear old info in getEPG */
-		CSectionsdClient::CurrentNextInfo dummy;
-		getEPG(0, dummy);
-		sendNoEpg(current_channel_id);
 		return;
 	}
 
@@ -2311,6 +2290,10 @@ void CInfoViewer::killTitle()
 		if (timescale)
 			if (g_settings.infobar_progressbar == SNeutrinoSettings::INFOBAR_PROGRESSBAR_ARRANGEMENT_DEFAULT)
 				timescale->kill();
+
+		// a channel picked but not zapped to goes with its bar
+		if (current_channel_id != g_RemoteControl->current_channel_id)
+			followLive();
 	}
 
 	showButtonBar = false;

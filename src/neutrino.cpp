@@ -7548,8 +7548,7 @@ void CNeutrinoApp::standbyMode(bool bOnOff, bool fromDeepStandby)
 
 		videoDecoder->Standby(false);
 		CEpgScan::getInstance()->Stop();
-		CSectionsdClient::CurrentNextInfo dummy;
-		g_InfoViewer->getEPG(0, dummy);
+		g_InfoViewer->forgetEPG();
 		g_RCInput->killTimer(fst_timer);
 
 #ifdef ENABLE_GRAPHLCD
