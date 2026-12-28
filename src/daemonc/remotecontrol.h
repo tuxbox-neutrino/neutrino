@@ -106,6 +106,13 @@ class CRemoteControl
 		   comes, or for 2 s at most, zapTo_ChannelID only notes the channel
 		   asked for and sends nothing. */
 		bool zapPending() const;
+		/* Whether the picture of the channel zapit stands on may be shown:
+		   it is the channel shown here and not held back for the PIN. While
+		   a zap is under way, the two can stand on different channels. */
+		bool shows(const t_channel_id channel_id) const
+		{
+			return is_video_started && (channel_id == current_channel_id || channel_id == current_sub_channel_id);
+		}
 		void startvideo();
 		void stopvideo();
 		void queryAPIDs();

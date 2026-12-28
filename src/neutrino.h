@@ -152,6 +152,8 @@ private:
 	bool                            settings_apply_pending;
 	bool				deferred_deepstandby;
 	uint32_t			deferred_recheck_timer;
+	uint32_t			pip_timer;
+	void closeLockedPip();
 	bool				webchannels_boot_check_done;
 	uint32_t			webchannels_retry_timer;
 	uint32_t			xmltv_delay_timer;
@@ -395,6 +397,8 @@ public:
 	void StartSubtitles(bool show = true);
 	bool StartPip(const t_channel_id channel_id, int pip = 0);
 	void StartRadioPip();
+	/* to be called by whoever starts PiP other than by StartPip */
+	void watchPip();
 	void SelectSubtitles();
 	void showInfo(void);
 	void showMainMenu(void);

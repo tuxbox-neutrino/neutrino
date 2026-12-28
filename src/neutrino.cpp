@@ -334,6 +334,7 @@ CNeutrinoApp::CNeutrinoApp()
 	settings_apply_pending  = false;
 	deferred_deepstandby	= false;
 	deferred_recheck_timer	= 0;
+	pip_timer		= 0;
 	webchannels_boot_check_done = false;
 	webchannels_retry_timer	= 0;
 	xmltv_delay_timer	= 0;
@@ -4634,12 +4635,13 @@ void CNeutrinoApp::RealRun()
 				else
 				{
 					t_channel_id pip_channel_id = CZapit::getInstance()->GetPipChannelID();
+					const t_channel_id live_channel_id = CZapit::getInstance()->GetCurrentChannelID();
 					if (pip_channel_id)
 						g_Zapit->stopPip();
 					else if (mode == NeutrinoModes::mode_radio || mode == NeutrinoModes::mode_webradio)
 						StartRadioPip();
-					else
-						StartPip(CZapit::getInstance()->GetCurrentChannelID());
+					else if (g_RemoteControl->shows(live_channel_id)) // not a picture held back for the PIN
+						StartPip(live_channel_id);
 				}
 			}
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
@@ -4669,9 +4671,12 @@ void CNeutrinoApp::RealRun()
 				   the radio channel has no picture for the PiP window. */
 				bool radio = mode == NeutrinoModes::mode_radio || mode == NeutrinoModes::mode_webradio;
 				if (!radio && pip_channel_id && (pip_channel_id != live_channel_id)) {
+					/* a picture held back for the PIN is not shown small either */
+					const bool shown = g_RemoteControl->shows(live_channel_id);
 					g_Zapit->stopPip();
 					channelList->zapTo_ChannelID(pip_channel_id);
-					StartPip(live_channel_id);
+					if (shown)
+						StartPip(live_channel_id);
 				}
 			}
 			else if (((msg == (neutrino_msg_t) g_settings.key_pip_rotate_cw) || (msg == (neutrino_msg_t) g_settings.key_pip_rotate_ccw)) && g_info.hw_caps->can_pip) {
@@ -5715,6 +5720,12 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 			tryDeferredDeepStandby();
 			return messages_return::handled;
 		}
+#if ENABLE_PIP
+		if (pip_timer && data == pip_timer) {
+			closeLockedPip();
+			return messages_return::handled;
+		}
+#endif
 		if(xmltv_delay_timer && data == xmltv_delay_timer) {
 			xmltv_delay_timer = 0;
 			/* As the hourly read: in standby only where the EPG scan
@@ -8725,11 +8736,36 @@ void CNeutrinoApp::StartRadioPip()
 	if (IS_WEBCHAN(channel_id))
 		return;
 	/* the key does not get around the PIN */
-	if (!channel || streamsetup::pinNeeded(g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_NEVER,
-					       channel->Locked(), g_settings.parentallock_defaultlocked != 0))
+	if (!channel || CChannelList::pipNeedsPin(channel))
 		return;
 
 	StartPip(channel_id);
+}
+
+/* A programme that begins while PiP shows its channel may ask for the PIN. No
+   lock status comes for that channel, so a timer looks as long as PiP is open:
+   every screen hands its ticks on, a film and a menu as well. */
+void CNeutrinoApp::watchPip()
+{
+	if (!pip_timer)
+		pip_timer = g_RCInput->addTimer(5*1000*1000, false);
+}
+
+void CNeutrinoApp::closeLockedPip()
+{
+	bool open = false;
+	for (int i = 0; i < g_info.hw_caps->pip_devs; i++)
+	{
+		const t_channel_id channel_id = CZapit::getInstance()->GetPipChannelID(i);
+		CZapitChannel *channel = channel_id ? CServiceManager::getInstance()->FindChannel(channel_id) : NULL;
+		// by zapit's thread, which may be stopping it as well, for a zap
+		if (channel && CChannelList::lockedProgramme(channel))
+			g_Zapit->stopPip(i);
+		else if (channel_id)
+			open = true;
+	}
+	if (!open)
+		g_RCInput->killTimer(pip_timer);
 }
 
 bool CNeutrinoApp::StartPip(const t_channel_id channel_id, int pip)
@@ -8757,7 +8793,10 @@ bool CNeutrinoApp::StartPip(const t_channel_id channel_id, int pip)
 			DisplayErrorMessage(g_Locale->getText(LOCALE_VIDEOMENU_PIP_ERROR));
 		}
 		else
+		{
+			watchPip();
 			ret = true;
+		}
 	}
 	return ret;
 }

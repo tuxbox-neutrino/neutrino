@@ -2800,7 +2800,7 @@ bool CZapProtection::check()
 	{
 		cPIN = "";
 
-		CPLPINInput* PINInput = new CPLPINInput(title, &cPIN, 4, hint, &fsk);
+		CPLPINInput* PINInput = new CPLPINInput(title, &cPIN, 4, hint, &fsk, live);
 		PINInput->setExpectedPin(validPIN);
 
 		res = PINInput->exec(getParent(), "");

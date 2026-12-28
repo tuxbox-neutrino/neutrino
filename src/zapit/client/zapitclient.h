@@ -597,7 +597,7 @@ class CZapitClient:public CBasicClient
 	void setStandby(const bool enable);
 	void startPlayBack(const bool sendpmt = false);
 	void stopPlayBack(const bool sendpmt = false);
-	void stopPip(int pip = 0);
+	void stopPip(int pip = -1); // -1: all windows
 	void lockPlayBack(const bool sendpmt = true);
 	void unlockPlayBack(const bool sendpmt = true);
 	bool tune_TP(TP_params TP);

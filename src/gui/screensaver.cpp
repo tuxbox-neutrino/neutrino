@@ -202,7 +202,10 @@ void CScreenSaver::Stop()
 #if ENABLE_PIP
 	if (pip_channel_id[0])
 	{
-		CNeutrinoApp::getInstance()->StartPip(pip_channel_id[0]);
+		/* another programme may have begun meanwhile, one that asks for the PIN */
+		CZapitChannel *channel = CServiceManager::getInstance()->FindChannel(pip_channel_id[0]);
+		if (channel && !CChannelList::lockedProgramme(channel))
+			CNeutrinoApp::getInstance()->StartPip(pip_channel_id[0]);
 		pip_channel_id[0] = 0;
 	}
 #endif

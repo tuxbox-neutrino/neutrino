@@ -174,7 +174,9 @@ bool CQuadPiPSetupNotifier::changeNotify(const neutrino_locale_t, void */*Data*/
 				if (cc)
 					CCamManager::getInstance()->Start(cc->getChannelID(), CCamManager::PLAY);
 			}
-			if (i >= 1 && g_settings.quadpip_channel_id_window[i] != 0)
+			CZapitChannel *small = i ? CServiceManager::getInstance()->FindChannel(g_settings.quadpip_channel_id_window[i]) : NULL;
+			/* the window of a channel that asks for the PIN stays empty */
+			if (small && !CChannelList::pipNeedsPin(small))
 			{
 				/* a start that fails has closed the decoder of the window */
 				if (!g_Zapit->zapTo_pip(g_settings.quadpip_channel_id_window[i], i-1))
@@ -188,6 +190,7 @@ bool CQuadPiPSetupNotifier::changeNotify(const neutrino_locale_t, void */*Data*/
 				pipVideoDecoder[i - 1]->ShowPig(1);
 			}
 		}
+		CNeutrinoApp::getInstance()->watchPip();
 		g_Zapit->Rezap();
 	}
 	else

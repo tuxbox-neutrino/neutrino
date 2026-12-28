@@ -3228,12 +3228,17 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
 
 #if ENABLE_PIP
 	case CZapitMessages::CMD_STOP_PIP:
-		for (unsigned i=0; i < (unsigned int) g_info.hw_caps->pip_devs; i++)
+	{
+		CZapitMessages::commandZaptoServiceID msg;
+		CBasicServer::receive_data(connfd, &msg, sizeof(msg));
+		for (int i = 0; i < g_info.hw_caps->pip_devs; i++)
 		{
-			StopPip(i);
+			if (msg.pip_dev < 0 || msg.pip_dev == i)
+				StopPip(i);
 		}
 		SendCmdReady(connfd);
 		break;
+	}
 #endif
 
 	case CZapitMessages::CMD_SB_LOCK_PLAYBACK:

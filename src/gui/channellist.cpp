@@ -142,6 +142,13 @@ t_event_id CChannelList::lockedProgramme(CZapitChannel *channel)
 		info.current_uniqueKey : 0;
 }
 
+bool CChannelList::pipNeedsPin(CZapitChannel *channel)
+{
+	return streamsetup::pinNeeded(g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_NEVER,
+				      channel->Locked(), g_settings.parentallock_defaultlocked != 0) ||
+	       lockedProgramme(channel);
+}
+
 CChannelList::CChannelList(const char * const pName, bool phistoryMode, bool _vlist)
 {
 	frameBuffer = CFrameBuffer::getInstance();
@@ -1162,6 +1169,7 @@ bool CChannelList::checkLockStatus(neutrino_msg_data_t data, bool pip)
 	else if (selected < (*chanlist).size())
 		channel = (*chanlist)[selected];
 	const t_channel_id channel_id = channel ? channel->getChannelID() : 0;
+	CZapProtection *protection = NULL;
 	streamsetup::LockFacts facts;
 	// the programme the PIN is asked for
 	t_event_id running = g_RemoteControl->current_EPGid;
@@ -1172,11 +1180,24 @@ bool CChannelList::checkLockStatus(neutrino_msg_data_t data, bool pip)
 	if (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_NEVER)
 		goto out;
 
+	if (pip) {
+		/* no lock status comes for the PiP channel: the rating of its programme
+		   counts as it does for the live picture, and a pre-locked channel keeps
+		   0x100 where that rating does not ask for the PIN */
+		CSectionsdClient::CurrentNextInfo info;
+		CEitManager::getInstance()->getCurrentNextServiceKey(channel->getEpgID(), info);
+		running = info.current_uniqueKey;
+		if (channel->Locked() == g_settings.parentallock_defaultlocked ||
+		    (g_settings.parentallock_prompt != PARENTALLOCK_PROMPT_CHANGETOLOCKED &&
+		     streamsetup::ratingNeedsPin((unsigned char) info.current_fsk, g_settings.parentallock_lockage, false)))
+			data = (unsigned char) info.current_fsk;
+	}
+
 	// 0x100 als FSK-Status zeigt an, dass (noch) kein EPG zu einem Kanal der NICHT angezeigt
 	// werden sollte (vorgesperrt) da ist
 	// oder das bouquet des Kanals ist vorgesperrt
 
-	if (zapProtection != NULL) {
+	if (!pip && zapProtection != NULL) {
 		zapProtection->fsk = data;
 		startvideo = false;
 		goto out;
@@ -1198,21 +1219,21 @@ bool CChannelList::checkLockStatus(neutrino_msg_data_t data, bool pip)
 	if (!streamsetup::asksForPin(facts))
 		goto out;
 
-	if (pip && channel->Locked() == g_settings.parentallock_defaultlocked)
-		goto out;
-
 	/* OK, let's ask for a PIN */
 	if (!pip) {
 		g_RemoteControl->is_video_started = true;
 		g_RemoteControl->stopvideo();
 		//printf("stopped video\n");
 	}
-	zapProtection = new CZapProtection(g_settings.parentallock_pincode, data);
+	protection = new CZapProtection(g_settings.parentallock_pincode, data, !pip);
+	/* a lock status that comes in meanwhile is the live channel's and says nothing about PiP */
+	if (!pip)
+		zapProtection = protection;
 
-	startvideo = zapProtection->check();
+	startvideo = protection->check();
 	/* the channels may have been loaded anew while the window was open */
 	channel = CServiceManager::getInstance()->FindChannel(channel_id);
-	if (channel && zapProtection->entered)
+	if (channel && protection->entered)
 	{
 		// remember it for the next time
 		/* data < 0x100: lock age -> remember EPG ID. The programme on air on a
@@ -1245,8 +1266,9 @@ bool CChannelList::checkLockStatus(neutrino_msg_data_t data, bool pip)
 		   Without that, zapping to a locked channel twice would open it without the PIN */
 		channel->last_unlocked_time = 0;
 	}
-	delete zapProtection;
-	zapProtection = NULL;
+	delete protection;
+	if (!pip)
+		zapProtection = NULL;
 	/* a timer or the network may have changed the channel as well: the picture of
 	   the new one waits for its own lock status */
 	if (!pip && g_RemoteControl->current_channel_id != live_id)

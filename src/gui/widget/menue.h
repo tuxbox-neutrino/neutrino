@@ -723,11 +723,14 @@ class CZapProtection : public CPINProtection
 		int	fsk;
 		///whether the PIN was given; check() is true as well when none is needed any more
 		bool	entered;
+		///false for a channel beside the live one, whose lock status says nothing about it
+		bool	live;
 
-		CZapProtection(std::string &validpin, int	FSK ) : CPINProtection(validpin)
+		CZapProtection(std::string &validpin, int	FSK, bool Live = true ) : CPINProtection(validpin)
 		{
 			fsk = FSK;
 			entered = false;
+			live = Live;
 			title = LOCALE_PARENTALLOCK_HEAD;
 		};
 		bool check();
