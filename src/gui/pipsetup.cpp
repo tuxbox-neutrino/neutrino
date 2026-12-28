@@ -152,6 +152,7 @@ int CPipSetup::exec(CMenuTarget *parent, const std::string &)
 	int oldy = y_coord;
 	int oldw = width;
 	int oldh = height;
+	int oldpos = pos;
 
 	printf("CPipSetup::exec\n");
 	int res = menu_return::RETURN_REPAINT;
@@ -183,6 +184,8 @@ int CPipSetup::exec(CMenuTarget *parent, const std::string &)
 		else if (CNeutrinoApp::getInstance()->backKey(msg) || (msg == CRCInput::RC_spkr))
 		{
 			clear();
+			pos = oldpos;
+			*gp = pos;
 			move(oldx, oldy, true);
 			resize(oldw, oldh, true);
 			paint();
