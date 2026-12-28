@@ -157,7 +157,8 @@ class CZapitMessages
 			CMD_STREAM_HOLD			   = 117,
 			CMD_STREAM_PROBE		   = 118,
 			CMD_STREAM_YIELD		   = 119,
-			CMD_STREAM_SWITCH		   = 120
+			CMD_STREAM_SWITCH		   = 120,
+			CMD_SB_SHOW_PICTURE		   = 121
 		};
 
 	struct commandBoolean
@@ -206,7 +207,14 @@ class CZapitMessages
 		int pip_dev;
 		bool epg;
 		bool own_only;   // a recording takes no tuner of another box for it
-		commandZaptoServiceID():channel_id(0), record(false), pip(false), pip_dev(0), epg(false), own_only(false){}
+		bool show;       // the picture held back for the PIN ends with the zap
+		commandZaptoServiceID():channel_id(0), record(false), pip(false), pip_dev(0), epg(false), own_only(false), show(false){}
+	};
+	struct commandShowPicture
+	{
+		t_channel_id channel_id;
+		t_channel_id sub_channel_id;
+		commandShowPicture():channel_id(0), sub_channel_id(0){}
 	};
 	struct commandZaptoEpg
 	{

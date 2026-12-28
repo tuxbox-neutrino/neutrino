@@ -251,14 +251,20 @@ has "$tmp/search" 'bool settings) { OpenThreads::ScopedLock<OpenThreads::Mutex> 
 [ "`count "$tmp/search" 'zapitCfg'`" = 1 ] ||
 	bad "CFEManager::zapFrontendFor reads the settings anew for who asked it not to, or goes by an old one"
 #    The lock of a channel stops the picture as a player does, and nothing ends
-#    it but a zap with a signal. Only a player's asks for a PMT.
+#    it but a zap with a signal. Only a player's asks for a PMT. The marks are
+#    set on two threads, so they change together under a mutex.
 awk '/case CZapitMessages::CMD_SB_LOCK_PLAYBACK:/ { on = 1 } on { print } on && /break;/ { exit }' "$tmp/zapit" > "$tmp/lock"
 awk '/case CZapitMessages::CMD_SB_UNLOCK_PLAYBACK:/ { on = 1 } on { print } on && /break;/ { exit }' "$tmp/zapit" > "$tmp/unlock"
-has "$tmp/lock" 'playbackStopForced = true; if (msgBool.truefalse) decoders_lent = true;' &&
-has "$tmp/unlock" 'playbackStopForced = false; decoders_lent = false;' ||
+body 'void CZapit::unlockPlayBack(' < "$tmp/zapit" >> "$tmp/unlock"
+body 'void CZapit::NoteLock(' < "$tmp/zapit" > "$tmp/note"
+has "$tmp/lock" 'NoteLock(msgBool.truefalse);' &&
+has "$tmp/note" '{ OpenThreads::ScopedLock<OpenThreads::Mutex> lock(hold_mutex); playbackStopForced = true;' &&
+has "$tmp/note" 'if (sendpmt) decoders_lent = true; else picture_held = true;' &&
+has "$tmp/unlock" 'unlockPlayBack(msgBool.truefalse);' &&
+has "$tmp/unlock" '{ OpenThreads::ScopedLock<OpenThreads::Mutex> lock(hold_mutex); playbackStopForced = picture_held.load(); decoders_lent = false; }' ||
 	bad "zapit.cpp takes the lock of a channel for a player, or goes on waiting for one that has ended"
 awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/src/zapit/zapit.h" > "$tmp/zapit_h"
-has "$tmp/zapit_h" 'void EnablePlayback(bool enable) { playbackStopForced = !enable; decoders_lent = !enable; }' ||
+has "$tmp/zapit_h" 'void EnablePlayback(bool enable) { OpenThreads::ScopedLock<OpenThreads::Mutex> lock(hold_mutex); playbackStopForced = !enable || picture_held; decoders_lent = !enable; }' ||
 	bad "CZapit::EnablePlayback does not say whether a player has the decoders"
 body 'void CZapit::run(' < "$tmp/zapit" > "$tmp/run"
 [ "`count "$tmp/run" 'tellTunerBack\(\);'`" = 1 ] && [ "`count "$tmp/zapit" 'tellTunerBack\('`" = 2 ] ||

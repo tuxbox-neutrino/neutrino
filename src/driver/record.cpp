@@ -1825,11 +1825,11 @@ int CRecordManager::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 
 void CRecordManager::StartTimeshift()
 {
-	if(g_RemoteControl->is_video_started)
+	t_channel_id live_channel_id = CZapit::getInstance()->GetCurrentChannelID();
+	if (g_RemoteControl->shows(live_channel_id))
 	{
 		std::string tmode = "timeshift_pause"; // already recording, pause
 		bool res = true;
-		t_channel_id live_channel_id = CZapit::getInstance()->GetCurrentChannelID();
 // 		bool tstarted = false;
 		/* start temporary timeshift if enabled and not running, but dont start second record */
 		if (g_settings.timeshift_temp) {

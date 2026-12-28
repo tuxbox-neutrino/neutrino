@@ -348,7 +348,7 @@ unsigned int CZapitClient::zapTo_subServiceID(const t_channel_id channel_id)
 }
 
 /* zaps to channel, does NOT wait for completion (uses event) */
-void CZapitClient::zapTo_serviceID_NOWAIT(const t_channel_id channel_id)
+void CZapitClient::zapTo_serviceID_NOWAIT(const t_channel_id channel_id, bool show)
 {
 	CZapitMessages::commandZaptoServiceID msg;
 	VALGRIND_PARANOIA;
@@ -357,6 +357,7 @@ void CZapitClient::zapTo_serviceID_NOWAIT(const t_channel_id channel_id)
 	msg.record = false;
 	msg.pip = false;
 	msg.epg = false;
+	msg.show = show;
 
 	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(mutex);
 	send(CZapitMessages::CMD_ZAPTO_SERVICEID_NOWAIT, (const char *) & msg, sizeof(msg));
@@ -365,7 +366,7 @@ void CZapitClient::zapTo_serviceID_NOWAIT(const t_channel_id channel_id)
 }
 
 /* zaps to subservice, does NOT wait for completion (uses event) */
-void CZapitClient::zapTo_subServiceID_NOWAIT(const t_channel_id channel_id)
+void CZapitClient::zapTo_subServiceID_NOWAIT(const t_channel_id channel_id, bool show)
 {
 	CZapitMessages::commandZaptoServiceID msg;
 	VALGRIND_PARANOIA;
@@ -374,6 +375,7 @@ void CZapitClient::zapTo_subServiceID_NOWAIT(const t_channel_id channel_id)
 	msg.record = false;
 	msg.pip = false;
 	msg.epg = false;
+	msg.show = show;
 
 	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(mutex);
 	send(CZapitMessages::CMD_ZAPTO_SUBSERVICEID_NOWAIT, (const char *) & msg, sizeof(msg));
@@ -1300,6 +1302,16 @@ void CZapitClient::unlockPlayBack(const bool sendpmt)
 	send(CZapitMessages::CMD_SB_UNLOCK_PLAYBACK, (char*)&msg, sizeof(msg));
 	CZapitMessages::responseCmd response;
 	CBasicClient::receive_data((char* )&response, sizeof(response));
+	close_connection();
+}
+
+void CZapitClient::showPicture(const t_channel_id channel_id, const t_channel_id sub_channel_id)
+{
+	CZapitMessages::commandShowPicture msg;
+	msg.channel_id = channel_id;
+	msg.sub_channel_id = sub_channel_id;
+	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(mutex);
+	send(CZapitMessages::CMD_SB_SHOW_PICTURE, (char*)&msg, sizeof(msg));
 	close_connection();
 }
 

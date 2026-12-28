@@ -128,7 +128,7 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 				if (!IS_WEBCHAN(current_channel_id))
 					g_Sectionsd->setServiceStopped();
 				CMoviePlayerGui::getInstance().stopPlayBack();
-				g_Zapit->zapTo_serviceID_NOWAIT(current_channel_id);
+				g_Zapit->zapTo_serviceID_NOWAIT(current_channel_id, is_video_started);
 
 				zap_completion_timeout = time_monotonic_ms() + ZAP_GUARD_TIME;
 
@@ -215,6 +215,13 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 			}
 		}
 	}
+
+	/* Quick zaps can pass a locked channel and end on the one zapit has come
+	   to by then. No zap follows that would let go of the picture held back
+	   on the way. */
+	if ((msg == NeutrinoMessages::EVT_ZAP_COMPLETE || msg == NeutrinoMessages::EVT_ZAP_ISNVOD) &&
+	    is_video_started && *(t_channel_id *)data == current_channel_id)
+		startvideo();
 
 	if (msg == NeutrinoMessages::EVT_CURRENTEPG)
 	{
@@ -689,7 +696,7 @@ const std::string &CRemoteControl::setSubChannel(const int numSub, const bool fo
 	g_RCInput->killTimer(scrambled_timer);
 
 	CMoviePlayerGui::getInstance().stopPlayBack();
-	g_Zapit->zapTo_subServiceID_NOWAIT(current_sub_channel_id);
+	g_Zapit->zapTo_subServiceID_NOWAIT(current_sub_channel_id, is_video_started);
 
 	return subChannels[numSub].subservice_name;
 }
@@ -734,8 +741,10 @@ const std::string &CRemoteControl::subChannelDown(void)
 void CRemoteControl::zapTo_ChannelID(const t_channel_id channel_id, const std::string &channame, int channum, const bool start_video)
 {
 	//printf("zapTo_ChannelID: start_video: %d\n", start_video);
+	/* A picture held back for the PIN is let go by the zap itself, once zapit
+	   has left its channel: before that it would be seen. */
 	if (start_video)
-		startvideo();
+		is_video_started = true;
 	else
 		stopvideo();
 
@@ -775,7 +784,7 @@ void CRemoteControl::zapTo_ChannelID(const t_channel_id channel_id, const std::s
 		if (!IS_WEBCHAN(channel_id))
 			g_Sectionsd->setServiceStopped();
 		CMoviePlayerGui::getInstance().stopPlayBack();
-		g_Zapit->zapTo_serviceID_NOWAIT(channel_id);
+		g_Zapit->zapTo_serviceID_NOWAIT(channel_id, start_video);
 
 		zap_completion_timeout = now + ZAP_GUARD_TIME;
 		//g_RCInput->killTimer( current_programm_timer );
@@ -793,11 +802,13 @@ bool CRemoteControl::zapPending() const
 
 void CRemoteControl::startvideo()
 {
-	if (!is_video_started)
+	/* After a zap that found no tuner the picture of the channel before is
+	   still held back. */
+	if (!is_video_started || CZapit::getInstance()->PictureHeld())
 	{
 		is_video_started = true;
 		//g_Zapit->startPlayBack();
-		g_Zapit->unlockPlayBack(true); // TODO: check if sendpmt=false is correct in stopvideo()
+		g_Zapit->showPicture(current_channel_id, current_sub_channel_id);
 	}
 }
 

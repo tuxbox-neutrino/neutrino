@@ -363,11 +363,14 @@ class CZapitClient:public CBasicClient
 	/* zaps to subservice, returns the "zap-status" */
 	unsigned int zapTo_subServiceID(const t_channel_id channel_id);
 
-	/* zaps to channel, does NOT wait for completion (uses event) */
-	void zapTo_serviceID_NOWAIT(const t_channel_id channel_id);
+	/* zaps to channel, does NOT wait for completion (uses event).
+	   show: the channel may be shown. A picture held back for the PIN ends
+	   when zapit has left its channel, and stays held back where the zap
+	   finds no tuner. */
+	void zapTo_serviceID_NOWAIT(const t_channel_id channel_id, bool show = false);
 
 	/* zaps to subservice, does NOT wait for completion (uses event) */
-	void zapTo_subServiceID_NOWAIT(const t_channel_id channel_id);
+	void zapTo_subServiceID_NOWAIT(const t_channel_id channel_id, bool show = false);
 
 	/* return the current (tuned) ServiceID */
 	t_channel_id getCurrentServiceID();
@@ -598,8 +601,13 @@ class CZapitClient:public CBasicClient
 	void startPlayBack(const bool sendpmt = false);
 	void stopPlayBack(const bool sendpmt = false);
 	void stopPip(int pip = -1); // -1: all windows
+	/* For a player or for standby, or, without sendpmt, to hold the picture
+	   back for the PIN. The unlock ends the former alone. */
 	void lockPlayBack(const bool sendpmt = true);
 	void unlockPlayBack(const bool sendpmt = true);
+	/* Ends the latter if the picture is the one of this channel or of its
+	   subservice. Does not wait: zapit may be busy with a zap. */
+	void showPicture(const t_channel_id channel_id, const t_channel_id sub_channel_id = 0);
 	bool tune_TP(TP_params TP);
 	bool isPlayBackActive();
 	//void setDisplayFormat(const video_display_format_t mode);

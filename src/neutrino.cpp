@@ -4772,8 +4772,8 @@ void CNeutrinoApp::RealRun()
 				quickZap(msg == CRCInput::RC_page_up ? CRCInput::RC_right : CRCInput::RC_left);
 			}
 			else if(msg == CRCInput::RC_rewind /* && (mode != NeutrinoModes::mode_webtv) */) {
-				if(g_RemoteControl->is_video_started) {
-					t_channel_id live_channel_id = CZapit::getInstance()->GetCurrentChannelID();
+				t_channel_id live_channel_id = CZapit::getInstance()->GetCurrentChannelID();
+				if (g_RemoteControl->shows(live_channel_id)) {
 					if(CRecordManager::getInstance()->RecordingStatus(live_channel_id))
 						CMoviePlayerGui::getInstance().exec(NULL, "timeshift_rewind");
 				}
@@ -4887,7 +4887,7 @@ void CNeutrinoApp::startAskedTimeshift()
 	/* The same act as the timeshift key. Writing the file alone leaves the
 	   picture on live, which is a recording and not a shift. No player
 	   where there is no live picture, and none on top of one playing. */
-	if (g_RemoteControl->is_video_started && !CMoviePlayerGui::getInstance().Playing())
+	if (g_RemoteControl->shows(CZapit::getInstance()->GetCurrentChannelID()) && !CMoviePlayerGui::getInstance().Playing())
 		CRecordManager::getInstance()->StartTimeshift();
 	else if (!CRecordManager::getInstance()->TimeshiftRunning())
 		CRecordManager::getInstance()->StartAutoRecord(true);

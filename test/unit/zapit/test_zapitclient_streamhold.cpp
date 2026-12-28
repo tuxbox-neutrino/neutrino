@@ -5,8 +5,9 @@
  *
  * License: GPL-2.0-or-later
  *
- * CZapitClient::holdForStream, probeStream and yieldStreams, and the zaps a
- * recording asks for on a tuner of the box itself, over a real
+ * CZapitClient::holdForStream, probeStream and yieldStreams, the zaps a
+ * recording asks for on a tuner of the box itself, and what a zap and
+ * showPicture say about a picture held back for the PIN, over a real
  * socket, against a peer that stands in for zapit: one that answers, one
  * that answers late, one that answers short, and none at all. The client is the one the program
  * ships with its address replaced.
@@ -344,6 +345,56 @@ TEST_CASE("a recording's zap to a tuner of the box itself says so", "[zapit][cli
 	REQUIRE(peer.body.channel_id == 0x1001u);
 	REQUIRE(peer.body.record == record);
 	REQUIRE(peer.body.own_only == own_only);
+}
+
+/* the zap zapit was sent, and whether it says that the channel may be shown */
+static void requireZapSent(PeerFor<CZapitMessages::commandZaptoServiceID> &peer, unsigned cmd, bool show)
+{
+	peer.finish();
+	REQUIRE(peer.got_body);
+	REQUIRE(peer.header.cmd == cmd);
+	REQUIRE(peer.body.channel_id == 0x1001u);
+	REQUIRE(peer.body.show == show);
+}
+
+TEST_CASE("a zap says whether its channel may be shown", "[zapit][client][picture]")
+{
+	PeerFor<CZapitMessages::commandZaptoServiceID> peer("", 0, 0);
+	ZapitClientHere client;
+
+	SECTION("a channel")
+	{
+		client.zapTo_serviceID_NOWAIT(0x1001, true);
+		requireZapSent(peer, CZapitMessages::CMD_ZAPTO_SERVICEID_NOWAIT, true);
+	}
+	SECTION("a subservice")
+	{
+		client.zapTo_subServiceID_NOWAIT(0x1001, true);
+		requireZapSent(peer, CZapitMessages::CMD_ZAPTO_SUBSERVICEID_NOWAIT, true);
+	}
+	SECTION("not a channel nobody says it of")
+	{
+		client.zapTo_serviceID_NOWAIT(0x1001);
+		requireZapSent(peer, CZapitMessages::CMD_ZAPTO_SERVICEID_NOWAIT, false);
+	}
+	SECTION("nor such a subservice")
+	{
+		client.zapTo_subServiceID_NOWAIT(0x1001);
+		requireZapSent(peer, CZapitMessages::CMD_ZAPTO_SUBSERVICEID_NOWAIT, false);
+	}
+}
+
+TEST_CASE("a picture is let go with the channel and the subservice it may be of", "[zapit][client][picture]")
+{
+	PeerFor<CZapitMessages::commandShowPicture> peer("", 0, 0);
+	ZapitClientHere client;
+
+	client.showPicture(0x1001, 0x2002);
+	peer.finish();
+	REQUIRE(peer.got_body);
+	REQUIRE(peer.header.cmd == CZapitMessages::CMD_SB_SHOW_PICTURE);
+	REQUIRE(peer.body.channel_id == 0x1001u);
+	REQUIRE(peer.body.sub_channel_id == 0x2002u);
 }
 
 TEST_CASE("a yield answer that comes too late is given up and ended nothing", "[zapit][client][streamhold][streamyield]")

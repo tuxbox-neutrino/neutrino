@@ -218,7 +218,7 @@ body() {
 grep -q -F 'among = msgZaptoServiceID.own_only ? fenetwork::OwnTuners : fenetwork::AllTuners;' "$tmp/zapit" &&
 grep -q -F 'ZapForRecord(msgZaptoServiceID.channel_id, among)' "$tmp/zapit" &&
 grep -q -F 'ZapTo(msgZaptoServiceID.channel_id, (rmsg.cmd == CZapitMessages::CMD_ZAPTO_SUBSERVICEID), among)' "$tmp/zapit" &&
-body 'unsigned int CZapit::ZapTo(t_channel_id ' | grep -q -F 'ZapIt(channel_id, false, true, among)' || {
+body 'unsigned int CZapit::ZapTo(t_channel_id ' | grep -q -F 'ZapIt(channel_id, false, true, among, show)' || {
 	echo "$z: the zap for the second try does not hand on that it takes a tuner of the box" >&2
 	fail=1
 }

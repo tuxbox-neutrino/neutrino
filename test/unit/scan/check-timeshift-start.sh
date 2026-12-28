@@ -98,11 +98,12 @@ case "$WIRE" in
 esac
 
 case "$WIRE" in
-	*"is_video_started"*) ;;
+	*"g_RemoteControl->shows("*) ;;
 	*)
 		echo "check-timeshift-start.sh: the EVT_START_TIMESHIFT arm does not ask for a picture" >&2
 		echo "  With nothing playing there is nothing to shift, and the player" >&2
-		echo "  would be opened on a box that is not watching anything." >&2
+		echo "  would be opened on a box that is not watching anything. A picture" >&2
+		echo "  held back for the PIN is none either." >&2
 		exit 1
 		;;
 esac

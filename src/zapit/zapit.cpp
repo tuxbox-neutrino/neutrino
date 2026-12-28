@@ -159,6 +159,7 @@ CZapit::CZapit()
 	def_audio_mode = 0;
 	playbackStopForced = false;
 	decoders_lent = false;
+	picture_held = false;
 	standby = true;
 	event_mode = true;
 	firstzap = true;
@@ -785,7 +786,7 @@ static void tuneAgain(CFrontend * frontend)
 		frontend->tuned = false;
 }
 
-bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplayback, fenetwork::Among among)
+bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplayback, fenetwork::Among among, bool show)
 {
 	bool transponder_change = false;
 	bool failed = false;
@@ -813,6 +814,8 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
 		if (current_channel && current_channel->getChannelID() == newchannel->getChannelID() && !newchannel->getScriptName().empty()){
 			INFO("[zapit] stop rezap to channel %s id %" PRIx64 ")", newchannel->getName().c_str(), newchannel->getChannelID());
 			SetCurrentChannelID(newchannel->getChannelID());
+			if (show)
+				LetGoPicture();
 			SendEvent(CZapitClient::EVT_WEBTV_ZAP_COMPLETE, &live_channel_id, sizeof(t_channel_id));
 			return true;
 		}
@@ -822,6 +825,8 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
 
 		SetCurrentChannelID(newchannel->getChannelID());
 		lock_channel_id = live_channel_id;
+		if (show)
+			LetGoPicture();
 
 		current_channel = newchannel;
 		if (newchannel->getServiceType() == ST_DIGITAL_RADIO_SOUND_SERVICE)
@@ -873,6 +878,8 @@ bool CZapit::ZapIt(const t_channel_id channel_id, bool forupdate, bool startplay
 
 	SetCurrentChannelID(current_channel->getChannelID());
 	lock_channel_id = live_channel_id;
+	if (show)
+		LetGoPicture();
 	last_channel_id = live_channel_id;
 	SaveSettings(false);
 	srand(time(NULL));
@@ -2507,31 +2514,69 @@ void CZapit::SendCmdReady(int connfd)
 	CBasicServer::send_data(connfd, &response, sizeof(response));
 }
 
+/* Notes for whom the playback was stopped, and the channel it comes back
+   with. That stays the one whose picture is held back already: PiP may have
+   taken its tuner since and changed the live one. */
+void CZapit::NoteLock(const bool sendpmt)
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(hold_mutex);
+	playbackStopForced = true;
+	if (!picture_held)
+		lock_channel_id = live_channel_id;
+	// The lock of a channel sends no PMT.
+	if (sendpmt)
+		decoders_lent = true;
+	else
+		picture_held = true;
+}
+
 void CZapit::lockPlayBack(const bool sendpmt)
 {
 	/* hack. if standby true, dont blank video */
 	standby = true;
 	StopPlayBack(sendpmt);
 	standby = false;
-	playbackStopForced = true;
-	if (sendpmt)
-		decoders_lent = true;
-	lock_channel_id = live_channel_id;
+	NoteLock(sendpmt);
 }
 
-void CZapit::unlockPlayBack(const bool /*sendpmt*/)
+void CZapit::unlockPlayBack(const bool sendpmt)
 {
-	playbackStopForced = false;
-	decoders_lent = false;
+	{
+		OpenThreads::ScopedLock<OpenThreads::Mutex> lock(hold_mutex);
+		playbackStopForced = picture_held.load();
+		decoders_lent = false;
+	}
 	if (lock_channel_id == live_channel_id) {
 		StartPlayBack(current_channel);
-		SendPMT();
+		if (sendpmt)
+			SendPMT();
 	} else {
 		live_fe->setTsidOnid(0);
 		if (!ZapIt(lock_channel_id))
 			SendEvent(CZapitClient::EVT_ZAP_FAILED, &lock_channel_id, sizeof(lock_channel_id));
-		lock_channel_id = 0;
 	}
+}
+
+/* The picture held back for the PIN may be shown, or its channel is left.
+   Where a player or standby has the decoders, their end starts the playback. */
+void CZapit::LetGoPicture()
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(hold_mutex);
+	picture_held = false;
+	if (!decoders_lent && !box_standby)
+		playbackStopForced = false;
+}
+
+/* The program names the channel it shows. After a zap that found no tuner
+   zapit still has the one before, whose picture stays held back. The lock
+   has the right one also where PiP took its tuner and changed the live one. */
+void CZapit::ShowPicture(const t_channel_id channel_id, const t_channel_id sub_channel_id)
+{
+	if (!picture_held || (lock_channel_id != channel_id && lock_channel_id != sub_channel_id))
+		return;
+	LetGoPicture();
+	if (!playbackStopForced)
+		unlockPlayBack();
 }
 
 OpenThreads::Mutex &CZapit::webListsMutex()
@@ -2632,7 +2677,7 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
 	case CZapitMessages::CMD_ZAPTO_SUBSERVICEID_NOWAIT: {
 		CZapitMessages::commandZaptoServiceID msgZaptoServiceID;
 		CBasicServer::receive_data(connfd, &msgZaptoServiceID, sizeof(msgZaptoServiceID));
-		ZapTo(msgZaptoServiceID.channel_id, (rmsg.cmd == CZapitMessages::CMD_ZAPTO_SUBSERVICEID_NOWAIT));
+		ZapTo(msgZaptoServiceID.channel_id, (rmsg.cmd == CZapitMessages::CMD_ZAPTO_SUBSERVICEID_NOWAIT), fenetwork::AllTuners, msgZaptoServiceID.show);
 		break;
 	}
 
@@ -3246,11 +3291,7 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
 		CZapitMessages::commandBoolean msgBool;
 		CBasicServer::receive_data(connfd, &msgBool, sizeof(msgBool));
 		StopPlayBack(msgBool.truefalse, false);
-		playbackStopForced = true;
-		// The lock of a channel sends no PMT.
-		if (msgBool.truefalse)
-			decoders_lent = true;
-		lock_channel_id = live_channel_id;
+		NoteLock(msgBool.truefalse);
 		//lockPlayBack();
 		SendCmdReady(connfd);
 		break;
@@ -3259,20 +3300,15 @@ bool CZapit::ParseCommand(CBasicMessage::Header &rmsg, int connfd)
 	{
 		CZapitMessages::commandBoolean msgBool;
 		CBasicServer::receive_data(connfd, &msgBool, sizeof(msgBool));
-		playbackStopForced = false;
-		decoders_lent = false;
-		if (lock_channel_id == live_channel_id) {
-			StartPlayBack(current_channel);
-			if (msgBool.truefalse)
-				SendPMT();
-		} else {
-			live_fe->setTsidOnid(0);
-			if (!ZapIt(lock_channel_id))
-				SendEvent(CZapitClient::EVT_ZAP_FAILED, &lock_channel_id, sizeof(lock_channel_id));
-			lock_channel_id = 0;
-		}
-		//unlockPlayBack();
+		unlockPlayBack(msgBool.truefalse);
 		SendCmdReady(connfd);
+		break;
+	}
+	case CZapitMessages::CMD_SB_SHOW_PICTURE:
+	{
+		CZapitMessages::commandShowPicture msg;
+		CBasicServer::receive_data(connfd, &msg, sizeof(msg));
+		ShowPicture(msg.channel_id, msg.sub_channel_id);
 		break;
 	}
 #if 0
@@ -3716,7 +3752,7 @@ CZapitChannel * CZapit::GetCurrentChannel()
 
 bool CZapit::StartPlayBack(CZapitChannel *thisChannel)
 {
-	INFO("standby %d playing %d forced %d", standby, playing, playbackStopForced);
+	INFO("standby %d playing %d forced %d", standby, playing, (int) playbackStopForced);
 	if(!thisChannel)
 		thisChannel = current_channel;
 
@@ -3804,7 +3840,7 @@ bool CZapit::StartPlayBack(CZapitChannel *thisChannel)
 
 bool CZapit::StopPlayBack(bool send_pmt, bool blank)
 {
-	INFO("standby %d playing %d forced %d send_pmt %d", standby, playing, playbackStopForced, send_pmt);
+	INFO("standby %d playing %d forced %d send_pmt %d", standby, playing, (int) playbackStopForced, send_pmt);
 	if(send_pmt)
 		CCamManager::getInstance()->Stop(live_channel_id, CCamManager::PLAY);
 
@@ -3937,7 +3973,7 @@ unsigned CZapit::ZapTo(const unsigned int bouquet, const unsigned int pchannel)
 	return ZapTo((*channels)[pchannel]->getChannelID(), false);
 }
 
-unsigned int CZapit::ZapTo(t_channel_id channel_id, bool isSubService, fenetwork::Among among)
+unsigned int CZapit::ZapTo(t_channel_id channel_id, bool isSubService, fenetwork::Among among, bool show)
 {
 	unsigned int result = 0;
 
@@ -3945,7 +3981,7 @@ unsigned int CZapit::ZapTo(t_channel_id channel_id, bool isSubService, fenetwork
 	   shown. It hears of no other, so that one for a new PMT, say, leaves
 	   the note. */
 	zap_refused = false;
-	if (!ZapIt(channel_id, false, true, among)) {
+	if (!ZapIt(channel_id, false, true, among, show)) {
 		DBG("[zapit] zapit failed, chid %" PRIx64 "\n", channel_id);
 		SendEvent((isSubService ? CZapitClient::EVT_ZAP_SUB_FAILED : CZapitClient::EVT_ZAP_FAILED), &channel_id, sizeof(channel_id));
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE

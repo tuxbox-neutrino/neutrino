@@ -9,6 +9,8 @@
 
 #include <OpenThreads/Thread>
 #include <OpenThreads/ReentrantMutex>
+#include <OpenThreads/Mutex>
+#include <OpenThreads/ScopedLock>
 #include <configfile.h>
 #include <eventserver.h>
 #include <connection/basicserver.h>
@@ -155,10 +157,16 @@ class CZapit : public OpenThreads::Thread
 		std::list<std::string> *webradio_xml;
 
 		int currentMode;
-		bool playbackStopForced;
+		/* The three below change together, on zapit's thread and on the one
+		   of the program. */
+		OpenThreads::Mutex hold_mutex;
+		std::atomic<bool> playbackStopForced;
 		/* Set where playbackStopForced is for a player or for standby, and not
 		   where it is for a channel that is locked. */
 		std::atomic<bool> decoders_lent;
+		/* Set where it is for a picture held back for the PIN, which the end
+		   of a player or of standby does not show. */
+		std::atomic<bool> picture_held;
 		//diseqc_t diseqcType;
 
 		//int video_mode;
@@ -297,7 +305,7 @@ class CZapit : public OpenThreads::Thread
 		//void leaveStandby();
 		unsigned int ZapTo(const unsigned int bouquet, const unsigned int pchannel);
 		unsigned int ZapTo(t_channel_id channel_id, bool isSubService = false,
-				   fenetwork::Among among = fenetwork::AllTuners);
+				   fenetwork::Among among = fenetwork::AllTuners, bool show = false);
 		unsigned int ZapTo(const unsigned int pchannel);
 		void PrepareScan();
 		/* Ends the streams on the frontends a channel scan or the signal
@@ -372,8 +380,12 @@ class CZapit : public OpenThreads::Thread
 		bool Stop();
 		bool ParseCommand(CBasicMessage::Header &rmsg, int connfd);
 		// among: the tuners to choose from (CFEManager::getFrontend)
+		/* show: a picture held back for the PIN ends where zapit leaves its
+		   channel. */
 		bool ZapIt(const t_channel_id channel_id, bool for_update = false, bool startplayback = true,
-			   fenetwork::Among among = fenetwork::AllTuners);
+			   fenetwork::Among among = fenetwork::AllTuners, bool show = false);
+		void NoteLock(const bool sendpmt);
+		void LetGoPicture();
 		/* Whether a zap of the viewer to channel, which finds no tuner as
 		   things are, would find one once streams have ended for it. For any
 		   thread. */
@@ -513,11 +525,16 @@ class CZapit : public OpenThreads::Thread
 		void Unlock() { mutex.unlock(); }
 		void EnablePlayback(bool enable)
 		{
-			playbackStopForced = !enable;
+			OpenThreads::ScopedLock<OpenThreads::Mutex> lock(hold_mutex);
+			playbackStopForced = !enable || picture_held;
 			decoders_lent = !enable;
 		}
+		/* Whether a picture is held back for the PIN: of the live channel,
+		   or of the one zapit still stands on after a zap without a tuner. */
+		bool PictureHeld() { return picture_held; }
 		void lockPlayBack(const bool sendpmt = true);
 		void unlockPlayBack(const bool sendpmt = true);
+		void ShowPicture(const t_channel_id channel_id, const t_channel_id sub_channel_id);
 		void Rezap();
 		std::list<std::string> *GetWebTVXML(void) { return webtv_xml; }
 		std::list<std::string> *GetWebRadioXML(void) { return webradio_xml; }
