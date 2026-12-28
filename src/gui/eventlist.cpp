@@ -320,7 +320,7 @@ void CEventList::getChannelNames(t_channel_id &channel_id, std::string &current_
 	}
 }
 
-int CEventList::exec(const t_channel_id channel_id, const std::string& channelname, const std::string& channelname_prev, const std::string& channelname_next,const CChannelEventList &followlist) // UTF-8
+int CEventList::exec(const t_channel_id channel_id, const std::string channelname, const std::string& channelname_prev, const std::string& channelname_next,const CChannelEventList &followlist) // UTF-8
 {
 	neutrino_msg_t      msg;
 	neutrino_msg_data_t data;

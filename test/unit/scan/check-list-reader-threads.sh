@@ -65,6 +65,11 @@
 #    ~CChannelList stops it, and so does stopEventPainter, which the list
 #    hangs on OnBeforeSetupFonts, as SetupFonts frees the fonts the painter
 #    uses.
+# 7. The EPG views keep no channel while a window is open over them:
+#    CEventList::exec takes the name of its channel by value, class
+#    ChannelEntry in epgplus.h has no member that is a pointer to a
+#    CZapitChannel, and CEpgData::show names a channel pointer from ahead of
+#    its loop only there.
 #
 # Read as text after comments and #if 0 blocks are taken out. Only the names
 # above and their order are looked for, not the sense of a condition: a
@@ -88,7 +93,7 @@ FILES="src/gui/adzap.cpp src/neutrino.cpp src/gui/movieplayer.cpp src/gui/widget
 	src/zapit/zapit.cpp src/gui/channellist.cpp src/gui/bouquetlist.cpp src/gui/epgplus.cpp
 	src/gui/eventlist.cpp src/gui/epgview.cpp
 	src/driver/glcd/glcd.cpp src/driver/lcd4l.cpp src/zapit/getservices.cpp
-	src/include/neutrinoMessages.h src/neutrino.h"
+	src/include/neutrinoMessages.h src/neutrino.h src/gui/eventlist.h src/gui/epgplus.h"
 for f in $FILES; do
 	[ -r "$SRC/$f" ] || { echo "check-list-reader-threads.sh: cannot read $SRC/$f" >&2; exit 1; }
 done
@@ -481,5 +486,27 @@ grep -q -E 'OnBeforeSetupFonts[ \t]*\.[ \t]*connect[ \t]*\([ \t]*sigc::mem_fun[ 
 body 'void CChannelList::stopEventPainter(' "$tmp/channellist.cpp" > "$tmp/fontstop"
 grep -q -E 'paint_events[ \t]*\([ \t]*-2[ \t]*\)' "$tmp/fontstop" ||
 	finding "src/gui/channellist.cpp: no CChannelList::stopEventPainter that stops the EPG painter"
+
+# 7. the EPG views
+grep -q -E '(^|[[:blank:]])int[[:blank:]]+exec[[:blank:]]*\([[:blank:]]*const[[:blank:]]+t_channel_id[[:blank:]]+[a-z_]+,[[:blank:]]*const[[:blank:]]+std::string[[:blank:]]+[a-z_]+[[:blank:]]*,' "$tmp/eventlist.h" ||
+	finding "src/gui/eventlist.h: CEventList::exec does not copy the name of its channel"
+at=`grep -n -E '^[[:blank:]]*class[[:blank:]]+ChannelEntry([^A-Za-z0-9_;]|$)' "$tmp/epgplus.h" | head -1 | cut -d: -f1`
+if [ -z "$at" ]; then
+	finding "src/gui/epgplus.h: no class ChannelEntry"
+elif block epgplus.h "$at" | grep -q -E 'CZapitChannel[[:blank:]]*\*[[:blank:]]*(const[[:blank:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:blank:]]*;'; then
+	finding "src/gui/epgplus.h:$at: an entry of EPG+ holds a pointer to its channel"
+fi
+need_body 'int CEpgData::show(' epgview.cpp view src/gui/epgview.cpp
+awk '{ n = $0; sub(/:.*/, "", n); sub(/^[0-9]+: /, "") }
+	/(^|[^A-Za-z0-9_])while[ \t]*\(.*listViewsEnd/ { l = 1 }
+	!l { s = $0
+		while (match(s, /CZapitChannel([ \t]+const)?[ \t]*\*[ \t]*(const[ \t]+)?[A-Za-z_][A-Za-z0-9_]*/)) {
+			q = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
+			sub(/.*[* \t]/, "", q); p = p (p == "" ? "" : "|") q }
+		next }
+	p != "" && $0 ~ ("(^|[^A-Za-z0-9_>.])(" p ")([^A-Za-z0-9_]|$)") {
+		print "src/gui/epgview.cpp:" n ": the loop of CEpgData::show uses a channel from before a window" }
+' "$tmp/view" > "$tmp/view-hits"
+while read -r line; do finding "$line"; done < "$tmp/view-hits"
 
 exit $fail

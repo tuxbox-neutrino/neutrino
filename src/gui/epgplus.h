@@ -86,7 +86,7 @@ class EpgPlus
 
 				void paint(const char *Name = NULL);
 
-				void paintChannelLogo(const CZapitChannel *Channel = NULL);
+				void paintChannelLogo(const t_channel_id channel_id, const std::string &channel_name);
 
 				static int getUsedHeight();
 
@@ -214,9 +214,13 @@ class EpgPlus
 
 			// attributes
 			public:
-				const CZapitChannel *channel;
+				/* Copied from the channel, which a reload under a window
+				   over this view destroys. */
+				t_channel_id channel_id;
+				int number;
 				std::string displayNumber;
 				std::string displayName;
+				std::string source; // provider or satellite
 				int index;
 
 				CFrameBuffer *frameBuffer;

@@ -53,7 +53,7 @@ CMDBTools::~CMDBTools()
 {
 }
 
-std::string CMDBTools::getFilename(CZapitChannel *channel, uint64_t id)
+std::string CMDBTools::getFilename(const std::string &channel_name, uint64_t id)
 {
 	if (check_dir(g_settings.network_nfs_recordingdir.c_str()))
 		return ("");
@@ -75,6 +75,6 @@ std::string CMDBTools::getFilename(CZapitChannel *channel, uint64_t id)
 	}
 
 	return g_settings.network_nfs_recordingdir + "/"
-		+ recordname::expand(FilenameTemplate, channel->getName(), title, info, "", "", g_settings.filesystem_is_utf8)
+		+ recordname::expand(FilenameTemplate, channel_name, title, info, "", "", g_settings.filesystem_is_utf8)
 		+ ".jpg";
 }

@@ -122,7 +122,8 @@ HOLDERS="src/zapit/getservices.cpp src/zapit/bouquets.cpp src/zapit/zapit.cpp \
 	src/zapit/scanpmt.cpp src/zapit/pat.cpp src/zapit/scan.cpp src/zapit/scansdt.cpp src/zapit/fastscan.cpp \
 	src/zapit/frontend.cpp \
 	src/driver/scanepg.cpp src/driver/pictureviewer/pictureviewer.cpp \
-	src/gui/channellist.cpp src/gui/bedit/bouqueteditor_bouquets.cpp \
+	src/gui/channellist.cpp src/gui/epgplus.cpp src/gui/epgview.cpp \
+	src/gui/bedit/bouqueteditor_bouquets.cpp \
 	src/gui/bedit/bouqueteditor_channels.cpp src/coreapi/box/channelsource_real.cpp \
 	src/neutrino.cpp src/driver/record.cpp src/eitd/xmlutil.cpp \
 	src/driver/satip/satipsource.cpp"

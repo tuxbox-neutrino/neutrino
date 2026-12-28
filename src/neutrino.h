@@ -354,6 +354,7 @@ public:
 	   views to close: it came in the loop of a window over them. A view asks
 	   before it goes on with its list. */
 	bool listViewsEnd() const { return list_change != 0 || rc_lock_waits; }
+	bool listChangeWaits() const { return list_change != 0; }
 	/* InitZapper has yet to set the mode and to build the channel lists: the
 	   box cannot change its mode, go into standby or zap. */
 	bool stillStarting() const { return mode == NeutrinoModes::mode_unknown || !channelList; }

@@ -135,7 +135,7 @@ void EpgPlus::Header::paint(const char *Name)
 	}
 }
 
-void EpgPlus::Header::paintChannelLogo(const CZapitChannel *Channel)
+void EpgPlus::Header::paintChannelLogo(const t_channel_id channel_id, const std::string &channel_name)
 {
 	if (!g_settings.channellist_show_channellogo)
 		return;
@@ -144,9 +144,9 @@ void EpgPlus::Header::paintChannelLogo(const CZapitChannel *Channel)
 	{
 		this->logo->hide();
 		this->logo->clearSavedScreen();
-		if (Channel)
+		if (channel_id)
 		{
-			this->head->setChannelLogo(Channel->getChannelID(), Channel->getName(), (CCHeaderTypes::cc_logo_alignment_t)g_settings.channellist_show_channellogo);
+			this->head->setChannelLogo(channel_id, channel_name, (CCHeaderTypes::cc_logo_alignment_t)g_settings.channellist_show_channellogo);
 		}
 		/* For a channel without a logo the header has hidden and locked the item:
 		   painting it would put its empty body back into the header. */
@@ -416,14 +416,19 @@ int EpgPlus::ChannelEntry::separationLineThickness = 0;
 
 EpgPlus::ChannelEntry::ChannelEntry(const CZapitChannel *pchannel, int pindex, CFrameBuffer *pframeBuffer, Header *pheader, Footer *pfooter, CBouquetList *pbouquetList, int px, int py, int pwidth)
 {
-	this->channel = pchannel;
-
+	this->channel_id = 0;
+	this->number = 0;
 	this->displayNumber = "";
 	this->displayName = "";
 	if (pchannel != NULL)
 	{
+		this->channel_id = pchannel->getChannelID();
+		this->number = pchannel->number;
 		this->displayNumber = to_string(pchannel->number);
 		this->displayName = pchannel->getName();
+		this->source = CServiceManager::getInstance()->GetProviderName(pchannel);
+		if (this->source.empty())
+			this->source = CServiceManager::getInstance()->GetSatelliteName(pchannel->getSatellitePosition());
 	}
 
 	this->index = pindex;
@@ -492,34 +497,7 @@ void EpgPlus::ChannelEntry::paint(bool isSelected, time_t _selectedTime)
 
 	if (isSelected)
 	{
-#if 0
-		for (uint32_t i = 0; i < this->bouquetList->Bouquets.size(); ++i)
-		{
-			CBouquet *bouquet = this->bouquetList->Bouquets[i];
-			for (int j = 0; j < bouquet->channelList->getSize(); ++j)
-			{
-
-				if ((*bouquet->channelList)[j]->number == this->channel->number)
-				{
-					this->footer->setBouquetChannelName(bouquet->channelList->getName(), this->channel->getName());
-
-					bouquet = NULL;
-					break;
-				}
-			}
-			if (bouquet == NULL)
-				break;
-		}
-#endif
-		const std::string provider = CServiceManager::getInstance()->GetProviderName(this->channel);
-		if (!provider.empty())
-		{
-			this->footer->setBouquetChannelName(provider, this->channel->getName());
-		}
-		else
-		{
-			this->footer->setBouquetChannelName(CServiceManager::getInstance()->GetSatelliteName(this->channel->getSatellitePosition()), this->channel->getName());
-		}
+		this->footer->setBouquetChannelName(this->source, this->displayName);
 	}
 	// paint the separation line
 	if (separationLineThickness > 0)
@@ -559,7 +537,7 @@ void EpgPlus::ChannelEntry::paint(bool isSelected, time_t _selectedTime)
 		detailsLine->setDimensionsAll(xPos, yPosTop, yPosBottom, this->font->getHeight() / 2, this->footer->getUsedHeight() - RADIUS_LARGE * 2);
 		detailsLine->paint(false);
 
-		this->header->paintChannelLogo(this->channel);
+		this->header->paintChannelLogo(this->channel_id, this->displayName);
 	}
 }
 
@@ -807,7 +785,7 @@ void EpgPlus::createChannelEntries(int selectedChannelEntryIndex)
 		It != this->displayedChannelEntries.end();
 		++It)
 	{
-		n = std::max(n, (*It)->channel->number);
+		n = std::max(n, (*It)->number);
 	}
 	channelNumberOffset = ChannelEntry::font->getRenderWidth(to_string(n));
 }
@@ -1143,7 +1121,7 @@ int EpgPlus::exec(CChannelList *pchannelList, int selectedChannelIndex, CBouquet
 			{
 				if (selectedChannelEntry)
 				{
-					CNeutrinoApp::getInstance()->channelList->zapTo_ChannelID(selectedChannelEntry->channel->getChannelID());
+					CNeutrinoApp::getInstance()->channelList->zapTo_ChannelID(selectedChannelEntry->channel_id);
 				}
 				current_bouquet = bouquetList->getActiveBouquetNumber();
 			}
@@ -1375,7 +1353,7 @@ int EpgPlus::exec(CChannelList *pchannelList, int selectedChannelIndex, CBouquet
 						this->hide();
 
 						time_t startTime2 = (*It)->channelEvent.startTime;
-						res = g_EpgData->show(this->selectedChannelEntry->channel->getChannelID(), (*It)->channelEvent.eventID, &startTime2);
+						res = g_EpgData->show(this->selectedChannelEntry->channel_id, (*It)->channelEvent.eventID, &startTime2);
 
 						if (res == menu_return::RETURN_EXIT_ALL)
 						{
@@ -1549,6 +1527,17 @@ void EpgPlus::paint()
 	paintScrollBar(this->sliderX, this->sliderY, this->sliderWidth, this->sliderHeight, total_pages, current_page, CC_SHADOW_RIGHT_CORNER_ALL);
 }
 
+/* Whether a change of the channels that came in under the menu has taken this one
+   away. Until its message is in they can still be read anew, and none counts as
+   gone. */
+static bool channelGone(const t_channel_id channel_id)
+{
+	if (!CNeutrinoApp::getInstance()->listChangeWaits())
+		return false;
+	CServiceManager::ChannelGuard guard;
+	return CServiceManager::getInstance()->FindChannel(channel_id) == NULL;
+}
+
 EpgPlus::MenuTargetAddReminder::MenuTargetAddReminder(EpgPlus *pepgPlus)
 {
 	this->epgPlus = pepgPlus;
@@ -1556,6 +1545,9 @@ EpgPlus::MenuTargetAddReminder::MenuTargetAddReminder(EpgPlus *pepgPlus)
 
 int EpgPlus::MenuTargetAddReminder::exec(CMenuTarget * /*parent*/, const std::string & /*actionKey*/)
 {
+	if (channelGone(this->epgPlus->selectedChannelEntry->channel_id))
+		return menu_return::RETURN_EXIT_ALL;
+
 	TCChannelEventEntries::const_iterator It = this->epgPlus->getSelectedEvent();
 
 	if ((It != this->epgPlus->selectedChannelEntry->channelEventEntries.end())
@@ -1563,7 +1555,7 @@ int EpgPlus::MenuTargetAddReminder::exec(CMenuTarget * /*parent*/, const std::st
 	{
 		if (g_Timerd->isTimerdAvailable())
 		{
-			g_Timerd->addZaptoTimerEvent(this->epgPlus->selectedChannelEntry->channel->getChannelID(), (*It)->channelEvent.startTime - (g_settings.zapto_pre_time * 60), (*It)->channelEvent.startTime - ANNOUNCETIME - (g_settings.zapto_pre_time * 60), 0, (*It)->channelEvent.eventID, (*It)->channelEvent.startTime, 0);
+			g_Timerd->addZaptoTimerEvent(this->epgPlus->selectedChannelEntry->channel_id, (*It)->channelEvent.startTime - (g_settings.zapto_pre_time * 60), (*It)->channelEvent.startTime - ANNOUNCETIME - (g_settings.zapto_pre_time * 60), 0, (*It)->channelEvent.eventID, (*It)->channelEvent.startTime, 0);
 
 			ShowMsg(LOCALE_TIMER_EVENTTIMED_TITLE, g_Locale->getText(LOCALE_TIMER_EVENTTIMED_MSG),
 				CMsgBox::mbrBack, CMsgBox::mbBack, NEUTRINO_ICON_INFO);
@@ -1608,12 +1600,14 @@ int EpgPlus::MenuTargetAddRecordTimer::exec(CMenuTarget * /*parent*/, const std:
 				doRecord = (ShowMsg(LOCALE_RECORDING_ALREADY_FOUND_CHECK, message, CMsgBox::mbrYes, CMsgBox::mbYes | CMsgBox::mbNo) == CMsgBox::mbrYes);
 			}
 		}
+		if (channelGone(this->epgPlus->selectedChannelEntry->channel_id))
+			doRecord = false;
 		if (g_Timerd->isTimerdAvailable() && doRecord)
 		{
 			CChannelEventList evtlist;
-			CEitManager::getInstance()->getEventsServiceKey(this->epgPlus->selectedChannelEntry->channel->channel_id, evtlist);
+			CEitManager::getInstance()->getEventsServiceKey(this->epgPlus->selectedChannelEntry->channel_id, evtlist);
 			sort(evtlist.begin(), evtlist.end(), sortByDateTime);
-			CFollowScreenings m(this->epgPlus->selectedChannelEntry->channel->channel_id,
+			CFollowScreenings m(this->epgPlus->selectedChannelEntry->channel_id,
 				(*It)->channelEvent.startTime,
 				(*It)->channelEvent.startTime + (*It)->channelEvent.duration,
 				(*It)->channelEvent.description, (*It)->channelEvent.eventID, TIMERD_APIDS_CONF, true, "", &evtlist);

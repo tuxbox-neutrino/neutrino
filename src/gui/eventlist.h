@@ -127,7 +127,9 @@ class CEventList : public CListHelpers
 	public:
 		CEventList();
 		~CEventList();
-		int exec(const t_channel_id channel_id, const std::string& channelname, const std::string& prev = "", const std::string&  next = "", const CChannelEventList &followlist = CChannelEventList ()); // UTF-8
+		/* The name is a copy: the channel it comes from can be gone once a
+		   window over the list has closed. */
+		int exec(const t_channel_id channel_id, const std::string channelname, const std::string& prev = "", const std::string&  next = "", const CChannelEventList &followlist = CChannelEventList ()); // UTF-8
 		void ResetModules();
 };
 

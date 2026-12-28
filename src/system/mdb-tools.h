@@ -33,7 +33,7 @@ class CMDBTools
 		~CMDBTools();
 		static CMDBTools *getInstance();
 
-		std::string getFilename(CZapitChannel *channel, uint64_t id);
+		std::string getFilename(const std::string &channel_name, uint64_t id);
 };
 
 #endif
