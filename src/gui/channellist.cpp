@@ -1615,6 +1615,9 @@ int CChannelList::numericZap(int key)
 
 CZapitChannel* CChannelList::getPrevNextChannel(int key, unsigned int &sl)
 {
+	if ((*chanlist).empty())
+		return NULL;
+
 	if(sl >= (*chanlist).size())
 		sl = (*chanlist).size()-1;
 
@@ -1688,11 +1691,17 @@ void CChannelList::virtual_zap_mode(bool up)
 		// it came in while a window was open over this zap
 		if (CNeutrinoApp::getInstance()->listViewsEnd())
 			break;
+		/* A reload empties the lists before it destroys the channels, and
+		   its message can come seconds later. */
+		if ((*chanlist).empty())
+			channel = NULL;
 		if (channel)
 			g_InfoViewer->showTitle(channel, true, epgpos);
 
 		epgpos = 0;
 		g_RCInput->getMsg(&msg, &data, 15*10); // 15 seconds, not user changable
+		if ((*chanlist).empty())
+			channel = NULL;
 
 		if ((msg == CRCInput::RC_left) || (msg == CRCInput::RC_right)) {
 			if (!bouquetList->Bouquets.empty())
