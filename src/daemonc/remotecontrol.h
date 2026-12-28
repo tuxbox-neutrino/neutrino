@@ -80,6 +80,9 @@ class CRemoteControl
 		void getSubChannels();
 		void copySubChannelsToZapit(void);
 		bool waitsForPin() const;
+		// goes along with a lock status and changes with every zap
+		uint16_t zap_mark;
+		void postLockStatus(const int status);
 
 	public:
 		t_channel_id current_channel_id;
@@ -114,6 +117,9 @@ class CRemoteControl
 		{
 			return is_video_started && (channel_id == current_channel_id || channel_id == current_sub_channel_id);
 		}
+		/* The status in the data of an EVT_PROGRAMLOCKSTATUS, -1 where the
+		   channel was changed since it was sent: it is about the one before. */
+		int lockStatusOf(const neutrino_msg_data_t data) const { return (data >> 16) == zap_mark ? (int) (data & 0xFFFF) : -1; }
 		void startvideo();
 		void stopvideo();
 		void queryAPIDs();

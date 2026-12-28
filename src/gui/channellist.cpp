@@ -1152,7 +1152,9 @@ int CChannelList::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data, 
 {
 	if (msg != NeutrinoMessages::EVT_PROGRAMLOCKSTATUS) // right now the only message handled here.
 		return messages_return::unhandled;
-	checkLockStatus(data, pip);
+	const int status = pip ? (int) data : g_RemoteControl->lockStatusOf(data);
+	if (status >= 0)
+		checkLockStatus(status, pip);
 	return messages_return::handled;
 
 }

@@ -22,6 +22,12 @@
 # 5. Nothing else starts PiP, by StartPip or by zapTo_pip of the client: a
 #    call in another file, or one more in a known one, is reported, to be
 #    given a check here.
+# 6. A lock status is not taken for the channel after a zap: the remote control
+#    sends it in postLockStatus alone, with zap_mark in its data,
+#    zapTo_ChannelID and the branch of handleMsg for a zap from outside change
+#    zap_mark, and CChannelList::handleMsg asks lockStatusOf for it. Any other
+#    call that is handed the message by name is reported, whatever it is called;
+#    the channel list has one, for PiP.
 #
 # Read as text after comments, strings and the lines under an #if 0 are taken
 # out. The form of the conditions is looked for, across line breaks and with
@@ -38,7 +44,7 @@ SRC="$1"
 }
 HERE=`dirname "$0"`
 ME=check-pip-lock.sh
-for f in src/neutrino.cpp src/gui/channellist.cpp src/gui/screensaver.cpp src/gui/quadpip_setup.cpp; do
+for f in src/neutrino.cpp src/gui/channellist.cpp src/gui/screensaver.cpp src/gui/quadpip_setup.cpp src/daemonc/remotecontrol.cpp; do
 	[ -r "$SRC/$f" ] || { echo "$ME: cannot read $SRC/$f" >&2; exit 1; }
 done
 for f in strip-comments.awk blank-if0.awk; do
@@ -149,5 +155,32 @@ find "$SRC/src" \( -name '*.cpp' -o -name '*.h' \) | sort | while read -r c; do
 	[ "$n" -le "$known" ] || echo "$c: PiP is started or declared $n times, $known are known to keep the lock"
 done > "$tmp/calls"
 while read -r l; do finding "$l"; done < "$tmp/calls"
+
+# 6. a lock status and the zap it is from
+f=src/daemonc/remotecontrol.cpp
+if body $f 'void CRemoteControl::postLockStatus(' post; then
+	holds post 'EVT_PROGRAMLOCKSTATUS,((neutrino_msg_data_t)zap_mark<<16)|status,false);' "$f: postLockStatus does not send the mark of the zap"
+fi
+find "$SRC/src" \( -name '*.cpp' -o -name '*.h' \) | sort | while read -r c; do
+	grep -q 'EVT_PROGRAMLOCKSTATUS' "$c" || continue
+	c=${c#"$SRC"/}
+	n=`strip "$c" | tr -d ' \t\r\n' | grep -o '[(,]\(NeutrinoMessages::\)*EVT_PROGRAMLOCKSTATUS,' | wc -l`
+	case $c in
+	$f | src/gui/channellist.cpp) known=1 ;;
+	*) known=0 ;;
+	esac
+	[ "$n" -eq $known ] || echo "$c: a lock status is sent $n times, $known are known to carry the mark of the zap"
+done > "$tmp/calls"
+while read -r l; do finding "$l"; done < "$tmp/calls"
+if body $f 'void CRemoteControl::zapTo_ChannelID(' zap; then
+	holds zap 'zap_mark++;' "$f: zapTo_ChannelID does not change the mark that a lock status carries"
+fi
+if body $f 'int CRemoteControl::handleMsg(' remote; then
+	holds remote 'current_channel_id=new_id;current_sub_channel_id=0;zap_mark++;' "$f: a zap from outside does not change the mark that a lock status carries"
+fi
+f=src/gui/channellist.cpp
+if body $f 'int CChannelList::handleMsg(' status; then
+	holds status 'constintstatus=pip?(int)data:g_RemoteControl->lockStatusOf(data);if(status>=0)checkLockStatus(status,pip);' "$f: handleMsg takes a lock status from before a zap"
+fi
 
 exit $fail

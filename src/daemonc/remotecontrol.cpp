@@ -101,6 +101,7 @@ CRemoteControl::CRemoteControl()
 	current_channel_num = -1;
 
 	zap_completion_timeout = 0;
+	zap_mark = 0;
 
 	current_EPGid =	0;
 	memset(&current_PIDs.PIDs, 0, sizeof(current_PIDs.PIDs));
@@ -120,6 +121,13 @@ CRemoteControl::CRemoteControl()
 bool CRemoteControl::waitsForPin() const
 {
 	return !is_video_started && !IS_WEBCHAN(current_channel_id);
+}
+
+/* The message waits behind the keys, and one of them can zap away before it
+   is read. */
+void CRemoteControl::postLockStatus(const int status)
+{
+	g_RCInput->postMsg(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS, ((neutrino_msg_data_t) zap_mark << 16) | status, false);
 }
 
 int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data)
@@ -149,7 +157,7 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 			}
 			// for CHANGETOLOCKED, we don't need to wait for EPG to arrive...
 			if (waitsForPin() && (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_CHANGETOLOCKED))
-				g_RCInput->postMsg(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS, 0x100, false);
+				postLockStatus(0x100);
 
 			// check epg fsk in onsignal mode
 			if (waitsForPin() && (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_ONSIGNAL))
@@ -158,7 +166,7 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 				CEitManager::getInstance()->getCurrentNextServiceKey(currentEpgID(), currentNextInfo);
 				if (currentNextInfo.current_fsk && currentNextInfo.current_fsk >= g_settings.parentallock_lockage)
 				{
-					g_RCInput->postMsg(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS, 0x100, false);
+					postLockStatus(0x100);
 				}
 			}
 		}
@@ -182,6 +190,7 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 				CVFD::getInstance()->showServicename(current_channel_name, current_channel_num); // UTF-8
 				current_channel_id = new_id;
 				current_sub_channel_id = 0;
+				zap_mark++;
 				/* zapit plays no channel while a picture is held back for the PIN:
 				   hold this one back in its place, or let it go */
 				if (channel && streamsetup::pinNeeded(g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_NEVER,
@@ -215,7 +224,7 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 					g_RCInput->postMsg(NeutrinoMessages::SHOW_INFOBAR, 0);
 			}
 			if (waitsForPin() && (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_CHANGETOLOCKED))
-				g_RCInput->postMsg(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS, 0x100, false);
+				postLockStatus(0x100);
 		}
 		else if ((msg == NeutrinoMessages::EVT_ZAP_SUB_COMPLETE) || (msg == NeutrinoMessages:: EVT_ZAP_SUB_FAILED))
 		{
@@ -296,7 +305,7 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 			const int status = streamsetup::lockStatus(!is_video_started, (unsigned char) info_CN.current_fsk,
 				!channel || channel->Locked() != g_settings.parentallock_defaultlocked, next_programme,
 				g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_CHANGETOLOCKED);
-			g_RCInput->postMsg(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS, status, false);
+			postLockStatus(status);
 		}
 		return messages_return::handled;
 	}
@@ -314,7 +323,7 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 		}
 #endif
 		if (!is_video_started)
-			g_RCInput->postMsg(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS, 0x100, false);
+			postLockStatus(0x100);
 		return messages_return::handled;
 	}
 	else if (msg == NeutrinoMessages::EVT_NOEPG_YET)
@@ -322,7 +331,7 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 		if ((*(t_channel_id *)data) == (current_channel_id & 0xFFFFFFFFFFFFULL))
 		{
 			if (!is_video_started)
-				g_RCInput->postMsg(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS, 0x100, false);
+				postLockStatus(0x100);
 		}
 		return messages_return::handled;
 	}
@@ -773,6 +782,7 @@ void CRemoteControl::zapTo_ChannelID(const t_channel_id channel_id, const std::s
 		stopvideo();
 
 	current_sub_channel_id = 0;
+	zap_mark++;
 	current_EPGid = 0;
 	//next_EPGid = 0;
 	/* The first EPG after a zap has to be reported, also when it is the

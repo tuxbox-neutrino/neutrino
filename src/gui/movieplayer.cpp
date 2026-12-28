@@ -1165,10 +1165,6 @@ void CMoviePlayerGui::restoreNeutrino()
 	g_Zapit->unlockPlayBack();
 #endif
 	printf("%s: restore mode %s\n", __func__, neutrinoMode_to_string(m_LastMode));fflush(stdout);
-#if 0
-	if (m_LastMode == NeutrinoModes::mode_tv)
-		g_RCInput->postMsg(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS, 0x200, false);
-#endif
 	if (m_LastMode != NeutrinoModes::mode_unknown) {
 		const bool same_mode = CNeutrinoApp::getInstance()->getMode() == m_LastMode;
 		CNeutrinoApp::getInstance()->handleMsg(NeutrinoMessages::CHANGEMODE, m_LastMode);
