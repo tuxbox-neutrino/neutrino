@@ -37,9 +37,14 @@
    CRCInput while the radio plays in the background and the box waits for
    a key.
 
-   The bars are only painted while their area is theirs: each pixel
-   transparent, the picture's or what they painted last. A window over it
-   stops them until it is gone.
+   The bars are only painted while their area is theirs: no window has
+   claimed a part of it (CFrameBuffer::isObscured()), and the pixels looked
+   at are transparent, the picture's or what the bars painted last. Else
+   they wait. Before each picture of the bars that is one pixel in eight,
+   which finds for certain a run of eight foreign pixels, side by side or
+   one below the other, inside the area; what has neither a claim nor such
+   a run can be painted over. Where the bars alone are taken away, each
+   pixel is looked at, up to the first that is not theirs.
 
    The setting movieplayer_spectrum switches the bars off, picture and
    infobar stay. Without the bars the tap is off as well, so the sound is
@@ -94,7 +99,7 @@ class CAudioView
 		bool loadPicture();
 		void calcArea();
 		void tapOn(bool on);
-		bool areaFree();
+		bool areaFree(int step = 1);
 		static void radioTick();
 		bool endRadio();
 		void render(const std::vector<int> &b);

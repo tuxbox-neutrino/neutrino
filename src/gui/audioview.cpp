@@ -44,6 +44,9 @@ extern CPictureViewer *g_PicViewer;
 // web radio's bars: 20 a second
 #define RADIO_FRAME_US (50 * 1000)
 
+// before each picture of the bars one pixel in 8 of their area is looked at
+#define AREA_STEP 8
+
 CAudioView *CAudioView::getInstance()
 {
 	static CAudioView *instance = new CAudioView();
@@ -294,9 +297,14 @@ void CAudioView::calcArea()
 	}
 }
 
-/* nothing else on the bars' area: each pixel transparent, the picture's
-   or the bars' as painted last */
-bool CAudioView::areaFree()
+/* nothing else on the bars' area: each pixel looked at is transparent, the
+   picture's or the bars' as painted last; the first one that is not ends
+   the look. Reading the screen's memory is slow on some boxes, so a step
+   above 1 reads one pixel in step, in each row one place further right
+   than in the row above. What it then finds for certain is a run of step
+   foreign pixels, side by side or one below the other, all of them inside
+   the area; what has no such run can go unseen. */
+bool CAudioView::areaFree(int step)
 {
 	if (w <= 0 || h <= 0)
 		return false;
@@ -308,7 +316,7 @@ bool CAudioView::areaFree()
 		const fb_pixel_t *d = fb + (size_t)(y + j) * stride + x;
 		const fb_pixel_t *b = have_buf ? &buf[(size_t)j * w] : NULL;
 		const fb_pixel_t *p = have_pic ? &pic[(size_t)(y + j) * pic_w + x] : NULL;
-		for (int i = 0; i < w; i++) {
+		for (int i = j % step; i < w; i += step) {
 			fb_pixel_t v = d[i];
 			if (v == 0 || (b && v == b[i]) || (p && v == p[i]))
 				continue;
@@ -400,8 +408,11 @@ void CAudioView::paint(int64_t pts)
 	std::vector<int> b;
 	if (pts <= 0 || !CAudioSpectrum::getInstance()->bands(pts, b))
 		return;
-	// something else on the area: the bars wait until it is gone
-	if (!areaFree())
+	/* the bars wait while a window has claimed a part of their area, be it
+	   its smallest corner, or areaFree() finds a foreign pixel; the lock
+	   keeps another thread from claiming a part before they are painted */
+	std::lock_guard<std::recursive_mutex> lock(frameBuffer->overlay_paint_mutex);
+	if (frameBuffer->isObscured(x, y, w, h) || !areaFree(AREA_STEP))
 		return;
 	render(b);
 }
