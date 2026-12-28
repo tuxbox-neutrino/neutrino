@@ -7617,6 +7617,12 @@ void CNeutrinoApp::standbyMode(bool bOnOff, bool fromDeepStandby)
 		channelList->setSelected(0xfffffff); /* make sure that zapTo_ChannelID will zap */
 		channelList->zapTo_ChannelID(live_channel_id);
 #endif
+		/* A locked channel is held back until its time without a new PIN is
+		   checked. The zap does not leave it, so that time does not start over. */
+		CZapitChannel *live = CServiceManager::getInstance()->FindChannel(g_RemoteControl->current_channel_id);
+		if (live && streamsetup::pinNeeded(g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_NEVER,
+						   live->Locked(), g_settings.parentallock_defaultlocked != 0))
+			g_RemoteControl->stopvideo();
 		/* force re-zap. Without one, for a channel the list does not hold, the
 		   lock status still has to come */
 		if (!channelList->zapTo_ChannelID(live_channel_id, true))

@@ -1417,10 +1417,12 @@ void CChannelList::zapToChannel(CZapitChannel *channel, bool force)
 	}
 
 	/* we record when we switched away from a channel, so that the parental-PIN code can
-	   check for timeout. last_unlocked_time == 0 means: the PIN was not entered
-	   "tuned" is the *old* channel, before zap */
-	if (tuned < (*chanlist).size() && (*chanlist)[tuned]->last_unlocked_time != 0)
-		(*chanlist)[tuned]->last_unlocked_time = time_monotonic();
+	   check for timeout. last_unlocked_time == 0 means: the PIN was not entered.
+	   A channel still held back for the PIN was not open and keeps its time */
+	CZapitChannel *left = g_RemoteControl->is_video_started ?
+		CServiceManager::getInstance()->FindChannel(g_RemoteControl->current_channel_id) : NULL;
+	if (left && left->last_unlocked_time != 0)
+		left->last_unlocked_time = time_monotonic();
 
 	printf("**************************** CChannelList::zapToChannel me %p %s tuned %d new %s -> %" PRIx64 "\n", this, name.c_str(), tuned, channel->getName().c_str(), channel->getChannelID());
 	if(tuned < (*chanlist).size())
