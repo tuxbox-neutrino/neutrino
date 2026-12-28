@@ -1169,8 +1169,16 @@ void CMoviePlayerGui::restoreNeutrino()
 	if (m_LastMode == NeutrinoModes::mode_tv)
 		g_RCInput->postMsg(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS, 0x200, false);
 #endif
-	if (m_LastMode != NeutrinoModes::mode_unknown)
+	if (m_LastMode != NeutrinoModes::mode_unknown) {
+		const bool same_mode = CNeutrinoApp::getInstance()->getMode() == m_LastMode;
 		CNeutrinoApp::getInstance()->handleMsg(NeutrinoMessages::CHANGEMODE, m_LastMode);
+		/* a recording that took the live tuner has set the mode already: no zap
+		   follows then, and the lock status that comes with it stays out */
+		if (same_mode) {
+			g_InfoViewer->forgetEPG();
+			g_InfoViewer->reportEPG();
+		}
+	}
 
 #if 0
 	if (m_LastMode == NeutrinoModes::mode_tv) {
@@ -2738,6 +2746,9 @@ bool CMoviePlayerGui::PlayBackgroundStart(const std::string &file, const std::st
 	if (g_settings.parentallock_prompt != PARENTALLOCK_PROMPT_NEVER) {
 		const int age = coreapi::channels::nameAge(name);
 		if (age > -1 && age >= g_settings.parentallock_lockage && g_settings.parentallock_prompt != PARENTALLOCK_PROMPT_NEVER) {
+			// music or pictures: the way back to live TV starts the channel again
+			if (!CNeutrinoApp::getInstance()->showsLive())
+				return false;
 			zp = new CZapProtection(g_settings.parentallock_pincode, age);
 			bool unlocked = zp->check();
 			delete zp;

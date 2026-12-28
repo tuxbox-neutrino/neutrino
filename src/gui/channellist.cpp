@@ -1231,6 +1231,10 @@ bool CChannelList::checkLockStatus(neutrino_msg_data_t data, bool pip)
 		g_RemoteControl->is_video_started = true;
 		g_RemoteControl->stopvideo();
 		//printf("stopped video\n");
+		/* In standby or under a film nobody sees the picture this is about.
+		   It stays held back, and the way back to it brings a new status. */
+		if (!CNeutrinoApp::getInstance()->showsLive())
+			return false;
 	}
 	protection = new CZapProtection(g_settings.parentallock_pincode, data, !pip);
 	/* a lock status that comes in meanwhile is the live channel's and says nothing about PiP */

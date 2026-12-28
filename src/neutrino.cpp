@@ -4877,6 +4877,12 @@ static bool showsProgramme(int m)
 	       m == NeutrinoModes::mode_webtv || m == NeutrinoModes::mode_webradio;
 }
 
+bool CNeutrinoApp::showsLive() const
+{
+	// a recording that takes the live tuner sets the mode under a film too
+	return showsProgramme(mode) && !CMoviePlayerGui::getInstance().Playing();
+}
+
 // A shift asked for over the wire, from the main loop: only in a mode that shows a programme.
 void CNeutrinoApp::startAskedTimeshift()
 {
@@ -7611,7 +7617,10 @@ void CNeutrinoApp::standbyMode(bool bOnOff, bool fromDeepStandby)
 		channelList->setSelected(0xfffffff); /* make sure that zapTo_ChannelID will zap */
 		channelList->zapTo_ChannelID(live_channel_id);
 #endif
-		channelList->zapTo_ChannelID(live_channel_id, true); /* force re-zap */
+		/* force re-zap. Without one, for a channel the list does not hold, the
+		   lock status still has to come */
+		if (!channelList->zapTo_ChannelID(live_channel_id, true))
+			g_InfoViewer->reportEPG();
 
 		g_Sectionsd->setPauseScanning(false);
 
