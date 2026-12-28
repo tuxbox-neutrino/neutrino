@@ -760,6 +760,9 @@ void CRemoteControl::zapTo_ChannelID(const t_channel_id channel_id, const std::s
 	current_sub_channel_id = 0;
 	current_EPGid = 0;
 	//next_EPGid = 0;
+	/* The first EPG after a zap has to be reported, also when it is the
+	   programme reported last: a picture held back waits for it. */
+	g_InfoViewer->forgetEPG();
 
 	memset(&current_PIDs.PIDs, 0, sizeof(current_PIDs.PIDs));
 
