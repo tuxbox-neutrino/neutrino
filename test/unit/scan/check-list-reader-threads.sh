@@ -30,8 +30,8 @@
 #    the block around each SDT_ReloadChannels call in it opens with an if,
 #    not with its else, whose condition names list_views_open, it calls no
 #    channelsInit, and the first statement of CChannelList::show, numericZap,
-#    virtual_zap_mode, zapTo and zapToChannel, of CBouquetList::show and of
-#    EpgPlus::exec is a CNeutrinoApp::ListViewOpen.
+#    virtual_zap_mode, zapTo, zapToChannel and checkLockStatus, of
+#    CBouquetList::show and of EpgPlus::exec is a CNeutrinoApp::ListViewOpen.
 # 4. A list change ends numericZap and virtual_zap_mode: each has a branch on
 #    EVT_SERVICESCHANGED and EVT_BOUQUETSCHANGED ahead of its handleMsg whose
 #    block calls postMsg and breaks. CHintBox::exec has such a branch ahead
@@ -327,6 +327,7 @@ for at in `grep -E 'channelsInit[ \t]*\(' "$tmp/standby" | cut -d: -f1`; do
 done
 for def in 'int CChannelList::show(' 'int CChannelList::numericZap(' 'void CChannelList::virtual_zap_mode(' \
 	   'void CChannelList::zapTo(' 'void CChannelList::zapToChannel(' \
+	   'bool CChannelList::checkLockStatus(' \
 	   'int CBouquetList::show(' 'int EpgPlus::exec('; do
 	case "$def" in
 	*CChannelList*) f=channellist.cpp ;;

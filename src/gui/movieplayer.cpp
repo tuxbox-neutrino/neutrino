@@ -2895,7 +2895,7 @@ bool CMoviePlayerGui::IsWebtvActive()
  * webtv -> tv (with a DVB start/stop in between) -> webtv on every stream
  * reload. That bounce blanked the video layer around whatever the OSD was
  * showing - a grey screen around an open menu on the boxes. */
-bool CMoviePlayerGui::RestartBackground(const std::string &file, const std::string &name, t_channel_id chan, const std::string &script)
+bool CMoviePlayerGui::RestartBackground(std::string file, std::string name, t_channel_id chan, std::string script)
 {
 	mutex.lock();
 	webtv_restart_transition = true;

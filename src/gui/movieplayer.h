@@ -453,7 +453,9 @@ class CMoviePlayerGui : public CMenuTarget
 	   posts the message again, with its payload, for after it. A timeshift only with with_shift;
 	   false where no play loop runs, and then nothing was ended. */
 	bool endFor(neutrino_msg_t msg, neutrino_msg_data_t data, bool with_shift);
-	bool RestartBackground(const std::string &file, const std::string &name, t_channel_id chan, const std::string &script="");
+	/* Copies of the strings: they can belong to a channel that a reload frees
+	   while the start asks for the PIN. */
+	bool RestartBackground(std::string file, std::string name, t_channel_id chan, std::string script="");
 	bool RestartLastWebtv(t_channel_id chan);
 	void stopPlayBack(bool keep_webtv_failure = false);
 	void stopTimeshift(void);

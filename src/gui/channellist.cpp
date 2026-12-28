@@ -1157,8 +1157,33 @@ int CChannelList::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data, 
 
 }
 
+/* Opens the pre-locked bouquet that a channel of it was opened from. The
+   bouquet is looked up by its address and its channels are taken from there:
+   a change made over the network while the PIN prompt was open can have
+   deleted what the list still names. */
+void CChannelList::unlockBouquet(const CZapitBouquet *bouquet, const t_channel_id channel_id, const time_t when)
+{
+	CServiceManager::ChannelGuard guard;
+	const BouquetList &known = g_bouquetManager->Bouquets;
+	if (std::find(known.begin(), known.end(), bouquet) == known.end() ||
+	    bouquet->bLocked == g_settings.parentallock_defaultlocked)
+		return;
+
+	// the TV or the radio channels, whichever the channel is one of
+	const ZapitChannelList *lists[] = { &bouquet->tvChannels, &bouquet->radioChannels };
+	for (size_t l = 0; l < sizeof(lists) / sizeof(lists[0]); l++)
+	{
+		bool among = false;
+		for (ZapitChannelList::const_iterator it = lists[l]->begin(); it != lists[l]->end() && !among; ++it)
+			among = (*it)->getChannelID() == channel_id;
+		for (ZapitChannelList::const_iterator it = lists[l]->begin(); it != lists[l]->end() && among; ++it)
+			(*it)->last_unlocked_time = when;
+	}
+}
+
 bool CChannelList::checkLockStatus(neutrino_msg_data_t data, bool pip)
 {
+	CNeutrinoApp::ListViewOpen view;
 	bool startvideo = true;
 	const t_channel_id live_id = g_RemoteControl->current_channel_id;
 	CZapitChannel *channel = NULL;
@@ -1260,15 +1285,8 @@ bool CChannelList::checkLockStatus(neutrino_msg_data_t data, bool pip)
 			channel->last_unlocked_time = time_monotonic();
 			int bnum = bouquetList->getActiveBouquetNumber();
 			/* unlock only real locked bouquet, not whole satellite or all channels! */
-			if (bnum >= 0 && bouquetList->Bouquets[bnum]->zapitBouquet &&
-			    bouquetList->Bouquets[bnum]->zapitBouquet->bLocked != g_settings.parentallock_defaultlocked &&
-			    bouquetList->Bouquets[bnum]->channelList->hasChannelID(channel_id) >= 0)
-			{
-				/* unlock the whole bouquet */
-				int i;
-				for (i = 0; i < bouquetList->Bouquets[bnum]->channelList->getSize(); i++)
-					bouquetList->Bouquets[bnum]->channelList->getChannelFromIndex(i)->last_unlocked_time = channel->last_unlocked_time;
-			}
+			if (bnum >= 0 && bnum < (int) bouquetList->Bouquets.size())
+				unlockBouquet(bouquetList->Bouquets[bnum]->zapitBouquet, channel_id, channel->last_unlocked_time);
 		}
 	}
 	else if (channel && !startvideo)

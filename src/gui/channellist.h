@@ -124,6 +124,7 @@ private:
 	ZapitChannelList	*chanlist;
 	CBouquet		*bouquet;
 	CZapProtection* 	zapProtection;
+	static void unlockBouquet(const CZapitBouquet *bouquet, const t_channel_id channel_id, const time_t when);
 	CComponentsDetailsLine 	*dline;
 
 	int			full_width;
