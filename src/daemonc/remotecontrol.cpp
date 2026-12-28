@@ -45,6 +45,7 @@
 #include <driver/record.h>
 #include <driver/abstime.h>
 #include <driver/display.h>
+#include <driver/streamsetup.h>
 #include <libdvbsub/dvbsub.h>
 #include <libtuxtxt/teletext.h>
 
@@ -166,16 +167,24 @@ int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data
 			{
 				t_channel_id new_id = *(t_channel_id *)data;
 				CZapitChannel *channel = CServiceManager::getInstance()->FindChannel(new_id);
-				is_video_started = true;
 				if (channel)
 				{
 					current_channel_name = channel->getName();
 					current_channel_num = channel->number;
-					if (channel->Locked() != g_settings.parentallock_defaultlocked)
-						stopvideo();
 				}
 				CVFD::getInstance()->showServicename(current_channel_name, current_channel_num); // UTF-8
 				current_channel_id = new_id;
+				current_sub_channel_id = 0;
+				/* zapit plays no channel while a picture is held back for the PIN:
+				   hold this one back in its place, or let it go */
+				if (channel && streamsetup::pinNeeded(g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_NEVER,
+								      channel->Locked(), g_settings.parentallock_defaultlocked != 0))
+				{
+					is_video_started = true;
+					stopvideo();
+				}
+				else if (channel)
+					startvideo();
 
 				current_EPGid = 0;
 				//next_EPGid = 0;
