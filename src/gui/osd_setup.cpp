@@ -1160,6 +1160,14 @@ void COsdSetup::showOsdFontSizeSetup(CMenuWidget *menu_fonts)
 		fontSettings->addItem(mf);
 		w_index++;
 	}
+
+	// An infobar that is still up can only be closed as long as it has its parts.
+	if (g_InfoViewer->is_visible)
+	{
+		g_InfoViewer->killTitle();
+		// Closing it switches the info clock on, which would paint over the menu.
+		CInfoClock::getInstance()->disableInfoClock();
+	}
 	g_InfoViewer->ResetModules();
 }
 
