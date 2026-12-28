@@ -175,6 +175,7 @@ static void queueNeutrinoChannelReload(const std::function<bool()> &job);
 #include <system/setting_helpers.h>
 #include <system/settings.h>
 #include <system/helpers.h>
+#include <system/recordname.h>
 #include <system/rootdisk.h>
 #include <system/proc_tools.h>
 #include <system/stopsignal.h>
@@ -1003,7 +1004,7 @@ int CNeutrinoApp::loadSetup(const char *fname)
 				while (struct dirent *e = readdir(d))
 				{
 					std::string filename = e->d_name;
-					if ((filename.find("_temp.ts") == filename.size() - 8) || (filename.find("_temp.xml") == filename.size() - 9))
+					if (recordname::isTimeshiftFile(filename))
 					{
 						std::string timeshiftdir_filename = timeshiftdir;
 						timeshiftdir_filename += "/" + filename;

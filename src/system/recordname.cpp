@@ -19,6 +19,7 @@
  */
 
 #include <errno.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -196,6 +197,18 @@ std::string recordingPath(const Parts &p, size_t room)
 	if (p.temp)
 		path += std::string("_temp").substr(0, room - 1 - path.size());
 	return path;
+}
+
+bool isTimeshiftFile(const std::string &name)
+{
+	static const char *const endings[] = { "_temp.ts", "_temp.xml" };
+	for (const char *ending : endings)
+	{
+		const size_t len = strlen(ending);
+		if (name.size() >= len && name.compare(name.size() - len, len, ending) == 0)
+			return true;
+	}
+	return false;
 }
 
 } // namespace recordname

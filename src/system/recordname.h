@@ -97,6 +97,10 @@ struct Parts
    much of it as still fits. */
 std::string recordingPath(const Parts &p, size_t room);
 
+/* Whether a file is one of a timeshift: "_temp" stands right before its
+   ending, .ts or .xml. */
+bool isTimeshiftFile(const std::string &name);
+
 } // namespace recordname
 
 #endif
