@@ -17,8 +17,11 @@
 
 #include "cc_pin_input_dialog.h"
 
+#include <daemonc/remotecontrol.h>
 #include <driver/rcinput.h>
 #include <gui/widget/icons.h>
+
+extern CRemoteControl *g_RemoteControl; /* neutrino.cpp */
 
 CCPinInputDialog::CCPinInputDialog(const neutrino_locale_t title,
 	std::string *value,
@@ -44,8 +47,9 @@ void CCPinInputDialog::initPin(size_t length)
 
 	cpd_length = length;
 	cpd_leave_on_updown = true;
-	cpd_watch_lock = false;
-	cpd_lock_fsk = 0;
+	cpd_lock_age = NULL;
+	cpd_lock_channel = 0;
+	cpd_lock_programme = 0;
 	cpd_expected = NULL;
 
 	setFilterMode(CCInputBuffer::FILTER_NUMERIC);
@@ -70,10 +74,27 @@ void CCPinInputDialog::setLeaveOnUpDown(bool leave)
 	cpd_leave_on_updown = leave;
 }
 
-void CCPinInputDialog::watchLockStatus(int fsk)
+void CCPinInputDialog::watchLockStatus(const int *age)
 {
-	cpd_watch_lock = true;
-	cpd_lock_fsk = fsk;
+	cpd_lock_age = age;
+	cpd_lock_channel = g_RemoteControl->current_channel_id;
+	cpd_lock_programme = g_RemoteControl->current_EPGid;
+}
+
+/* A timer or the network can change the channel under the prompt, and the
+ * next programme can begin. After a change of the channel its programme is
+ * not known at first: the one that comes in then is the one asked for. */
+bool CCPinInputDialog::stillAsked()
+{
+	if (!cpd_lock_age)
+		return true;
+
+	setExitResult(menu_return::RETURN_EXIT);
+	if (g_RemoteControl->current_channel_id != cpd_lock_channel)
+		return false;
+	if (!cpd_lock_programme)
+		cpd_lock_programme = g_RemoteControl->current_EPGid;
+	return !g_RemoteControl->current_EPGid || g_RemoteControl->current_EPGid == cpd_lock_programme;
 }
 
 void CCPinInputDialog::setExpectedPin(const std::string *pin)
@@ -112,13 +133,17 @@ int CCPinInputDialog::onDialogMsg(neutrino_msg_t msg, neutrino_msg_data_t data)
 		return HOOK_EXIT;
 	}
 
-	if (cpd_watch_lock && msg == NeutrinoMessages::EVT_PROGRAMLOCKSTATUS)
+	if (cpd_lock_age && msg == NeutrinoMessages::EVT_PROGRAMLOCKSTATUS)
 	{
 		/* Handled all the same, and first: the channel list updates
 		 * the age of its zap protection from this event. */
 		CNeutrinoApp::getInstance()->handleMsg(msg, data);
 
-		if (data != (neutrino_msg_data_t) cpd_lock_fsk)
+		/* One zap can bring two events, the age of the programme and
+		 * 0x100 for a picture held back. Nobody opens a new prompt for
+		 * the second one, so leaving on it would keep the picture
+		 * locked with no way to enter the PIN. */
+		if (*cpd_lock_age < g_settings.parentallock_lockage)
 		{
 			setExitResult(menu_return::RETURN_EXIT);
 			return HOOK_EXIT;

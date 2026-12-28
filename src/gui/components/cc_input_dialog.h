@@ -260,6 +260,12 @@ class CCTextInputDialog : public CCInputDialogBase
 		 * on-screen keyboard takes while it has the focus.
 		 */
 		virtual int onDialogMsg(neutrino_msg_t /*msg*/, neutrino_msg_data_t /*data*/) { return HOOK_PASS; }
+		/**
+		 * Asked before each message is read. false closes the dialog
+		 * unsaved, with the result of setExitResult(), and leaves that
+		 * message to whoever reads next.
+		 */
+		virtual bool stillAsked() { return true; }
 		///gets the footer results this class has no meaning for, RES_USER and up
 		virtual int onButtonResult(int /*btn_res*/) { return HOOK_PASS; }
 		///runs after a glyph typed on the remote went into the buffer

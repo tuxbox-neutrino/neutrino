@@ -105,11 +105,12 @@ class CEnquiryInput : public CPINInput
 
 /* The youth protection prompt: names the locked channel or the age of the
    locked programme above the caller's hint, and leaves once a program lock
-   event names another age. */
+   event has made *FSK, the age of the caller's protection, one that needs no
+   PIN, or another channel or programme is live. */
 class CPLPINInput : public CPINInput
 {
 	public:
-		CPLPINInput(const neutrino_locale_t Name, std::string *Value, int Size, const neutrino_locale_t Hint_2, int FSK);
+		CPLPINInput(const neutrino_locale_t Name, std::string *Value, int Size, const neutrino_locale_t Hint_2, const int *FSK);
 };
 
 /* Sets a new PIN: asks for it twice, as stars both times, and stores it

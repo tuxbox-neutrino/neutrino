@@ -153,10 +153,10 @@ static std::string lockHint(int fsk)
 	return hint;
 }
 
-CPLPINInput::CPLPINInput(const neutrino_locale_t Name, std::string *Value, int Size, const neutrino_locale_t Hint_2, int FSK)
+CPLPINInput::CPLPINInput(const neutrino_locale_t Name, std::string *Value, int Size, const neutrino_locale_t Hint_2, const int *FSK)
 	: CPINInput(Name, Value, Size)
 {
-	setHintText(joinHintLines(lockHint(FSK), localeText(Hint_2)));
+	setHintText(joinHintLines(lockHint(*FSK), localeText(Hint_2)));
 	watchLockStatus(FSK);
 }
 

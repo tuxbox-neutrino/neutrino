@@ -32,8 +32,11 @@ class CCPinInputDialog : public CCTextInputDialog
 	private:
 		size_t cpd_length;
 		bool cpd_leave_on_updown;
-		bool cpd_watch_lock;
-		int cpd_lock_fsk;
+		///the age of the protection that asks, NULL when no lock event is about it
+		const int *cpd_lock_age;
+		///the channel and the programme the PIN is asked for, 0 as long as no programme is known
+		uint64_t cpd_lock_channel;
+		uint64_t cpd_lock_programme;
 		const std::string *cpd_expected;
 
 		void initPin(size_t length);
@@ -41,6 +44,7 @@ class CCPinInputDialog : public CCTextInputDialog
 
 	protected:
 		int onDialogMsg(neutrino_msg_t msg, neutrino_msg_data_t data);
+		bool stillAsked();
 		int onAfterInsert();
 		void onBeforeExec();
 
@@ -60,11 +64,15 @@ class CCPinInputDialog : public CCTextInputDialog
 		///false keeps up and down in the dialog instead of handing them on
 		void setLeaveOnUpDown(bool leave);
 		/**
-		 * Closes the dialog once a program lock event names an age other
-		 * than fsk, after the application has seen the event: the
-		 * protection that opened the prompt learns the new age from it.
+		 * age is the one the protection that opened the prompt goes by.
+		 * The application updates it from the program lock events that
+		 * are about it, and the dialog closes once it needs no PIN any
+		 * more. Any other age leaves the question as it is. Once another
+		 * channel or programme than the one of this call is live, the
+		 * dialog closes before it reads the next message, so that the
+		 * new one gets a prompt of its own.
 		 */
-		void watchLockStatus(int fsk);
+		void watchLockStatus(const int *age);
 		/**
 		 * Saves only this PIN, or an empty entry. A wrong one is
 		 * refused in place: the field turns red, says so and empties

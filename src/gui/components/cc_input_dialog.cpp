@@ -1143,6 +1143,11 @@ int CCTextInputDialog::exec(CMenuTarget *parent, const std::string & /*actionKey
 	bool loop = true;
 	while (loop)
 	{
+		if (!stillAsked())
+		{
+			res = cid_exit_result;
+			break;
+		}
 		/* a message held for the bouquet editors below closes the input
 		   unsaved, without asking */
 		if (CNeutrinoApp::getInstance()->systemMsgWaiting())
