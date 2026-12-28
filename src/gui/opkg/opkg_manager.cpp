@@ -1936,8 +1936,8 @@ opkgcompanions::Removal COPKGManager::getRemoval(const string &pkg_name)
 		[this, &system](const string &name)
 		{
 			opkgcompanions::Dependents dependents = getRemovalDependents(name);
-			// an image names nearly all its packages in package groups, so in expert mode these keep none
-			if (expert_mode && system)
+			// an image names nearly all its packages in package groups, so these keep none
+			if (system)
 				dependents.groups = system->takeOutGroups(dependents.required);
 			return dependents;
 		},

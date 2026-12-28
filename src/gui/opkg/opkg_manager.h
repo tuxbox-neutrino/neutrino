@@ -267,8 +267,7 @@ class COPKGManager : public CMenuTarget, public COPKGManagerExtra
 		/*!
 		* What removing a package takes along, after the dependents opkg names for it and for each plugin
 		* taken along, the packages nothing needs any more then, and those of all these that the box needs.
-		* In expert mode a package group that names the package does not keep it, but what needs the group
-		* does.
+		* A package group that names the package does not keep it, but what needs the group does.
 		*/
 		opkgcompanions::Removal getRemoval(const std::string &pkg_name);
 		/*!
