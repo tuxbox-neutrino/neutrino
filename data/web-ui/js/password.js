@@ -6,7 +6,11 @@ webuiTexts.then(function() {
 	document.title = 'Neutrino-Web-UI - ' + webuiL('pw.title', 'Set your own password');
 });
 
+// This page itself is no place to go on to: a sign-in on the way here names
+// it, and then the next that stands in its address counts.
 var pwNext = signinSafeNext(new URLSearchParams(location.search).get('next'));
+while (/^\/password\.html(?:[?#]|$)/.test(pwNext))
+	pwNext = signinSafeNext(new URL(pwNext, location.origin).searchParams.get('next'));
 // asked when said, so they are in the language the texts came in
 function pwText(which) {
 	return {
@@ -35,7 +39,7 @@ async function pwSession() {
 	var r = await fetch('/api/v1/session', {credentials: 'same-origin', cache: 'no-store'});
 	var s = r.ok ? await r.json() : null;
 	if (!s || !s.authenticated) {
-		location.replace('/login.html?next=' + encodeURIComponent('/password.html?next=' + pwNext));
+		location.replace('/login.html?next=' + encodeURIComponent('/password.html?next=' + encodeURIComponent(pwNext)));
 		return null;
 	}
 	return s;
