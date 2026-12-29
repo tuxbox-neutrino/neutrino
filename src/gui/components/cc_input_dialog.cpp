@@ -539,10 +539,10 @@ void CCTextInputDialog::layoutDialogItems()
 
 void CCInputDialogBase::initFooterButtons(const std::string &layout_name)
 {
-	/* With an on-screen keyboard the footer also names blue and setup:
-	 * the legacy keyboard showed caps and the layout name there, and a
-	 * key that is not written down might as well not exist. */
-	std::vector<button_label_cc> buttons(layout_name.empty() ? 4 : 6);
+	/* The colour keys stand side by side in the order of the remote
+	 * control. Cancel is not named here: the header shows the home key,
+	 * and sendButtonKey() answers for it. */
+	std::vector<button_label_cc> buttons(3);
 
 	buttons[0].button = NEUTRINO_ICON_BUTTON_RED;
 	buttons[0].locale = idb_save_locale;
@@ -560,26 +560,29 @@ void CCInputDialogBase::initFooterButtons(const std::string &layout_name)
 	buttons[2].btn_result = RES_CLEAR;
 	buttons[2].directKeys.push_back(CRCInput::RC_yellow);
 
-	buttons[3].button = NEUTRINO_ICON_BUTTON_HOME;
-	buttons[3].locale = LOCALE_MESSAGEBOX_CANCEL;
-	buttons[3].btn_result = RES_CANCEL;
-	buttons[3].directKeys.push_back(CRCInput::RC_home);
-	buttons[3].directKeys.push_back(CRCInput::RC_back);
+	/* in front of the setup key, as one of them may be the blue key */
+	buttons.insert(buttons.end(), idb_extra_buttons.begin(), idb_extra_buttons.end());
 
 	if (!layout_name.empty())
 	{
-		buttons[4].button = NEUTRINO_ICON_BUTTON_BLUE;
-		buttons[4].locale = LOCALE_STRINGINPUT_CAPS;
-		buttons[4].btn_result = RES_CAPS;
-		buttons[4].directKeys.push_back(CRCInput::RC_blue);
+		/* With an on-screen keyboard the footer also names blue and
+		 * setup: the legacy keyboard showed caps and the layout name
+		 * there, and a key that is not written down might as well not
+		 * exist. */
+		button_label_cc caps;
+		caps.button = NEUTRINO_ICON_BUTTON_BLUE;
+		caps.locale = LOCALE_STRINGINPUT_CAPS;
+		caps.btn_result = RES_CAPS;
+		caps.directKeys.push_back(CRCInput::RC_blue);
+		buttons.push_back(caps);
 
-		buttons[5].button = NEUTRINO_ICON_BUTTON_MENU;
-		buttons[5].text = layout_name;
-		buttons[5].btn_result = RES_LAYOUT;
-		buttons[5].directKeys.push_back(CRCInput::RC_setup);
+		button_label_cc layout;
+		layout.button = NEUTRINO_ICON_BUTTON_MENU;
+		layout.text = layout_name;
+		layout.btn_result = RES_LAYOUT;
+		layout.directKeys.push_back(CRCInput::RC_setup);
+		buttons.push_back(layout);
 	}
-
-	buttons.insert(buttons.end(), idb_extra_buttons.begin(), idb_extra_buttons.end());
 
 	getFooterObject()->setButtonLabels(buttons,
 		CFrameBuffer::getInstance()->scale2Res(20),
@@ -588,6 +591,10 @@ void CCInputDialogBase::initFooterButtons(const std::string &layout_name)
 
 int CCInputDialogBase::sendButtonKey(neutrino_msg_t msg)
 {
+	/* the home key of the header and its twin */
+	if (msg == CRCInput::RC_home || msg == CRCInput::RC_back)
+		return RES_CANCEL;
+
 	CComponentsFrmChain *container = getFooterObject()->getButtonChainObject();
 	if (!container)
 		return -1;

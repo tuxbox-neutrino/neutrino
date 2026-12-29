@@ -24,7 +24,7 @@
 class CChangeObserver;
 
 /**
- * Shared skeleton of the modern input dialogs: window chrome, the four
+ * Shared skeleton of the modern input dialogs: window chrome, the common
  * footer buttons and the key dispatch that turns a keypress into one of
  * their results.
  *
@@ -68,20 +68,20 @@ class CCInputDialogBase : public CMenuTarget, public CComponentsWindow
 		///applies header, body and footer colours; call again after every Refresh()
 		void applyDialogStyle();
 
-		///fills the footer with save/backspace/clear/cancel and their direct keys
+		///fills the footer with save/backspace/clear and their direct keys
 		void initFooterButtons(const std::string &layout_name = std::string());
 
 		/**
-		 * Buttons initFooterButtons() appends behind its own. Data, not a
-		 * virtual call: the footer is first built in the constructor,
-		 * where a derived class is not there yet to be asked.
+		 * Buttons initFooterButtons() puts behind the yellow key. Kept
+		 * as data: a dialog names them before it opens for the first
+		 * time, when the footer has no buttons yet.
 		 */
 		std::vector<button_label_cc> idb_extra_buttons;
 
 		///caption of the red key; LOCALE_STRINGINPUT_SAVE unless a dialog sets another
 		neutrino_locale_t idb_save_locale;
 
-		///returns the button_result_t a key belongs to, or -1 if no button claims it
+		///returns the button_result_t a key belongs to, RES_CANCEL for home and back, or -1 if no button claims it
 		int sendButtonKey(neutrino_msg_t msg);
 
 		/**
@@ -269,7 +269,7 @@ class CCTextInputDialog : public CCInputDialogBase
 		///the field's colours while it shows something special; resetFieldColors() undoes it
 		void setFieldColors(fb_pixel_t text, fb_pixel_t body, fb_pixel_t body_focus);
 		void resetFieldColors();
-		///replaces the buttons appended behind the shared four
+		///replaces the buttons a dialog adds behind the yellow key
 		void setExtraFooterButtons(const std::vector<button_label_cc> &buttons);
 		///replaces the caption of the red key; what the key does stays the same
 		void setSaveButtonText(const neutrino_locale_t text);
