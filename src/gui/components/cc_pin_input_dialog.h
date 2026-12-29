@@ -55,7 +55,7 @@ class CCPinInputDialog : public CCTextInputDialog
 			CChangeObserver *observ = NULL);
 		virtual ~CCPinInputDialog() {}
 
-		///false shows the digits, for an answer the asking side does not hide either
+		///false shows the digits from the start, for an answer the asking side does not hide either
 		void setMasked(bool masked);
 		///false keeps up and down in the dialog instead of handing them on
 		void setLeaveOnUpDown(bool leave);

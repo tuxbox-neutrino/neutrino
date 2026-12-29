@@ -163,6 +163,7 @@ CCInputDialogBase::CCInputDialogBase(const int &w,
 	cc_item_type.id = CC_ITEMTYPE_FRM_INPUT_DIALOG;
 	idb_title_locale = NONEXISTANT_LOCALE;
 	idb_save_locale = LOCALE_STRINGINPUT_SAVE;
+	idb_reveal_locale = NONEXISTANT_LOCALE;
 }
 
 void CCInputDialogBase::prepareWindow()
@@ -262,6 +263,7 @@ CCTextInputDialog::CCTextInputDialog(const std::string &title,
 	cid_keyboard = NULL;
 	cid_field_font_reference.clear();
 	cid_password_mode = false;
+	cid_revealed = false;
 	cid_enable_keyboard = false;
 	cid_allow_empty = true;
 	cid_saved = false;
@@ -276,6 +278,9 @@ void CCTextInputDialog::prepareDialog()
 {
 	prepareWindow();
 	resetFieldColors();
+	/* Dialogs are kept and opened again: what one user wanted to see must
+	 * not greet the next one. */
+	setRevealed(false);
 
 	if (!cid_built)
 	{
@@ -584,6 +589,18 @@ void CCInputDialogBase::initFooterButtons(const std::string &layout_name)
 		buttons.push_back(layout);
 	}
 
+	if (idb_reveal_locale != NONEXISTANT_LOCALE)
+	{
+		button_label_cc reveal;
+		reveal.button = NEUTRINO_ICON_BUTTON_INFO_SMALL;
+		reveal.locale = idb_reveal_locale;
+		reveal.btn_result = RES_REVEAL;
+		reveal.directKeys.push_back(CRCInput::RC_info);
+		/* a remote may carry help in place of info */
+		reveal.directKeys.push_back(CRCInput::RC_help);
+		buttons.push_back(reveal);
+	}
+
 	getFooterObject()->setButtonLabels(buttons,
 		CFrameBuffer::getInstance()->scale2Res(20),
 		CFrameBuffer::getInstance()->scale2Res(220));
@@ -638,7 +655,7 @@ void CCTextInputDialog::syncDialogState()
 	cid_buffer.setFilterMode(cid_filter_mode);
 	cid_field->setBuffer(&cid_buffer);
 	applyFieldStyle();
-	cid_field->setPasswordMode(cid_password_mode);
+	cid_field->setPasswordMode(cid_password_mode && !cid_revealed);
 	cid_field->setPlaceholder(cid_placeholder);
 	/* Empty field: start on the keyboard, typing is what comes next.
 	 * An existing value keeps the field focused, so left/right edit
@@ -737,7 +754,8 @@ void CCTextInputDialog::focusFieldFromKeyboard()
 std::string CCTextInputDialog::getVfdText() const
 {
 	/* The field masks a password on screen; the VFD line has to do the
-	 * same or the secret scrolls over the front display in clear text. */
+	 * same or the secret scrolls over the front display in clear text.
+	 * Revealing is for the field alone and changes nothing here. */
 	if (cid_password_mode)
 		return std::string(cid_buffer.size(), '*');
 
@@ -890,8 +908,29 @@ void CCTextInputDialog::setValidator(const sigc::slot<bool, const std::string &,
 void CCTextInputDialog::enablePasswordMode(bool enable)
 {
 	cid_password_mode = enable;
+	setRevealed(false);
+	/* Before the first open the footer is built to match anyway */
+	if (cid_built)
+		refreshFooter();
+}
+
+void CCTextInputDialog::setRevealed(bool revealed)
+{
+	cid_revealed = cid_password_mode && revealed;
+	idb_reveal_locale = !cid_password_mode ? NONEXISTANT_LOCALE :
+		cid_revealed ? LOCALE_STRINGINPUT_HIDE : LOCALE_STRINGINPUT_SHOW;
 	if (cid_field)
-		cid_field->setPasswordMode(enable);
+		cid_field->setPasswordMode(cid_password_mode && !cid_revealed);
+}
+
+void CCTextInputDialog::toggleReveal()
+{
+	setRevealed(!cid_revealed);
+	refreshFooter();
+	/* Letters and stars differ in width, so the part of a long entry that
+	 * fits the field is worked out anew; paint() does that. An error the
+	 * dialog shows stays: the entry it is about has not changed. */
+	cid_field->paint(false);
 }
 
 void CCTextInputDialog::enableOnScreenKeyboard(bool enable)
@@ -1238,6 +1277,9 @@ int CCTextInputDialog::exec(CMenuTarget *parent, const std::string & /*actionKey
 							/* the footer names the layout */
 							refreshFooter();
 						}
+						break;
+					case RES_REVEAL:
+						toggleReveal();
 						break;
 					default:
 						/* Every result this dialog does not name is

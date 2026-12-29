@@ -47,7 +47,7 @@ struct ScriptMenuItem
 	std::string				str_val;
 	std::string				name;
 	std::string				type;
-	bool					masked;		/* a keyboardinput never shows it */
+	bool					masked;		/* a keyboardinput shows stars, plain text only on the info key */
 	CMenuItem				*mi;
 	/* the options of a chooser: the value and the text of each */
 	std::vector<std::pair<int, std::string> >	options;

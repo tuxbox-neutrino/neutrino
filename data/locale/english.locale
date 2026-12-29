@@ -3112,12 +3112,14 @@ stringinput.char_not_allowed Character not allowed here.
 stringinput.clear clear all
 stringinput.confirm Confirm
 stringinput.empty_not_allowed Input must not be empty.
+stringinput.hide Hide
 stringinput.insert Insert
 stringinput.invalid_date This date does not exist.
 stringinput.maxchars_reached Maximum number of characters reached.
 stringinput.range Allowed values are %d to %d.
 stringinput.save Save
 stringinput.save_failed Input cannot be saved.
+stringinput.show Show
 stringinput.space Space
 subtitles.charset Charset
 subtitles.head Subtitles

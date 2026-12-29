@@ -45,6 +45,8 @@ class CCInputDialogBase : public CMenuTarget, public CComponentsWindow
 			RES_CANCEL,
 			RES_CAPS,
 			RES_LAYOUT,
+			///shows a masked entry in plain text, or masks it again
+			RES_REVEAL,
 			///first result free for the buttons a derived dialog adds
 			RES_USER = 32
 		};
@@ -81,6 +83,13 @@ class CCInputDialogBase : public CMenuTarget, public CComponentsWindow
 		///caption of the red key; LOCALE_STRINGINPUT_SAVE unless a dialog sets another
 		neutrino_locale_t idb_save_locale;
 
+		/**
+		 * Caption of the info key, which shows a masked entry in plain
+		 * text or masks it again. NONEXISTANT_LOCALE, the default,
+		 * leaves the key out of the footer and unclaimed.
+		 */
+		neutrino_locale_t idb_reveal_locale;
+
 		///returns the button_result_t a key belongs to, RES_CANCEL for home and back, or -1 if no button claims it
 		int sendButtonKey(neutrino_msg_t msg);
 
@@ -103,8 +112,8 @@ class CCInputDialogBase : public CMenuTarget, public CComponentsWindow
 		 * only paint() takes off the screen: such a caller has to ask
 		 * both halves and repaint when either says yes.
 		 *
-		 * Results this does not own - save, cancel, caps, layout -
-		 * return false and stay the caller's business.
+		 * Results this does not own - save, cancel, caps, layout,
+		 * reveal - return false and stay the caller's business.
 		 */
 		bool applyBufferResult(int btn_res, CCInputBuffer *buffer);
 
@@ -180,6 +189,8 @@ class CCTextInputDialog : public CCInputDialogBase
 		std::string cid_placeholder;
 		std::string cid_field_font_reference;
 		bool cid_password_mode;
+		///the user has turned the masked field to plain text; every open takes it back
+		bool cid_revealed;
 		bool cid_enable_keyboard;
 		bool cid_allow_empty;
 		bool cid_saved;
@@ -214,6 +225,9 @@ class CCTextInputDialog : public CCInputDialogBase
 		void prepareDialog();
 		///builds the footer buttons anew, on screen too while the dialog is open
 		void refreshFooter();
+		///plain text or stars in the field of a masked entry, and the caption that goes with it
+		void setRevealed(bool revealed);
+		void toggleReveal();
 		void applyHookResult(int hook, bool &loop, int &res);
 		int getTimeoutSec() const;
 
@@ -331,6 +345,15 @@ class CCTextInputDialog : public CCInputDialogBase
 		 * the message box.
 		 */
 		void setValidator(const sigc::slot<bool, const std::string &, std::string &> &validator);
+		/**
+		 * Masks the entry: one '*' per character in the field, in a menu
+		 * row without text of its own and on the front display.
+		 *
+		 * The footer then offers the info key, which turns the field to
+		 * plain text and back for as long as the dialog is open. Every
+		 * open starts masked, and the menu row and the front display
+		 * stay masked throughout.
+		 */
 		void enablePasswordMode(bool enable = true);
 
 		/**

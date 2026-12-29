@@ -53,7 +53,8 @@ class CKeyboardInput : public CCTextInputDialog
 		/* the cc window saves and restores its background itself */
 		void forceSaveScreen(bool /*enable*/) {}
 		/* for secrets: every character shows as '*' - in the field, in a
-		   menu row without text of its own and on the front display */
+		   menu row without text of its own and on the front display. The
+		   info key shows the field in plain text while the dialog is open. */
 		void setMasked(bool enable) { enablePasswordMode(enable); }
 };
 
