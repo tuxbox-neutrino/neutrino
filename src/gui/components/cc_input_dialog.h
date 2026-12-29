@@ -212,6 +212,8 @@ class CCTextInputDialog : public CCInputDialogBase
 		bool save();
 		///readies window, items and footer for an open; the items are built at the first one
 		void prepareDialog();
+		///builds the footer buttons anew, on screen too while the dialog is open
+		void refreshFooter();
 		void applyHookResult(int hook, bool &loop, int &res);
 		int getTimeoutSec() const;
 
