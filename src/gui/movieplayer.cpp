@@ -1159,6 +1159,10 @@ void CMoviePlayerGui::restoreNeutrino()
 
 	CZapit::getInstance()->setMoviePlayer(true);// let CCamManager::SetMode know, the call is from MoviePlayer
 
+	// ahead of the playback, which would show a locked channel at once
+	if (m_LastMode == NeutrinoModes::mode_tv || m_LastMode == NeutrinoModes::mode_radio)
+		CNeutrinoApp::getInstance()->holdLockedPicture();
+
 #if HAVE_CST_HARDWARE
 	CZapit::getInstance()->EnablePlayback(true);
 #else

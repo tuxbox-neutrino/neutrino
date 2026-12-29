@@ -299,6 +299,9 @@ public:
 	   and whether the channel asks at all, by its lock or by that rating. */
 	static t_event_id lockedProgramme(CZapitChannel *channel);
 	static bool pipNeedsPin(CZapitChannel *channel);
+	/* The live channel gives way to another one, or to a film, music or
+	   pictures: its time without a new PIN runs from now on. */
+	static void leaveLiveChannel();
 	CComponentsHeader* getHeaderObject();
 	void ResetModules();
 };

@@ -534,6 +534,14 @@ class CZapit : public OpenThreads::Thread
 		bool PictureHeld() { return picture_held; }
 		void lockPlayBack(const bool sendpmt = true);
 		void unlockPlayBack(const bool sendpmt = true);
+		/* The channel whose playback comes back: where a player has the
+		   decoders the one from before it, as PiP may have taken its tuner
+		   since and changed the live one. */
+		t_channel_id ReturnChannelID()
+		{
+			OpenThreads::ScopedLock<OpenThreads::Mutex> lock(hold_mutex);
+			return decoders_lent ? lock_channel_id : live_channel_id;
+		}
 		void ShowPicture(const t_channel_id channel_id, const t_channel_id sub_channel_id);
 		void Rezap();
 		std::list<std::string> *GetWebTVXML(void) { return webtv_xml; }

@@ -416,6 +416,11 @@ public:
 	/* whether the box shows the live channel, and not a film or another
 	   function in its place, or nothing in standby */
 	bool showsLive() const;
+	/* On the way back to the live channel from standby, a film, music or
+	   pictures: holds back the picture of a locked one until its time
+	   without a new PIN is checked. The zap that follows does not leave the
+	   channel then, so that time does not start over. */
+	void holdLockedPicture();
 	bool wakeupFromStandby(void);
 	void standbyToStandby(void);
 	bool hasPendingRecording(void);

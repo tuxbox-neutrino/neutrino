@@ -2515,13 +2515,13 @@ void CZapit::SendCmdReady(int connfd)
 }
 
 /* Notes for whom the playback was stopped, and the channel it comes back
-   with. That stays the one whose picture is held back already: PiP may have
-   taken its tuner since and changed the live one. */
+   with. That stays the one from the first stop, for a picture held back or for
+   a player: PiP may have taken its tuner since and changed the live one. */
 void CZapit::NoteLock(const bool sendpmt)
 {
 	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(hold_mutex);
 	playbackStopForced = true;
-	if (!picture_held)
+	if (!picture_held && !decoders_lent)
 		lock_channel_id = live_channel_id;
 	// The lock of a channel sends no PMT.
 	if (sendpmt)

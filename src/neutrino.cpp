@@ -4883,6 +4883,32 @@ bool CNeutrinoApp::showsLive() const
 	return showsProgramme(mode) && !CMoviePlayerGui::getInstance().Playing();
 }
 
+static bool channelNeedsPin(const t_channel_id channel_id)
+{
+	CZapitChannel *channel = CServiceManager::getInstance()->FindChannel(channel_id);
+	return channel && streamsetup::pinNeeded(g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_NEVER,
+						 channel->Locked(), g_settings.parentallock_defaultlocked != 0);
+}
+
+void CNeutrinoApp::holdLockedPicture()
+{
+	if (channelNeedsPin(g_RemoteControl->current_channel_id))
+	{
+		g_RemoteControl->stopvideo();
+		return;
+	}
+	/* Zapit can come back with another channel: a recording took it there, and
+	   the report of that zap is not read yet, or a zap before found no tuner.
+	   What follows, that report or a zap, asks for the PIN or lets the picture
+	   go. */
+	const t_channel_id tuned = CZapit::getInstance()->ReturnChannelID();
+	if (tuned != g_RemoteControl->current_channel_id && channelNeedsPin(tuned))
+	{
+		g_Zapit->stopPlayBack(false);
+		g_Zapit->lockPlayBack(false);
+	}
+}
+
 // A shift asked for over the wire, from the main loop: only in a mode that shows a programme.
 void CNeutrinoApp::startAskedTimeshift()
 {
@@ -6614,6 +6640,10 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 			cancelDeferredDeepStandby();
 			standbyMode(false);
 		}
+		const int to = data & NeutrinoModes::mode_mask;
+		if (showsProgramme(mode) && (to == NeutrinoModes::mode_ts || to == NeutrinoModes::mode_audio ||
+					     to == NeutrinoModes::mode_pic || to == NeutrinoModes::mode_upnp))
+			CChannelList::leaveLiveChannel();
 		if((data & NeutrinoModes::mode_mask)== NeutrinoModes::mode_radio) {
 			if( mode != NeutrinoModes::mode_radio ) {
 				radioMode((data & NeutrinoModes::norezap) != NeutrinoModes::norezap);
@@ -7344,6 +7374,7 @@ void CNeutrinoApp::AVInputMode(bool bOnOff)
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 	if (bOnOff) {
 		// AVInput AN
+		CChannelList::leaveLiveChannel();
 		frameBuffer->useBackground(false);
 		frameBuffer->paintBackground();
 
@@ -7370,6 +7401,11 @@ void CNeutrinoApp::AVInputMode(bool bOnOff)
 			standbyMode(true);
 		}
 
+		/* The channel went on playing behind the input, a web channel in the
+		   background instance. The zap that follows starts it again. */
+		holdLockedPicture();
+		CMoviePlayerGui::getInstance(true).setLastMode(NeutrinoModes::mode_unknown);
+		CMoviePlayerGui::getInstance().stopPlayBack();
 		videoDecoder->setAVInput(0);
 		audioDecoder->setAVInput(0);
 		tvMode(true);
@@ -7633,12 +7669,7 @@ void CNeutrinoApp::standbyMode(bool bOnOff, bool fromDeepStandby)
 		channelList->setSelected(0xfffffff); /* make sure that zapTo_ChannelID will zap */
 		channelList->zapTo_ChannelID(live_channel_id);
 #endif
-		/* A locked channel is held back until its time without a new PIN is
-		   checked. The zap does not leave it, so that time does not start over. */
-		CZapitChannel *live = CServiceManager::getInstance()->FindChannel(g_RemoteControl->current_channel_id);
-		if (live && streamsetup::pinNeeded(g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_NEVER,
-						   live->Locked(), g_settings.parentallock_defaultlocked != 0))
-			g_RemoteControl->stopvideo();
+		holdLockedPicture();
 		/* force re-zap. Without one, for a channel the list does not hold, the
 		   lock status still has to come */
 		if (!channelList->zapTo_ChannelID(live_channel_id, true))
@@ -7740,6 +7771,10 @@ void CNeutrinoApp::channelRezap()
 		last_chid = CZapit::getInstance()->GetLastRADIOChannel();
 	else
 		return;
+
+	// back to the channel from before, and not away from it
+	if (last_chid == g_RemoteControl->current_channel_id)
+		holdLockedPicture();
 
 	CZapitChannel *channel = CServiceManager::getInstance()->FindChannel(last_chid);
 	if (channel == NULL)
