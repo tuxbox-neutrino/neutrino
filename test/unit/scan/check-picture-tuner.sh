@@ -9,7 +9,7 @@
 # only part of the tuners, as a recording's second try and the scan of the
 # guide do. The rule stands in one place, and so does what the setting means:
 # nothing ends where a hold does not lock its frontend, as a zap takes it
-# anyway, nor in a build that starts its PiPs on a thread of their own.
+# anyway, nor in a build with quad PiP, which admits no stream.
 #
 # Every search runs under the frontend manager's lock, with the frontend that
 # has to stay counted as busy: the open PiP's for a zap, the picture's for a
@@ -20,8 +20,7 @@
 # need it.
 #
 # Only zapit's thread may ask for a hold back, so nobody else calls what gets
-# there; the program zaps by a command to zapit. The setup of the quad PiP does
-# start its PiPs itself, in the build in which nothing ends.
+# there; the program zaps and starts a PiP by a command to zapit.
 #
 # While a recording runs the channel list and the web API offer only what a
 # zap would find a tuner for. They ask by the same rule, so what a zap would
@@ -198,10 +197,9 @@ has 'return CFEManager::getInstance()->canTune(channel) || CZapit::getInstance()
 	awk -v f="$f" '/CZapit::getInstance[(][)][[:blank:]]*->[[:blank:]]*(ZapIt|ZapTo|ZapForRecord|Rezap|unlockPlayBack|leaveStandby|StartPip)[[:blank:]]*[(]/ {
 		sub(/^[[:blank:]]+/, ""); print f ": " $0 }'
 done > "$tmp/direct"
-grep -v '^src/gui/quadpip_setup[.]cpp: CZapit::getInstance()->StartPip(' "$tmp/direct" > "$tmp/hits" || true
-if [ -s "$tmp/hits" ]; then
+if [ -s "$tmp/direct" ]; then
 	bad "these run a zap or a PiP on their own thread, not on zapit's:"
-	sed 's/^/  /' "$tmp/hits" >&2
+	sed 's/^/  /' "$tmp/direct" >&2
 fi
 
 # 6. The setting is stored, and as shipped the lends give way. Where it means

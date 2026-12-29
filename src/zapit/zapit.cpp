@@ -2288,8 +2288,7 @@ bool CZapit::TakeForScan(const std::vector<CFrontend *> &fes)
 }
 
 /* Not where a hold does not lock its frontend: a zap takes that one as it is.
-   Nor in a build that starts PiPs on the GUI's thread, which admits no
-   stream. */
+   Nor in a build with Quad PiP, which admits no stream. */
 bool CZapit::StreamsKeepTuner()
 {
 #if ENABLE_QUADPIP

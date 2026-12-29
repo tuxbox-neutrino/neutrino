@@ -64,6 +64,8 @@ int wn = 0;
 int aw = 0;
 int fb_w;
 int fb_h;
+/* the channels Quad PiP was switched on with, for each slot of PiP */
+static t_channel_id quad_channel[3];
 
 CQuadPiPSetup::CQuadPiPSetup()
 {
@@ -129,16 +131,40 @@ int CQuadPiPSetup::showQuadPiPSetup()
 	return res;
 }
 
+/* Whether a window of Quad PiP is open in the slot: one that shows another
+   channel holds a PiP of its own. */
+static bool quadWindow(int pip)
+{
+	const t_channel_id channel_id = CZapit::getInstance()->GetPipChannelID(pip);
+	return quadpip && channel_id != 0 && channel_id == quad_channel[pip];
+}
+
+bool CQuadPiPSetup::placeWindow(int pip)
+{
+	if (!quadWindow(pip))
+		return false;
+
+	/* row by row, the quarter at the top left is the live picture's */
+	const int window = pip + 1;
+	pipVideoDecoder[pip]->Pig(window % 2 ? fb_w : 0, window / 2 ? fb_h : 0, fb_w, fb_h, CFrameBuffer::getInstance()->getScreenWidth(true), CFrameBuffer::getInstance()->getScreenHeight(true));
+	return true;
+}
+
 bool CQuadPiPSetupNotifier::changeNotify(const neutrino_locale_t, void */*Data*/)
 {
 	if (quadpip)
 	{
+		/* a PiP that is open would go on in a window that stays empty */
+		g_Zapit->stopPip();
 		videoDecoder->QuadPiP(true);
 		for (unsigned i = 0; i < pip_devs; i++)
 		{
 			/* the first window is the live picture: one decoder less than windows */
 			if (i < (unsigned int) g_info.hw_caps->pip_devs)
+			{
+				quad_channel[i] = g_settings.quadpip_channel_id_window[i + 1];
 				CZapit::getInstance()->OpenPip(i);
+			}
 			usleep (150);	// delay time for zap etc.
 			if (i == 0)
 			{
@@ -149,20 +175,14 @@ bool CQuadPiPSetupNotifier::changeNotify(const neutrino_locale_t, void */*Data*/
 			}
 			if (i >= 1 && g_settings.quadpip_channel_id_window[i] != 0)
 			{
-				CZapit::getInstance()->StartPip(g_settings.quadpip_channel_id_window[i], i-1);
-				g_Zapit->zapTo_pip(g_settings.quadpip_channel_id_window[i], i-1);
+				/* a start that fails has closed the decoder of the window */
+				if (!g_Zapit->zapTo_pip(g_settings.quadpip_channel_id_window[i], i-1))
+					continue;
 				pipAudioDemux[i-1]->Start();
 				pipAudioDecoder[i-1]->Start();
 				usleep(150);			// delay for audio start/stop for audio later at window selection
 				pipAudioDemux[i-1]->Stop();
 				pipAudioDecoder[i-1]->Stop();
-
-				if (i == 1)
-					pipVideoDecoder[i - 1]->Pig(fb_w, 0, fb_w, fb_h, CFrameBuffer::getInstance()->getScreenWidth(true), CFrameBuffer::getInstance()->getScreenHeight(true));
-				else if (i == 2)
-					pipVideoDecoder[i - 1]->Pig(0, fb_h, fb_w, fb_h, CFrameBuffer::getInstance()->getScreenWidth(true), CFrameBuffer::getInstance()->getScreenHeight(true));
-				else if (i == 3)
-					pipVideoDecoder[i - 1]->Pig(fb_w, fb_h, fb_w, fb_h, CFrameBuffer::getInstance()->getScreenWidth(true), CFrameBuffer::getInstance()->getScreenHeight(true));
 
 				pipVideoDecoder[i - 1]->ShowPig(1);
 			}

@@ -37,6 +37,9 @@ class CQuadPiPSetup : public CMenuTarget
 		CQuadPiPSetup();
 		~CQuadPiPSetup();
 		int exec(CMenuTarget *parent, const std::string &actionKey);
+		/* puts a window of Quad PiP into its quarter of the screen; false
+		   for a PiP that is none */
+		static bool placeWindow(int pip);
 };
 
 class CQuadPiPSetupNotifier : public CChangeObserver

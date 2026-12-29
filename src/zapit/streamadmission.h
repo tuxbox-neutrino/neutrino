@@ -63,8 +63,8 @@ const int kMaxCi = 16;
 
 enum Variant
 {
-	Plain,         // fixed demux, PiP through zapit only
-	QuadPip,       // the GUI starts PiPs past zapit's thread: no streams
+	Plain,         // fixed demux
+	QuadPip,       // the build with Quad PiP: no streams
 	DynamicDemux,  // demux numbers are handed out: no idle frontend
 	Cst            // the PiP demux is set up apart from the frontend number
 };
@@ -165,7 +165,7 @@ bool liveRuns(const Facts &f);
 /* Whether switching the picture to a channel may be weighed for a stream that
    found no frontend: the picture runs and nothing is under way that a zap would
    disturb or race, a recording starting, a channel scan or the signal test. Not
-   with PiPs the GUI starts past zapit, and not on a Cst box while a PiP runs. */
+   with Quad PiP, and not on a Cst box while a PiP runs. */
 bool switchable(const Facts &f);
 
 /* What the admission decides for a stream of channel once the picture shows it

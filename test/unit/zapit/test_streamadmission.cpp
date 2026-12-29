@@ -230,7 +230,7 @@ TEST_CASE("A1: while a recording starts no stream is admitted, live or idle", "[
 	REQUIRE(decide(f, kOther) == Refuse);
 }
 
-TEST_CASE("a build whose GUI starts PiPs itself refuses every stream", "[zapit][admission]")
+TEST_CASE("a build with quad PiP refuses every stream", "[zapit][admission]")
 {
 	Facts f = liveOn(0);
 	f.variant = QuadPip;

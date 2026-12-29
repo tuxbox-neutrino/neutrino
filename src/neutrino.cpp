@@ -8785,6 +8785,11 @@ void CNeutrinoApp::placePip(int for_mode, int pip)
 	if (!pipVideoDecoder[pip])
 		return;
 
+#if ENABLE_QUADPIP
+	if (CQuadPiPSetup::placeWindow(pip))
+		return;
+#endif
+
 	const bool radio = for_mode == NeutrinoModes::mode_radio || for_mode == NeutrinoModes::mode_webradio;
 	const int x = radio ? g_settings.pip_radio_x : g_settings.pip_x;
 	const int y = radio ? g_settings.pip_radio_y : g_settings.pip_y;
