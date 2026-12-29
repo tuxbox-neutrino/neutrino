@@ -1204,6 +1204,10 @@ bool CChannelList::checkLockStatus(neutrino_msg_data_t data, bool pip)
 	if (pip && !channel)
 		return false;
 
+	// this one is newer than the one kept under the prompt for PiP
+	if (!pip)
+		CZapProtection::dropHeld(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS);
+
 	if (g_settings.parentallock_prompt == PARENTALLOCK_PROMPT_NEVER)
 		goto out;
 
@@ -1261,6 +1265,12 @@ bool CChannelList::checkLockStatus(neutrino_msg_data_t data, bool pip)
 		/* In standby or under a film nobody sees the picture this is about.
 		   It stays held back, and the way back to it brings a new status. */
 		if (!CNeutrinoApp::getInstance()->showsLive())
+			return false;
+		/* The prompt for PiP is open: none opens over it, and the status comes
+		   again once that one has closed. A web channel asks as it starts, and
+		   its start would fail without the answer. */
+		if (!IS_WEBCHAN(live_id) &&
+		    CZapProtection::holdBack(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS, g_RemoteControl->lockStatusData(data)))
 			return false;
 	}
 	protection = new CZapProtection(g_settings.parentallock_pincode, data, !pip);

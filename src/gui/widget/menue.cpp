@@ -2804,6 +2804,13 @@ bool CZapProtection::holdBack(neutrino_msg_t msg, neutrino_msg_data_t data)
 	return true;
 }
 
+void CZapProtection::dropHeld(neutrino_msg_t msg)
+{
+	for (size_t i = held_msgs.size(); i-- > 0;)
+		if (held_msgs[i].first == msg)
+			held_msgs.erase(held_msgs.begin() + i);
+}
+
 bool CZapProtection::check()
 {
 	hint = NONEXISTANT_LOCALE;

@@ -5560,6 +5560,9 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 	if(msg == NeutrinoMessages::EVT_WEBTV_RESTART) {
 		t_channel_id chid = *(t_channel_id *) data;
 		printf("EVT_WEBTV_RESTART: %" PRIx64 "\n", chid);
+		// this start can ask for the PIN, and no second prompt opens over an open one
+		if (CZapProtection::holdBack(msg, data))
+			return messages_return::handled;
 		if (mode == NeutrinoModes::mode_webtv || mode == NeutrinoModes::mode_webradio)
 			xmltv_webtv_started();
 		if (mode != NeutrinoModes::mode_webtv && mode != NeutrinoModes::mode_webradio) {
@@ -5603,10 +5606,11 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 					delete [] (unsigned char*) data;
 					return messages_return::handled;
 				}
-				/* No second prompt opens over the one for the channel before,
-				 * and this one may need its own. That one closes once the zap
-				 * is taken over; the start follows then. */
-				if (asked_id != 0 && CZapProtection::holdBack(msg, data))
+				/* No second prompt opens over the one that is open, and this
+				 * channel may need its own. The one for the channel before
+				 * closes once the zap is taken over, the one for PiP with its
+				 * answer; the start follows then. */
+				if (CZapProtection::holdBack(msg, data))
 					return messages_return::handled;
 				if (g_RemoteControl->current_channel_id != chid) {
 					/* zapit reports the zap itself only after this event.

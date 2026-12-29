@@ -749,6 +749,8 @@ class CZapProtection : public CPINProtection
 		 * false, and nothing kept, while none is open.
 		 */
 		static bool holdBack(neutrino_msg_t msg, neutrino_msg_data_t data);
+		///Forgets a kept message that a later one has overtaken. Only for one without allocated data.
+		static void dropHeld(neutrino_msg_t msg);
 };
 
 class CLockedMenuForwarder : public CMenuForwarder, public CPINProtection

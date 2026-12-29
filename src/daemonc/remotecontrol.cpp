@@ -41,6 +41,7 @@
 #include <neutrino.h>
 #include <gui/infoviewer.h>
 #include <gui/movieplayer.h>
+#include <gui/widget/menue.h>
 
 #include <driver/record.h>
 #include <driver/abstime.h>
@@ -127,7 +128,9 @@ bool CRemoteControl::waitsForPin() const
    is read. */
 void CRemoteControl::postLockStatus(const int status)
 {
-	g_RCInput->postMsg(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS, ((neutrino_msg_data_t) zap_mark << 16) | status, false);
+	// one kept under the prompt for PiP can be about a programme that has ended
+	CZapProtection::dropHeld(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS);
+	g_RCInput->postMsg(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS, lockStatusData(status), false);
 }
 
 int CRemoteControl::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data)

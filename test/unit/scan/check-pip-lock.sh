@@ -23,11 +23,12 @@
 #    call in another file, or one more in a known one, is reported, to be
 #    given a check here.
 # 6. A lock status is not taken for the channel after a zap: the remote control
-#    sends it in postLockStatus alone, with zap_mark in its data,
+#    sends it in postLockStatus alone, and CChannelList::checkLockStatus keeps it
+#    for later under the PIN window for PiP, both with zap_mark in its data,
 #    zapTo_ChannelID and the branch of handleMsg for a zap from outside change
 #    zap_mark, and CChannelList::handleMsg asks lockStatusOf for it. Any other
 #    call that is handed the message by name is reported, whatever it is called;
-#    the channel list has one, for PiP.
+#    the channel list has one more, for PiP.
 #
 # Read as text after comments, strings and the lines under an #if 0 are taken
 # out. The form of the conditions is looked for, across line breaks and with
@@ -44,7 +45,7 @@ SRC="$1"
 }
 HERE=`dirname "$0"`
 ME=check-pip-lock.sh
-for f in src/neutrino.cpp src/gui/channellist.cpp src/gui/screensaver.cpp src/gui/quadpip_setup.cpp src/daemonc/remotecontrol.cpp; do
+for f in src/neutrino.cpp src/gui/channellist.cpp src/gui/screensaver.cpp src/gui/quadpip_setup.cpp src/daemonc/remotecontrol.cpp src/daemonc/remotecontrol.h; do
 	[ -r "$SRC/$f" ] || { echo "$ME: cannot read $SRC/$f" >&2; exit 1; }
 done
 for f in strip-comments.awk blank-if0.awk; do
@@ -159,14 +160,18 @@ while read -r l; do finding "$l"; done < "$tmp/calls"
 # 6. a lock status and the zap it is from
 f=src/daemonc/remotecontrol.cpp
 if body $f 'void CRemoteControl::postLockStatus(' post; then
-	holds post 'EVT_PROGRAMLOCKSTATUS,((neutrino_msg_data_t)zap_mark<<16)|status,false);' "$f: postLockStatus does not send the mark of the zap"
+	holds post 'EVT_PROGRAMLOCKSTATUS,lockStatusData(status),false);' "$f: postLockStatus does not send the mark of the zap"
+	holds post 'dropHeld(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS);g_RCInput->postMsg(' "$f: a lock status leaves an older one in place that is kept under the prompt for PiP"
 fi
+strip src/daemonc/remotecontrol.h | tr -d ' \t\r\n' > "$tmp/mark"
+holds mark 'lockStatusData(constintstatus)const{return((neutrino_msg_data_t)zap_mark<<16)|status;}' "src/daemonc/remotecontrol.h: lockStatusData leaves out the mark of the zap"
 find "$SRC/src" \( -name '*.cpp' -o -name '*.h' \) | sort | while read -r c; do
 	grep -q 'EVT_PROGRAMLOCKSTATUS' "$c" || continue
 	c=${c#"$SRC"/}
 	n=`strip "$c" | tr -d ' \t\r\n' | grep -o '[(,]\(NeutrinoMessages::\)*EVT_PROGRAMLOCKSTATUS,' | wc -l`
 	case $c in
-	$f | src/gui/channellist.cpp) known=1 ;;
+	$f) known=1 ;;
+	src/gui/channellist.cpp) known=2 ;;
 	*) known=0 ;;
 	esac
 	[ "$n" -eq $known ] || echo "$c: a lock status is sent $n times, $known are known to carry the mark of the zap"
@@ -179,6 +184,9 @@ if body $f 'int CRemoteControl::handleMsg(' remote; then
 	holds remote 'current_channel_id=new_id;current_sub_channel_id=0;zap_mark++;' "$f: a zap from outside does not change the mark that a lock status carries"
 fi
 f=src/gui/channellist.cpp
+if body $f 'bool CChannelList::checkLockStatus(' keep; then
+	holds keep 'holdBack(NeutrinoMessages::EVT_PROGRAMLOCKSTATUS,g_RemoteControl->lockStatusData(data))' "$f: checkLockStatus keeps a lock status without the mark of the zap, or opens a prompt over the one for PiP"
+fi
 if body $f 'int CChannelList::handleMsg(' status; then
 	holds status 'constintstatus=pip?(int)data:g_RemoteControl->lockStatusOf(data);if(status>=0)checkLockStatus(status,pip);' "$f: handleMsg takes a lock status from before a zap"
 fi
