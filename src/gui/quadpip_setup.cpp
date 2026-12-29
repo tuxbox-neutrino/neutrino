@@ -57,6 +57,7 @@ extern cDemux *pipVideoDemux[3];	// VIDEO DEMUX 1..3
 extern cDemux *pipAudioDemux[3];	// AUDIO DEMUX 1..3
 
 extern CBouquetManager *g_bouquetManager;
+extern CRemoteControl *g_RemoteControl;	// neutrino.cpp
 CComponentsShapeSquare *quad_win = NULL;
 int quadpip = 0;
 unsigned int pip_devs = 0;
@@ -203,6 +204,20 @@ bool CQuadPiPSetupNotifier::changeNotify(const neutrino_locale_t, void */*Data*/
 	return true;
 }
 
+/* whether there is a picture to choose in the window: its start can fail, and
+   zapit closes one whose tuner it needs */
+static bool windowShown(unsigned int num)
+{
+	return num < pip_devs && quadWindow(num - 1);
+}
+
+/* the channel that the window shows: the one chosen for it in the menu can be
+   another by now */
+static t_channel_id windowChannel(int num)
+{
+	return num == 0 ? g_RemoteControl->current_channel_id : CZapit::getInstance()->GetPipChannelID(num - 1);
+}
+
 static void switchAudio(int _old, int _new)
 {
 	if (_old == -1)
@@ -263,7 +278,7 @@ static void paintWindowSize(int x, int y, int w, int h)
 	quad_win->paint(CC_SAVE_SCREEN_NO);
 
 	// show channel name
-	g_Font[SNeutrinoSettings::FONT_TYPE_MENU_TITLE]->RenderString(x + OFFSET_INNER_SMALL * 2, y + h - OFFSET_INNER_SMALL * 2, w, g_settings.quadpip_channel_window[aw], COL_MENUCONTENT_TEXT);
+	g_Font[SNeutrinoSettings::FONT_TYPE_MENU_TITLE]->RenderString(x + OFFSET_INNER_SMALL * 2, y + h - OFFSET_INNER_SMALL * 2, w, CServiceManager::getInstance()->GetServiceName(windowChannel(aw)), COL_MENUCONTENT_TEXT);
 }
 
 static void paintWindow(int num)
@@ -287,6 +302,18 @@ static void paintWindow(int num)
 			paintWindowSize(fb_w, fb_h, fb_w, fb_h);
 			break;
 	}
+}
+
+/* The window chosen last can have closed, and its sound with it: the live
+   picture is the choice again then and has the sound. Returns whether it was
+   so. */
+static bool leaveClosedWindow()
+{
+	if (aw == 0 || windowShown(aw))
+		return false;
+	switchAudio(aw - 1, -1);
+	aw = 0;
+	return true;
 }
 
 CQuadPiPSetupSelectChannelWidget::CQuadPiPSetupSelectChannelWidget()
@@ -383,6 +410,10 @@ int CQuadPiPSetupSelectChannelWidget::exec(CMenuTarget *parent, const std::strin
 		if (!quadpip)
 			return res;
 
+		/* a zap or a new start of the window since has changed what is heard */
+		if (!leaveClosedWindow() && aw != 0)
+			switchAudio(-1, aw - 1);
+
 		if (aw == 0)
 			paintWindow(0);
 		else if (aw == 1)
@@ -404,9 +435,15 @@ int CQuadPiPSetupSelectChannelWidget::exec(CMenuTarget *parent, const std::strin
 			if (msg <= CRCInput::RC_MaxRC)
 				timeoutEnd = CRCInput::calcTimeoutEnd(g_settings.timing[SNeutrinoSettings::TIMING_MENU]);
 
-			if (msg == CRCInput::RC_ok)
+			if (msg == CRCInput::RC_ok && leaveClosedWindow())
+			{
+				// nothing to switch to: show the choice there is now
+				paintWindow(aw);
+			}
+			else if (msg == CRCInput::RC_ok)
 			{
 				// switch to selected channel
+				const t_channel_id chosen = windowChannel(aw);
 				videoDecoder->QuadPiP(false);
 				quadpip = 0;
 				for (unsigned i = 0; i < (unsigned int) g_info.hw_caps->pip_devs; i++)
@@ -414,7 +451,7 @@ int CQuadPiPSetupSelectChannelWidget::exec(CMenuTarget *parent, const std::strin
 					CCamManager::getInstance()->Stop(g_settings.quadpip_channel_id_window[i], CCamManager::PIP);
 					CZapit::getInstance()->StopPip(i);
 				}
-				CNeutrinoApp::getInstance()->channelList->zapTo_ChannelID(g_settings.quadpip_channel_id_window[aw]);
+				CNeutrinoApp::getInstance()->channelList->zapTo_ChannelID(chosen);
 				g_Zapit->Rezap();
 				loop = false;
 				aw = 0;
@@ -436,7 +473,7 @@ int CQuadPiPSetupSelectChannelWidget::exec(CMenuTarget *parent, const std::strin
 						switchAudio(0, -1);
 						paintWindow(0);
 					}
-					else if ((aw == 3) && (g_settings.quadpip_channel_id_window[2]))
+					else if ((aw == 3) && windowShown(2))
 					{
 						switchAudio(2, 1);
 						paintWindow(2);
@@ -444,12 +481,12 @@ int CQuadPiPSetupSelectChannelWidget::exec(CMenuTarget *parent, const std::strin
 				}
 				if (msg == CRCInput::RC_right)
 				{
-					if ((aw == 0) && (g_settings.quadpip_channel_id_window[1]))
+					if ((aw == 0) && windowShown(1))
 					{
 						switchAudio(-1, 0);
 						paintWindow(1);
 					}
-					else if ((aw == 2) && (g_info.hw_caps->pip_devs > 2) && (g_settings.quadpip_channel_id_window[3]))
+					else if ((aw == 2) && windowShown(3))
 					{
 						switchAudio(1, 2);
 						paintWindow(3);
@@ -462,7 +499,7 @@ int CQuadPiPSetupSelectChannelWidget::exec(CMenuTarget *parent, const std::strin
 						switchAudio(1, -1);
 						paintWindow(0);
 					}
-					else if ((aw == 3) && (g_settings.quadpip_channel_id_window[1]))
+					else if ((aw == 3) && windowShown(1))
 					{
 						switchAudio(2, 0);
 						paintWindow(1);
@@ -470,12 +507,12 @@ int CQuadPiPSetupSelectChannelWidget::exec(CMenuTarget *parent, const std::strin
 				}
 				if (msg == CRCInput::RC_down)
 				{
-					if ((aw == 0) && (g_info.hw_caps->pip_devs > 1) && (g_settings.quadpip_channel_id_window[2]))
+					if ((aw == 0) && windowShown(2))
 					{
 						switchAudio(-1, 1);
 						paintWindow(2);
 					}
-					else if ((aw == 1) && (g_info.hw_caps->pip_devs > 2) && (g_settings.quadpip_channel_id_window[3]))
+					else if ((aw == 1) && windowShown(3))
 					{
 						switchAudio(0, 2);
 						paintWindow(3);
@@ -490,17 +527,17 @@ int CQuadPiPSetupSelectChannelWidget::exec(CMenuTarget *parent, const std::strin
 					switchAudio(aw - 1, -1);
 					paintWindow(0);
 				}
-				if ((msg == CRCInput::RC_2) && (aw != 1) && (g_settings.quadpip_channel_id_window[1]))
+				if ((msg == CRCInput::RC_2) && (aw != 1) && windowShown(1))
 				{
 					switchAudio(aw - 1, 0);
 					paintWindow(1);
 				}
-				if ((msg == CRCInput::RC_3) && (aw != 2) && (g_settings.quadpip_channel_id_window[2]))
+				if ((msg == CRCInput::RC_3) && (aw != 2) && windowShown(2))
 				{
 					switchAudio(aw - 1, 1);
 					paintWindow(2);
 				}
-				if ((msg == CRCInput::RC_4) && (aw != 3) && (g_settings.quadpip_channel_id_window[3]))
+				if ((msg == CRCInput::RC_4) && (aw != 3) && windowShown(3))
 				{
 					switchAudio(aw - 1, 2);
 					paintWindow(3);
