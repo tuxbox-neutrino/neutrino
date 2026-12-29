@@ -44,7 +44,12 @@
    which finds for certain a run of eight foreign pixels, side by side or
    one below the other, inside the area; what has neither a claim nor such
    a run can be painted over. Where the bars alone are taken away, each
-   pixel is looked at, up to the first that is not theirs.
+   pixel above the infobar is looked at, up to the first that is not theirs.
+
+   When the infobar moves, the bars get a new area above it. The old one and
+   its pixels are kept until the bars could be taken off there, and until
+   then nothing is painted: a window that covers them brings them back when
+   it closes.
 
    The setting movieplayer_spectrum switches the bars off, picture and
    infobar stay. Without the bars the tap is off as well, so the sound is
@@ -97,13 +102,16 @@ class CAudioView
 	private:
 		CAudioView();
 		bool loadPicture();
+		bool onPicture();
+		bool otherScreen();
+		int infobarTop();
 		void calcArea();
 		void tapOn(bool on);
-		bool areaFree(int step = 1);
+		bool areaFree(int rows, int step = 1);
 		static void radioTick();
 		bool endRadio();
 		void render(const std::vector<int> &b);
-		void restoreArea();
+		bool restoreArea();
 
 		CFrameBuffer *frameBuffer;
 		std::mutex m;
@@ -115,6 +123,7 @@ class CAudioView
 		int x, y, w, h;		// the bars' area: bars and floor
 		int bars_h, floor_h;
 		int infobar_y;		// the infobar's top the area was fitted to
+		int screen_w, screen_h;	// the resolution it was fitted to
 		std::vector<fb_pixel_t> pic;	// the picture, the OSD's size
 		int pic_w, pic_h;
 		std::vector<fb_pixel_t> buf;	// the bars' area as painted

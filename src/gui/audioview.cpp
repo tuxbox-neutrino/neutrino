@@ -64,6 +64,7 @@ CAudioView::CAudioView()
 	x = y = w = h = 0;
 	bars_h = floor_h = 0;
 	infobar_y = -1;
+	screen_w = screen_h = 0;
 	pic_w = pic_h = 0;
 	acc = 0;
 }
@@ -105,8 +106,8 @@ void CAudioView::start(bool osd_pic)
 {
 	std::lock_guard<std::mutex> l(m);
 	// what web radio left for a tick that did not come yet
-	if (!active && painted && areaFree())
-		frameBuffer->paintBackgroundBoxRel(x, y, w, h);
+	if (!active)
+		restoreArea();
 	active = true;
 	osd_picture = osd_pic;
 	painted = false;
@@ -153,10 +154,8 @@ void CAudioView::stop()
 		// the picture and the bars off the OSD; whatever is up on it goes too
 		frameBuffer->paintBackground();
 		frameBuffer->blit();
-	} else if (painted && areaFree()) {
-		frameBuffer->paintBackgroundBoxRel(x, y, w, h);
-		frameBuffer->blit();
-	}
+	} else
+		restoreArea();
 	painted = false;
 }
 
@@ -169,7 +168,7 @@ bool CAudioView::followSwitch()
 	if (on != tapped)
 		tapOn(on);
 	// under a window or a plugin the bars stay for now, and go with a later call
-	if (!on && painted && frameBuffer->getActive() && areaFree())
+	if (!on)
 		restoreArea();
 	return on;
 }
@@ -182,12 +181,8 @@ bool CAudioView::endRadio()
 	if (radio)
 		return false;
 	// the screensaver cleared the OSD when it started
-	if (!active && painted && !CScreenSaver::getInstance()->isActive()) {
-		if (!areaFree())
-			return true;
-		frameBuffer->paintBackgroundBoxRel(x, y, w, h);
-		frameBuffer->blit();
-	}
+	if (!active && !CScreenSaver::getInstance()->isActive() && !restoreArea())
+		return true;
 	if (!active)
 		painted = false;
 	g_RCInput->setTick(NULL, 0);
@@ -250,6 +245,29 @@ void CAudioView::fill()
 		frameBuffer->blit();
 }
 
+/* the picture lies under the bars; not while it still has the size of
+   another resolution, until fill() has loaded it anew */
+bool CAudioView::onPicture()
+{
+	return osd_picture && !pic.empty()
+		&& pic_w == (int)frameBuffer->getScreenWidth(true) && pic_h == (int)frameBuffer->getScreenHeight(true);
+}
+
+/* the resolution is not the one the bars' area was fitted to */
+bool CAudioView::otherScreen()
+{
+	return screen_w != (int)frameBuffer->getScreenWidth(true) || screen_h != (int)frameBuffer->getScreenHeight(true);
+}
+
+/* the infobar's upper edge; three quarters down the screen while the
+   infobar has none */
+int CAudioView::infobarTop()
+{
+	const int sy = frameBuffer->getScreenY();
+	const int top = g_InfoViewer ? g_InfoViewer->BoxStartY : 0;
+	return top > sy ? top : sy + (int)frameBuffer->getScreenHeight() * 3 / 4;
+}
+
 /* 60 % of the screen's width, the bars 30 % of its height, the floor a
    third of that; in the room above the infobar, half its height below
    the centre */
@@ -257,10 +275,10 @@ void CAudioView::calcArea()
 {
 	int sx = frameBuffer->getScreenX(), sy = frameBuffer->getScreenY();
 	int sw = frameBuffer->getScreenWidth(), sh = frameBuffer->getScreenHeight();
-	int top = g_InfoViewer ? g_InfoViewer->BoxStartY : 0;
-	if (top <= sy)
-		top = sy + sh * 3 / 4;
+	int top = infobarTop();
 	infobar_y = top;
+	screen_w = frameBuffer->getScreenWidth(true);
+	screen_h = frameBuffer->getScreenHeight(true);
 
 	w = sw * 60 / 100;
 	x = sx + (sw - w) / 2;
@@ -297,22 +315,22 @@ void CAudioView::calcArea()
 	}
 }
 
-/* nothing else on the bars' area: each pixel looked at is transparent, the
-   picture's or the bars' as painted last; the first one that is not ends
-   the look. Reading the screen's memory is slow on some boxes, so a step
-   above 1 reads one pixel in step, in each row one place further right
-   than in the row above. What it then finds for certain is a run of step
-   foreign pixels, side by side or one below the other, all of them inside
-   the area; what has no such run can go unseen. */
-bool CAudioView::areaFree(int step)
+/* nothing else on the first rows of the bars' area: each pixel looked at is
+   transparent, the picture's or the bars' as painted last; the first one
+   that is not ends the look. Reading the screen's memory is slow on some
+   boxes, so a step above 1 reads one pixel in step, in each row one place
+   further right than in the row above. What it then finds for certain is a
+   run of step foreign pixels, side by side or one below the other, all of
+   them inside these rows; what has no such run can go unseen. */
+bool CAudioView::areaFree(int rows, int step)
 {
 	if (w <= 0 || h <= 0)
 		return false;
 	const fb_pixel_t *fb = frameBuffer->getFrameBufferPointer();
 	int stride = frameBuffer->getStride() / sizeof(fb_pixel_t);
 	bool have_buf = buf.size() == (size_t)w * h;
-	bool have_pic = osd_picture && !pic.empty();
-	for (int j = 0; j < h; j++) {
+	bool have_pic = onPicture();
+	for (int j = 0; j < rows; j++) {
 		const fb_pixel_t *d = fb + (size_t)(y + j) * stride + x;
 		const fb_pixel_t *b = have_buf ? &buf[(size_t)j * w] : NULL;
 		const fb_pixel_t *p = have_pic ? &pic[(size_t)(y + j) * pic_w + x] : NULL;
@@ -326,22 +344,51 @@ bool CAudioView::areaFree(int step)
 	return true;
 }
 
-/* the picture (or nothing) back where the bars were */
-void CAudioView::restoreArea()
+/* The picture (or nothing) back where the bars were. True: no bars are left
+   to take off. False: something else lies over them or has the screen; then
+   their area and its pixels stay as they are, for a later call.
+   Only the rows above the infobar have to be free for that: an infobar that
+   has grown into the area stays there. Below its upper edge it does not
+   paint everywhere, so there each pixel goes that has the value the bars
+   gave it. A window that covers nothing but this part is not waited for. */
+bool CAudioView::restoreArea()
 {
-	if (!painted || w <= 0)
-		return;
-	painted = false;
-	if (!areaFree())
-		return;
-	if (osd_picture && !pic.empty()) {
-		fb_pixel_t *fb = frameBuffer->getFrameBufferPointer();
-		int stride = frameBuffer->getStride() / sizeof(fb_pixel_t);
-		for (int j = 0; j < h && y + j < pic_h; j++)
+	if (!painted)
+		return true;
+	if (!frameBuffer->getActive())
+		return false;
+	// a change of the resolution has cleared the OSD, and the area belongs to the old one
+	if (otherScreen()) {
+		painted = false;
+		return true;
+	}
+	const int above = std::max(0, std::min(h, infobarTop() - y));
+	/* a window can stay for many calls: what costs least is asked first. The
+	   lock keeps another thread from saving the bars with its background
+	   before they are gone */
+	std::lock_guard<std::recursive_mutex> lock(frameBuffer->overlay_paint_mutex);
+	if (frameBuffer->isObscured(x, y, w, above) || !areaFree(above, AREA_STEP) || !areaFree(above))
+		return false;
+	const bool on_pic = onPicture();
+	fb_pixel_t *fb = frameBuffer->getFrameBufferPointer();
+	int stride = frameBuffer->getStride() / sizeof(fb_pixel_t);
+	if (on_pic) {
+		for (int j = 0; j < above; j++)
 			memcpy(fb + (size_t)(y + j) * stride + x, &pic[(size_t)(y + j) * pic_w + x], w * sizeof(fb_pixel_t));
-	} else
-		frameBuffer->paintBackgroundBoxRel(x, y, w, h);
+	} else if (above > 0)
+		frameBuffer->paintBackgroundBoxRel(x, y, w, above);
+	for (int j = above; j < h; j++) {
+		fb_pixel_t *d = fb + (size_t)(y + j) * stride + x;
+		const fb_pixel_t *b = &buf[(size_t)j * w];
+		const fb_pixel_t *p = on_pic ? &pic[(size_t)(y + j) * pic_w + x] : NULL;
+		for (int i = 0; i < w; i++) {
+			if (d[i] == b[i])
+				d[i] = p ? p[i] : 0;
+		}
+	}
 	frameBuffer->blit();
+	painted = false;
+	return true;
 }
 
 static inline fb_pixel_t blend(fb_pixel_t bg, fb_pixel_t fg, int a)
@@ -359,7 +406,7 @@ void CAudioView::render(const std::vector<int> &b)
 	int bw = (w - (n - 1) * gap) / n;
 	int x0 = (w - (n * bw + (n - 1) * gap)) / 2;
 	int floor_y = h - floor_h;
-	bool on_pic = osd_picture && !pic.empty();
+	bool on_pic = onPicture();
 	buf.resize((size_t)w * h);
 	// the picture under it all, or nothing over the video plane's
 	if (on_pic) {
@@ -398,11 +445,14 @@ void CAudioView::paint(int64_t pts)
 	std::lock_guard<std::mutex> l(m);
 	if (!active || !tapped || !frameBuffer->getActive())
 		return;
-	if (osd_picture && pic.empty())
+	if (osd_picture && !onPicture())
 		return;
-	int top = g_InfoViewer ? g_InfoViewer->BoxStartY : 0;
-	if (w == 0 || (top > 0 && top != infobar_y)) {
-		restoreArea();
+	/* the infobar has moved or the resolution is another one: a new area
+	   only once the bars are off the old one. A window over them has saved
+	   them with its background and brings them back when it closes. */
+	if (w == 0 || otherScreen() || infobarTop() != infobar_y) {
+		if (!restoreArea())
+			return;
 		calcArea();
 	}
 	std::vector<int> b;
@@ -412,7 +462,7 @@ void CAudioView::paint(int64_t pts)
 	   its smallest corner, or areaFree() finds a foreign pixel; the lock
 	   keeps another thread from claiming a part before they are painted */
 	std::lock_guard<std::recursive_mutex> lock(frameBuffer->overlay_paint_mutex);
-	if (frameBuffer->isObscured(x, y, w, h) || !areaFree(AREA_STEP))
+	if (frameBuffer->isObscured(x, y, w, h) || !areaFree(h, AREA_STEP))
 		return;
 	render(b);
 }
