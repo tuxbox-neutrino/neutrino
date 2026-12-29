@@ -94,6 +94,23 @@ inline static bool sortByDateTime (const CChannelEvent& a, const CChannelEvent& 
 	return a.startTime < b.startTime;
 }
 
+// place of a footer button: the colour keys as they lie on the remote control, then the others
+static int footerButtonRank(const button_label &b)
+{
+	static const char * const color_keys[] = { NEUTRINO_ICON_BUTTON_RED, NEUTRINO_ICON_BUTTON_GREEN, NEUTRINO_ICON_BUTTON_YELLOW, NEUTRINO_ICON_BUTTON_BLUE };
+	const int count = sizeof(color_keys) / sizeof(color_keys[0]);
+
+	int rank = 0;
+	while (rank < count && strcmp(b.button, color_keys[rank]) != 0)
+		rank++;
+	return rank;
+}
+
+inline static bool sortByFooterRank (const button_label& a, const button_label& b)
+{
+	return footerButtonRank(a) < footerButtonRank(b);
+}
+
 CEventList::CEventList()
 {
 	frameBuffer = CFrameBuffer::getInstance();
@@ -1074,6 +1091,9 @@ void CEventList::paintFoot(t_channel_id channel_id)
 	buttons[btn_cnt].button = g_info.hw_caps->has_button_timer ? NEUTRINO_ICON_BUTTON_TIMER : NEUTRINO_ICON_BUTTON_0;
 	buttons[btn_cnt].locale = LOCALE_TIMERLIST_NAME;
 	btn_cnt++;
+
+	// the user can put recording, zapping and sorting on any key
+	std::stable_sort(buttons, buttons + btn_cnt, sortByFooterRank);
 
 	// paint footer only on changed content
 	if (!footer)

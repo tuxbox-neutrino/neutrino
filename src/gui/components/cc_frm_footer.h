@@ -88,6 +88,7 @@ class CComponentsFooter : public CComponentsHeader, public CCButtonSelect
 		
 		virtual ~CComponentsFooter(){};
 
+		///NOTE: name the colour keys side by side in the order of the remote control: red, green, yellow, blue
 		///add button labels with string label type as content, count as size_t, chain_width as int, label width as int
 		void setButtonLabels(const struct button_label_cc * const content, const size_t& label_count, const int& chain_width = 0, const int& label_width = 0);
 		///add button labels with string label type as content, parameter 1 as vector, chain_width as int, label width as int
