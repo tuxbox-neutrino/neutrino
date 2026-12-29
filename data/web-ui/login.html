@@ -21,7 +21,7 @@
 
 		<!-- Signs in through the REST login (POST /api/v1/login), whose
 		     session cookie the old pages and /control accept as well. -->
-		<form id="loginForm" novalidate>
+		<form id="loginForm" method="post" novalidate>
 			<!-- The notes exist in the DOM up front, so role=status is
 			     announced when they are unhidden. -->
 			<div class="login-flash err" id="loginErr" role="alert" tabindex="-1" data-l="login.failed" hidden>Sign-in failed. Please check username and password.</div>

@@ -32,6 +32,9 @@ function loginTogglePw(id, btn) {
 //   escaped;
 // with its query and the place on the page kept. The box sends a browser
 // here with a page only (mod_auth); this holds for every other way in.
+// The sign-in page itself is no place to go on to: the box names it when
+// its form comes in by a plain POST without a session, and then the next
+// that stands in its own address counts.
 var SIGNIN_PAGE = /^\/(?:[A-Za-z0-9_~-][A-Za-z0-9._~-]*\/)*(?:[A-Za-z0-9_~-][A-Za-z0-9._~-]*\.html?)?$/i;
 var SIGNIN_COMMANDS = /^\/(?:control|cgi-bin|fb|api|y)(?:\/|$)/i;
 function signinRunsCommand(search) {
@@ -51,6 +54,8 @@ function signinSafeNext(next) {
 		if (u.origin !== location.origin || !SIGNIN_PAGE.test(u.pathname) || SIGNIN_COMMANDS.test(u.pathname)
 				|| signinRunsCommand(u.search))
 			return '/';
+		if (u.pathname === '/login.html')
+			return signinSafeNext(u.searchParams.get('next'));
 		return u.pathname + u.search + u.hash;
 	} catch (e) {
 		return '/';
