@@ -655,6 +655,10 @@ const char *const kImageUpdateConfPath = "/etc/tuxbox/image-update.conf";
 /* Where the online flow puts the downloaded archive. */
 const char *const kOnlineDownloadDir = "/tmp";
 
+/* There while /boot is mounted by the Flash-Manager. A neutrino that ends in
+ * its menu leaves both behind, and the next one takes the mount over. */
+const char *const kBootMountMark = "/tmp/.flash_manager_boot";
+
 /* Kept free beyond archive and payload when the running slot is flashed:
  * the box keeps running until ofgwrite has taken over. */
 const long long kRunningSlotReserveBytes = 64LL * 1024 * 1024;
@@ -1080,7 +1084,12 @@ bool CFlashManager::ensureBootMount()
 		bootDir = dirs[i];
 		std::string startupPath;
 		if (startupFileForSlot(1, startupPath))
+		{
+			bootMountedByManager = bootDir == "/boot"
+				&& access(kBootMountMark, F_OK) == 0
+				&& isOwnFileSystem(bootDir);
 			return true;
+		}
 	}
 
 	bootDir.clear();
@@ -1115,6 +1124,9 @@ bool CFlashManager::ensureBootMount()
 
 		bootMountedByManager = true;
 		bootDir = "/boot";
+		const int mark = open(kBootMountMark, O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+		if (mark >= 0)
+			close(mark);
 		if (startupFileForSlot(1, startupPath))
 			return true;
 
@@ -1715,8 +1727,8 @@ void CFlashManager::cleanupBootMount()
 		return;
 
 	const std::string umountCmd = find_executable("umount");
-	if (!umountCmd.empty())
-		my_system(2, umountCmd.c_str(), "/boot");
+	if (!umountCmd.empty() && my_system(2, umountCmd.c_str(), "/boot") == 0)
+		unlink(kBootMountMark);
 
 	bootMountedByManager = false;
 	bootDir.clear();
