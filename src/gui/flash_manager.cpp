@@ -42,6 +42,7 @@
 #include <system/httptool.h>
 #include <system/locals.h>
 #include <system/set_threadname.h>
+#include <system/urlforlog.h>
 #include <timerdclient/timerdclient.h>
 #include <video_hal.h>
 
@@ -676,8 +677,6 @@ neutrino_locale_t onlineHttpErrorLocale(long httpCode, neutrino_locale_t fallbac
 			return LOCALE_FLASHMANAGER_ONLINE_ERROR_SERVICE_KEY_MISSING;
 		case 403:
 			return LOCALE_FLASHMANAGER_ONLINE_ERROR_SERVICE_KEY_REJECTED;
-		case 404:
-			return LOCALE_FLASHMANAGER_ONLINE_ERROR_NOT_FOUND;
 		case 429:
 			return LOCALE_FLASHMANAGER_ONLINE_ERROR_RATE_LIMITED;
 		default:
@@ -856,14 +855,48 @@ long long availableBytesIn(const char *dir)
 	return available;
 }
 
-/* "<version> (<build>)", with "?" for a missing version. */
-std::string versionLine(const std::string &version, const std::string &build)
+/* The downloaded archive, in a directory only neutrino and the handoff use.
+ * The handoff unpacks beside the archive, and what it leaves there goes with
+ * this object, or before. */
+class CDownload
 {
-	std::string line = version.empty() ? std::string("?") : version;
-	if (!build.empty())
-		line += " (" + build + ")";
-	return line;
-}
+public:
+	CFlashFile file;
+
+	CDownload() {}
+	~CDownload() { remove(); }
+
+	bool create()
+	{
+		std::string name = joinPath(kOnlineDownloadDir, "flash-manager-online-XXXXXX");
+		std::vector<char> path(name.begin(), name.end());
+		path.push_back('\0');
+		if (mkdtemp(&path[0]) == NULL)
+			return false;
+		dir = &path[0];
+		return true;
+	}
+
+	std::string pathOf(const std::string &name) const { return joinPath(dir, name); }
+
+	void remove()
+	{
+		file.close();
+		if (!dir.empty())
+			CFileHelpers::removeDir(dir.c_str());
+		dir.clear();
+	}
+
+	/* For the running slot: ofgwrite still reads from it until the box
+	 * restarts. */
+	void keep() { dir.clear(); }
+
+private:
+	CDownload(const CDownload &);
+	CDownload &operator=(const CDownload &);
+
+	std::string dir;
+};
 
 /* Value of key in obj as text. Empty when obj is not an object, when the
  * key is missing and when the value is an array or an object. */
@@ -1651,7 +1684,7 @@ CFlashManager::Step CFlashManager::confirmWrite(const std::string &image, bool r
 	return answer == CMsgBox::mbrYes ? STEP_ON : STEP_BACK;
 }
 
-CFlashManager::Step CFlashManager::readyToWrite() const
+CFlashManager::Step CFlashManager::readyToWrite(neutrino_locale_t &refusal) const
 {
 	if (CNeutrinoApp::getInstance()->getMode() == NeutrinoModes::mode_standby)
 		return STEP_EXIT_ALL;
@@ -1664,31 +1697,16 @@ CFlashManager::Step CFlashManager::readyToWrite() const
 		return STEP_EXIT_ALL;
 
 	if (queue == QUEUE_RECORDING)
-		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_RECORDING_SOON));
+		refusal = LOCALE_FLASHMANAGER_ERROR_RECORDING_SOON;
 	else if (!isFlashAllowedNow())
-		DisplayErrorMessage(g_Locale->getText(LOCALE_SERVICEMENU_RESTART_REFUSED_RECORDING));
+		refusal = LOCALE_SERVICEMENU_RESTART_REFUSED_RECORDING;
 	else if (recordingSoon)
-		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_RECORDING_SOON));
+		refusal = LOCALE_FLASHMANAGER_ERROR_RECORDING_SOON;
 	else if (selectedSlot != activeSlot && !startSlotReady(selectedSlot))
-		refuseStartSlot();
+		refusal = LOCALE_FLASHMANAGER_ERROR_START_SLOT;
 	else
 		return STEP_ON;
 	return STEP_BACK;
-}
-
-int CFlashManager::confirmSettingsRestore(bool canRestore)
-{
-	if (!canRestore)
-		return 0;
-
-	const int result = ShowMsg(LOCALE_FLASHMANAGER_HEAD, LOCALE_FLASHUPDATE_APPLY_SETTINGS,
-		CMsgBox::mbrYes, CMsgBox::mbYes | CMsgBox::mbNo | CMsgBox::mbCancel,
-		NEUTRINO_ICON_UPDATE);
-	if (result == CMsgBox::mbrYes)
-		return 1;
-	if (result == CMsgBox::mbrNo)
-		return 0;
-	return -1;
 }
 
 void CFlashManager::cleanupBootMount()
@@ -1871,10 +1889,11 @@ int CFlashManager::flashActiveSlot(int slot, const std::string &archivePath, boo
 	return rc;
 }
 
-void CFlashManager::refuseStartSlot() const
+void CFlashManager::refuse(neutrino_locale_t reason) const
 {
+	/* Only some of the reasons name the slot. */
 	char text[512];
-	snprintf(text, sizeof(text), g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_START_SLOT), selectedSlot);
+	snprintf(text, sizeof(text), g_Locale->getText(reason), selectedSlot);
 	DisplayErrorMessage(text);
 }
 
@@ -1945,8 +1964,8 @@ bool CFlashManager::readImageVersionKeys()
 {
 	imageVersionKeys.clear();
 	updateSourceFromPackage = false;
-	if (!parseKeyValueFile("/etc/image-version", imageVersionKeys))
-		return false;
+	/* Without it the package may still name an address. */
+	parseKeyValueFile("/etc/image-version", imageVersionKeys);
 
 	/* When the package-owned file names an address, address, manifest name
 	 * and service key all come from it and none from /etc/image-version. */
@@ -1961,6 +1980,19 @@ bool CFlashManager::readImageVersionKeys()
 		updateSourceFromPackage = true;
 	}
 	return !imageVersionKeys["image_update_url"].empty();
+}
+
+bool CFlashManager::updateAddressAllowed() const
+{
+	const std::string url = toLowerCopy(mapValue(imageVersionKeys, "image_update_url"));
+	if (startsWith(url, "https://"))
+		return true;
+	const std::string plain = "http://";
+	if (!startsWith(url, plain))
+		return false;
+	/* curl takes the host behind an @, hostFromUrl() the text before it. */
+	const std::string server = url.substr(plain.length(), url.find_first_of("/?#", plain.length()) - plain.length());
+	return server.find('@') == std::string::npos && isLocalFeedUrl(url);
 }
 
 std::string CFlashManager::resolveServiceKey() const
@@ -2000,7 +2032,7 @@ int CFlashManager::fetchManifest(const std::string &serviceKey, Json::Value &man
 	if (jsonText.empty())
 	{
 		dprintf(DEBUG_NORMAL, "[flash_manager] manifest fetch failed for %s (http %ld%s)\n",
-			manifestUrl.c_str(), httpCode, http.lastFailureWasTls() ? ", tls" : "");
+			urlForLog(manifestUrl).c_str(), httpCode, http.lastFailureWasTls() ? ", tls" : "");
 		return http.lastFailureWasTls() ? ONLINE_MANIFEST_TLS_FAILED : ONLINE_MANIFEST_FETCH_FAILED;
 	}
 
@@ -2109,7 +2141,8 @@ bool CFlashManager::pickPrimaryArchive(const Json::Value &manifest, std::string 
 }
 
 int CFlashManager::downloadAndVerify(const std::string &url, const std::string &serviceKey,
-                                      const std::string &destPath, const std::string &expectedSha256, long &httpCode)
+                                      const std::string &destPath, const std::string &expectedSha256,
+                                      CFlashFile &file, long &httpCode)
 {
 	httpCode = 0;
 	CProgressWindow progress;
@@ -2133,9 +2166,16 @@ int CFlashManager::downloadAndVerify(const std::string &url, const std::string &
 	{
 		progress.hide();
 		dprintf(DEBUG_NORMAL, "[flash_manager] archive download failed for %s (http %ld%s)\n",
-			url.c_str(), httpCode, http.lastFailureWasTls() ? ", tls" : "");
-		unlink(destPath.c_str());
+			urlForLog(url).c_str(), httpCode, http.lastFailureWasTls() ? ", tls" : "");
 		return http.lastFailureWasTls() ? ONLINE_DOWNLOAD_TLS_FAILED : ONLINE_DOWNLOAD_FETCH_FAILED;
+	}
+
+	/* What is checked from here on is what gets flashed. */
+	if (!file.open(destPath))
+	{
+		progress.hide();
+		dprintf(DEBUG_NORMAL, "[flash_manager] cannot open %s\n", destPath.c_str());
+		return ONLINE_DOWNLOAD_FETCH_FAILED;
 	}
 
 	/* Verify step: shared with download in the same progress window. */
@@ -2143,7 +2183,7 @@ int CFlashManager::downloadAndVerify(const std::string &url, const std::string &
 	progress.showLocalStatus(0);
 	progress.showStatusMessageUTF(g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_VERIFYING));
 
-	const std::string actual = computeSha256(destPath);
+	const std::string actual = computeSha256(file.readPath());
 	progress.showLocalStatus(100);
 	progress.showGlobalStatus(100);
 	progress.hide();
@@ -2191,39 +2231,75 @@ bool CFlashManager::checkOnlineSpace(long long archiveBytes, bool runningSlot)
 	return false;
 }
 
-bool CFlashManager::confirmOnlineUpdate(const Json::Value &manifest, const std::string &archiveName)
+bool CFlashManager::findOnlineImage(OnlineImage &image)
 {
-	char question[256];
-	snprintf(question, sizeof(question), g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_CONFIRM), selectedSlot);
-	std::string text = question;
-	if (selectedSlot == activeSlot)
+	Json::Value manifest;
+	long httpCode = 0;
+	int manifestStatus;
 	{
-		text += "\n";
-		text += g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_RUNNING_SLOT);
+		CHintBox hintBox(LOCALE_FLASHMANAGER_ONLINE_HEAD, LOCALE_FLASHMANAGER_ONLINE_FETCHING);
+		hintBox.paint();
+		manifestStatus = fetchManifest(resolveServiceKey(), manifest, httpCode);
+		hintBox.hide();
 	}
-	text += "\n\n";
+	if (manifestStatus == ONLINE_MANIFEST_FETCH_FAILED && httpCode == 404)
+	{
+		/* No image has been released for this box so far. */
+		DisplayInfoMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_NO_NEW_IMAGE), LOCALE_FLASHMANAGER_ONLINE_HEAD);
+		return false;
+	}
+	if (manifestStatus != ONLINE_MANIFEST_OK)
+	{
+		neutrino_locale_t errorLocale = onlineHttpErrorLocale(httpCode, LOCALE_FLASHUPDATE_GETINFOFILEERROR);
+		if (manifestStatus == ONLINE_MANIFEST_PARSE_FAILED)
+			errorLocale = LOCALE_FLASHMANAGER_ONLINE_ERROR_MANIFEST;
+		else if (manifestStatus == ONLINE_MANIFEST_TLS_FAILED)
+			errorLocale = LOCALE_FLASHMANAGER_ONLINE_ERROR_TLS;
+		DisplayErrorMessage(g_Locale->getText(errorLocale));
+		return false;
+	}
 
-	text += g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_NEW_IMAGE);
-	text += ": ";
-	text += versionLine(jsonString(manifest, "image_version"), jsonString(manifest, "build_date"));
-	text += "\n";
-	text += g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_ARCHIVE);
-	text += ": ";
-	text += archiveName;
+	std::string reason;
+	if (!manifestMatchesLocal(manifest, reason))
+	{
+		dprintf(DEBUG_NORMAL, "[flash_manager] manifest mismatch: %s\n", reason.c_str());
+		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_ERROR_WRONG_IMAGE));
+		return false;
+	}
 
-	/* What runs now; the target slot may hold something else. */
+	bool missingSha = false;
+	if (!pickPrimaryArchive(manifest, image.archiveName, image.sha256, image.bytes, missingSha))
+	{
+		DisplayErrorMessage(g_Locale->getText(missingSha
+			? LOCALE_FLASHMANAGER_ONLINE_ERROR_MISSING_SHA
+			: LOCALE_FLASHMANAGER_ONLINE_ERROR_MANIFEST));
+		return false;
+	}
+
 	const std::string localVersion = mapValue(imageVersionKeys, "image_version");
 	const std::string localBuild = mapValue(imageVersionKeys, "build_date");
-	if (!localVersion.empty() || !localBuild.empty())
+	const std::string version = jsonString(manifest, "image_version");
+	const std::string build = jsonString(manifest, "build_date");
+	const flash_rules::ImageOffer offer = flash_rules::compareImages(localVersion, localBuild, version, build);
+	if (offer != flash_rules::OFFER_NEWER)
 	{
-		text += "\n";
-		text += g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_RUNNING_IMAGE);
-		text += ": ";
-		text += versionLine(localVersion, localBuild);
+		dprintf(DEBUG_NORMAL, "[flash_manager] no newer image: '%s' of '%s' runs, '%s' of '%s' is on the server\n",
+			localVersion.c_str(), localBuild.c_str(), version.c_str(), build.c_str());
+		if (offer == flash_rules::OFFER_INVALID)
+			DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_ERROR_MANIFEST));
+		else
+			DisplayInfoMessage(g_Locale->getText(offer == flash_rules::OFFER_CURRENT
+				? LOCALE_FLASHMANAGER_ONLINE_NO_NEW_IMAGE
+				: LOCALE_FLASHMANAGER_ONLINE_VERSION_UNKNOWN), LOCALE_FLASHMANAGER_ONLINE_HEAD);
+		return false;
 	}
 
-	return ShowMsg(LOCALE_FLASHMANAGER_ONLINE_HEAD, text, CMsgBox::mbrNo,
-		CMsgBox::mbYes | CMsgBox::mbNo, NEUTRINO_ICON_UPDATE) == CMsgBox::mbrYes;
+	const std::string distro = jsonString(manifest, "distro");
+	image.title = imageVersionForMessage((distro.empty() ? distro : distro + " ") + version + " (" + build + ")");
+	image.settings = manifestAllowsSettingsRestore(manifest, image.sha256, reason);
+	if (!image.settings)
+		dprintf(DEBUG_NORMAL, "[flash_manager] online image not eligible for settings restore: %s\n", reason.c_str());
+	return true;
 }
 
 int CFlashManager::execOnline()
@@ -2236,157 +2312,136 @@ int CFlashManager::execOnline()
 		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_NO_URL));
 		return menu_return::RETURN_REPAINT;
 	}
-
-	/* Without signed manifests the archive is only as trustworthy as the
-	 * connection: plain http only to a server in the home network. */
 	const std::string updateUrl = mapValue(imageVersionKeys, "image_update_url");
-	if (!startsWith(toLowerCopy(updateUrl), "https://") && !isLocalFeedUrl(updateUrl))
+	if (!updateAddressAllowed())
 	{
-		dprintf(DEBUG_NORMAL, "[flash_manager] refusing update address without https: %s\n", updateUrl.c_str());
+		dprintf(DEBUG_NORMAL, "[flash_manager] refusing update address without https: %s\n", urlForLog(updateUrl).c_str());
 		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_ERROR_INSECURE_URL));
 		return menu_return::RETURN_REPAINT;
 	}
 
-	Json::Value manifest;
+	OnlineImage image;
+	if (!findOnlineImage(image))
+		return menu_return::RETURN_REPAINT;
+
+	while (true)
 	{
-		CHintBox hintBox(LOCALE_FLASHMANAGER_ONLINE_HEAD, LOCALE_FLASHMANAGER_ONLINE_FETCHING);
-		hintBox.paint();
-		const std::string serviceKey = resolveServiceKey();
-		long httpCode = 0;
-		const int manifestStatus = fetchManifest(serviceKey, manifest, httpCode);
-		hintBox.hide();
-		if (manifestStatus != ONLINE_MANIFEST_OK)
+		Step step = overview(NULL, image.title);
+		if (step != STEP_ON)
+			return step == STEP_EXIT_ALL ? menu_return::RETURN_EXIT_ALL : menu_return::RETURN_REPAINT;
+
+		if (selectedSlot == activeSlot && !image.settings)
 		{
-			neutrino_locale_t errorLocale = onlineHttpErrorLocale(httpCode, LOCALE_FLASHUPDATE_GETINFOFILEERROR);
-			if (manifestStatus == ONLINE_MANIFEST_PARSE_FAILED)
-				errorLocale = LOCALE_FLASHMANAGER_ONLINE_ERROR_MANIFEST;
-			else if (manifestStatus == ONLINE_MANIFEST_TLS_FAILED)
+			refuse(LOCALE_FLASHMANAGER_ERROR_INCOMPATIBLE_IMAGE);
+			continue;
+		}
+		if (!checkOnlineSpace(image.bytes, selectedSlot == activeSlot))
+			continue;
+
+		/* Everything that can speak against the flash comes before the
+		 * download, which takes a while. */
+		neutrino_locale_t refusal = NONEXISTANT_LOCALE;
+		bool restoreSettings = false;
+		step = image.settings ? askSettings(restoreSettings) : STEP_ON;
+		if (step == STEP_ON)
+			step = confirmWrite(image.title, restoreSettings);
+		if (step == STEP_ON)
+		{
+			step = readyToWrite(refusal);
+			if (step == STEP_BACK)
+				refuse(refusal);
+		}
+		if (step == STEP_EXIT_ALL)
+			return menu_return::RETURN_EXIT_ALL;
+		if (step == STEP_BACK)
+			continue;
+
+		CDownload download;
+		if (!download.create())
+		{
+			dprintf(DEBUG_NORMAL, "[flash_manager] no directory for the download: %s\n", strerror(errno));
+			DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_ERROR_DOWNLOAD));
+			return menu_return::RETURN_REPAINT;
+		}
+		const std::string archivePath = download.pathOf(image.archiveName);
+		long httpCode = 0;
+		const int downloadStatus = downloadAndVerify(joinUrl(updateUrl, image.archiveName), resolveServiceKey(),
+			archivePath, image.sha256, download.file, httpCode);
+		if (downloadStatus != ONLINE_DOWNLOAD_OK)
+		{
+			neutrino_locale_t errorLocale = onlineHttpErrorLocale(httpCode, LOCALE_FLASHMANAGER_ONLINE_ERROR_DOWNLOAD);
+			if (downloadStatus == ONLINE_DOWNLOAD_HASH_UNAVAILABLE)
+				errorLocale = LOCALE_FLASHMANAGER_ERROR_VERIFY;
+			else if (downloadStatus == ONLINE_DOWNLOAD_HASH_MISMATCH)
+				errorLocale = LOCALE_FLASHMANAGER_ONLINE_ERROR_SHA_MISMATCH;
+			else if (downloadStatus == ONLINE_DOWNLOAD_TLS_FAILED)
 				errorLocale = LOCALE_FLASHMANAGER_ONLINE_ERROR_TLS;
+			download.remove();
 			DisplayErrorMessage(g_Locale->getText(errorLocale));
 			return menu_return::RETURN_REPAINT;
 		}
-	}
 
-	std::string mismatchReason;
-	if (!manifestMatchesLocal(manifest, mismatchReason))
-	{
-		dprintf(DEBUG_NORMAL, "[flash_manager] manifest mismatch: %s\n", mismatchReason.c_str());
-		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_ERROR_WRONG_IMAGE));
-		return menu_return::RETURN_REPAINT;
-	}
+		std::string imageVersion;
+		flash_rules::ArchiveOrigin origin;
+		{
+			/* tar archives are scanned sequentially; show feedback while reading */
+			CHintBox hintBox(LOCALE_FLASHMANAGER_ONLINE_HEAD, LOCALE_FLASHMANAGER_CHECKING_ARCHIVE);
+			hintBox.paint();
+			origin = archiveOrigin(archivePath, download.file.readPath(), imageVersion);
+			hintBox.hide();
+		}
+		if (origin == flash_rules::ARCHIVE_OTHER_BOX)
+		{
+			download.remove();
+			refuseOtherBoxImage(imageVersion);
+			return menu_return::RETURN_REPAINT;
+		}
+		const bool restoreCompatible = image.settings && origin == flash_rules::ARCHIVE_THIS_BOX;
+		if (!restoreCompatible && (selectedSlot == activeSlot || restoreSettings))
+		{
+			/* The last question promised something else. */
+			dprintf(DEBUG_NORMAL, "[flash_manager] archive does not say it is for this box: '%s'\n",
+				imageVersionForMessage(imageVersion).c_str());
+			download.remove();
+			refuse(selectedSlot == activeSlot ? LOCALE_FLASHMANAGER_ERROR_INCOMPATIBLE_IMAGE
+				: LOCALE_FLASHMANAGER_ONLINE_ERROR_WRONG_IMAGE);
+			return menu_return::RETURN_REPAINT;
+		}
 
-	std::string archiveName;
-	std::string archiveSha256;
-	long long archiveBytes = 0;
-	bool missingSha = false;
-	if (!pickPrimaryArchive(manifest, archiveName, archiveSha256, archiveBytes, missingSha))
-	{
-		DisplayErrorMessage(g_Locale->getText(missingSha
-			? LOCALE_FLASHMANAGER_ONLINE_ERROR_MISSING_SHA
-			: LOCALE_FLASHMANAGER_ONLINE_ERROR_MANIFEST));
-		return menu_return::RETURN_REPAINT;
-	}
-
-	const std::string newImage = versionLine(jsonString(manifest, "image_version"), jsonString(manifest, "build_date"));
-	do
-	{
-		const Step step = overview(NULL, newImage);
-		if (step != STEP_ON)
-			return step == STEP_EXIT_ALL ? menu_return::RETURN_EXIT_ALL : menu_return::RETURN_REPAINT;
-	}
-	while (!checkOnlineSpace(archiveBytes, selectedSlot == activeSlot)
-		|| !confirmOnlineUpdate(manifest, archiveName));
-
-	std::string archivePath = joinPath(kOnlineDownloadDir, "flash-manager-online-" + to_string((int)time(NULL)) + "-" + archiveName);
-	const std::string archiveUrl = joinUrl(imageVersionKeys["image_update_url"], archiveName);
-	const std::string serviceKey = resolveServiceKey();
-
-	long downloadHttpCode = 0;
-	const int downloadStatus = downloadAndVerify(archiveUrl, serviceKey, archivePath, archiveSha256, downloadHttpCode);
-	if (downloadStatus != ONLINE_DOWNLOAD_OK)
-	{
-		unlink(archivePath.c_str());
-		neutrino_locale_t errorLocale = LOCALE_FLASHMANAGER_ONLINE_ERROR_DOWNLOAD;
-		if (downloadStatus == ONLINE_DOWNLOAD_FETCH_FAILED)
-			errorLocale = onlineHttpErrorLocale(downloadHttpCode, LOCALE_FLASHMANAGER_ONLINE_ERROR_DOWNLOAD);
-		else if (downloadStatus == ONLINE_DOWNLOAD_HASH_UNAVAILABLE)
-			errorLocale = LOCALE_FLASHMANAGER_ERROR_VERIFY;
-		else if (downloadStatus == ONLINE_DOWNLOAD_HASH_MISMATCH)
-			errorLocale = LOCALE_FLASHMANAGER_ONLINE_ERROR_SHA_MISMATCH;
-		else if (downloadStatus == ONLINE_DOWNLOAD_TLS_FAILED)
-			errorLocale = LOCALE_FLASHMANAGER_ONLINE_ERROR_TLS;
-		DisplayErrorMessage(g_Locale->getText(errorLocale));
-		return menu_return::RETURN_REPAINT;
-	}
-
-	std::string restoreCompatibilityReason;
-	bool restoreCompatible = manifestAllowsSettingsRestore(manifest, archiveSha256, restoreCompatibilityReason);
-	std::string archiveImageVersion;
-	flash_rules::ArchiveOrigin origin;
-	{
-		/* tar archives are scanned sequentially; show feedback while reading */
-		CHintBox hintBox(LOCALE_FLASHMANAGER_ONLINE_HEAD, LOCALE_FLASHMANAGER_CHECKING_ARCHIVE);
-		hintBox.paint();
-		origin = archiveOrigin(archivePath, archivePath, archiveImageVersion);
-		hintBox.hide();
-	}
-	if (origin == flash_rules::ARCHIVE_OTHER_BOX)
-	{
-		unlink(archivePath.c_str());
-		refuseOtherBoxImage(archiveImageVersion);
-		return menu_return::RETURN_REPAINT;
-	}
-	if (restoreCompatible && origin != flash_rules::ARCHIVE_THIS_BOX)
-	{
-		restoreCompatible = false;
-		restoreCompatibilityReason = archiveImageVersion.empty()
-			? "archive has no imageversion"
-			: "archive imageversion does not match profile: " + archiveImageVersion;
-	}
-	if (!restoreCompatible)
-		dprintf(DEBUG_NORMAL, "[flash_manager] online image not eligible for settings restore: %s\n",
-			restoreCompatibilityReason.c_str());
-
-	if (selectedSlot == activeSlot && !restoreCompatible)
-	{
-		unlink(archivePath.c_str());
-		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_INCOMPATIBLE_IMAGE));
-		return menu_return::RETURN_REPAINT;
-	}
-
-	const int restoreChoice = confirmSettingsRestore(restoreCompatible);
-	if (restoreChoice < 0)
-	{
-		unlink(archivePath.c_str());
-		return menu_return::RETURN_REPAINT;
-	}
-	const bool restoreSettings = restoreChoice == 1;
-	const bool injectBackupToTarget = restoreCompatible;
-
-	if (selectedSlot != activeSlot && !startSlotReady(selectedSlot))
-	{
-		unlink(archivePath.c_str());
-		refuseStartSlot();
-		return menu_return::RETURN_REPAINT;
-	}
-
-	/* The handoff unpacks the archive into a work directory of its own, so
-	 * the download is not needed once it has returned. */
-	if (selectedSlot == activeSlot)
-	{
-		const int rc = flashActiveSlot(selectedSlot, archivePath, restoreSettings, injectBackupToTarget);
-		if (rc == 0)
+		/* No message was handled during the download. */
+		step = readyToWrite(refusal);
+		if (step == STEP_EXIT_ALL)
 			return menu_return::RETURN_EXIT_ALL;
+		if (step == STEP_ON && !download.file.unchanged())
+		{
+			refusal = LOCALE_FLASHMANAGER_ERROR_IMAGE_CHANGED;
+			step = STEP_BACK;
+		}
+		if (step == STEP_BACK)
+		{
+			download.remove();
+			refuse(refusal);
+			continue;
+		}
 
-		unlink(archivePath.c_str());
+		int rc;
+		if (selectedSlot == activeSlot)
+		{
+			rc = flashActiveSlot(selectedSlot, archivePath, restoreSettings, restoreCompatible);
+			if (rc == 0)
+			{
+				download.keep();
+				return menu_return::RETURN_EXIT_ALL;
+			}
+		}
+		else
+			rc = flashSlot(selectedSlot, archivePath, false, restoreSettings, restoreCompatible);
+
+		/* Before the result, which may end in a restart and not come back. */
+		download.remove();
 		showResult(rc);
 		return menu_return::RETURN_REPAINT;
 	}
-
-	const int rc = flashSlot(selectedSlot, archivePath, false, restoreSettings, injectBackupToTarget);
-	unlink(archivePath.c_str());
-	showResult(rc);
-	return menu_return::RETURN_REPAINT;
 }
 
 int CFlashManager::exec(CMenuTarget *parent, const std::string &actionKey)
@@ -2436,7 +2491,12 @@ int CFlashManager::exec(CMenuTarget *parent, const std::string &actionKey)
 		if (step == STEP_ON)
 			step = confirmWrite(choice.title, restoreSettings);
 		if (step == STEP_ON)
-			step = readyToWrite();
+		{
+			neutrino_locale_t refusal = NONEXISTANT_LOCALE;
+			step = readyToWrite(refusal);
+			if (step == STEP_BACK)
+				refuse(refusal);
+		}
 		if (step == STEP_EXIT_ALL)
 			return menu_return::RETURN_EXIT_ALL;
 		if (step == STEP_BACK)

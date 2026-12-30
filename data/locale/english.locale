@@ -757,8 +757,6 @@ flashmanager.hint_image Copy the image file for your box (%s) to a USB stick or 
 flashmanager.hint_slot This slot holds: %s. Flashing overwrites it.
 flashmanager.images_found %d found
 flashmanager.no_image_found none found
-flashmanager.online.archive Archive
-flashmanager.online.confirm Flash the online image to slot %d?
 flashmanager.online.done Flash complete
 flashmanager.online.downloading Downloading image archive ...
 flashmanager.online.error.download Could not download image archive.\nPlease check the network and update server.
@@ -766,7 +764,6 @@ flashmanager.online.error.insecure_url The update address does not use https.\nW
 flashmanager.online.error.manifest The update manifest is incomplete or invalid.
 flashmanager.online.error.missing_sha The update manifest has no SHA checksum for this image.
 flashmanager.online.error.no_space Not enough free memory to download and unpack the image (needs %d MB, %d MB free).\nPlease flash the image locally from a hard disk or USB stick.
-flashmanager.online.error.not_found The update server has no image for this box at the moment.
 flashmanager.online.error.rate_limited Too many failed Service Key attempts.\nPlease try again later.
 flashmanager.online.error.server Update server is not reachable.
 flashmanager.online.error.service_key_missing Service Key is missing or was not sent.
@@ -775,13 +772,12 @@ flashmanager.online.error.sha_mismatch SHA verification failed for the downloade
 flashmanager.online.error.tls The secure connection to the update server could not be verified.\nPlease check the date and time of the box.
 flashmanager.online.error.wrong_image This online image does not match this box.
 flashmanager.online.fetching Fetching update manifest ...
-flashmanager.online.flashing Flashing image to slot ...
 flashmanager.online.head Online Flash
 flashmanager.online.new_image New image
+flashmanager.online.no_new_image No new image is available at the moment!
 flashmanager.online.no_url No update address configured (/etc/tuxbox/image-update.conf or /etc/image-version).
-flashmanager.online.running_image Running system
-flashmanager.online.running_slot This is the running slot, the box restarts after flashing.
 flashmanager.online.verifying Verifying download integrity ...
+flashmanager.online.version_unknown The version of the running image is not known.\nWhether there is a newer one cannot be told.
 flashmanager.other_folder Choose another folder
 flashmanager.reboot_now Reboot into the selected slot now?
 flashmanager.running Running now: slot %d – %s

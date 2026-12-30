@@ -126,9 +126,8 @@ private:
 	Step askSettings(bool &restoreSettings) const;
 	Step confirmWrite(const std::string &image, bool restoreSettings) const;
 	/* Whether selectedSlot can be written now, asked after the last Yes.
-	 * Says itself why not. */
-	Step readyToWrite() const;
-	int confirmSettingsRestore(bool canRestore);
+	 * With Back refusal says why not. */
+	Step readyToWrite(neutrino_locale_t &refusal) const;
 	bool isSupportedArchive(const std::string &archivePath) const;
 	/* The kind of an archive is told by its name, its content is read from
 	 * readPath, which may be another name for the same file. */
@@ -149,12 +148,27 @@ private:
 	bool hasSuffix(const std::string &value, const std::string &suffix) const;
 	int flashSlot(int slot, const std::string &archivePath, bool allowActiveSlot, bool restoreSettings, bool injectBackupToTarget);
 	int flashActiveSlot(int slot, const std::string &archivePath, bool restoreSettings, bool injectBackupToTarget);
-	void refuseStartSlot() const;
+	void refuse(neutrino_locale_t reason) const;
 	bool switchStartupAndReboot();
 	void showResult(int exitCode);
 
 	/* Online flow */
+
+	/* A newer image on the server. */
+	struct OnlineImage
+	{
+		std::string title;
+		std::string archiveName;
+		std::string sha256;
+		long long bytes;
+		bool settings;	/* the manifest allows to take them over */
+		OnlineImage() : bytes(0), settings(false) {}
+	};
+
 	bool readImageVersionKeys();
+	/* Without signed manifests an archive is only as trustworthy as the
+	 * connection: https, or plain http to a server in the home network. */
+	bool updateAddressAllowed() const;
 	std::string resolveServiceKey() const;
 	int fetchManifest(const std::string &serviceKey, Json::Value &manifest, long &httpCode);
 	bool manifestMatchesLocal(const Json::Value &manifest, std::string &mismatchReason) const;
@@ -162,8 +176,10 @@ private:
 	                        long long &sizeBytes, bool &missingSha) const;
 	bool checkOnlineSpace(long long archiveBytes, bool runningSlot);
 	int downloadAndVerify(const std::string &url, const std::string &serviceKey,
-	                      const std::string &destPath, const std::string &expectedSha256, long &httpCode);
-	bool confirmOnlineUpdate(const Json::Value &manifest, const std::string &archiveName);
+	                      const std::string &destPath, const std::string &expectedSha256,
+	                      CFlashFile &file, long &httpCode);
+	/* Says itself when there is nothing newer, and why it cannot tell. */
+	bool findOnlineImage(OnlineImage &image);
 	int execOnline();
 
 public:
