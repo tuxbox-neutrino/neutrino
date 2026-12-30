@@ -213,6 +213,16 @@ std::string readTextFile(const char *path)
 	return content;
 }
 
+/* Puts text in the place of a file, which keeps what it held unless the whole
+ * text is there. */
+bool writeTextFile(const std::string &path, const std::string &text)
+{
+	CAtomicFileWriter out(path);
+	return out.file() != NULL
+		&& fwrite(text.data(), 1, text.length(), out.file()) == text.length()
+		&& out.commit();
+}
+
 std::string extractBlkDevParts(const std::string &bootargs)
 {
 	const std::string key = "blkdevparts=";
@@ -1926,17 +1936,21 @@ bool CFlashManager::switchStartupAndReboot()
 	const std::string startupTarget = joinPath(bootDir, "STARTUP");
 	std::string startupNew;
 	bool switched = startupFileForSlot(selectedSlot, startupNew);
-	if (switched && startupNew != startupTarget)
+	if (switched)
 	{
-		/* copyFileAtomic() leaves STARTUP as it was unless the whole copy
-		 * is in place; an empty start file starts nothing. A copy answered
-		 * as failed is in place all the same when only the sync of the
-		 * directory failed, and the reboot syncs it. */
-		const CBootWritable writable(bootMountedByManager);
+		/* The start file may be another one than before the flash. What is
+		 * looked at here is what STARTUP gets. */
 		const std::string wanted = readTextFile(startupNew.c_str());
-		switched = !wanted.empty()
-			&& (copyFileAtomic(startupNew, startupTarget)
-				|| readTextFile(startupTarget.c_str()) == wanted);
+		switched = flash_rules::slotOfStartLine(wanted, rootfsPrefix()) == selectedSlot;
+		if (switched && startupNew != startupTarget)
+		{
+			/* A write answered as failed is in place all the same when
+			 * only the sync of the directory failed, and the reboot syncs
+			 * it. */
+			const CBootWritable writable(bootMountedByManager);
+			switched = writeTextFile(startupTarget, wanted)
+				|| readTextFile(startupTarget.c_str()) == wanted;
+		}
 	}
 	if (!switched)
 	{
