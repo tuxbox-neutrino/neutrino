@@ -1529,7 +1529,8 @@ bool CFlashManager::pickPrimaryArchive(const Json::Value &manifest, std::string 
 	}
 
 	sha256Hex = toLowerHex(sha256);
-	return sha256Hex.length() == 64;
+	return sha256Hex.length() == 64
+		&& sha256Hex.find_first_not_of("0123456789abcdef") == std::string::npos;
 }
 
 int CFlashManager::downloadAndVerify(const std::string &url, const std::string &serviceKey,
