@@ -1208,11 +1208,17 @@ bool CFlashManager::startSlotReady(int slot) const
 		return false;
 	}
 
-	/* The way the restart goes, with a name no box starts from. */
-	const std::string probe = joinPath(bootDir, "STARTUP.flash-check");
+	/* The way the restart goes, with a name no box starts from and no file
+	 * has yet. */
+	std::string probe = joinPath(bootDir, "STARTUP.flash-XXXXXX");
 	const CBootWritable writable(bootMountedByManager);
-	const bool written = copyFileAtomic(startFile, probe);
-	unlink(probe.c_str());
+	const int fd = mkostemp(&probe[0], O_CLOEXEC);
+	const bool written = fd >= 0 && copyFileAtomic(startFile, probe);
+	if (fd >= 0)
+	{
+		close(fd);
+		unlink(probe.c_str());
+	}
 	if (!written)
 		dprintf(DEBUG_NORMAL, "[flash_manager] cannot write to %s\n", bootDir.c_str());
 	return written;
