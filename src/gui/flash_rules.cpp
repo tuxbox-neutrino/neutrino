@@ -460,6 +460,24 @@ std::vector<std::string> storageMountPoints(const std::string &mountinfo)
 	return points;
 }
 
+std::string mountPointOfDevice(const std::string &mountinfo, unsigned int major, unsigned int minor)
+{
+	const std::vector<Mount> mounts = parseMountinfo(mountinfo);
+	const int top = tableRoot(mounts);
+	if (top < 0)
+		return "";
+
+	std::ostringstream device;
+	device << major << ':' << minor;
+	for (size_t i = 0; i < mounts.size(); ++i)
+	{
+		if (mounts[i].device == device.str() && mounts[i].root == "/"
+			&& mountOf(mounts, top, mounts[i].point) == (int)i)
+			return mounts[i].point;
+	}
+	return "";
+}
+
 bool isImageArchiveName(const std::string &name)
 {
 	if (name.empty() || name[0] == '.')

@@ -740,12 +740,15 @@ flashmanager.error.input Invalid flash input or archive layout.
 flashmanager.error.no_backend Flash backend not available.
 flashmanager.error.other_box This image was built for another box and does not start on this one (%s).\nImage: %s\nNothing was written.
 flashmanager.error.preflight Flash preflight failed.
+flashmanager.error.start_slot Slot %d could not be started afterwards: the boot partition holds no start file for it, or it cannot be written.\nNothing was written.
 flashmanager.error.startup_switch Slot %d was written, but the start slot could not be changed.\nThe box goes on starting as before.
 flashmanager.error.verify Flash verification failed.
 flashmanager.error.write Flash write failed.
 flashmanager.handoff_active Handing over active-slot flash to ofgwrite ...
 flashmanager.head Flash Manager
 flashmanager.hint_image Copy the image file for your box (%s) to a USB stick or to /tmp.
+flashmanager.hint_slot This slot holds: %s. Flashing overwrites it.
+flashmanager.images_found %d found
 flashmanager.no_image_found none found
 flashmanager.online.archive Archive
 flashmanager.online.confirm Flash the online image to slot %d?
@@ -774,9 +777,12 @@ flashmanager.online.running_slot This is the running slot, the box restarts afte
 flashmanager.online.verifying Verifying download integrity ...
 flashmanager.other_folder Choose another folder
 flashmanager.reboot_now Reboot into the selected slot now?
+flashmanager.running Running now: slot %d – %s
 flashmanager.section_found Found
-flashmanager.select_slot Select target slot
+flashmanager.section_image Image file
+flashmanager.section_slot Into which slot?
 flashmanager.slot Slot
+flashmanager.slot_unknown unknown
 flashmanager.starting Starting flash ...
 flashmanager.success Flash completed successfully.
 flashupdate.actionreadflash reading

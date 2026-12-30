@@ -51,6 +51,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/statvfs.h>
+#include <sys/sysmacros.h>
 #include <sys/vfs.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -94,6 +95,15 @@ bool isDirectory(const std::string &path)
 {
 	struct stat st;
 	return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+/* Whether path is mounted on its own and not a directory of the running
+ * system, where start files may lie that no box starts from. */
+bool isOwnFileSystem(const std::string &path)
+{
+	struct stat dir, root;
+	return stat(path.c_str(), &dir) == 0 && S_ISDIR(dir.st_mode)
+		&& stat("/", &root) == 0 && dir.st_dev != root.st_dev;
 }
 
 bool isExecutableFile(const std::string &path)
@@ -289,6 +299,46 @@ std::string findPartitionDeviceByLabel(const char *label)
 
 	return "";
 }
+
+/* Where the partition behind a device node is mounted already. */
+std::string mountPointOfNode(const std::string &node)
+{
+	struct stat st;
+	if (stat(node.c_str(), &st) != 0 || !S_ISBLK(st.st_mode))
+		return "";
+	return flash_rules::mountPointOfDevice(readTextFile("/proc/self/mountinfo"), major(st.st_rdev), minor(st.st_rdev));
+}
+
+/* The boot partition as the Flash-Manager mounts it itself: for reading
+ * only, and for writing just as long as one of these lives. A mount made by
+ * others stays as it is. */
+class CBootWritable
+{
+public:
+	explicit CBootWritable(bool ownMount) : own(ownMount)
+	{
+		if (own)
+			remount("remount,rw");
+	}
+	~CBootWritable()
+	{
+		if (own)
+			remount("remount,ro");
+	}
+
+private:
+	CBootWritable(const CBootWritable &);
+	CBootWritable &operator=(const CBootWritable &);
+
+	static void remount(const char *options)
+	{
+		const std::string mountCmd = find_executable("mount");
+		if (mountCmd.empty() || my_system(4, mountCmd.c_str(), "-o", options, "/boot") != 0)
+			dprintf(DEBUG_NORMAL, "[flash_manager] %s of /boot failed\n", options);
+	}
+
+	const bool own;
+};
 
 /* Whether the archive, or the directory the handoff unpacks it in, lies
  * in the tree of the running system. Before it writes the running slot,
@@ -874,13 +924,14 @@ bool CFlashManager::ensureBootMount()
 	const std::string profileBootDir = mapValue(machineProfileKeys, "FLASH_BOOT_DIR_PATH");
 	if (!profileBootDir.empty())
 		dirs.push_back(profileBootDir);
+	const size_t named = dirs.size();
 	dirs.push_back("/media/boot-mmcblk0p1");
 	dirs.push_back("/boot");
 	dirs.push_back("/media/boot");
 
 	for (size_t i = 0; i < dirs.size(); ++i)
 	{
-		if (!isDirectory(dirs[i]))
+		if (i < named ? !isDirectory(dirs[i]) : !isOwnFileSystem(dirs[i]))
 			continue;
 		bootDir = dirs[i];
 		std::string startupPath;
@@ -888,13 +939,8 @@ bool CFlashManager::ensureBootMount()
 			return true;
 	}
 
-	if (mkdir("/boot", 0755) != 0 && errno != EEXIST)
-		return false;
-
+	bootDir.clear();
 	const std::string mountCmd = find_executable("mount");
-	if (mountCmd.empty())
-		return false;
-
 	static const char *partitionLabels[] = {
 		"bootoptions",
 		"boot"
@@ -906,12 +952,25 @@ bool CFlashManager::ensureBootMount()
 		if (device.empty())
 			continue;
 
-		if (my_system(3, mountCmd.c_str(), device.c_str(), "/boot") != 0)
+		/* One that is mounted for writing elsewhere cannot be mounted a
+		 * second time for reading only. */
+		std::string startupPath;
+		bootDir = mountPointOfNode(device);
+		if (!bootDir.empty())
+		{
+			if (startupFileForSlot(1, startupPath))
+				return true;
+			bootDir.clear();
+			continue;
+		}
+
+		/* FAT writes nothing to a partition that is mounted like this. */
+		if (mountCmd.empty() || !isDirectory("/boot")
+			|| my_system(7, mountCmd.c_str(), "-t", "vfat", "-o", "ro", device.c_str(), "/boot") != 0)
 			continue;
 
 		bootMountedByManager = true;
 		bootDir = "/boot";
-		std::string startupPath;
 		if (startupFileForSlot(1, startupPath))
 			return true;
 
@@ -919,6 +978,12 @@ bool CFlashManager::ensureBootMount()
 	}
 
 	return false;
+}
+
+std::string CFlashManager::rootfsPrefix() const
+{
+	const std::string prefix = mapValue(machineProfileKeys, "FLASH_ROOTFS_SUBDIR_PREFIX");
+	return prefix.empty() ? std::string("linuxrootfs") : prefix;
 }
 
 bool CFlashManager::startupFileForSlot(int slot, std::string &startupPath) const
@@ -948,14 +1013,43 @@ bool CFlashManager::startupFileForSlot(int slot, std::string &startupPath) const
 	if (!file_exists(genericStartup.c_str()))
 		return false;
 
-	const std::string rootfsPrefix = mapValue(machineProfileKeys, "FLASH_ROOTFS_SUBDIR_PREFIX").empty()
-		? std::string("linuxrootfs")
-		: mapValue(machineProfileKeys, "FLASH_ROOTFS_SUBDIR_PREFIX");
-	if (flash_rules::slotOfStartLine(readTextFile(genericStartup.c_str()), rootfsPrefix) != slot)
+	if (flash_rules::slotOfStartLine(readTextFile(genericStartup.c_str()), rootfsPrefix()) != slot)
 		return false;
 
 	startupPath = genericStartup;
 	return true;
+}
+
+bool CFlashManager::startSlotReady(int slot) const
+{
+	std::string startFile;
+	if (!startupFileForSlot(slot, startFile)
+		|| flash_rules::slotOfStartLine(readTextFile(startFile.c_str()), rootfsPrefix()) != slot)
+	{
+		dprintf(DEBUG_NORMAL, "[flash_manager] no start file for slot %d in %s\n", slot, bootDir.c_str());
+		return false;
+	}
+
+	/* The restart leaves STARTUP alone when that names the slot already. */
+	const std::string startup = joinPath(bootDir, "STARTUP");
+	if (startFile == startup)
+		return true;
+
+	struct stat st;
+	if (lstat(startup.c_str(), &st) == 0 ? !S_ISREG(st.st_mode) : errno != ENOENT)
+	{
+		dprintf(DEBUG_NORMAL, "[flash_manager] %s is no file that can be replaced\n", startup.c_str());
+		return false;
+	}
+
+	/* The way the restart goes, with a name no box starts from. */
+	const std::string probe = joinPath(bootDir, "STARTUP.flash-check");
+	const CBootWritable writable(bootMountedByManager);
+	const bool written = copyFileAtomic(startFile, probe);
+	unlink(probe.c_str());
+	if (!written)
+		dprintf(DEBUG_NORMAL, "[flash_manager] cannot write to %s\n", bootDir.c_str());
+	return written;
 }
 
 /* Count contiguous multiboot slots via known STARTUP layout variants.
@@ -1298,34 +1392,104 @@ bool CFlashManager::takeImage(const std::string &path, ImageChoice &choice) cons
 	return true;
 }
 
-int CFlashManager::selectSlot(int currentActiveSlot, int slotCount)
+bool CFlashManager::runningSlotKnown() const
 {
-	if (slotCount <= 0)
+	return flash_rules::slotOfStartLine(readTextFile("/proc/cmdline"), rootfsPrefix()) == activeSlot;
+}
+
+bool CFlashManager::findRunningSlot()
+{
+	activeSlot = getActivePartition();
+	if (activeSlot < 1 || activeSlot > countSlots())
 	{
 		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_INPUT));
-		return -1;
+		return false;
 	}
-
-	int selection = -1;
-	CMenuSelectorTarget selector(&selection);
-	CMenuWidget menu(LOCALE_FLASHMANAGER_SELECT_SLOT, NEUTRINO_ICON_UPDATE);
-	menu.addItem(GenericMenuSeparator);
-
-	for (int i = 1; i <= slotCount; ++i)
+	if (!runningSlotKnown())
 	{
-		std::string title = g_Locale->getText(LOCALE_FLASHMANAGER_SLOT);
-		title += " ";
-		title += to_string(i);
-
-		std::string actionKey = to_string(i);
-		CMenuForwarder *item = new CMenuForwarder(title.c_str(), true, NULL, &selector, actionKey.c_str(), CRCInput::convertDigitToKey(i));
-		item->iconName_Info_right = (i == currentActiveSlot) ? NEUTRINO_ICON_MARKER_DIALOG_OK : NULL;
-		menu.addItem(item, i == currentActiveSlot);
+		dprintf(DEBUG_NORMAL, "[flash_manager] the kernel command line does not name slot %d\n", activeSlot);
+		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_NO_BACKEND));
+		return false;
 	}
+	return true;
+}
 
-	menu.enableSaveScreen(true);
-	menu.exec(NULL, "");
-	return selection;
+/* What lies in a slot, for the menu and the questions. */
+std::string CFlashManager::slotTitle(int slot) const
+{
+	std::string title;
+	if (slot == activeSlot)
+		title = flash_rules::imageTitle(readTextFile("/etc/image-version"));
+	return title.empty() ? std::string(g_Locale->getText(LOCALE_FLASHMANAGER_SLOT_UNKNOWN)) : title;
+}
+
+CFlashManager::Step CFlashManager::overview(ImageChoice *choice, const std::string &fixedImage)
+{
+	const int kChooseImage = 0;	/* the slots count from 1 */
+	const int slotCount = countSlots();
+	const std::string hint = choice != NULL ? imageHint() : std::string();
+	char text[512];
+	snprintf(text, sizeof(text), g_Locale->getText(LOCALE_FLASHMANAGER_RUNNING), activeSlot, slotTitle(activeSlot).c_str());
+	const std::string running = text;
+
+	selectedSlot = -1;
+	bool stayAtImage = false;
+	while (true)
+	{
+		const bool haveImage = choice == NULL || !choice->file.path().empty();
+		const int slotAtCursor = !haveImage || stayAtImage ? 0
+			: activeSlot != 1 ? 1 : slotCount > 1 ? 2 : 0;
+
+		int selection = -1;
+		CMenuSelectorTarget selector(&selection);
+		CMenuWidget menu(choice != NULL ? LOCALE_FLASHMANAGER_HEAD : LOCALE_FLASHMANAGER_ONLINE_HEAD, NEUTRINO_ICON_UPDATE, width);
+		menu.addIntroItems(running, LOCALE_FLASHMANAGER_SECTION_IMAGE);
+
+		if (choice != NULL)
+		{
+			std::string image = choice->title;
+			if (!haveImage)
+			{
+				const int found = (int)findImageFiles().size();
+				snprintf(text, sizeof(text), g_Locale->getText(LOCALE_FLASHMANAGER_IMAGES_FOUND), found);
+				image = found > 0 ? text : g_Locale->getText(LOCALE_FLASHMANAGER_NO_IMAGE_FOUND);
+			}
+			CMenuForwarder *item = new CMenuForwarder(LOCALE_FLASHMANAGER_CHOOSE_IMAGE, true, image.c_str(),
+				&selector, to_string(kChooseImage).c_str());
+			item->setHint("", hint);
+			menu.addItem(item, slotAtCursor == 0);
+		}
+		else
+			menu.addItem(new CMenuForwarder(LOCALE_FLASHMANAGER_ONLINE_NEW_IMAGE, false, fixedImage.c_str()));
+
+		menu.addItem(new CMenuSeparator(CMenuSeparator::LINE | CMenuSeparator::STRING, LOCALE_FLASHMANAGER_SECTION_SLOT));
+		for (int slot = 1; slot <= slotCount; ++slot)
+		{
+			const bool runs = slot == activeSlot;
+			const std::string title = slotTitle(slot);
+			CMenuForwarder *item = new CMenuForwarder(std::string(g_Locale->getText(LOCALE_FLASHMANAGER_SLOT)) + " " + to_string(slot),
+				haveImage, runs ? title.c_str() : NULL, &selector, to_string(slot).c_str(), CRCInput::convertDigitToKey(slot));
+			item->iconName_Info_right = runs ? NEUTRINO_ICON_MARKER_DIALOG_OK : NULL;
+			snprintf(text, sizeof(text), g_Locale->getText(LOCALE_FLASHMANAGER_HINT_SLOT), title.c_str());
+			item->setHint("", std::string(text));
+			menu.addItem(item, slot == slotAtCursor);
+		}
+
+		if (menu.exec(NULL, "") == menu_return::RETURN_EXIT_ALL)
+			return STEP_EXIT_ALL;
+		if (selection < 0)
+			return STEP_BACK;
+		if (selection != kChooseImage)
+		{
+			selectedSlot = selection;
+			return STEP_ON;
+		}
+
+		const Step step = chooseImage(*choice);
+		if (step == STEP_EXIT_ALL)
+			return step;
+		stayAtImage = step == STEP_BACK;
+	}
 }
 
 bool CFlashManager::confirmFlash(int currentSelectedSlot, int currentActiveSlot)
@@ -1535,6 +1699,13 @@ int CFlashManager::flashActiveSlot(int slot, const std::string &archivePath, boo
 	return rc;
 }
 
+void CFlashManager::refuseStartSlot() const
+{
+	char text[512];
+	snprintf(text, sizeof(text), g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_START_SLOT), selectedSlot);
+	DisplayErrorMessage(text);
+}
+
 bool CFlashManager::switchStartupAndReboot()
 {
 	if (selectedSlot <= 0)
@@ -1558,6 +1729,7 @@ bool CFlashManager::switchStartupAndReboot()
 		 * is in place; an empty start file starts nothing. A copy answered
 		 * as failed is in place all the same when only the sync of the
 		 * directory failed, and the reboot syncs it. */
+		const CBootWritable writable(bootMountedByManager);
 		const std::string wanted = readTextFile(startupNew.c_str());
 		switched = !wanted.empty()
 			&& (copyFileAtomic(startupNew, startupTarget)
@@ -1573,6 +1745,8 @@ bool CFlashManager::switchStartupAndReboot()
 		return false;
 	}
 
+	/* The restart ends the process, and nothing after it runs. */
+	cleanupBootMount();
 	CNeutrinoApp::getInstance()->exec(NULL, "reboot");
 	return true;
 }
@@ -1882,20 +2056,12 @@ bool CFlashManager::confirmOnlineUpdate(const Json::Value &manifest, const std::
 
 int CFlashManager::execOnline()
 {
-	selectedSlot = -1;
-	activeSlot = -1;
-	cleanupBootMount();
-
-	if (!checkPrerequisites())
-	{
-		cleanupBootMount();
+	if (!checkPrerequisites() || !findRunningSlot())
 		return menu_return::RETURN_REPAINT;
-	}
 
 	if (!readImageVersionKeys())
 	{
 		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_NO_URL));
-		cleanupBootMount();
 		return menu_return::RETURN_REPAINT;
 	}
 
@@ -1906,7 +2072,6 @@ int CFlashManager::execOnline()
 	{
 		dprintf(DEBUG_NORMAL, "[flash_manager] refusing update address without https: %s\n", updateUrl.c_str());
 		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_ERROR_INSECURE_URL));
-		cleanupBootMount();
 		return menu_return::RETURN_REPAINT;
 	}
 
@@ -1926,7 +2091,6 @@ int CFlashManager::execOnline()
 			else if (manifestStatus == ONLINE_MANIFEST_TLS_FAILED)
 				errorLocale = LOCALE_FLASHMANAGER_ONLINE_ERROR_TLS;
 			DisplayErrorMessage(g_Locale->getText(errorLocale));
-			cleanupBootMount();
 			return menu_return::RETURN_REPAINT;
 		}
 	}
@@ -1936,7 +2100,6 @@ int CFlashManager::execOnline()
 	{
 		dprintf(DEBUG_NORMAL, "[flash_manager] manifest mismatch: %s\n", mismatchReason.c_str());
 		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_ERROR_WRONG_IMAGE));
-		cleanupBootMount();
 		return menu_return::RETURN_REPAINT;
 	}
 
@@ -1949,36 +2112,18 @@ int CFlashManager::execOnline()
 		DisplayErrorMessage(g_Locale->getText(missingSha
 			? LOCALE_FLASHMANAGER_ONLINE_ERROR_MISSING_SHA
 			: LOCALE_FLASHMANAGER_ONLINE_ERROR_MANIFEST));
-		cleanupBootMount();
 		return menu_return::RETURN_REPAINT;
 	}
 
-	activeSlot = getActivePartition();
-	if (activeSlot <= 0)
+	const std::string newImage = versionLine(jsonString(manifest, "image_version"), jsonString(manifest, "build_date"));
+	do
 	{
-		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_INPUT));
-		cleanupBootMount();
-		return menu_return::RETURN_REPAINT;
+		const Step step = overview(NULL, newImage);
+		if (step != STEP_ON)
+			return step == STEP_EXIT_ALL ? menu_return::RETURN_EXIT_ALL : menu_return::RETURN_REPAINT;
 	}
-
-	selectedSlot = selectSlot(activeSlot, countSlots());
-	if (selectedSlot <= 0)
-	{
-		cleanupBootMount();
-		return menu_return::RETURN_REPAINT;
-	}
-
-	if (!checkOnlineSpace(archiveBytes, selectedSlot == activeSlot))
-	{
-		cleanupBootMount();
-		return menu_return::RETURN_REPAINT;
-	}
-
-	if (!confirmOnlineUpdate(manifest, archiveName))
-	{
-		cleanupBootMount();
-		return menu_return::RETURN_REPAINT;
-	}
+	while (!checkOnlineSpace(archiveBytes, selectedSlot == activeSlot)
+		|| !confirmOnlineUpdate(manifest, archiveName));
 
 	std::string archivePath = joinPath(kOnlineDownloadDir, "flash-manager-online-" + to_string((int)time(NULL)) + "-" + archiveName);
 	const std::string archiveUrl = joinUrl(imageVersionKeys["image_update_url"], archiveName);
@@ -1999,7 +2144,6 @@ int CFlashManager::execOnline()
 		else if (downloadStatus == ONLINE_DOWNLOAD_TLS_FAILED)
 			errorLocale = LOCALE_FLASHMANAGER_ONLINE_ERROR_TLS;
 		DisplayErrorMessage(g_Locale->getText(errorLocale));
-		cleanupBootMount();
 		return menu_return::RETURN_REPAINT;
 	}
 
@@ -2018,7 +2162,6 @@ int CFlashManager::execOnline()
 	{
 		unlink(archivePath.c_str());
 		refuseOtherBoxImage(archiveImageVersion);
-		cleanupBootMount();
 		return menu_return::RETURN_REPAINT;
 	}
 	if (restoreCompatible && origin != flash_rules::ARCHIVE_THIS_BOX)
@@ -2036,7 +2179,6 @@ int CFlashManager::execOnline()
 	{
 		unlink(archivePath.c_str());
 		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_INCOMPATIBLE_IMAGE));
-		cleanupBootMount();
 		return menu_return::RETURN_REPAINT;
 	}
 
@@ -2044,18 +2186,23 @@ int CFlashManager::execOnline()
 	if (restoreChoice < 0)
 	{
 		unlink(archivePath.c_str());
-		cleanupBootMount();
 		return menu_return::RETURN_REPAINT;
 	}
 	const bool restoreSettings = restoreChoice == 1;
 	const bool injectBackupToTarget = restoreCompatible;
+
+	if (selectedSlot != activeSlot && !startSlotReady(selectedSlot))
+	{
+		unlink(archivePath.c_str());
+		refuseStartSlot();
+		return menu_return::RETURN_REPAINT;
+	}
 
 	/* The handoff unpacks the archive into a work directory of its own, so
 	 * the download is not needed once it has returned. */
 	if (selectedSlot == activeSlot)
 	{
 		const int rc = flashActiveSlot(selectedSlot, archivePath, restoreSettings, injectBackupToTarget);
-		cleanupBootMount();
 		if (rc == 0)
 			return menu_return::RETURN_EXIT_ALL;
 
@@ -2067,7 +2214,6 @@ int CFlashManager::execOnline()
 	const int rc = flashSlot(selectedSlot, archivePath, false, restoreSettings, injectBackupToTarget);
 	unlink(archivePath.c_str());
 	showResult(rc);
-	cleanupBootMount();
 	return menu_return::RETURN_REPAINT;
 }
 
@@ -2076,92 +2222,69 @@ int CFlashManager::exec(CMenuTarget *parent, const std::string &actionKey)
 	if (parent)
 		parent->hide();
 
+	selectedSlot = -1;
+	activeSlot = -1;
+	const BootMountEnd bootMountEnd(*this);
+
 	if (actionKey == "online")
 		return execOnline();
 
-	selectedSlot = -1;
-	activeSlot = -1;
-	cleanupBootMount();
-
-	if (!checkPrerequisites())
-	{
-		cleanupBootMount();
+	if (!checkPrerequisites() || !findRunningSlot())
 		return menu_return::RETURN_REPAINT;
-	}
 
 	ImageChoice choice;
-	const Step step = chooseImage(choice);
-	if (step != STEP_ON)
+	while (true)
 	{
-		cleanupBootMount();
-		return step == STEP_EXIT_ALL ? menu_return::RETURN_EXIT_ALL : menu_return::RETURN_REPAINT;
-	}
-	const std::string &archivePath = choice.file.path();
+		const Step step = overview(&choice, "");
+		if (step != STEP_ON)
+			return step == STEP_EXIT_ALL ? menu_return::RETURN_EXIT_ALL : menu_return::RETURN_REPAINT;
 
-	activeSlot = getActivePartition();
-	if (activeSlot <= 0)
-	{
-		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_INPUT));
-		cleanupBootMount();
+		const std::string &archivePath = choice.file.path();
+		if (selectedSlot == activeSlot && archiveInRunningRoot(archivePath))
+		{
+			dprintf(DEBUG_NORMAL, "[flash_manager] archive on the running root file system: %s\n", archivePath.c_str());
+			DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_ARCHIVE_ON_ROOTFS));
+			continue;
+		}
+
+		/* An archive without imageversion, or with that of another project,
+		 * may go into a free slot, but without the settings of this box. */
+		const bool restoreCompatible = choice.origin == flash_rules::ARCHIVE_THIS_BOX;
+		if (selectedSlot == activeSlot && !restoreCompatible)
+		{
+			DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_INCOMPATIBLE_IMAGE));
+			continue;
+		}
+
+		if (!confirmFlash(selectedSlot, activeSlot))
+			continue;
+
+		const int restoreChoice = confirmSettingsRestore(restoreCompatible);
+		if (restoreChoice < 0)
+			continue;
+		const bool restoreSettings = restoreChoice == 1;
+		const bool injectBackupToTarget = restoreCompatible;
+
+		if (selectedSlot == activeSlot)
+		{
+			/* Active slot: hand the raw archive to the ofgwrite handoff. The
+			 * backend unpacks it and ofgwrite reboots the box, so nothing is
+			 * extracted here. */
+			const int rc = flashActiveSlot(selectedSlot, archivePath, restoreSettings, injectBackupToTarget);
+			if (rc == 0)
+				return menu_return::RETURN_EXIT_ALL;
+
+			showResult(rc);
+			return menu_return::RETURN_REPAINT;
+		}
+
+		if (!startSlotReady(selectedSlot))
+		{
+			refuseStartSlot();
+			continue;
+		}
+
+		showResult(flashSlot(selectedSlot, archivePath, false, restoreSettings, injectBackupToTarget));
 		return menu_return::RETURN_REPAINT;
 	}
-
-	selectedSlot = selectSlot(activeSlot, countSlots());
-	if (selectedSlot <= 0)
-	{
-		cleanupBootMount();
-		return menu_return::RETURN_REPAINT;
-	}
-
-	if (selectedSlot == activeSlot && archiveInRunningRoot(archivePath))
-	{
-		dprintf(DEBUG_NORMAL, "[flash_manager] archive on the running root file system: %s\n", archivePath.c_str());
-		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_ARCHIVE_ON_ROOTFS));
-		cleanupBootMount();
-		return menu_return::RETURN_REPAINT;
-	}
-
-	if (!confirmFlash(selectedSlot, activeSlot))
-	{
-		cleanupBootMount();
-		return menu_return::RETURN_REPAINT;
-	}
-
-	/* An archive without imageversion, or with that of another project, may
-	 * go into a free slot, but without the settings of this box. */
-	const bool restoreCompatible = choice.origin == flash_rules::ARCHIVE_THIS_BOX;
-	if (selectedSlot == activeSlot && !restoreCompatible)
-	{
-		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_INCOMPATIBLE_IMAGE));
-		cleanupBootMount();
-		return menu_return::RETURN_REPAINT;
-	}
-
-	const int restoreChoice = confirmSettingsRestore(restoreCompatible);
-	if (restoreChoice < 0)
-	{
-		cleanupBootMount();
-		return menu_return::RETURN_REPAINT;
-	}
-	const bool restoreSettings = restoreChoice == 1;
-	const bool injectBackupToTarget = restoreCompatible;
-
-	if (selectedSlot == activeSlot)
-	{
-		/* Active slot: hand the raw archive to the ofgwrite handoff. The
-		 * backend unpacks it and ofgwrite reboots the box, so nothing is
-		 * extracted here. */
-		const int rc = flashActiveSlot(selectedSlot, archivePath, restoreSettings, injectBackupToTarget);
-		cleanupBootMount();
-		if (rc == 0)
-			return menu_return::RETURN_EXIT_ALL;
-
-		showResult(rc);
-		return menu_return::RETURN_REPAINT;
-	}
-
-	const int rc = flashSlot(selectedSlot, archivePath, false, restoreSettings, injectBackupToTarget);
-	showResult(rc);
-	cleanupBootMount();
-	return menu_return::RETURN_REPAINT;
 }

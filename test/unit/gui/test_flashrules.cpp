@@ -36,6 +36,7 @@ using flash_rules::imageTitle;
 using flash_rules::imageVersionOrigin;
 using flash_rules::isImageArchiveName;
 using flash_rules::isSystemEntry;
+using flash_rules::mountPointOfDevice;
 using flash_rules::pathInRunningRoot;
 using flash_rules::slotOfStartLine;
 using flash_rules::startupNamesForSlot;
@@ -339,6 +340,21 @@ TEST_CASE("a disk that is reached through a network share is left out", "[flashr
 		+ "32 31 8:33 / /media/net/disk rw,relatime shared:11 - ext4 /dev/sdc1 rw\n";
 	CHECK(storageMountPoints(over) == std::vector<std::string>({ "/media/hdd" }));
 	CHECK(storageMountPoints("").empty());
+}
+
+TEST_CASE("a partition that is mounted already is found by its device", "[flashrules]")
+{
+	const std::string boot = kSharedPartition
+		+ "30 21 179:4 / /media/bootoptions-mmcblk0p4 rw,relatime shared:9 - vfat /dev/mmcblk0p4 rw\n";
+	CHECK(mountPointOfDevice(boot, 179, 4) == "/media/bootoptions-mmcblk0p4");
+	CHECK(mountPointOfDevice(boot, 179, 40).empty());
+	CHECK(mountPointOfDevice(kSharedPartition, 179, 4).empty());
+
+	/* hidden by a later mount, and only a part of the file system */
+	CHECK(mountPointOfDevice(boot
+		+ "31 21 0:42 / /media/bootoptions-mmcblk0p4 rw shared:10 - tmpfs tmpfs rw\n", 179, 4).empty());
+	CHECK(mountPointOfDevice(kOwnPartition
+		+ "31 21 179:4 /sub /media/sub rw shared:10 - ext4 /dev/mmcblk0p4 rw\n", 179, 4).empty());
 }
 
 TEST_CASE("the image list takes archives and leaves system entries out", "[flashrules]")

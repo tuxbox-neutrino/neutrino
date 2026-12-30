@@ -740,12 +740,15 @@ flashmanager.error.input Ungültige Flash-Eingabe oder fehlerhaftes Archivlayout
 flashmanager.error.no_backend Flash-Backend nicht verfügbar.
 flashmanager.error.other_box Dieses Image ist für eine andere Box gebaut und startet auf dieser Box (%s) nicht.\nImage: %s\nEs wurde nichts geschrieben.
 flashmanager.error.preflight Flash-Vorprüfung fehlgeschlagen.
+flashmanager.error.start_slot Slot %d ließe sich danach nicht starten: Auf der Bootpartition fehlt die passende Startdatei, oder die Bootpartition lässt sich nicht beschreiben.\nEs wurde nichts geschrieben.
 flashmanager.error.startup_switch Slot %d ist geschrieben, aber der Startslot ließ sich nicht umstellen.\nDie Box startet weiter wie bisher.
 flashmanager.error.verify Flash-Verifikation fehlgeschlagen.
 flashmanager.error.write Flash-Schreibvorgang fehlgeschlagen.
 flashmanager.handoff_active Aktiver Slot wird an ofgwrite übergeben ...
 flashmanager.head Flash-Manager
 flashmanager.hint_image Kopiere die Image-Datei für deine Box (%s) auf einen USB-Stick oder nach /tmp.
+flashmanager.hint_slot In diesem Slot liegt: %s. Es wird beim Flashen überschrieben.
+flashmanager.images_found %d gefunden
 flashmanager.no_image_found keins gefunden
 flashmanager.online.archive Archiv
 flashmanager.online.confirm Online-Image in Slot %d flashen?
@@ -774,9 +777,12 @@ flashmanager.online.running_slot Das ist der laufende Slot, die Box startet nach
 flashmanager.online.verifying Download wird verifiziert ...
 flashmanager.other_folder Anderen Ordner wählen
 flashmanager.reboot_now Jetzt in den ausgewählten Slot neu starten?
+flashmanager.running Läuft gerade: Slot %d – %s
 flashmanager.section_found Gefunden
-flashmanager.select_slot Ziel-Slot auswählen
+flashmanager.section_image Image-Datei
+flashmanager.section_slot In welchen Slot?
 flashmanager.slot Slot
+flashmanager.slot_unknown unbekannt
 flashmanager.starting Flashvorgang wird gestartet ...
 flashmanager.success Flashvorgang erfolgreich abgeschlossen.
 flashupdate.actionreadflash lese Flash

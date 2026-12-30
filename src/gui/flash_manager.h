@@ -101,15 +101,27 @@ private:
 	bool machineProfileSupportsOfgwrite() const;
 	int profileSlotCount() const;
 	bool ensureBootMount();
+	std::string rootfsPrefix() const;
 	bool startupFileForSlot(int slot, std::string &startupPath) const;
+	/* Whether the box can be started in slot after it was written: its
+	 * start file names it, and STARTUP can be replaced. */
+	bool startSlotReady(int slot) const;
 	int countSlots();
+	/* Whether the kernel was told the slot neutrino takes for the running
+	 * one. The backend knows it by nothing else, and without it would take
+	 * the running slot for a free one. */
+	bool runningSlotKnown() const;
+	bool findRunningSlot();
+	std::string slotTitle(int slot) const;
+	/* Sets selectedSlot, or -1 when none was chosen. Without choice the
+	 * image is given, and fixedImage names it. */
+	Step overview(ImageChoice *choice, const std::string &fixedImage);
 	std::vector<FoundImage> findImageFiles();
 	/* Puts the chosen image into choice, or leaves it as it is. */
 	Step chooseImage(ImageChoice &choice);
 	Step browseForImage(std::string &path);
 	bool takeImage(const std::string &path, ImageChoice &choice) const;
 	std::string imageHint() const;
-	int selectSlot(int currentActiveSlot, int slotCount);
 	bool confirmFlash(int currentSelectedSlot, int currentActiveSlot);
 	int confirmSettingsRestore(bool canRestore);
 	bool isSupportedArchive(const std::string &archivePath) const;
@@ -123,9 +135,16 @@ private:
 	void refuseOtherBoxImage(const std::string &imageVersion) const;
 	bool manifestAllowsSettingsRestore(const Json::Value &manifest, const std::string &archiveSha256, std::string &reason) const;
 	void cleanupBootMount();
+	struct BootMountEnd
+	{
+		CFlashManager &manager;
+		explicit BootMountEnd(CFlashManager &m) : manager(m) {}
+		~BootMountEnd() { manager.cleanupBootMount(); }
+	};
 	bool hasSuffix(const std::string &value, const std::string &suffix) const;
 	int flashSlot(int slot, const std::string &archivePath, bool allowActiveSlot, bool restoreSettings, bool injectBackupToTarget);
 	int flashActiveSlot(int slot, const std::string &archivePath, bool restoreSettings, bool injectBackupToTarget);
+	void refuseStartSlot() const;
 	bool switchStartupAndReboot();
 	void showResult(int exitCode);
 

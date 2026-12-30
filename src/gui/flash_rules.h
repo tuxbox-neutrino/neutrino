@@ -97,6 +97,10 @@ std::string imageTitle(const std::string &imageVersionText);
  * may not answer. */
 std::vector<std::string> storageMountPoints(const std::string &mountinfo);
 
+/* Where the file system of a partition is mounted as a whole and can be
+ * reached, by the text of /proc/self/mountinfo. Empty when it is nowhere. */
+std::string mountPointOfDevice(const std::string &mountinfo, unsigned int major, unsigned int minor);
+
 /* Whether name is one of an archive the ofgwrite handoff unpacks. It knows
  * the endings in lower case only. Hidden files are none. */
 bool isImageArchiveName(const std::string &name);
