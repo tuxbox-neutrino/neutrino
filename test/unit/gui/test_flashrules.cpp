@@ -30,9 +30,20 @@
 
 #include <gui/flash_rules.h>
 
+using flash_rules::compareImages;
+using flash_rules::exampleArchiveName;
+using flash_rules::imageTitle;
 using flash_rules::imageVersionOrigin;
+using flash_rules::isImageArchiveName;
+using flash_rules::isSystemEntry;
 using flash_rules::pathInRunningRoot;
+using flash_rules::slotOfStartLine;
 using flash_rules::startupNamesForSlot;
+using flash_rules::storageMountPoints;
+using flash_rules::OFFER_CURRENT;
+using flash_rules::OFFER_INVALID;
+using flash_rules::OFFER_LOCAL_UNKNOWN;
+using flash_rules::OFFER_NEWER;
 
 namespace
 {
@@ -260,4 +271,119 @@ TEST_CASE("a start file name of the hardware that is one of the others is tried 
 	CHECK(names[2] == "STARTUP_LINUX_3");
 	CHECK(names[3] == "STARTUP_3");
 	CHECK(startupNamesForSlot(3, "STARTUP", false) == names);
+}
+
+TEST_CASE("an image is newer by its version, then by its build date", "[flashrules]")
+{
+	const std::string v = "4.0.35.562", b = "20261229174943";
+	CHECK(compareImages(v, b, "4.0.35.563", "20261230000000") == OFFER_NEWER);
+	CHECK(compareImages("4.0.35.9", b, "4.0.35.10", "20261230000000") == OFFER_NEWER);
+	CHECK(compareImages(v, b, v, "20261230000000") == OFFER_NEWER);
+	CHECK(compareImages(v, b, v, b) == OFFER_CURRENT);
+	/* a missing field counts as 0 */
+	CHECK(compareImages("4.0", b, "4.0.1", b) == OFFER_NEWER);
+	CHECK(compareImages("4.0.0", b, "4.0", b) == OFFER_CURRENT);
+	/* a lower version with a later build is not newer */
+	CHECK(compareImages("4.0.36.1", b, v, "20270101000000") == OFFER_CURRENT);
+}
+
+TEST_CASE("an image offer needs a version and a date that can be read", "[flashrules]")
+{
+	const std::string v = "4.0.35.562", b = "20261229174943";
+	const char *const versions[] = { "", "latest", "4..", ".4", "4.0.", "4.0 35" };
+	for (size_t i = 0; i < sizeof(versions) / sizeof(versions[0]); ++i)
+	{
+		INFO(versions[i]);
+		CHECK(compareImages(v, b, versions[i], b) == OFFER_INVALID);
+		CHECK(compareImages(versions[i], b, v, b) == OFFER_LOCAL_UNKNOWN);
+	}
+	const char *const builds[] = { "", "2026-12-29", "20261329174943", "20261200174943", "20261229250000" };
+	for (size_t i = 0; i < sizeof(builds) / sizeof(builds[0]); ++i)
+	{
+		INFO(builds[i]);
+		CHECK(compareImages(v, b, v, builds[i]) == OFFER_INVALID);
+		CHECK(compareImages(v, builds[i], v, b) == OFFER_LOCAL_UNKNOWN);
+	}
+	CHECK(compareImages("", "", "", "") == OFFER_INVALID);
+	/* a leap day, and one in a year without */
+	CHECK(compareImages(v, b, v, "20280229000000") == OFFER_NEWER);
+	CHECK(compareImages(v, b, v, "20270229000000") == OFFER_INVALID);
+}
+
+TEST_CASE("an image is named by its distribution and version", "[flashrules]")
+{
+	CHECK(imageTitle("distro=tuxbox\nversion=20261229174943\nimageversion=4.0.35.562\n") == "tuxbox 4.0.35.562");
+	CHECK(imageTitle("creator=openATV\nimageversion=7.5\n") == "openATV 7.5");
+	CHECK(imageTitle("distro=tuxbox\n") == "tuxbox");
+	CHECK(imageTitle("foo=bar\n").empty());
+}
+
+TEST_CASE("images are looked for on disks and sticks, not on network shares", "[flashrules]")
+{
+	const std::string shares = kSharedPartition
+		+ "30 21 0:40 / /media/nfs rw,relatime shared:9 - autofs systemd-1 rw\n"
+		+ "31 30 0:41 / /media/nfs/hdd1 rw,relatime shared:10 - nfs4 192.0.2.6:/mnt rw\n";
+	CHECK(storageMountPoints(shares) == std::vector<std::string>({ "/media/usb", "/media/hdd" }));
+	/* btrfs has a device number of its own that names no disk */
+	const std::string btrfs = kOwnPartition
+		+ "31 21 0:44 / /media/pool rw,relatime shared:9 - btrfs /dev/sdb1 rw\n";
+	CHECK(storageMountPoints(btrfs) == std::vector<std::string>({ "/media/usb", "/media/self", "/media/pool" }));
+}
+
+TEST_CASE("a disk that is reached through a network share is left out", "[flashrules]")
+{
+	/* a share mounted over the stick, and a disk mounted below a share */
+	const std::string over = kSharedPartition
+		+ "30 26 0:41 / /media/usb rw,relatime shared:9 - cifs //192.0.2.6/images rw\n"
+		+ "31 21 0:42 / /media/net rw,relatime shared:10 - nfs 192.0.2.6:/mnt rw\n"
+		+ "32 31 8:33 / /media/net/disk rw,relatime shared:11 - ext4 /dev/sdc1 rw\n";
+	CHECK(storageMountPoints(over) == std::vector<std::string>({ "/media/hdd" }));
+	CHECK(storageMountPoints("").empty());
+}
+
+TEST_CASE("the image list takes archives and leaves system entries out", "[flashrules]")
+{
+	CHECK(isImageArchiveName("w422-h7.zip"));
+	CHECK(isImageArchiveName("image.tar.xz"));
+	/* the handoff knows the endings in lower case only */
+	CHECK_FALSE(isImageArchiveName("IMAGE.ZIP"));
+	CHECK_FALSE(isImageArchiveName(".hidden.zip"));
+	CHECK_FALSE(isImageArchiveName("movie.ts"));
+	CHECK(isSystemEntry(".logo"));
+	CHECK(isSystemEntry("systemd-private-0a1b-ntpd.service-x"));
+	CHECK_FALSE(isSystemEntry(".."));
+	CHECK_FALSE(isSystemEntry("images"));
+	CHECK(exampleArchiveName("tuxbox-image-h7-4.0.35.562-20261229174943_multi.zip", "4.0.35.562")
+		== "tuxbox-image-h7-..._multi.zip");
+	CHECK(exampleArchiveName("", "4.0.35.562") == "..._multi.zip");
+}
+
+TEST_CASE("a start line names the slot it starts", "[flashrules]")
+{
+	CHECK(slotOfStartLine("boot emmcflash0.linuxkernel4 'root=/dev/mmcblk0p8 rootsubdir=linuxrootfs4 kernel=/dev/mmcblk0p6 rw'\n", "linuxrootfs") == 4);
+	CHECK(slotOfStartLine("rootsubdir=linuxrootfs40 rootwait\n", "linuxrootfs") == 40);
+	/* first and last between the quotes */
+	CHECK(slotOfStartLine("boot x 'rootsubdir=linuxrootfs2 rw'\n", "linuxrootfs") == 2);
+	CHECK(slotOfStartLine("setenv STARTUP \"boot x 'rw rootsubdir=linuxrootfs3'\"\n", "linuxrootfs") == 3);
+	CHECK(slotOfStartLine("rootsubdir=linuxrootfs2\r\n", "linuxrootfs") == 2);
+	/* two lines, as the hd60 has them */
+	CHECK(slotOfStartLine("bootcmd=bootm 0x1000000\nbootargs=root=/dev/mmcblk0p23 rootsubdir=linuxrootfs1 rootfstype=ext4\n", "linuxrootfs") == 1);
+	/* a partition for each slot: no slot can be told */
+	CHECK(slotOfStartLine("setenv STARTUP \"boot emmcflash0.kernel2 'root=/dev/mmcblk1p5 rootwait'\"\n", "linuxrootfs") == 0);
+	const char *const none[] = { "", " \n", "rootsubdir=", "rootsubdir=linuxrootfs", "rootsubdir=linuxrootfs2x",
+		"rootsubdir=other2", "xrootsubdir=linuxrootfs2",
+		/* backend and ofgwrite compare the text, so 02 is not their slot 2 */
+		"rootsubdir=linuxrootfs02", "rootsubdir=linuxrootfs0", "rootsubdir=linuxrootfs99999999999", "rootsubdir=linuxrootfs2 rootsubdir=linuxrootfs3" };
+	for (size_t i = 0; i < sizeof(none) / sizeof(none[0]); ++i)
+	{
+		INFO(none[i]);
+		CHECK(slotOfStartLine(none[i], "linuxrootfs") == 0);
+	}
+	/* the command line of the device tree ends in a zero byte, and one
+	 * without a prefix names no slot */
+	CHECK(slotOfStartLine(std::string("rootsubdir=linuxrootfs2\0rw", 26), "linuxrootfs") == 2);
+	CHECK(slotOfStartLine("rootsubdir=4 rw\n", "") == 0);
+	/* the same slot twice is one slot, a second name for it is not */
+	CHECK(slotOfStartLine("rootsubdir=linuxrootfs2 rootsubdir=linuxrootfs2", "linuxrootfs") == 2);
+	CHECK(slotOfStartLine("rootsubdir=linuxrootfs2 rootsubdir=other2", "linuxrootfs") == 0);
 }

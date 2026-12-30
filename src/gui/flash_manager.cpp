@@ -439,29 +439,6 @@ std::string mapValue(const std::map<std::string, std::string> &values, const cha
 	return it == values.end() ? std::string() : it->second;
 }
 
-bool hasCommandLineValue(const std::string &content, const char *key, const std::string &value)
-{
-	const std::string prefix = key;
-	size_t pos = 0;
-	while (pos < content.length())
-	{
-		while (pos < content.length() && (content[pos] == '\0' || isspace((unsigned char)content[pos])))
-			++pos;
-
-		const size_t tokenStart = pos;
-		while (pos < content.length() && content[pos] != '\0' && !isspace((unsigned char)content[pos]))
-			++pos;
-
-		const size_t tokenLen = pos - tokenStart;
-		if (tokenLen == prefix.length() + value.length()
-			&& content.compare(tokenStart, prefix.length(), prefix) == 0
-			&& content.compare(tokenStart + prefix.length(), value.length(), value) == 0)
-			return true;
-	}
-
-	return false;
-}
-
 std::string joinUrl(const std::string &base, const std::string &path)
 {
 	if (base.empty())
@@ -830,7 +807,6 @@ bool CFlashManager::startupFileForSlot(int slot, std::string &startupPath) const
 	if (slot <= 0 || bootDir.empty())
 		return false;
 
-	const std::string slotArg = to_string(slot);
 	const std::string startupBase = g_info.hw_caps && g_info.hw_caps->startup_file[0]
 		? std::string(g_info.hw_caps->startup_file)
 		: std::string();
@@ -856,9 +832,7 @@ bool CFlashManager::startupFileForSlot(int slot, std::string &startupPath) const
 	const std::string rootfsPrefix = mapValue(machineProfileKeys, "FLASH_ROOTFS_SUBDIR_PREFIX").empty()
 		? std::string("linuxrootfs")
 		: mapValue(machineProfileKeys, "FLASH_ROOTFS_SUBDIR_PREFIX");
-	const std::string expected = rootfsPrefix + slotArg;
-	const std::string content = readTextFile(genericStartup.c_str());
-	if (!hasCommandLineValue(content, "rootsubdir=", expected))
+	if (flash_rules::slotOfStartLine(readTextFile(genericStartup.c_str()), rootfsPrefix) != slot)
 		return false;
 
 	startupPath = genericStartup;
@@ -899,11 +873,7 @@ bool CFlashManager::hasSuffix(const std::string &value, const std::string &suffi
 
 bool CFlashManager::isSupportedArchive(const std::string &archivePath) const
 {
-	return hasSuffix(archivePath, ".zip")
-		|| hasSuffix(archivePath, ".tgz")
-		|| hasSuffix(archivePath, ".tar.gz")
-		|| hasSuffix(archivePath, ".tar.bz2")
-		|| hasSuffix(archivePath, ".tar.xz");
+	return flash_rules::isImageArchiveName(baseName(archivePath));
 }
 
 std::string CFlashManager::readArchiveImageVersion(const std::string &archivePath) const

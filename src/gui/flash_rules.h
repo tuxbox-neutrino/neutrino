@@ -65,6 +65,50 @@ ArchiveOrigin imageVersionOrigin(const std::string &imageVersion, const std::str
  * slot keeps the mode, and mode 1 after it, for a slot without one. */
 std::vector<std::string> startupNamesForSlot(int slot, const std::string &startupBase, bool modeTwelve);
 
+/* The slot a start file or a kernel command line starts: N from
+ * rootsubdir=<rootfsPrefix>N, where words end at white space, a zero byte or
+ * a quote. 0 without such an entry, with entries that differ, without a
+ * prefix, and for a number that does not begin with 1 to 9 or does not fit:
+ * the backend compares the text, for which 02 is not slot 2. */
+int slotOfStartLine(const std::string &content, const std::string &rootfsPrefix);
+
+/* What an image on offer is to the one that runs. */
+enum ImageOffer
+{
+	OFFER_INVALID,		/* version or date of the offer cannot be read */
+	OFFER_CURRENT,		/* the same, or an older one */
+	OFFER_NEWER,		/* a higher version, or the same built later */
+	OFFER_LOCAL_UNKNOWN	/* version or date of the running one cannot be read */
+};
+
+/* Compares two images. A version is a row of numbers with dots between, of
+ * which a missing one counts as 0, and a build is YYYYMMDDhhmmss. */
+ImageOffer compareImages(const std::string &localVersion, const std::string &localBuild,
+	const std::string &remoteVersion, const std::string &remoteBuild);
+
+/* The name of an image for a menu, by the text of its /etc/image-version:
+ * its distribution, or else its creator, and its version. Empty when the
+ * text names none of them. */
+std::string imageTitle(const std::string &imageVersionText);
+
+/* Where disks and sticks are mounted below /media, by the text of
+ * /proc/self/mountinfo and in its order. Left out is what a lookup of the
+ * mount point does not reach, or reaches only through a network share, which
+ * may not answer. */
+std::vector<std::string> storageMountPoints(const std::string &mountinfo);
+
+/* Whether name is one of an archive the ofgwrite handoff unpacks. It knows
+ * the endings in lower case only. Hidden files are none. */
+bool isImageArchiveName(const std::string &name);
+
+/* Whether name is an entry of the system that says nothing to somebody
+ * looking for a file: hidden, or a private directory of systemd. */
+bool isSystemEntry(const std::string &name);
+
+/* The name an image for this box has, for a message: the one of the running
+ * image with "..." from its version on to the last underscore. */
+std::string exampleArchiveName(const std::string &imageFileName, const std::string &imageVersion);
+
 } // namespace flash_rules
 
 #endif

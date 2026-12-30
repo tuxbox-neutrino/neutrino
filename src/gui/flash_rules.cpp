@@ -36,6 +36,7 @@ struct Mount
 	std::string device;	/* major:minor */
 	std::string root;	/* the directory of the file system it shows */
 	std::string point;	/* where it is mounted */
+	std::string type;	/* the type of the file system */
 };
 
 /* mountinfo writes space, tab, newline and backslash as \ and three octal
@@ -76,6 +77,11 @@ std::vector<Mount> parseMountinfo(const std::string &text)
 		m.device = device;
 		m.root = unescape(root);
 		m.point = unescape(point);
+		/* Options and any number of further fields end at a dash. */
+		std::string word;
+		while (fields >> word && word != "-")
+			;
+		fields >> m.type;
 		mounts.push_back(m);
 	}
 	return mounts;
@@ -178,6 +184,116 @@ bool containsNameToken(const std::string &name, const std::string &token)
 	return false;
 }
 
+/* Whether a file system of this type asks another host, or a program that
+ * may do so. fuseblk is a disk of this box. */
+bool isRemoteType(const std::string &type)
+{
+	static const char *const types[] = { "autofs", "cifs", "smb3", "smbfs", "ncpfs", "9p", "ceph", "afs", "fuse" };
+	for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); ++i)
+		if (type == types[i])
+			return true;
+	return type.compare(0, 3, "nfs") == 0 || type.compare(0, 5, "fuse.") == 0;
+}
+
+/* Whether mount i shows a disk or a part of one. btrfs gives its mounts
+ * device numbers that name none. */
+bool isDisk(const Mount &m)
+{
+	return !isRemoteType(m.type) && (m.device.compare(0, 2, "0:") != 0 || m.type == "btrfs");
+}
+
+/* Whether a mount above this one belongs to a network share. */
+bool isBelowShare(const std::vector<Mount> &mounts, int at)
+{
+	for (size_t step = 0; step < mounts.size(); ++step)
+	{
+		int above = -1;
+		for (size_t i = 0; i < mounts.size() && above < 0; ++i)
+			if ((int)i != at && mounts[i].id == mounts[at].parent)
+				above = (int)i;
+		if (above < 0)
+			return false;
+		if (isRemoteType(mounts[above].type))
+			return true;
+		at = above;
+	}
+	return false;
+}
+
+bool allDigits(const std::string &s)
+{
+	for (size_t i = 0; i < s.length(); ++i)
+		if (s[i] < '0' || s[i] > '9')
+			return false;
+	return !s.empty();
+}
+
+/* The number of a text of digits only, up to nine of them. */
+int numberOf(const std::string &digits)
+{
+	int number = 0;
+	for (size_t i = 0; i < digits.length(); ++i)
+		number = number * 10 + (digits[i] - '0');
+	return number;
+}
+
+bool parseVersion(const std::string &version, std::vector<int> &numbers)
+{
+	numbers.clear();
+	size_t start = 0;
+	while (true)
+	{
+		const size_t dot = version.find('.', start);
+		const std::string field = version.substr(start, dot == std::string::npos ? std::string::npos : dot - start);
+		if (!allDigits(field) || field.length() > 9)
+			return false;
+		numbers.push_back(numberOf(field));
+		if (dot == std::string::npos)
+			return true;
+		start = dot + 1;
+	}
+}
+
+/* Whether build is a point in time written as YYYYMMDDhhmmss. Two of them
+ * compare as their texts do. */
+bool isBuildDate(const std::string &build)
+{
+	if (build.length() != 14 || !allDigits(build))
+		return false;
+	const int year = numberOf(build.substr(0, 4));
+	const int month = numberOf(build.substr(4, 2));
+	const int day = numberOf(build.substr(6, 2));
+	static const int days[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+	if (month < 1 || month > 12)
+		return false;
+	const bool leapYear = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+	const int last = days[month - 1] + (month == 2 && leapYear ? 1 : 0);
+	return day >= 1 && day <= last
+		&& numberOf(build.substr(8, 2)) < 24
+		&& numberOf(build.substr(10, 2)) < 60
+		&& numberOf(build.substr(12, 2)) < 60;
+}
+
+/* The value of key in a text of lines key=value. */
+std::string valueOf(const std::string &text, const std::string &key)
+{
+	std::istringstream lines(text);
+	std::string line;
+	while (std::getline(lines, line))
+	{
+		const size_t eq = line.find('=');
+		if (eq != std::string::npos && trimmed(line.substr(0, eq)) == key)
+			return trimmed(line.substr(eq + 1));
+	}
+	return "";
+}
+
+bool endsWith(const std::string &value, const std::string &end)
+{
+	return value.length() > end.length()
+		&& value.compare(value.length() - end.length(), end.length(), end) == 0;
+}
+
 } // namespace
 
 bool pathInRunningRoot(const std::string &mountinfo, const std::string &path)
@@ -264,6 +380,113 @@ std::vector<std::string> startupNamesForSlot(int slot, const std::string &startu
 		if (std::find(names.begin(), names.end(), wanted[i]) == names.end())
 			names.push_back(wanted[i]);
 	return names;
+}
+
+int slotOfStartLine(const std::string &content, const std::string &rootfsPrefix)
+{
+	if (rootfsPrefix.empty())
+		return 0;
+
+	static const std::string separators(" \t\r\n\0'\"", 7);
+	static const std::string key = "rootsubdir=";
+	std::string directory;
+	size_t start = content.find_first_not_of(separators);
+	while (start != std::string::npos)
+	{
+		const size_t end = content.find_first_of(separators, start);
+		const std::string word = content.substr(start, end == std::string::npos ? std::string::npos : end - start);
+		if (word.compare(0, key.length(), key) == 0)
+		{
+			const std::string named = word.substr(key.length());
+			if (named.empty() || (!directory.empty() && named != directory))
+				return 0;
+			directory = named;
+		}
+		start = end == std::string::npos ? end : content.find_first_not_of(separators, end);
+	}
+
+	if (directory.compare(0, rootfsPrefix.length(), rootfsPrefix) != 0)
+		return 0;
+	const std::string number = directory.substr(rootfsPrefix.length());
+	if (!allDigits(number) || number[0] == '0' || number.length() > 9)
+		return 0;
+	return numberOf(number);
+}
+
+ImageOffer compareImages(const std::string &localVersion, const std::string &localBuild,
+	const std::string &remoteVersion, const std::string &remoteBuild)
+{
+	std::vector<int> remote, local;
+	if (!parseVersion(remoteVersion, remote) || !isBuildDate(remoteBuild))
+		return OFFER_INVALID;
+	if (!parseVersion(localVersion, local) || !isBuildDate(localBuild))
+		return OFFER_LOCAL_UNKNOWN;
+
+	const size_t fields = std::max(remote.size(), local.size());
+	remote.resize(fields, 0);
+	local.resize(fields, 0);
+	if (remote != local)
+		return remote > local ? OFFER_NEWER : OFFER_CURRENT;
+	return remoteBuild > localBuild ? OFFER_NEWER : OFFER_CURRENT;
+}
+
+std::string imageTitle(const std::string &imageVersionText)
+{
+	std::string title = valueOf(imageVersionText, "distro");
+	if (title.empty())
+		title = valueOf(imageVersionText, "creator");
+	const std::string version = valueOf(imageVersionText, "imageversion");
+	if (!title.empty() && !version.empty())
+		title += " ";
+	return title + version;
+}
+
+std::vector<std::string> storageMountPoints(const std::string &mountinfo)
+{
+	std::vector<std::string> points;
+	const std::vector<Mount> mounts = parseMountinfo(mountinfo);
+	const int top = tableRoot(mounts);
+	if (top < 0)
+		return points;
+
+	for (size_t i = 0; i < mounts.size(); ++i)
+	{
+		if (mounts[i].point != "/media" && isWithin(mounts[i].point, "/media")
+			&& isDisk(mounts[i])
+			&& mountOf(mounts, top, mounts[i].point) == (int)i
+			&& !isBelowShare(mounts, (int)i))
+			points.push_back(mounts[i].point);
+	}
+	return points;
+}
+
+bool isImageArchiveName(const std::string &name)
+{
+	if (name.empty() || name[0] == '.')
+		return false;
+	static const char *const endings[] = { ".zip", ".tgz", ".tar.gz", ".tar.bz2", ".tar.xz" };
+	for (size_t i = 0; i < sizeof(endings) / sizeof(endings[0]); ++i)
+		if (endsWith(name, endings[i]))
+			return true;
+	return false;
+}
+
+bool isSystemEntry(const std::string &name)
+{
+	static const std::string privateDir = "systemd-private-";
+	return (!name.empty() && name[0] == '.' && name != "..")
+		|| name.compare(0, privateDir.length(), privateDir) == 0;
+}
+
+std::string exampleArchiveName(const std::string &imageFileName, const std::string &imageVersion)
+{
+	if (imageFileName.empty())
+		return "..._multi.zip";
+	const size_t version = imageVersion.empty() ? std::string::npos : imageFileName.find(imageVersion);
+	const size_t rest = imageFileName.rfind('_');
+	if (version == std::string::npos || rest == std::string::npos || rest < version + imageVersion.length())
+		return imageFileName;
+	return imageFileName.substr(0, version) + "..." + imageFileName.substr(rest);
 }
 
 } // namespace flash_rules

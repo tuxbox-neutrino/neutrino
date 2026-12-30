@@ -272,6 +272,7 @@ coreapi_tests_SOURCES = \
 	gui/test_opkgcategories.cpp \
 	gui/test_opkgsystem.cpp \
 	gui/test_flashrules.cpp \
+	gui/test_flashfile.cpp \
 	eitd/test_dvbstring.cpp \
 	eitd/test_xmltvtime.cpp \
 	scriptapi/test_scriptcurl.cpp \
@@ -375,8 +376,9 @@ coreapi_tests_SOURCES = \
 # along with a package, opkg_categories.o, which sorts its packages into
 # categories and searches them, and opkg_system.o, which knows those a box can
 # not do without. flash_rules.o holds what the flash manager decides from text
-# it reads on the box and needs nothing but the C++ library; it is linked
-# alone as well, without the flash manager.
+# it reads on the box and needs nothing but the C++ library, and flash_file.o
+# the image file it holds, which needs the system calls for files besides; both
+# are linked alone as well, without the flash manager.
 # script_curl.o is the download the Lua and the Python binding both make. It
 # reads the proxy out of the settings struct that test_postmsg.cpp defines.
 # helpers.o carries the spawn helper the shipped program uses, so the case that
@@ -439,6 +441,7 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/gui/opkg/opkg_categories.o \
 	$(top_builddir)/src/gui/opkg/opkg_system.o \
 	$(top_builddir)/src/gui/flash_rules.o \
+	$(top_builddir)/src/gui/flash_file.o \
 	$(top_builddir)/src/eitd/edvbstring.o \
 	$(top_builddir)/src/eitd/SIutils.o \
 	$(top_builddir)/src/eitd/xmltvtime.o \
