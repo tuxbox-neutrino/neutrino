@@ -247,6 +247,7 @@ void CFileBrowser::commonInit()
 	Dirs_Selectable = false;
 	Dir_Mode = false;
 	Hide_records = false;
+	Allow_Delete = true;
 	selected = 0;
 	m_SMSKeyInput.setTimeout(SMSKEY_TIMEOUT);
 	//fontInit();
@@ -800,7 +801,7 @@ bool CFileBrowser::exec(const char * const dirname)
 			}
 			paint();
 		}
-		else if (msg == CRCInput::RC_spkr)
+		else if (msg == CRCInput::RC_spkr && Allow_Delete)
 		{
 			if(".." != (filelist[selected].getFileName().substr(0,2))) // do not delete that
 			{
@@ -1469,6 +1470,7 @@ int CFileBrowser::paintFoot(bool show)
 		{ NEUTRINO_ICON_BUTTON_PLAY,		LOCALE_FILEBROWSER_MARK,	NULL,			0,		false },
 		{ NEUTRINO_ICON_BUTTON_BLUE,		locale_filebrowser_filter,	NULL,			0,		false },
 	};
+	const int delete_button = 2;
 
 	if (playlistmode) {
 		cnt = sizeof(buttons_playlistmode)/sizeof(button_label_ext);
@@ -1476,6 +1478,12 @@ int CFileBrowser::paintFoot(bool show)
 			return paintButtons(buttons_playlistmode, cnt, 0, 0, 0, 0, 0, false, NULL, NULL);
 	} else {
 		cnt = sizeof(buttons_filelistmode)/sizeof(button_label_ext);
+		if (!Allow_Delete)
+		{
+			for (int i = delete_button; i < cnt - 1; i++)
+				buttons_filelistmode[i] = buttons_filelistmode[i + 1];
+			cnt--;
+		}
 		if (!show)
 			return paintButtons(buttons_filelistmode, cnt, 0, 0, 0, 0, 0, false, NULL, NULL);
 	}

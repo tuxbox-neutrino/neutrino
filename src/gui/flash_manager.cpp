@@ -1040,6 +1040,7 @@ bool CFlashManager::selectImageFile(std::string &selectedFile)
 	filter.addFilter(".tar.bz2");
 	filter.addFilter(".tar.xz");
 	browser.Filter = &filter;
+	browser.Allow_Delete = false;
 
 	std::string startDir = g_settings.update_dir;
 	if (startDir.empty() || !isDirectory(startDir))

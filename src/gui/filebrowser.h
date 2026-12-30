@@ -231,6 +231,9 @@ class CFileBrowser
 		bool			Dirs_Selectable;
 		bool			Dir_Mode;
 		bool                    Hide_records;
+		/* false where the browser only asks for a file: the mute key deletes
+		   nothing then, and the footer does not offer it */
+		bool			Allow_Delete;
 		CFileFilter *	Filter;
 
 		CFileBrowser();
