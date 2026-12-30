@@ -1599,43 +1599,81 @@ bool CFileHelpers::createDir(string &Dir, mode_t mode)
 	return (res == 0 ? true : false);
 }
 
+/* Removes a directory with all that is in it, a link in it as the link it is.
+ * What cannot be removed does not keep the rest from going; failed names the
+ * first of it, with the reason. */
+static bool removeTree(const std::string &path, std::string &failed)
+{
+	bool ok = true;
+	DIR *dir = opendir(path.c_str());
+	struct dirent *entry;
+	while (dir != NULL && (entry = readdir(dir)) != NULL)
+	{
+		if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, ".."))
+			continue;
+		const std::string sub = path + "/" + entry->d_name;
+		// Not every file system tells the type here.
+		struct stat st;
+		bool isDir = entry->d_type == DT_DIR;
+		if (entry->d_type == DT_UNKNOWN)
+			isDir = lstat(sub.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+		if (isDir)
+			ok = removeTree(sub, failed) && ok;
+		else if (unlink(sub.c_str()) != 0 && errno != ENOENT)
+		{
+			if (failed.empty())
+				failed = sub + ": " + strerror(errno);
+			ok = false;
+		}
+	}
+	if (dir != NULL)
+		closedir(dir);
+	if (rmdir(path.c_str()) == 0 || errno == ENOENT)
+		return ok;
+	if (failed.empty())
+		failed = path + ": " + strerror(errno);
+	return false;
+}
+
+// returns: true  - Dir is gone, or was not there. Of a link only the link
+//                  goes, what it points to stays.
+//          false - something of it is still there
 bool CFileHelpers::removeDir(const char *Dir)
 {
 	CFileHelpers *fh = CFileHelpers::getInstance();
 	fh->clearDebugInfo();
-	DIR *dir;
-	struct dirent *entry;
-	char path[PATH_MAX];
 
-	dir = opendir(Dir);
-	if (dir == NULL)
+	// With a slash behind it a link names what it points to.
+	std::string path = Dir;
+	while (path.length() > 1 && path[path.length() - 1] == '/')
+		path.erase(path.length() - 1);
+
+	std::string failed;
+	struct stat st;
+	int res = lstat(path.c_str(), &st);
+	if (res != 0 && errno == ENOENT)
+		return true;
+	if (res == 0 && S_ISDIR(st.st_mode))
 	{
-		if (errno == ENOENT)
+		if (removeTree(path, failed))
 			return true;
-		if (!fh->getConsoleQuiet())
-			dprintf(DEBUG_NORMAL, "[CFileHelpers %s] remove directory %s: %s\n", __func__, Dir, strerror(errno));
-		char buf[1024];
-		memset(buf, '\0', sizeof(buf));
-		snprintf(buf, sizeof(buf) - 1, "remove directory %s: %s", Dir, strerror(errno));
-		fh->setDebugInfo(buf, __path_file__, __func__, __LINE__);
-		return false;
 	}
-	while ((entry = readdir(dir)) != NULL)
+	else
 	{
-		if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, ".."))
+		if (res == 0 && S_ISLNK(st.st_mode))
 		{
-			snprintf(path, (size_t) PATH_MAX, "%s/%s", Dir, entry->d_name);
-			if (entry->d_type == DT_DIR)
-				removeDir(path);
-			else
-				unlink(path);
+			if (unlink(path.c_str()) == 0)
+				return true;
 		}
+		else if (res == 0)
+			errno = ENOTDIR;
+		failed = path + ": " + strerror(errno);
 	}
-	closedir(dir);
-	rmdir(Dir);
 
-	errno = 0;
-	return true;
+	if (!fh->getConsoleQuiet())
+		dprintf(DEBUG_NORMAL, "[CFileHelpers %s] remove directory %s\n", __func__, failed.c_str());
+	fh->setDebugInfo(("remove directory " + failed).c_str(), __path_file__, __func__, __LINE__);
+	return false;
 }
 
 u_int64_t CFileHelpers::getDirSize(const char *dirname)

@@ -58,7 +58,8 @@ class ScriptFileHelpers
 		 * keeps the time it got unless one was given. */
 		static bool Touch(const char *file, bool haveTime, time_t newTime, Error &error);
 
-		/* f.rmdir(dir) */
+		/* f.rmdir(dir): the directory with all that is in it. Of a link only
+		 * the link goes, and a name that is not there is no error. */
 		static bool Rmdir(const char *dir, Error &error);
 
 		/* f.mkdir(dir[, mode]): 0755 without a mode; one given is read as
