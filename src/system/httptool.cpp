@@ -22,8 +22,10 @@
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <system/debug.h>
 #include <system/httptool.h>
 #include <system/progressscale.h>
+#include <system/urlforlog.h>
 
 #include <curl/curl.h>
 #include <curl/easy.h>
@@ -304,8 +306,8 @@ printf("open file %s\n", downloadTarget);
 			return false;
 #ifdef DEBUG
 printf("open file ok\n");
-printf("url is %s\n", currentUrl.c_str());
 #endif
+		dprintf(DEBUG_DEBUG, "[CHTTPTool] url: %s\n", urlForLog(currentUrl).c_str());
 		curl = curl_easy_init();
 		if(curl)
 		{
@@ -334,9 +336,6 @@ printf("url is %s\n", currentUrl.c_str());
 			curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, verifyTls ? 1L : 0L);
 			if (verifyTls)
 				curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
-#ifdef DEBUG
-			curl_easy_setopt(curl, CURLOPT_VERBOSE, 1);
-#endif
 
 			if (!currentExtraHeader.empty()) {
 				headerList = curl_slist_append(headerList, currentExtraHeader.c_str());
@@ -348,9 +347,7 @@ printf("url is %s\n", currentUrl.c_str());
 			   from a screen. */
 			const std::string proxy = settingsText(g_settings.softupdate_proxyserver);
 			if (!proxy.empty()) {//use proxyserver
-#ifdef DEBUG
-printf("use proxyserver : %s\n", proxy.c_str());
-#endif
+				dprintf(DEBUG_DEBUG, "[CHTTPTool] proxy: %s\n", urlForLog(proxy).c_str());
 				curl_easy_setopt(curl, CURLOPT_PROXY, proxy.c_str());
 
 				const std::string proxyuser = settingsText(g_settings.softupdate_proxyusername);
@@ -425,9 +422,7 @@ std::string CHTTPTool::downloadString(const std::string & URL, int globalProgres
 		std::string retString = "";
 		struct curl_slist *headerList = NULL;
 		std::string redirectUrl;
-#ifdef DEBUG
-printf("url is %s\n", currentUrl.c_str());
-#endif
+		dprintf(DEBUG_DEBUG, "[CHTTPTool] url: %s\n", urlForLog(currentUrl).c_str());
 		curl = curl_easy_init();
 		if(curl)
 		{
@@ -457,9 +452,6 @@ printf("url is %s\n", currentUrl.c_str());
 			curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, verifyTls ? 1L : 0L);
 			if (verifyTls)
 				curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
-#ifdef DEBUG
-			curl_easy_setopt(curl, CURLOPT_VERBOSE, 1);
-#endif
 
 			if (!currentExtraHeader.empty()) {
 				headerList = curl_slist_append(headerList, currentExtraHeader.c_str());
@@ -471,9 +463,7 @@ printf("url is %s\n", currentUrl.c_str());
 			   from a screen. */
 			const std::string proxy = settingsText(g_settings.softupdate_proxyserver);
 			if (!proxy.empty()) {//use proxyserver
-#ifdef DEBUG
-printf("use proxyserver : %s\n", proxy.c_str());
-#endif
+				dprintf(DEBUG_DEBUG, "[CHTTPTool] proxy: %s\n", urlForLog(proxy).c_str());
 				curl_easy_setopt(curl, CURLOPT_PROXY, proxy.c_str());
 
 				const std::string proxyuser = settingsText(g_settings.softupdate_proxyusername);

@@ -65,6 +65,7 @@
 //#include <driver/framebuffer.h>
 #include <system/helpers.h>
 #include <system/helpers-json.h>
+#include <system/urlforlog.h>
 #include <lib/libnet/libnet.h>
 #include <gui/update_ext.h>
 #include <libmd5sum.h>
@@ -2234,7 +2235,7 @@ size_t CurlWriteToString(void *ptr, size_t size, size_t nmemb, void *data)
 
 bool getUrl(std::string &url, std::string &answer, std::string userAgent, unsigned int timeout)
 {
-	dprintf(DEBUG_NORMAL, "getUrl: url: %s\n", url.c_str());
+	dprintf(DEBUG_NORMAL, "getUrl: url: %s\n", urlForLog(url).c_str());
 
 	CURL *curl_handle = curl_easy_init();
 
@@ -2262,16 +2263,18 @@ bool getUrl(std::string &url, std::string &answer, std::string userAgent, unsign
 		}
 	}
 
-	char cerror[CURL_ERROR_SIZE];
-	curl_easy_setopt(curl_handle, CURLOPT_ERRORBUFFER, cerror);
-
 	CURLcode httpres = curl_easy_perform(curl_handle);
+	long http_code = 0;
+	curl_easy_getinfo(curl_handle, CURLINFO_RESPONSE_CODE, &http_code);
 
 	curl_easy_cleanup(curl_handle);
 
 	if (httpres != 0 || answer.empty())
 	{
-		dprintf(DEBUG_NORMAL, "getUrl: error: %s (%s)\n", cerror, url.c_str());
+		/* Not the text curl writes into CURLOPT_ERRORBUFFER: that can quote
+		   the proxy together with its login. */
+		dprintf(DEBUG_NORMAL, "getUrl: error: %s, HTTP %ld (%s)\n",
+			httpres != 0 ? curl_easy_strerror(httpres) : "empty answer", http_code, urlForLog(url).c_str());
 		return false;
 	}
 
@@ -2566,13 +2569,13 @@ bool fetchToFile(const std::string &url, const std::string &file, const std::str
 		 unsigned int timeout, bool listed, bool *refused, uint64_t limit)
 {
 	dprintf(DEBUG_INFO, "[%s] url: %s\tfile: %s\tuserAgent: %s\n", listed ? "downloadListedUrl" : "downloadUrl",
-		LoggedText(url).text, LoggedText(file).text, userAgent.c_str());
+		LoggedText(urlForLog(url)).text, LoggedText(file).text, userAgent.c_str());
 	if (refused != NULL)
 		*refused = false;
 
 	if (listed && !listedUrlAcceptable(url))
 	{
-		dprintf(DEBUG_NORMAL, "[downloadListedUrl] refused (protocol): %s\n", LoggedText(url).text);
+		dprintf(DEBUG_NORMAL, "[downloadListedUrl] refused (protocol): %s\n", LoggedText(urlForLog(url)).text);
 		if (refused != NULL)
 			*refused = true;
 		return false;
@@ -2645,7 +2648,7 @@ bool fetchToFile(const std::string &url, const std::string &file, const std::str
 		if (!checked || (proxy != CURLE_OK && proxy != CURLE_UNKNOWN_OPTION && proxy != CURLE_NOT_BUILT_IN))
 		{
 			dprintf(DEBUG_NORMAL, "[downloadListedUrl] not fetched, its rules could not be set: %s\n",
-				LoggedText(url).text);
+				LoggedText(urlForLog(url)).text);
 			curl_easy_cleanup(curl_handle);
 			fclose(fp);
 			unlink(side.c_str());
@@ -2670,11 +2673,9 @@ bool fetchToFile(const std::string &url, const std::string &file, const std::str
 		}
 	}
 
-	char cerror[CURL_ERROR_SIZE];
-	cerror[0] = '\0';
-	curl_easy_setopt(curl_handle, CURLOPT_ERRORBUFFER, cerror);
-
 	CURLcode httpres = curl_easy_perform(curl_handle);
+	long http_code = 0;
+	curl_easy_getinfo(curl_handle, CURLINFO_RESPONSE_CODE, &http_code);
 	curl_easy_cleanup(curl_handle);
 
 	// what stdio still holds has to reach the file as well
@@ -2683,16 +2684,18 @@ bool fetchToFile(const std::string &url, const std::string &file, const std::str
 
 	if (httpres != 0)
 	{
-		dprintf(DEBUG_NORMAL, "curl error: %s (%s)\n", cerror, url.c_str());
+		// as in getUrl(), without the text of CURLOPT_ERRORBUFFER
+		dprintf(DEBUG_NORMAL, "curl error: %s, HTTP %ld (%s)\n",
+			curl_easy_strerror(httpres), http_code, LoggedText(urlForLog(url)).text);
 		if (sink.over)
 			dprintf(DEBUG_NORMAL, "[%s] stopped, more than %" PRIu64 " bytes: %s\n",
-				listed ? "downloadListedUrl" : "downloadUrl", limit, LoggedText(url).text);
+				listed ? "downloadListedUrl" : "downloadUrl", limit, LoggedText(urlForLog(url)).text);
 		unlink(side.c_str());
 		/* A download stopped for its size was not stopped by the rules,
 		   even when an address tried before the one that answered was. */
 		if (connection_refused && !sink.over)
 		{
-			dprintf(DEBUG_NORMAL, "[downloadListedUrl] refused (address): %s\n", LoggedText(url).text);
+			dprintf(DEBUG_NORMAL, "[downloadListedUrl] refused (address): %s\n", LoggedText(urlForLog(url)).text);
 			if (refused != NULL)
 				*refused = true;
 		}
