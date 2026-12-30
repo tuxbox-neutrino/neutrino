@@ -67,6 +67,7 @@ go_*
 
 ### binaries that fall out of the build
 lib/sectionsdclient/sectionsdcontrol
+src/gui/flashslots
 src/neutrino
 src/tools/drivertool
 src/tools/dt

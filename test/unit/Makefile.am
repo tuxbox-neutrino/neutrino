@@ -106,6 +106,15 @@ UPNP_TESTS = $(UPNP_TEST_SOURCES)
 UPNP_LIBS = $(top_builddir)/lib/libupnpclient/libupnpclient.a
 endif
 
+# A coolstream has no flash manager, so nothing reads its slots.
+FLASHSLOTS_TEST_SOURCES = \
+	gui/test_flashslots.cpp
+
+if !BOXTYPE_CST
+FLASHSLOTS_TESTS = $(FLASHSLOTS_TEST_SOURCES)
+FLASHSLOTS_LIBS = $(top_builddir)/src/gui/flash_slots.o
+endif
+
 # The Python binding is only built with --enable-python. Its argument
 # readers use nothing but the interpreter.
 PYTHON_TEST_SOURCES = \
@@ -300,6 +309,7 @@ coreapi_tests_SOURCES = \
 	httpd/test_webtv.cpp \
 	$(MCP_TESTS) \
 	$(UPNP_TESTS) \
+	$(FLASHSLOTS_TESTS) \
 	$(PYTHON_TESTS) \
 	nhttpd/yhttpd_stubs.cpp \
 	support/test_counts.cpp \
@@ -376,8 +386,9 @@ coreapi_tests_SOURCES = \
 # along with a package, opkg_categories.o, which sorts its packages into
 # categories and searches them, and opkg_system.o, which knows those a box can
 # not do without. flash_rules.o holds what the flash manager decides from text
-# it reads on the box and needs nothing but the C++ library, and flash_file.o
-# the image file it holds, which needs the system calls for files besides; both
+# it reads on the box and needs nothing but the C++ library, flash_file.o
+# the image file it holds, which needs the system calls for files besides, and
+# flash_slots.o reads for the program flashslots what the slots hold; all three
 # are linked alone as well, without the flash manager.
 # script_curl.o is the download the Lua and the Python binding both make. It
 # reads the proxy out of the settings struct that test_postmsg.cpp defines.
@@ -441,6 +452,7 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/gui/opkg/opkg_categories.o \
 	$(top_builddir)/src/gui/opkg/opkg_system.o \
 	$(top_builddir)/src/gui/flash_rules.o \
+	$(FLASHSLOTS_LIBS) \
 	$(top_builddir)/src/gui/flash_file.o \
 	$(top_builddir)/src/eitd/edvbstring.o \
 	$(top_builddir)/src/eitd/SIutils.o \
@@ -802,7 +814,7 @@ check-local: check-TESTS
 		case " $(MCP_TEST_SOURCES) " in *" $$f "*) ;; *) echo $$f;; esac; done`; \
 	test -z "$$stray" || { echo "not in MCP_TEST_SOURCES: $$stray" >&2; exit 1; }
 	@orphan=`cd $(srcdir) && find . -name 'test_*.cpp' | sed 's|^\./||' | sort | while read f; do \
-		case " $(coreapi_tests_SOURCES) $(MCP_TEST_SOURCES) $(UPNP_TEST_SOURCES) $(PYTHON_TEST_SOURCES) " in *" $$f "*) ;; *) echo $$f;; esac; done`; \
+		case " $(coreapi_tests_SOURCES) $(MCP_TEST_SOURCES) $(UPNP_TEST_SOURCES) $(FLASHSLOTS_TEST_SOURCES) $(PYTHON_TEST_SOURCES) " in *" $$f "*) ;; *) echo $$f;; esac; done`; \
 	test -z "$$orphan" || { echo "not in coreapi_tests_SOURCES: $$orphan" >&2; exit 1; }
 	@$(SHELL) $(srcdir)/scan/check-hook.sh $(top_srcdir)/src/neutrino.cpp
 	@$(SHELL) $(srcdir)/scan/check-fieldtypes.sh "$(CXX)" $(DEFS) $(AM_CPPFLAGS) $(AM_CXXFLAGS) -I$(top_srcdir)/src/coreapi

@@ -216,3 +216,12 @@ endif
 
 libtimerlist_a_SOURCES = \
 	timerlist.cpp
+
+if !BOXTYPE_CST
+# The flash manager starts flashslots to read what the other slots hold. It
+# stands here and not in src/tools, which is made before this directory: it
+# needs the rules of the flash manager.
+bin_PROGRAMS = flashslots
+flashslots_SOURCES = flashslots.cpp flash_slots.cpp
+flashslots_LDADD = flash_rules.o
+endif
