@@ -237,7 +237,7 @@ PyObject *CPythonInstCurl::CurlDownload(PyObject * /*self*/, PyObject *args, PyO
 	Py_END_ALLOW_THREADS
 
 	if (ret != ScriptCurl::OK)
-		return Py_BuildValue("(is)", ret, answer.c_str());
+		return Py_BuildValue("(iN)", ret, pyMessage(answer));
 
 	/* The body is handed over as it came: a document is bytes, and one that
 	 * is not text is not a string. The Lua binding answers the same bytes. */

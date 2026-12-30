@@ -70,7 +70,9 @@ class ScriptCurl
 
 		/* Answers one of the codes above. In answer stands, by the code: the
 		 * body, or the message that says what failed, or, with redirectOnly,
-		 * the url it ended at. */
+		 * the url it ended at. ERR_CURL is also the code for an output file
+		 * that could not be written to its end. After ERR_CURL the output
+		 * file is removed; where that fails, the message says so as well. */
 		static int Download(const ScriptCurlParams &params, std::string &answer);
 
 		/* encodeUri / decodeUri */

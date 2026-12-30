@@ -1,6 +1,6 @@
 /*
- * python binding: reading the arguments of a call, and the end a script
- * asked for with sys.exit()
+ * python binding: reading the arguments of a call, the text of a message, and
+ * the end a script asked for with sys.exit()
  *
  * What is here uses nothing but the interpreter, so that it can be linked
  * on its own.
@@ -295,6 +295,11 @@ bool pyNoKeywords(const char *func, PyObject *kw)
 		return false;
 	}
 	return true;
+}
+
+PyObject *pyMessage(const std::string &text)
+{
+	return PyUnicode_DecodeUTF8(text.data(), (Py_ssize_t)text.size(), "backslashreplace");
 }
 
 int pyScriptExit(PyObject *exc, std::string &message)

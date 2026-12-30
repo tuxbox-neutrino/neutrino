@@ -128,6 +128,11 @@ class CPyCallArgs
 		bool is_ok;
 };
 
+/* A message as a str for the script. It may name a file whose name is not
+ * UTF-8; such a byte is written as its escape, \xe4 for one, so that the
+ * script gets the message and no UnicodeDecodeError in its place. */
+PyObject *pyMessage(const std::string &text);
+
 /* How a script ended that raised SystemExit, read as Python reads the code
  * of sys.exit(): None or 0 is a normal end, another int a failure, and
  * anything else a failure with a message. message is set to the number an

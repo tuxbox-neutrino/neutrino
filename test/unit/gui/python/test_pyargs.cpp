@@ -331,6 +331,32 @@ struct DigitLimit
 
 } // namespace
 
+TEST_CASE("a message reaches a script whatever bytes it holds", "[python][pyargs]")
+{
+	interpreter();
+	const struct { const char *text; const char *want; } cases[] = {
+		{ "", "" },
+		{ "Can't write /tmp/a: No space left on device", "Can't write /tmp/a: No space left on device" },
+		// a name in UTF-8 stays as it is, one in Latin-1 shows its byte
+		{ "Can't write /tmp/K\xc3\xa4se: full", "Can't write /tmp/K\xc3\xa4se: full" },
+		{ "Can't write /tmp/K\xe4se: full", "Can't write /tmp/K\\xe4se: full" },
+		// cut inside a character
+		{ "K\xc3", "K\\xc3" },
+	};
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+	{
+		INFO("case " << i);
+		PyObject *msg = pyMessage(cases[i].text);
+		REQUIRE(msg != NULL);
+		CHECK_FALSE(PyErr_Occurred());
+		REQUIRE(PyUnicode_Check(msg));
+		const char *got = PyUnicode_AsUTF8(msg);
+		REQUIRE(got != NULL);
+		CHECK(std::string(got) == cases[i].want);
+		Py_DECREF(msg);
+	}
+}
+
 TEST_CASE("sys.exit() ends a script as it ends a Python program", "[python][pyargs]")
 {
 	interpreter();

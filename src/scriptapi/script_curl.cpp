@@ -18,6 +18,7 @@
  */
 
 #include <config.h>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -152,20 +153,20 @@ std::string ScriptCurl::QueryString(const std::vector<std::string> &namesAndValu
 
 int ScriptCurl::Download(const ScriptCurlParams &params, std::string &answer)
 {
-	char errMsg[1024] = {0};
+	std::string errMsg;
 
 	CURL *curl_handle = curl_easy_init();
 	if (!curl_handle) {
-		snprintf(errMsg, sizeof(errMsg) - 1, "error creating cUrl handle.");
-		printf("%s %s\n", CURL_MSG_ERROR, errMsg);
+		errMsg = "error creating cUrl handle.";
+		printf("%s %s\n", CURL_MSG_ERROR, errMsg.c_str());
 		answer = errMsg;
 		return ERR_HANDLE;
 	}
 
 	if (params.url.empty()) {
 		curl_easy_cleanup(curl_handle);
-		snprintf(errMsg, sizeof(errMsg) - 1, "no url given.");
-		printf("%s %s\n", CURL_MSG_ERROR, errMsg);
+		errMsg = "no url given.";
+		printf("%s %s\n", CURL_MSG_ERROR, errMsg.c_str());
 		answer = errMsg;
 		return ERR_NO_URL;
 	}
@@ -178,8 +179,8 @@ int ScriptCurl::Download(const ScriptCurlParams &params, std::string &answer)
 	if (toFile) {
 		fp = fopen(outputfile.c_str(), "wb");
 		if (fp == NULL) {
-			snprintf(errMsg, sizeof(errMsg) - 1, "Can't create %s", outputfile.c_str());
-			printf("%s %s\n", CURL_MSG_ERROR, errMsg);
+			errMsg = std::string("Can't create ") + outputfile.c_str();
+			printf("%s %s\n", CURL_MSG_ERROR, errMsg.c_str());
 			curl_easy_cleanup(curl_handle);
 			answer = errMsg;
 			return ERR_CREATE_FILE;
@@ -329,14 +330,23 @@ int ScriptCurl::Download(const ScriptCurlParams &params, std::string &answer)
 	if (hlist)
 		curl_slist_free_all(hlist);
 	curl_easy_cleanup(curl_handle);
-	if (toFile)
-		fclose(fp);
+	/* the end of the file leaves the buffer only here, so a storage that is
+	   full can show in this call alone */
+	int closeError = 0;
+	if (toFile && fclose(fp) != 0)
+		closeError = (errno != 0) ? errno : EIO;
 
-	if (ret != 0) {
-		snprintf(errMsg, sizeof(errMsg) - 1, "%s", cerror);
-		printf("%s curl error: %s\n", CURL_MSG_ERROR, errMsg);
-		if (toFile)
-			unlink(outputfile.c_str());
+	if (ret != CURLE_OK || closeError != 0) {
+		if (ret != CURLE_OK)
+			errMsg = cerror;
+		else
+			errMsg = std::string("Can't write ") + outputfile.c_str() + ": " + strerror(closeError);
+		/* a storage that has turned read-only keeps what was written so far */
+		if (toFile && unlink(outputfile.c_str()) != 0 && errno != ENOENT) {
+			const int removeError = errno;
+			errMsg += std::string("; can't remove ") + outputfile.c_str() + ": " + strerror(removeError);
+		}
+		printf("%s %s%s\n", CURL_MSG_ERROR, (ret != CURLE_OK) ? "curl error: " : "", errMsg.c_str());
 		answer = errMsg;
 		return ERR_CURL;
 	}

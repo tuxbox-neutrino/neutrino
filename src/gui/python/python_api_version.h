@@ -4,7 +4,7 @@
  * to pyinstance.h changes
  */
 #define PYTHON_API_VERSION_MAJOR 1
-#define PYTHON_API_VERSION_MINOR 27
+#define PYTHON_API_VERSION_MINOR 28
 
 #include <string>
 
