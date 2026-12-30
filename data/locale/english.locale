@@ -727,24 +727,31 @@ filebrowser.wrong_dir This directory cannot be used for that.\nPlease choose one
 filesystem.is.utf8 File system
 filesystem.is.utf8.option.iso8859.1 ISO-8859-1
 filesystem.is.utf8.option.utf8 UTF-8
+flashmanager.apply_settings Take your settings over into the new image?\nOne last question follows.
 flashmanager.checking_archive Checking archive ...
 flashmanager.choose_image Choose image
-flashmanager.confirm_active Flash the currently running slot?\nThe runtime backend will create a settings backup first.
-flashmanager.confirm_inactive Flash the selected slot?
+flashmanager.confirm_restart The box restarts by itself afterwards.
+flashmanager.confirm_restart_slot The box restarts by itself afterwards, into slot %d.
+flashmanager.confirm_settings_no The new image starts without your settings.
+flashmanager.confirm_settings_yes Your settings are taken over.
+flashmanager.confirm_slot_holds Slot %d now holds: %s\nThis image is overwritten.
+flashmanager.confirm_wait This takes a few minutes.\nDo not switch the box off.
+flashmanager.confirm_write Write %s to slot %d?
 flashmanager.error.active_slot Active-slot flashing is currently blocked.
 flashmanager.error.archive_on_rootfs The archive lies on the running system, from where the running slot cannot be flashed.\nPlease copy it to a USB stick or the hard disk and flash it from there.
 flashmanager.error.generic Flash failed.
 flashmanager.error.image_changed The image file is gone or was replaced.\nNothing was written.
 flashmanager.error.incompatible_image This image is not recognized as a compatible Tuxbox-Neutrino image.\nSettings cannot be imported safely.
 flashmanager.error.input Invalid flash input or archive layout.
-flashmanager.error.no_backend Flash backend not available.
+flashmanager.error.no_backend This box cannot be flashed.
 flashmanager.error.other_box This image was built for another box and does not start on this one (%s).\nImage: %s\nNothing was written.
 flashmanager.error.preflight Flash preflight failed.
+flashmanager.error.recording_soon A recording starts within the next 15 minutes.\nNothing was written.
 flashmanager.error.start_slot Slot %d could not be started afterwards: the boot partition holds no start file for it, or it cannot be written.\nNothing was written.
 flashmanager.error.startup_switch Slot %d was written, but the start slot could not be changed.\nThe box goes on starting as before.
 flashmanager.error.verify Flash verification failed.
 flashmanager.error.write Flash write failed.
-flashmanager.handoff_active Handing over active-slot flash to ofgwrite ...
+flashmanager.handoff_active Writing the image, the box restarts afterwards ...
 flashmanager.head Flash Manager
 flashmanager.hint_image Copy the image file for your box (%s) to a USB stick or to /tmp.
 flashmanager.hint_slot This slot holds: %s. Flashing overwrites it.
@@ -1507,8 +1514,8 @@ menu.hint_filebrowser_showrights Show file permissions in file browser
 menu.hint_fileplay_audio Play various audio files
 menu.hint_fileplay_video Play various video files
 menu.hint_filesystem_is_utf8 Filebrowser filesystem encoding
-menu.hint_flashmanager Flash local multiboot images via flash/ofgwrite
-menu.hint_flashmanager_online Download and flash the latest image from the configured update feed
+menu.hint_flashmanager Write an image file from a USB stick or a folder to a slot
+menu.hint_flashmanager_online Download a new image and write it to a slot
 menu.hint_font_gui Select font file to use for GUI
 menu.hint_font_scaling Set global vertical and horizontal GUI font scaling
 menu.hint_font_ttx Select font file to use for teletext

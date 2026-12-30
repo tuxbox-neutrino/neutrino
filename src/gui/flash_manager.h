@@ -122,7 +122,12 @@ private:
 	Step browseForImage(std::string &path);
 	bool takeImage(const std::string &path, ImageChoice &choice) const;
 	std::string imageHint() const;
-	bool confirmFlash(int currentSelectedSlot, int currentActiveSlot);
+	/* The questions before the flash. Back means No or Cancel. */
+	Step askSettings(bool &restoreSettings) const;
+	Step confirmWrite(const std::string &image, bool restoreSettings) const;
+	/* Whether selectedSlot can be written now, asked after the last Yes.
+	 * Says itself why not. */
+	Step readyToWrite() const;
 	int confirmSettingsRestore(bool canRestore);
 	bool isSupportedArchive(const std::string &archivePath) const;
 	/* The kind of an archive is told by its name, its content is read from

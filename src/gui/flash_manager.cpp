@@ -36,11 +36,14 @@
 #include <gui/widget/msgbox.h>
 #include <gui/widget/progresswindow.h>
 #include <system/debug.h>
+#include <system/heldmessages.h>
 #include <system/helpers.h>
 #include <system/helpers-json.h>
 #include <system/httptool.h>
 #include <system/locals.h>
 #include <system/set_threadname.h>
+#include <timerdclient/timerdclient.h>
+#include <video_hal.h>
 
 #include <ctype.h>
 #include <dirent.h>
@@ -353,7 +356,8 @@ bool archiveInRunningRoot(const std::string &archivePath)
 	const size_t slash = archivePath.find_last_of('/');
 	const std::string dir = slash == std::string::npos ? std::string(".")
 		: slash == 0 ? std::string("/") : archivePath.substr(0, slash);
-	const std::string names[] = { archivePath, dir };
+	/* Beside an archive it cannot write to, the handoff takes /tmp. */
+	const std::string names[] = { archivePath, dir, access(dir.c_str(), W_OK) == 0 ? dir : std::string("/tmp") };
 	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
 	{
 		char *resolved = realpath(names[i].c_str(), NULL);
@@ -475,6 +479,113 @@ std::shared_ptr<UpdateDirRead> readUpdateDir(const std::string &path)
 	if (hintBox)
 		hintBox->hide();
 	return last->done && last->readable ? last : std::shared_ptr<UpdateDirRead>();
+}
+
+/* Asks with a box that waits for its answer. Once a standby has begun it is
+ * gone like after Back. False when all menus are to close. */
+bool ask(neutrino_locale_t title, const std::string &text, CMsgBox::msg_result_t preset, int buttons, int &answer)
+{
+	CMsgBox box(text.c_str(), g_Locale->getText(title), NEUTRINO_ICON_UPDATE, NULL,
+		MSGBOX_MIN_WIDTH, MSGBOX_MIN_HEIGHT, buttons, preset);
+	box.setTimeOut(NO_TIMEOUT);
+	box.closeOnStandby();
+	box.paint();
+	const int result = box.exec();
+	answer = box.getResult();
+	box.hide();
+	return result != menu_return::RETURN_EXIT_ALL
+		&& CNeutrinoApp::getInstance()->getMode() != NeutrinoModes::mode_standby;
+}
+
+/* Whether a recording timer is to start within 15 minutes. One that runs
+ * does not count: with its state timerd has sent the message that starts
+ * the recording, and what comes of that is asked elsewhere. */
+bool recordingDue()
+{
+	CTimerd::TimerList timers;
+	if (g_Timerd == NULL || !g_Timerd->getTimerList(timers))
+	{
+		dprintf(DEBUG_NORMAL, "[flash_manager] no list of timers\n");
+		return false;
+	}
+	const time_t now = time(NULL);
+	for (size_t i = 0; i < timers.size(); ++i)
+	{
+		const CTimerd::responseGetTimer &timer = timers[i];
+		if (timer.eventType == CTimerd::TIMER_RECORD
+			&& (timer.eventState == CTimerd::TIMERSTATE_SCHEDULED || timer.eventState == CTimerd::TIMERSTATE_PREANNOUNCE)
+			&& timer.stopTime > now && timer.alarmTime <= now + 15 * 60)
+			return true;
+	}
+	return false;
+}
+
+bool isPowerKey(neutrino_msg_t msg)
+{
+	return msg == CRCInput::RC_standby || msg == CRCInput::RC_standby_on || msg == CRCInput::RC_power_off
+		|| msg == (neutrino_msg_t)g_settings.key_power_off;
+}
+
+/* Whether a message asks for something that goes before a flash: to switch
+ * off, to restart, or to run something in place of the menu. */
+bool isOrder(neutrino_msg_t msg, neutrino_msg_data_t data)
+{
+	if (isPowerKey(msg))
+		return data == 0;	/* 1 is its release */
+#if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
+	/* The main loop makes a standby of it. */
+	if (msg == NeutrinoMessages::EVT_HDMI_CEC_REQUEST)
+		return data == (neutrino_msg_data_t)VIDEO_HDMI_CEC_EVENT_SLEEP
+			&& g_settings.hdmi_cec_mode != VIDEO_HDMI_CEC_MODE_OFF && g_settings.hdmi_cec_sleep;
+#endif
+	return msg == NeutrinoMessages::SLEEPTIMER || CHeldMessages::toHold(msg, data);
+}
+
+enum QueueContent
+{
+	QUEUE_FREE,		/* nothing that speaks against a flash */
+	QUEUE_RECORDING,	/* a recording is to start */
+	QUEUE_ORDER		/* something the main loop has to do first */
+};
+
+/* What waits in the message queue. It is only looked at: the messages go
+ * back in their order, and just the keys pressed meanwhile are dropped. */
+QueueContent lookIntoQueue()
+{
+	std::vector<std::pair<neutrino_msg_t, neutrino_msg_data_t> > waiting;
+	QueueContent content = QUEUE_FREE;
+
+	/* A timeout alone does not say that nothing is left: it also comes
+	 * where the time ran out over an event that was dropped. The wait gives
+	 * timerd and others the time to send again what found no room. */
+	const uint64_t end = time_monotonic_us() + 5 * 1000 * 1000;
+	bool empty = false;
+	while (!empty && time_monotonic_us() < end)
+	{
+		neutrino_msg_t msg;
+		neutrino_msg_data_t data;
+		g_RCInput->getMsg_ms(&msg, &data, 300);
+		if (msg == CRCInput::RC_timeout)
+			empty = !g_RCInput->inputPending();
+		if (msg == CRCInput::RC_timeout || msg == CRCInput::RC_nokey
+			|| (msg <= CRCInput::RC_MaxRC && !isPowerKey(msg)))
+			continue;
+
+		waiting.push_back(std::make_pair(msg, data));
+		if (isOrder(msg, data))
+			content = QUEUE_ORDER;
+		else if (msg == NeutrinoMessages::RECORD_START && content == QUEUE_FREE)
+			content = QUEUE_RECORDING;
+	}
+	if (!empty && g_RCInput->inputPending())
+	{
+		dprintf(DEBUG_NORMAL, "[flash_manager] messages keep coming, not flashing\n");
+		content = QUEUE_ORDER;
+	}
+
+	for (size_t i = waiting.size(); i > 0; --i)
+		g_RCInput->putMsgBack(waiting[i - 1].first, waiting[i - 1].second);
+	return content;
 }
 
 /* The first line of an imageversion file, short enough for a message. */
@@ -1433,6 +1544,11 @@ CFlashManager::Step CFlashManager::overview(ImageChoice *choice, const std::stri
 	const std::string running = text;
 
 	selectedSlot = -1;
+	/* A message box before this one may have ended with a standby, which
+	 * leaves the screen frozen. */
+	if (CNeutrinoApp::getInstance()->getMode() == NeutrinoModes::mode_standby)
+		return STEP_EXIT_ALL;
+
 	bool stayAtImage = false;
 	while (true)
 	{
@@ -1492,16 +1608,72 @@ CFlashManager::Step CFlashManager::overview(ImageChoice *choice, const std::stri
 	}
 }
 
-bool CFlashManager::confirmFlash(int currentSelectedSlot, int currentActiveSlot)
+CFlashManager::Step CFlashManager::askSettings(bool &restoreSettings) const
 {
-	const neutrino_locale_t text = (currentSelectedSlot == currentActiveSlot)
-		? LOCALE_FLASHMANAGER_CONFIRM_ACTIVE
-		: LOCALE_FLASHMANAGER_CONFIRM_INACTIVE;
-	const CMsgBox::msg_result_t defaultResult = (currentSelectedSlot == currentActiveSlot)
-		? CMsgBox::mbrNo
-		: CMsgBox::mbrYes;
+	int answer = CMsgBox::mbrCancel;
+	if (!ask(LOCALE_FLASHMANAGER_HEAD, g_Locale->getText(LOCALE_FLASHMANAGER_APPLY_SETTINGS), CMsgBox::mbrYes,
+		CMsgBox::mbYes | CMsgBox::mbNo | CMsgBox::mbCancel, answer))
+		return STEP_EXIT_ALL;
+	restoreSettings = answer == CMsgBox::mbrYes;
+	return answer == CMsgBox::mbrYes || answer == CMsgBox::mbrNo ? STEP_ON : STEP_BACK;
+}
 
-	return ShowMsg(LOCALE_FLASHMANAGER_HEAD, text, defaultResult, CMsgBox::mbYes | CMsgBox::mbNo, NEUTRINO_ICON_UPDATE) == CMsgBox::mbrYes;
+CFlashManager::Step CFlashManager::confirmWrite(const std::string &image, bool restoreSettings) const
+{
+	char line[512];
+	snprintf(line, sizeof(line), g_Locale->getText(LOCALE_FLASHMANAGER_CONFIRM_WRITE), image.c_str(), selectedSlot);
+	std::string text = line;
+	text += "\n\n";
+	snprintf(line, sizeof(line), g_Locale->getText(LOCALE_FLASHMANAGER_CONFIRM_SLOT_HOLDS), selectedSlot, slotTitle(selectedSlot).c_str());
+	text += line;
+	text += "\n";
+	text += g_Locale->getText(restoreSettings ? LOCALE_FLASHMANAGER_CONFIRM_SETTINGS_YES : LOCALE_FLASHMANAGER_CONFIRM_SETTINGS_NO);
+	text += "\n\n";
+	text += g_Locale->getText(LOCALE_FLASHMANAGER_CONFIRM_WAIT);
+	if (selectedSlot == activeSlot)
+	{
+		/* A box started once in this slot goes back to the one STARTUP
+		 * names, which the flash leaves as it is. */
+		const int startSlot = flash_rules::slotOfStartLine(readTextFile(joinPath(bootDir, "STARTUP").c_str()), rootfsPrefix());
+		text += "\n";
+		if (startSlot > 0 && startSlot != activeSlot)
+		{
+			snprintf(line, sizeof(line), g_Locale->getText(LOCALE_FLASHMANAGER_CONFIRM_RESTART_SLOT), startSlot);
+			text += line;
+		}
+		else
+			text += g_Locale->getText(LOCALE_FLASHMANAGER_CONFIRM_RESTART);
+	}
+
+	int answer = CMsgBox::mbrNo;
+	if (!ask(LOCALE_FLASHMANAGER_HEAD, text, CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo, answer))
+		return STEP_EXIT_ALL;
+	return answer == CMsgBox::mbrYes ? STEP_ON : STEP_BACK;
+}
+
+CFlashManager::Step CFlashManager::readyToWrite() const
+{
+	if (CNeutrinoApp::getInstance()->getMode() == NeutrinoModes::mode_standby)
+		return STEP_EXIT_ALL;
+
+	/* The timers before the queue: one that starts in between is still in
+	 * the list as waiting, or its message is in the queue already. */
+	const bool recordingSoon = recordingDue();
+	const QueueContent queue = lookIntoQueue();
+	if (queue == QUEUE_ORDER)
+		return STEP_EXIT_ALL;
+
+	if (queue == QUEUE_RECORDING)
+		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_RECORDING_SOON));
+	else if (!isFlashAllowedNow())
+		DisplayErrorMessage(g_Locale->getText(LOCALE_SERVICEMENU_RESTART_REFUSED_RECORDING));
+	else if (recordingSoon)
+		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_RECORDING_SOON));
+	else if (selectedSlot != activeSlot && !startSlotReady(selectedSlot))
+		refuseStartSlot();
+	else
+		return STEP_ON;
+	return STEP_BACK;
 }
 
 int CFlashManager::confirmSettingsRestore(bool canRestore)
@@ -2235,7 +2407,7 @@ int CFlashManager::exec(CMenuTarget *parent, const std::string &actionKey)
 	ImageChoice choice;
 	while (true)
 	{
-		const Step step = overview(&choice, "");
+		Step step = overview(&choice, "");
 		if (step != STEP_ON)
 			return step == STEP_EXIT_ALL ? menu_return::RETURN_EXIT_ALL : menu_return::RETURN_REPAINT;
 
@@ -2256,14 +2428,33 @@ int CFlashManager::exec(CMenuTarget *parent, const std::string &actionKey)
 			continue;
 		}
 
-		if (!confirmFlash(selectedSlot, activeSlot))
+		/* What the settings are taken from is there in either case, for an
+		 * image of this box; the answer decides whether they are used. */
+		bool restoreSettings = false;
+		const bool injectBackupToTarget = restoreCompatible;
+		step = restoreCompatible ? askSettings(restoreSettings) : STEP_ON;
+		if (step == STEP_ON)
+			step = confirmWrite(choice.title, restoreSettings);
+		if (step == STEP_ON)
+			step = readyToWrite();
+		if (step == STEP_EXIT_ALL)
+			return menu_return::RETURN_EXIT_ALL;
+		if (step == STEP_BACK)
 			continue;
 
-		const int restoreChoice = confirmSettingsRestore(restoreCompatible);
-		if (restoreChoice < 0)
+		/* From here on no message is handled until the flash has begun. */
+		if (!choice.file.unchanged())
+		{
+			dprintf(DEBUG_NORMAL, "[flash_manager] image is gone or was replaced: %s\n", archivePath.c_str());
+			choice = ImageChoice();
+			DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_IMAGE_CHANGED));
 			continue;
-		const bool restoreSettings = restoreChoice == 1;
-		const bool injectBackupToTarget = restoreCompatible;
+		}
+		if (selectedSlot == activeSlot && archiveInRunningRoot(archivePath))
+		{
+			DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_ARCHIVE_ON_ROOTFS));
+			continue;
+		}
 
 		if (selectedSlot == activeSlot)
 		{
@@ -2276,12 +2467,6 @@ int CFlashManager::exec(CMenuTarget *parent, const std::string &actionKey)
 
 			showResult(rc);
 			return menu_return::RETURN_REPAINT;
-		}
-
-		if (!startSlotReady(selectedSlot))
-		{
-			refuseStartSlot();
-			continue;
 		}
 
 		showResult(flashSlot(selectedSlot, archivePath, false, restoreSettings, injectBackupToTarget));
