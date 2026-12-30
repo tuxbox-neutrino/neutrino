@@ -706,15 +706,18 @@ void CBouquetManager::parseBouquetsXml(const char *fname, bool bUser)
 	xmlFreeDoc(parser);
 }
 
-void CBouquetManager::loadBouquets(bool ignoreBouquetFile)
+void CBouquetManager::loadBouquets(bool keepProviders)
 {
 	TIMER_START();
 	// From the emptying to the numbering at the end, the list is half built.
 	Rebuild rebuild(this);
-	clearAll();
+	if (keepProviders)
+		clearAllButProviders();
+	else
+		clearAll();
 	readEPGMapping();
 
-	if (ignoreBouquetFile == false) {
+	if (!keepProviders) {
 		parseBouquetsXml(BOUQUETS_XML, false);
 		sortBouquets();
 	}
@@ -1092,6 +1095,18 @@ void CBouquetManager::forgetChannelsLocked()
 
 void CBouquetManager::clearAll(bool user)
 {
+	clearBouquets(user, true);
+}
+
+void CBouquetManager::clearAllButProviders()
+{
+	clearBouquets(true, false);
+}
+
+/* Of the bouquets that are not the user's, those of the web channels and the one
+   of the remaining channels go in any case: each load makes them anew. */
+void CBouquetManager::clearBouquets(bool user, bool providers)
+{
 	/* Outside the lock: this waits for the logo thread to finish what it is
 	   downloading, and that thread reads the channel map. */
 	LogoStop();
@@ -1105,7 +1120,15 @@ void CBouquetManager::clearAll(bool user)
 
 	BouquetList tmplist, gone;
 	for (unsigned int i =0; i < Bouquets.size(); i++) {
-		if (user || !Bouquets[i]->bUser)
+		const CZapitBouquet *bouquet = Bouquets[i];
+		bool drop;
+		if (bouquet->bUser)
+			drop = user;
+		else if (bouquet->bWebtv || bouquet->bWebradio || bouquet == remainChannels)
+			drop = true;
+		else
+			drop = providers;
+		if (drop)
 			gone.push_back(Bouquets[i]);
 		else
 			tmplist.push_back(Bouquets[i]);
@@ -1114,9 +1137,7 @@ void CBouquetManager::clearAll(bool user)
 	for (unsigned int i = 0; i < gone.size(); i++)
 		delete gone[i];
 
-	Bouquets.clear();
-	if (!user)
-		Bouquets = tmplist;
+	Bouquets = tmplist;
 	remainChannels = NULL;
 }
 

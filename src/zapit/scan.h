@@ -66,7 +66,7 @@ class CServiceScan : public OpenThreads::Thread
 		bool running;
 		std::atomic<bool> active;
 		bool abort_scan;
-		bool bouquets_reloaded; // the scan read the bouquets anew, without those of the providers
+		bool bouquets_reloaded; // the scan read the user's bouquets anew for the logical numbers
 		scan_type_t scan_mode;
 		int flags;
 		void * scan_arg;

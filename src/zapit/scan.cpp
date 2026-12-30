@@ -385,6 +385,8 @@ _repeat:
 	if ((flags & SCAN_LOGICAL_NUMBERS /*(SCAN_NIT|SCAN_LOGICAL_NUMBERS)*/) && !nit_logical_map.empty()) {
 		std::string pname = networkName;
 		INFO("network [%s] %d logical channels (%d hd)\n", pname.c_str(), (int)nit_logical_map.size(), (int)nit_hd_logical_map.size());
+		/* The bouquets of the providers stay in the list: SaveServices() writes
+		   their file from it, also for the satellites this scan leaves out. */
 		g_bouquetManager->loadBouquets(true);
 		bouquets_reloaded = true;
 		CServiceManager::getInstance()->ResetChannelNumbers(true, true);
@@ -642,8 +644,8 @@ bool CServiceScan::ScanProviders()
 	} else {
 		/* Aborted after another satellite was done: its bouquets are in the
 		   list already, and in no file. Or the logical numbers were read, and
-		   the bouquets of the providers are out of the list. Back to what the
-		   files hold, before anybody hears that the scan is over. */
+		   the user's bouquets with them. Back to what the files hold, before
+		   anybody hears that the scan is over. */
 		changed |= bouquets_reloaded;
 		if (changed)
 			g_bouquetManager->loadBouquets();

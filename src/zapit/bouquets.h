@@ -164,6 +164,7 @@ class CBouquetManager : public OpenThreads::Thread
 		void run();
 		bool LogoStart();
 		bool LogoStop();
+		void clearBouquets(bool user, bool providers);
 		bool logo_running;
 		std::list<t_channel_id> LogoList;
 		/* handover slot, written by GUI/webif threads under mutex */
@@ -227,7 +228,9 @@ class CBouquetManager : public OpenThreads::Thread
 		bool saveBouquets(void) __attribute__((warn_unused_result));
 		bool saveUBouquets(void) __attribute__((warn_unused_result));
 		void saveBouquets(const CZapitClient::bouquetMode bouquetMode, const char * const providerName, t_satellite_position satellitePosition = INVALID_SAT_POSITION);
-		void loadBouquets(bool ignoreBouquetFile = false);
+		/* With keepProviders the bouquets of the providers stay as they are in the
+		   list and their file is not read: during a scan the list is ahead of it. */
+		void loadBouquets(bool keepProviders = false);
 		void renumServices();
 
 		CZapitBouquet* addBouquet(const std::string & name, bool ub = false, bool myfav = false, bool to_begin = false);
@@ -242,6 +245,9 @@ class CBouquetManager : public OpenThreads::Thread
 		bool existsChannelInBouquet(unsigned int bq_id, const t_channel_id channel_id);
 
 		void clearAll(bool user = true);
+		/* Drops the user's bouquets, those of the web channels and the one of the
+		   remaining channels. The caller sees to the lock counts, see recountLocks(). */
+		void clearAllButProviders();
 		/* Every bouquet lets go of its channels, and keeps itself. For a
 		   full reload of the services, which destroys the channels: the
 		   caller holds the channel lock, so this does not take it. */
