@@ -1160,6 +1160,14 @@ int CFlashManager::flashSlot(int slot, const std::string &archivePath, bool allo
 	std::string env;
 	if (allowActiveSlot)
 		env += "FLASH_ALLOW_ACTIVE_SLOT=1 ";
+	/* The settings come from the backup taken before the flash. An image can
+	 * be built to flash without one; asked for here, there is a backup, or
+	 * the backend stops before it writes. flashActiveSlot() does not ask:
+	 * without a backup the backend refuses the running slot by default, and
+	 * it makes one there only after it has stopped neutrino, where nobody
+	 * would see it fail. */
+	if (restoreSettings)
+		env += "FLASH_BACKUP_BEFORE_ANY_FLASH=1 ";
 	env += "FLASH_RESTORE_SETTINGS=";
 	env += restoreSettings ? "1 " : "0 ";
 	env += "FLASH_INJECT_BACKUP_TO_TARGET=";
