@@ -234,6 +234,9 @@ class CFileBrowser
 		/* false where the browser only asks for a file: the mute key deletes
 		   nothing then, and the footer does not offer it */
 		bool			Allow_Delete;
+		/* leaves out hidden entries and the private directories of
+		   systemd, before anything asks for their size or kind */
+		bool			Hide_system;
 		CFileFilter *	Filter;
 
 		CFileBrowser();

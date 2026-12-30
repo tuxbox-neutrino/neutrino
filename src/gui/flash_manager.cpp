@@ -29,6 +29,7 @@
 
 #include <coreapi/backup.h>
 #include <coreapi/base/bootmode.h>
+#include <driver/abstime.h>
 #include <driver/record.h>
 #include <gui/widget/hintbox.h>
 #include <gui/widget/icons.h>
@@ -39,9 +40,13 @@
 #include <system/helpers-json.h>
 #include <system/httptool.h>
 #include <system/locals.h>
+#include <system/set_threadname.h>
 
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,7 +56,10 @@
 #include <time.h>
 #include <unistd.h>
 #include <algorithm>
+#include <atomic>
 #include <fstream>
+#include <memory>
+#include <utility>
 #include <vector>
 
 namespace
@@ -307,6 +315,116 @@ bool archiveInRunningRoot(const std::string &archivePath)
 			return true;
 	}
 	return false;
+}
+
+/* The image archives on the top level of a directory. device and inode tell
+ * whether two names lead to the same one. */
+struct ImageDir
+{
+	unsigned long long device;
+	unsigned long long inode;
+	std::vector<std::pair<std::string, time_t> > files;
+};
+
+bool readImageDir(const std::string &path, ImageDir &dir)
+{
+	const int fd = open(path.c_str(), O_RDONLY | O_DIRECTORY | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0)
+		return false;
+	struct stat st;
+	DIR *entries = fstat(fd, &st) == 0 ? fdopendir(fd) : NULL;
+	if (entries == NULL)
+	{
+		close(fd);
+		return false;
+	}
+	dir.device = st.st_dev;
+	dir.inode = st.st_ino;
+
+	const struct dirent *entry;
+	while ((entry = readdir(entries)) != NULL)
+	{
+		/* By name first: the other files are none of our business, and
+		 * a link may lead where nobody answers. */
+		if (flash_rules::isImageArchiveName(entry->d_name)
+			&& fstatat(fd, entry->d_name, &st, AT_SYMLINK_NOFOLLOW) == 0
+			&& S_ISREG(st.st_mode))
+			dir.files.push_back(std::make_pair(joinPath(path, entry->d_name), st.st_mtime));
+	}
+	closedir(entries);
+	return true;
+}
+
+/* The update directory is one the user sets, on a network share too. When
+ * its server is gone, every call that touches it hangs, so a thread of its
+ * own reads it into a record nobody else looks at before done is set. */
+struct UpdateDirRead
+{
+	std::string path;
+	ImageDir dir;
+	bool readable;
+	std::atomic<bool> done;
+	UpdateDirRead() : dir(), readable(false), done(false) {}
+};
+
+void *updateDirThread(void *arg)
+{
+	set_threadname("n:flashdir");
+	std::unique_ptr<std::shared_ptr<UpdateDirRead> > held(static_cast<std::shared_ptr<UpdateDirRead> *>(arg));
+	UpdateDirRead &read = **held;
+	read.readable = readImageDir(read.path, read.dir);
+	read.done = true;
+	return NULL;
+}
+
+const uint64_t kUpdateDirWaitUs = 10 * 1000 * 1000;
+const uint64_t kUpdateDirQuietUs = 300 * 1000;
+
+/* What lies in the update directory, or nothing when it does not answer in
+ * time. A thread that still hangs is not waited for again, and no second one
+ * joins it. */
+std::shared_ptr<UpdateDirRead> readUpdateDir(const std::string &path)
+{
+	static std::shared_ptr<UpdateDirRead> last;
+	if (last && !last->done)
+		return std::shared_ptr<UpdateDirRead>();
+
+	last.reset(new UpdateDirRead);
+	last->path = path;
+	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+	std::unique_ptr<std::shared_ptr<UpdateDirRead> > arg(new std::shared_ptr<UpdateDirRead>(last));
+	pthread_t thread;
+	const bool started = pthread_create(&thread, &attr, updateDirThread, arg.get()) == 0;
+	pthread_attr_destroy(&attr);
+	if (!started)
+	{
+		last.reset();
+		return last;
+	}
+	arg.release();
+
+	std::unique_ptr<CHintBox> hintBox;
+	const uint64_t start = time_monotonic_us();
+	while (!last->done)
+	{
+		const uint64_t waited = time_monotonic_us() - start;
+		if (waited >= kUpdateDirWaitUs)
+		{
+			dprintf(DEBUG_NORMAL, "[flash_manager] update directory %s does not answer\n", path.c_str());
+			break;
+		}
+		if (waited >= kUpdateDirQuietUs && !hintBox)
+		{
+			hintBox.reset(new CHintBox(LOCALE_FLASHMANAGER_HEAD, LOCALE_OPKG_MESSAGEBOX_PLEASE_WAIT));
+			hintBox->paint();
+		}
+		usleep(10000);
+	}
+	if (hintBox)
+		hintBox->hide();
+	return last->done && last->readable ? last : std::shared_ptr<UpdateDirRead>();
 }
 
 /* The first line of an imageversion file, short enough for a message. */
@@ -645,6 +763,7 @@ CFlashManager::CFlashManager()
 	activeSlot = -1;
 	selectedSlot = -1;
 	bootMountedByManager = false;
+	updateDirRead = false;
 	updateSourceFromPackage = false;
 	ofgwriteHandoff = findOfgwriteHandoff();
 	bootDir.clear();
@@ -876,20 +995,20 @@ bool CFlashManager::isSupportedArchive(const std::string &archivePath) const
 	return flash_rules::isImageArchiveName(baseName(archivePath));
 }
 
-std::string CFlashManager::readArchiveImageVersion(const std::string &archivePath) const
+std::string CFlashManager::readArchiveImageVersion(const std::string &name, const std::string &readPath) const
 {
 	std::string listCommand;
 	std::string catCommandPrefix;
 
-	if (hasSuffix(archivePath, ".zip"))
+	if (hasSuffix(name, ".zip"))
 	{
 		const std::string unzipCmd = find_executable("unzip");
 		if (unzipCmd.empty())
 			return "";
 
-		std::string content = readCommandOutput(shellQuote(unzipCmd) + " -p " + shellQuote(archivePath) + " " + shellQuote("*/imageversion") + " 2>/dev/null", 4096);
+		std::string content = readCommandOutput(shellQuote(unzipCmd) + " -p " + shellQuote(readPath) + " " + shellQuote("*/imageversion") + " 2>/dev/null", 4096);
 		if (trimWhitespace(content).empty())
-			content = readCommandOutput(shellQuote(unzipCmd) + " -p " + shellQuote(archivePath) + " " + shellQuote("imageversion") + " 2>/dev/null", 4096);
+			content = readCommandOutput(shellQuote(unzipCmd) + " -p " + shellQuote(readPath) + " " + shellQuote("imageversion") + " 2>/dev/null", 4096);
 		return trimWhitespace(content);
 	}
 	else
@@ -899,17 +1018,17 @@ std::string CFlashManager::readArchiveImageVersion(const std::string &archivePat
 			return "";
 
 		std::string flag;
-		if (hasSuffix(archivePath, ".tgz") || hasSuffix(archivePath, ".tar.gz"))
+		if (hasSuffix(name, ".tgz") || hasSuffix(name, ".tar.gz"))
 			flag = "z";
-		else if (hasSuffix(archivePath, ".tar.bz2"))
+		else if (hasSuffix(name, ".tar.bz2"))
 			flag = "j";
-		else if (hasSuffix(archivePath, ".tar.xz"))
+		else if (hasSuffix(name, ".tar.xz"))
 			flag = "J";
 		else
 			return "";
 
-		listCommand = shellQuote(tarCmd) + " -t" + flag + "f " + shellQuote(archivePath) + " 2>/dev/null";
-		catCommandPrefix = shellQuote(tarCmd) + " -O -x" + flag + "f " + shellQuote(archivePath) + " ";
+		listCommand = shellQuote(tarCmd) + " -t" + flag + "f " + shellQuote(readPath) + " 2>/dev/null";
+		catCommandPrefix = shellQuote(tarCmd) + " -O -x" + flag + "f " + shellQuote(readPath) + " ";
 	}
 
 	const std::string listing = readCommandOutput(listCommand, 65536);
@@ -942,9 +1061,9 @@ std::string CFlashManager::archiveNamePrefixes() const
 	return prefixes;
 }
 
-flash_rules::ArchiveOrigin CFlashManager::archiveOrigin(const std::string &archivePath, std::string &imageVersion) const
+flash_rules::ArchiveOrigin CFlashManager::archiveOrigin(const std::string &name, const std::string &readPath, std::string &imageVersion) const
 {
-	imageVersion = readArchiveImageVersion(archivePath);
+	imageVersion = readArchiveImageVersion(name, readPath);
 	return flash_rules::imageVersionOrigin(imageVersion, archiveNamePrefixes());
 }
 
@@ -999,7 +1118,117 @@ bool CFlashManager::manifestAllowsSettingsRestore(const Json::Value &manifest, c
 	return true;
 }
 
-bool CFlashManager::selectImageFile(std::string &selectedFile)
+std::vector<CFlashManager::FoundImage> CFlashManager::findImageFiles()
+{
+	std::vector<std::string> paths(1, "/tmp");
+	const std::vector<std::string> disks = flash_rules::storageMountPoints(readTextFile("/proc/self/mountinfo"));
+	paths.insert(paths.end(), disks.begin(), disks.end());
+
+	std::vector<ImageDir> dirs;
+	std::vector<std::string> places;
+	for (size_t i = 0; i < paths.size(); ++i)
+	{
+		ImageDir dir = ImageDir();
+		if (readImageDir(paths[i], dir))
+		{
+			dirs.push_back(dir);
+			places.push_back(paths[i]);
+		}
+	}
+	updateDirRead = false;
+	if (!g_settings.update_dir.empty())
+	{
+		const std::shared_ptr<UpdateDirRead> update = readUpdateDir(g_settings.update_dir);
+		if (update)
+		{
+			updateDirRead = true;
+			dirs.push_back(update->dir);
+			places.push_back(update->path);
+		}
+	}
+
+	std::vector<FoundImage> found;
+	for (size_t i = 0; i < dirs.size(); ++i)
+	{
+		bool seen = false;
+		for (size_t j = 0; j < i && !seen; ++j)
+			seen = dirs[j].device == dirs[i].device && dirs[j].inode == dirs[i].inode;
+		for (size_t j = 0; j < dirs[i].files.size() && !seen; ++j)
+		{
+			FoundImage image;
+			image.path = dirs[i].files[j].first;
+			image.place = places[i];
+			image.mtime = dirs[i].files[j].second;
+			found.push_back(image);
+		}
+	}
+	/* The newest first, those of one second by name. */
+	std::sort(found.begin(), found.end(), [](const FoundImage &a, const FoundImage &b)
+	{
+		return a.mtime != b.mtime ? a.mtime > b.mtime : a.path < b.path;
+	});
+	return found;
+}
+
+/* Which file is wanted and where to put it. */
+std::string CFlashManager::imageHint() const
+{
+	std::map<std::string, std::string> keys;
+	parseKeyValueFile("/etc/image-version", keys);
+	const std::string name = flash_rules::exampleArchiveName(mapValue(keys, "image_file_name"), mapValue(keys, "image_version"));
+	char text[512];
+	snprintf(text, sizeof(text), g_Locale->getText(LOCALE_FLASHMANAGER_HINT_IMAGE), name.c_str());
+	return text;
+}
+
+CFlashManager::Step CFlashManager::chooseImage(ImageChoice &choice)
+{
+	const std::string hint = imageHint();
+	while (true)
+	{
+		const std::vector<FoundImage> found = findImageFiles();
+
+		int selection = -1;
+		CMenuSelectorTarget selector(&selection);
+		CMenuWidget menu(LOCALE_FLASHMANAGER_CHOOSE_IMAGE, NEUTRINO_ICON_UPDATE, width);
+		menu.addIntroItems(NONEXISTANT_LOCALE, LOCALE_FLASHMANAGER_SECTION_FOUND);
+		for (size_t i = 0; i < found.size(); ++i)
+		{
+			CMenuForwarder *item = new CMenuForwarder(baseName(found[i].path), true, found[i].place.c_str(),
+				&selector, to_string((int)i).c_str());
+			item->setHint("", hint);
+			menu.addItem(item, i == 0);
+		}
+		if (found.empty())
+			menu.addItem(new CMenuForwarder(LOCALE_FLASHMANAGER_NO_IMAGE_FOUND, false));
+		menu.addItem(GenericMenuSeparatorLine);
+		CMenuForwarder *other = new CMenuForwarder(LOCALE_FLASHMANAGER_OTHER_FOLDER, true, NULL,
+			&selector, to_string((int)found.size()).c_str());
+		other->setHint("", hint);
+		menu.addItem(other, found.empty());
+
+		if (menu.exec(NULL, "") == menu_return::RETURN_EXIT_ALL)
+			return STEP_EXIT_ALL;
+		if (selection < 0)
+			return STEP_BACK;
+
+		std::string path;
+		if (selection < (int)found.size())
+			path = found[selection].path;
+		else
+		{
+			const Step step = browseForImage(path);
+			if (step == STEP_EXIT_ALL)
+				return step;
+			if (step == STEP_BACK)
+				continue;
+		}
+		if (takeImage(path, choice))
+			return STEP_ON;
+	}
+}
+
+CFlashManager::Step CFlashManager::browseForImage(std::string &path)
 {
 	CFileBrowser browser;
 	CFileFilter filter;
@@ -1011,31 +1240,61 @@ bool CFlashManager::selectImageFile(std::string &selectedFile)
 	filter.addFilter(".tar.xz");
 	browser.Filter = &filter;
 	browser.Allow_Delete = false;
+	browser.Hide_system = true;
 
-	std::string startDir = g_settings.update_dir;
-	if (startDir.empty() || !isDirectory(startDir))
-		startDir = "/media";
+	const std::string startDir = updateDirRead ? g_settings.update_dir : std::string("/media");
+	const bool selected = browser.exec(startDir.c_str());
+	if (browser.getMenuRet() == menu_return::RETURN_EXIT_ALL)
+		return STEP_EXIT_ALL;
+	const CFile *file = selected ? browser.getSelectedFile() : NULL;
+	if (file == NULL)
+		return STEP_BACK;
+	path = file->Name;
+	return STEP_ON;
+}
 
-	if (!browser.exec(startDir.c_str()))
-		return false;
-
-	CFile *fileSelected = browser.getSelectedFile();
-	if (!fileSelected)
-		return false;
-
-	selectedFile = fileSelected->Name;
-	if (!file_exists(selectedFile.c_str()))
-	{
-		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHUPDATE_CANTOPENFILE));
-		return false;
-	}
-
-	if (!isSupportedArchive(selectedFile))
+/* Opens and checks an image, and only a usable one replaces the choice made
+ * before. */
+bool CFlashManager::takeImage(const std::string &path, ImageChoice &choice) const
+{
+	if (!isSupportedArchive(path))
 	{
 		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_INPUT));
 		return false;
 	}
 
+	ImageChoice taken;
+	if (!taken.file.open(path))
+	{
+		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHUPDATE_CANTOPENFILE));
+		return false;
+	}
+
+	std::string imageVersion;
+	{
+		/* tar archives are scanned sequentially; show feedback while reading */
+		CHintBox hintBox(LOCALE_FLASHMANAGER_HEAD, LOCALE_FLASHMANAGER_CHECKING_ARCHIVE);
+		hintBox.paint();
+		taken.origin = archiveOrigin(path, taken.file.readPath(), imageVersion);
+		hintBox.hide();
+	}
+	if (!taken.file.unchanged())
+	{
+		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_IMAGE_CHANGED));
+		return false;
+	}
+	if (taken.origin == flash_rules::ARCHIVE_OTHER_BOX)
+	{
+		refuseOtherBoxImage(imageVersion);
+		return false;
+	}
+	if (taken.origin != flash_rules::ARCHIVE_THIS_BOX)
+		dprintf(DEBUG_NORMAL, "[flash_manager] local image not eligible for settings restore: %s\n",
+			imageVersion.empty() ? "archive has no imageversion"
+				: ("archive imageversion does not match profile: " + imageVersion).c_str());
+
+	taken.title = imageVersion.empty() ? baseName(path) : imageVersionForMessage(imageVersion);
+	choice = std::move(taken);
 	return true;
 }
 
@@ -1752,7 +2011,7 @@ int CFlashManager::execOnline()
 		/* tar archives are scanned sequentially; show feedback while reading */
 		CHintBox hintBox(LOCALE_FLASHMANAGER_ONLINE_HEAD, LOCALE_FLASHMANAGER_CHECKING_ARCHIVE);
 		hintBox.paint();
-		origin = archiveOrigin(archivePath, archiveImageVersion);
+		origin = archiveOrigin(archivePath, archivePath, archiveImageVersion);
 		hintBox.hide();
 	}
 	if (origin == flash_rules::ARCHIVE_OTHER_BOX)
@@ -1830,12 +2089,14 @@ int CFlashManager::exec(CMenuTarget *parent, const std::string &actionKey)
 		return menu_return::RETURN_REPAINT;
 	}
 
-	std::string archivePath;
-	if (!selectImageFile(archivePath))
+	ImageChoice choice;
+	const Step step = chooseImage(choice);
+	if (step != STEP_ON)
 	{
 		cleanupBootMount();
-		return menu_return::RETURN_REPAINT;
+		return step == STEP_EXIT_ALL ? menu_return::RETURN_EXIT_ALL : menu_return::RETURN_REPAINT;
 	}
+	const std::string &archivePath = choice.file.path();
 
 	activeSlot = getActivePartition();
 	if (activeSlot <= 0)
@@ -1866,29 +2127,9 @@ int CFlashManager::exec(CMenuTarget *parent, const std::string &actionKey)
 		return menu_return::RETURN_REPAINT;
 	}
 
-	std::string archiveImageVersion;
-	flash_rules::ArchiveOrigin origin;
-	{
-		/* tar archives are scanned sequentially; show feedback while reading */
-		CHintBox hintBox(LOCALE_FLASHMANAGER_HEAD, LOCALE_FLASHMANAGER_CHECKING_ARCHIVE);
-		hintBox.paint();
-		origin = archiveOrigin(archivePath, archiveImageVersion);
-		hintBox.hide();
-	}
-	if (origin == flash_rules::ARCHIVE_OTHER_BOX)
-	{
-		refuseOtherBoxImage(archiveImageVersion);
-		cleanupBootMount();
-		return menu_return::RETURN_REPAINT;
-	}
 	/* An archive without imageversion, or with that of another project, may
 	 * go into a free slot, but without the settings of this box. */
-	const bool restoreCompatible = origin == flash_rules::ARCHIVE_THIS_BOX;
-	if (!restoreCompatible)
-		dprintf(DEBUG_NORMAL, "[flash_manager] local image not eligible for settings restore: %s\n",
-			archiveImageVersion.empty() ? "archive has no imageversion"
-				: ("archive imageversion does not match profile: " + archiveImageVersion).c_str());
-
+	const bool restoreCompatible = choice.origin == flash_rules::ARCHIVE_THIS_BOX;
 	if (selectedSlot == activeSlot && !restoreCompatible)
 	{
 		DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ERROR_INCOMPATIBLE_IMAGE));

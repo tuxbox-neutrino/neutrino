@@ -47,18 +47,48 @@ public:
 #else
 #include <json/json.h>
 
+#include <gui/flash_file.h>
 #include <gui/flash_rules.h>
 
+#include <time.h>
 #include <map>
 #include <string>
+#include <vector>
 
 class CFlashManager : public CMenuTarget
 {
 private:
+	/* How a menu or a question on the way to the flash was left. */
+	enum Step
+	{
+		STEP_ON,	/* chosen, or answered with Yes */
+		STEP_BACK,	/* back to what was on the screen before */
+		STEP_EXIT_ALL	/* close all menus, down to the picture */
+	};
+
+	/* The image file to be flashed. */
+	struct ImageChoice
+	{
+		CFlashFile file;
+		std::string title;
+		flash_rules::ArchiveOrigin origin;
+		ImageChoice() : origin(flash_rules::ARCHIVE_UNKNOWN) {}
+	};
+
+	struct FoundImage
+	{
+		std::string path;
+		std::string place;	/* the directory it lies in */
+		time_t mtime;
+	};
+
 	int width;
 	int activeSlot;
 	int selectedSlot;
 	bool bootMountedByManager;
+	/* Whether the search for images got an answer from the update
+	 * directory. One on a share that is gone would hang the browser. */
+	bool updateDirRead;
 	bool updateSourceFromPackage;
 	std::string ofgwriteHandoff;
 	std::string bootDir;
@@ -73,16 +103,23 @@ private:
 	bool ensureBootMount();
 	bool startupFileForSlot(int slot, std::string &startupPath) const;
 	int countSlots();
-	bool selectImageFile(std::string &selectedFile);
+	std::vector<FoundImage> findImageFiles();
+	/* Puts the chosen image into choice, or leaves it as it is. */
+	Step chooseImage(ImageChoice &choice);
+	Step browseForImage(std::string &path);
+	bool takeImage(const std::string &path, ImageChoice &choice) const;
+	std::string imageHint() const;
 	int selectSlot(int currentActiveSlot, int slotCount);
 	bool confirmFlash(int currentSelectedSlot, int currentActiveSlot);
 	int confirmSettingsRestore(bool canRestore);
 	bool isSupportedArchive(const std::string &archivePath) const;
-	std::string readArchiveImageVersion(const std::string &archivePath) const;
+	/* The kind of an archive is told by its name, its content is read from
+	 * readPath, which may be another name for the same file. */
+	std::string readArchiveImageVersion(const std::string &name, const std::string &readPath) const;
 	/* FLASH_ARCHIVE_NAME_PREFIXES of the machine profile, or for a profile
 	 * without it the entries its default gives for the machine names. */
 	std::string archiveNamePrefixes() const;
-	flash_rules::ArchiveOrigin archiveOrigin(const std::string &archivePath, std::string &imageVersion) const;
+	flash_rules::ArchiveOrigin archiveOrigin(const std::string &name, const std::string &readPath, std::string &imageVersion) const;
 	void refuseOtherBoxImage(const std::string &imageVersion) const;
 	bool manifestAllowsSettingsRestore(const Json::Value &manifest, const std::string &archiveSha256, std::string &reason) const;
 	void cleanupBootMount();

@@ -728,11 +728,13 @@ filesystem.is.utf8 Dateisystem
 filesystem.is.utf8.option.iso8859.1 ISO-8859-1
 filesystem.is.utf8.option.utf8 UTF-8
 flashmanager.checking_archive Archiv wird geprüft ...
+flashmanager.choose_image Image wählen
 flashmanager.confirm_active Aktiven Slot flashen?\nDas Runtime-Backend erstellt zuvor ein Einstellungs-Backup.
 flashmanager.confirm_inactive Ausgewählten Slot flashen?
 flashmanager.error.active_slot Das Flashen des aktiven Slots ist derzeit blockiert.
 flashmanager.error.archive_on_rootfs Das Archiv liegt im laufenden System. Von dort lässt sich der laufende Slot nicht flashen.\nBitte das Archiv auf einen USB-Stick oder die Festplatte kopieren und von dort flashen.
 flashmanager.error.generic Flashen fehlgeschlagen.
+flashmanager.error.image_changed Die Image-Datei ist nicht mehr da oder wurde ausgetauscht.\nEs wurde nichts geschrieben.
 flashmanager.error.incompatible_image Dieses Image ist nicht als kompatibles Tuxbox-Neutrino-Image erkennbar.\nEinstellungen können dafür nicht sicher übernommen werden.
 flashmanager.error.input Ungültige Flash-Eingabe oder fehlerhaftes Archivlayout.
 flashmanager.error.no_backend Flash-Backend nicht verfügbar.
@@ -743,6 +745,8 @@ flashmanager.error.verify Flash-Verifikation fehlgeschlagen.
 flashmanager.error.write Flash-Schreibvorgang fehlgeschlagen.
 flashmanager.handoff_active Aktiver Slot wird an ofgwrite übergeben ...
 flashmanager.head Flash-Manager
+flashmanager.hint_image Kopiere die Image-Datei für deine Box (%s) auf einen USB-Stick oder nach /tmp.
+flashmanager.no_image_found keins gefunden
 flashmanager.online.archive Archiv
 flashmanager.online.confirm Online-Image in Slot %d flashen?
 flashmanager.online.done Flashvorgang abgeschlossen
@@ -768,8 +772,9 @@ flashmanager.online.no_url Keine Update-Adresse hinterlegt (/etc/tuxbox/image-up
 flashmanager.online.running_image Laufendes System
 flashmanager.online.running_slot Das ist der laufende Slot, die Box startet nach dem Flashen neu.
 flashmanager.online.verifying Download wird verifiziert ...
+flashmanager.other_folder Anderen Ordner wählen
 flashmanager.reboot_now Jetzt in den ausgewählten Slot neu starten?
-flashmanager.select_archive Lokales Image-Archiv auswählen
+flashmanager.section_found Gefunden
 flashmanager.select_slot Ziel-Slot auswählen
 flashmanager.slot Slot
 flashmanager.starting Flashvorgang wird gestartet ...

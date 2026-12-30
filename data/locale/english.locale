@@ -728,11 +728,13 @@ filesystem.is.utf8 File system
 filesystem.is.utf8.option.iso8859.1 ISO-8859-1
 filesystem.is.utf8.option.utf8 UTF-8
 flashmanager.checking_archive Checking archive ...
+flashmanager.choose_image Choose image
 flashmanager.confirm_active Flash the currently running slot?\nThe runtime backend will create a settings backup first.
 flashmanager.confirm_inactive Flash the selected slot?
 flashmanager.error.active_slot Active-slot flashing is currently blocked.
 flashmanager.error.archive_on_rootfs The archive lies on the running system, from where the running slot cannot be flashed.\nPlease copy it to a USB stick or the hard disk and flash it from there.
 flashmanager.error.generic Flash failed.
+flashmanager.error.image_changed The image file is gone or was replaced.\nNothing was written.
 flashmanager.error.incompatible_image This image is not recognized as a compatible Tuxbox-Neutrino image.\nSettings cannot be imported safely.
 flashmanager.error.input Invalid flash input or archive layout.
 flashmanager.error.no_backend Flash backend not available.
@@ -743,6 +745,8 @@ flashmanager.error.verify Flash verification failed.
 flashmanager.error.write Flash write failed.
 flashmanager.handoff_active Handing over active-slot flash to ofgwrite ...
 flashmanager.head Flash Manager
+flashmanager.hint_image Copy the image file for your box (%s) to a USB stick or to /tmp.
+flashmanager.no_image_found none found
 flashmanager.online.archive Archive
 flashmanager.online.confirm Flash the online image to slot %d?
 flashmanager.online.done Flash complete
@@ -768,8 +772,9 @@ flashmanager.online.no_url No update address configured (/etc/tuxbox/image-updat
 flashmanager.online.running_image Running system
 flashmanager.online.running_slot This is the running slot, the box restarts after flashing.
 flashmanager.online.verifying Verifying download integrity ...
+flashmanager.other_folder Choose another folder
 flashmanager.reboot_now Reboot into the selected slot now?
-flashmanager.select_archive Select a local image archive
+flashmanager.section_found Found
 flashmanager.select_slot Select target slot
 flashmanager.slot Slot
 flashmanager.starting Starting flash ...

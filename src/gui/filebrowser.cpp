@@ -27,6 +27,7 @@
 
 /* include <config.h> before <gui/filebrowser.h> to enable 64 bit file offsets */
 #include <gui/filebrowser.h>
+#include <gui/flash_rules.h>
 
 #include <gui/components/cc.h>
 #include <gui/widget/buttons.h>
@@ -248,6 +249,7 @@ void CFileBrowser::commonInit()
 	Dir_Mode = false;
 	Hide_records = false;
 	Allow_Delete = true;
+	Hide_system = false;
 	selected = 0;
 	m_SMSKeyInput.setTimeout(SMSKEY_TIMEOUT);
 	//fontInit();
@@ -577,7 +579,8 @@ bool CFileBrowser::readDir_std(const std::string & dirname, CFileList* flist)
 	for (int i = 0; i < n; i++)
 	{
 		CFile file;
-		if(strcmp(namelist[i]->d_name,".") != 0)
+		if (strcmp(namelist[i]->d_name, ".") != 0
+			&& !(Hide_system && flash_rules::isSystemEntry(namelist[i]->d_name)))
 		{
 			file.Name = to_scan_dir + namelist[i]->d_name;
 
