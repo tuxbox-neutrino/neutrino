@@ -734,6 +734,7 @@ flashmanager.confirm_restart The box restarts by itself afterwards.
 flashmanager.confirm_restart_slot The box restarts by itself afterwards, into slot %d.
 flashmanager.confirm_settings_no The new image starts without your settings.
 flashmanager.confirm_settings_yes Your settings are taken over.
+flashmanager.confirm_slot_empty Slot %d is empty.
 flashmanager.confirm_slot_holds Slot %d now holds: %s\nThis image is overwritten.
 flashmanager.confirm_wait This takes a few minutes.\nDo not switch the box off.
 flashmanager.confirm_write Write %s to slot %d?
@@ -755,6 +756,7 @@ flashmanager.handoff_active Writing the image, the box restarts afterwards ...
 flashmanager.head Flash Manager
 flashmanager.hint_image Copy the image file for your box (%s) to a USB stick or to /tmp.
 flashmanager.hint_slot This slot holds: %s. Flashing overwrites it.
+flashmanager.hint_slot_empty This slot is empty.
 flashmanager.images_found %d found
 flashmanager.no_image_found none found
 flashmanager.online.done Flash complete
@@ -785,6 +787,7 @@ flashmanager.section_found Found
 flashmanager.section_image Image file
 flashmanager.section_slot Into which slot?
 flashmanager.slot Slot
+flashmanager.slot_empty empty
 flashmanager.slot_unknown unknown
 flashmanager.starting Starting flash ...
 flashmanager.success Flash completed successfully.

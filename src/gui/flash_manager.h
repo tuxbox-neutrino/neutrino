@@ -92,6 +92,9 @@ private:
 	bool updateSourceFromPackage;
 	std::string ofgwriteHandoff;
 	std::string bootDir;
+	/* What the other slots held when the flash manager was opened, slot N
+	 * at N - 1. */
+	std::vector<flash_rules::SlotImage> slotImages;
 
 	std::map<std::string, std::string> imageVersionKeys;
 	std::map<std::string, std::string> machineProfileKeys;
@@ -112,7 +115,9 @@ private:
 	 * the running slot for a free one. */
 	bool runningSlotKnown() const;
 	bool findRunningSlot();
-	std::string slotTitle(int slot) const;
+	void readSlotImages();
+	flash_rules::SlotImage slotImage(int slot) const;
+	static std::string slotTitle(const flash_rules::SlotImage &image);
 	/* Sets selectedSlot, or -1 when none was chosen. Without choice the
 	 * image is given, and fixedImage names it. */
 	Step overview(ImageChoice *choice, const std::string &fixedImage);

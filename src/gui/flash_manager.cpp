@@ -51,6 +51,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -63,6 +64,7 @@
 #include <algorithm>
 #include <atomic>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -208,6 +210,9 @@ std::string readTextFile(const char *path)
 	size_t bytesRead = 0;
 	while ((bytesRead = fread(buffer, 1, sizeof(buffer), fp)) > 0)
 		content.append(buffer, bytesRead);
+	/* Half a file may say something else than the whole. */
+	if (ferror(fp))
+		content.clear();
 
 	fclose(fp);
 	return content;
@@ -442,8 +447,32 @@ void *updateDirThread(void *arg)
 	return NULL;
 }
 
-const uint64_t kUpdateDirWaitUs = 10 * 1000 * 1000;
-const uint64_t kUpdateDirQuietUs = 300 * 1000;
+const uint64_t kWaitUs = 10 * 1000 * 1000;
+const uint64_t kQuietUs = 300 * 1000;
+
+/* Waits until done, with a hint on the screen when it takes longer. False
+ * when it was not done in time. */
+bool waitWithHint(const std::function<bool()> &done)
+{
+	std::unique_ptr<CHintBox> hintBox;
+	const uint64_t start = time_monotonic_us();
+	bool isDone;
+	while (!(isDone = done()))
+	{
+		const uint64_t waited = time_monotonic_us() - start;
+		if (waited >= kWaitUs)
+			break;
+		if (waited >= kQuietUs && !hintBox)
+		{
+			hintBox.reset(new CHintBox(LOCALE_FLASHMANAGER_HEAD, LOCALE_OPKG_MESSAGEBOX_PLEASE_WAIT));
+			hintBox->paint();
+		}
+		usleep(10000);
+	}
+	if (hintBox)
+		hintBox->hide();
+	return isDone;
+}
 
 /* What lies in the update directory, or nothing when it does not answer in
  * time. A thread that still hangs is not waited for again, and no second one
@@ -470,26 +499,120 @@ std::shared_ptr<UpdateDirRead> readUpdateDir(const std::string &path)
 	}
 	arg.release();
 
-	std::unique_ptr<CHintBox> hintBox;
-	const uint64_t start = time_monotonic_us();
-	while (!last->done)
+	waitWithHint([]() { return last->done.load(); });
+	/* It may have answered since the last look. */
+	if (!last->done)
 	{
-		const uint64_t waited = time_monotonic_us() - start;
-		if (waited >= kUpdateDirWaitUs)
-		{
-			dprintf(DEBUG_NORMAL, "[flash_manager] update directory %s does not answer\n", path.c_str());
-			break;
-		}
-		if (waited >= kUpdateDirQuietUs && !hintBox)
-		{
-			hintBox.reset(new CHintBox(LOCALE_FLASHMANAGER_HEAD, LOCALE_OPKG_MESSAGEBOX_PLEASE_WAIT));
-			hintBox->paint();
-		}
-		usleep(10000);
+		dprintf(DEBUG_NORMAL, "[flash_manager] update directory %s does not answer\n", path.c_str());
+		return std::shared_ptr<UpdateDirRead>();
 	}
-	if (hintBox)
-		hintBox->hide();
-	return last->done && last->readable ? last : std::shared_ptr<UpdateDirRead>();
+	return last->readable ? last : std::shared_ptr<UpdateDirRead>();
+}
+
+/* The program that reads the slots, until it is known to have ended. A disk
+ * that does not answer keeps it even after SIGKILL, and beyond the time the
+ * flash manager is open; what is left of it then stays until the next look. */
+pid_t slotReader = -1;
+
+bool slotReaderEnded()
+{
+	if (slotReader > 0)
+	{
+		const pid_t ended = waitpid(slotReader, NULL, WNOHANG);
+		if (ended == slotReader || (ended < 0 && errno == ECHILD))
+			slotReader = -1;
+	}
+	return slotReader <= 0;
+}
+
+/* Starts the program that reads the slots. Returns where its report comes
+ * from, without waiting for it, or -1. */
+int startSlotReader(const std::vector<std::string> &arguments)
+{
+	const std::string program = find_executable("flashslots");
+	if (program.empty())
+		return -1;
+
+	std::vector<char *> argv;
+	argv.push_back(const_cast<char *>(program.c_str()));
+	for (size_t i = 0; i < arguments.size(); ++i)
+		argv.push_back(const_cast<char *>(arguments[i].c_str()));
+	argv.push_back(NULL);
+
+	int ends[2];
+	if (pipe2(ends, O_CLOEXEC) != 0)
+		return -1;
+	fcntl(ends[0], F_SETFL, O_NONBLOCK);
+
+	const int maxfd = getdtablesize();
+	const pid_t pid = vfork();
+	if (pid == 0)
+	{
+		if (ends[1] == STDOUT_FILENO)
+			fcntl(STDOUT_FILENO, F_SETFD, 0);
+		else
+			dup2(ends[1], STDOUT_FILENO);
+		closeFdsFrom3(maxfd);
+		setsid();
+		execv(argv[0], argv.data());
+		_exit(127);
+	}
+	close(ends[1]);
+	if (pid < 0)
+	{
+		close(ends[0]);
+		return -1;
+	}
+	slotReader = pid;
+	return ends[0];
+}
+
+/* Adds to report what has come from fd. False when nothing more will. */
+bool takeReport(int fd, std::string &report)
+{
+	const size_t kMaxReport = 16 * 1024;
+	char part[512];
+	ssize_t length;
+	while (report.length() < kMaxReport && (length = read(fd, part, sizeof(part))) != 0)
+	{
+		if (length < 0)
+			return errno == EAGAIN || errno == EINTR;
+		report.append(part, length);
+	}
+	return false;
+}
+
+/* What flashslots reports for arguments, as far as it gets in time. */
+std::string readSlotReport(const std::vector<std::string> &arguments)
+{
+	std::string report;
+	if (!slotReaderEnded())
+	{
+		dprintf(DEBUG_NORMAL, "[flash_manager] the slots are still being read\n");
+		return report;
+	}
+	const int fd = startSlotReader(arguments);
+	if (fd < 0)
+	{
+		dprintf(DEBUG_NORMAL, "[flash_manager] cannot start flashslots\n");
+		return report;
+	}
+
+	bool more = true;
+	const bool ended = waitWithHint([&]()
+	{
+		more = more && takeReport(fd, report);
+		return !more && slotReaderEnded();
+	});
+	close(fd);
+	if (!ended)
+	{
+		dprintf(DEBUG_NORMAL, "[flash_manager] reading the slots takes too long\n");
+		kill(slotReader, SIGKILL);
+		for (int i = 0; i < 100 && !slotReaderEnded(); ++i)
+			usleep(10000);
+	}
+	return report;
 }
 
 /* Asks with a box that waits for its answer. Once a standby has begun it is
@@ -1590,13 +1713,51 @@ bool CFlashManager::findRunningSlot()
 	return true;
 }
 
-/* What lies in a slot, for the menu and the questions. */
-std::string CFlashManager::slotTitle(int slot) const
+void CFlashManager::readSlotImages()
 {
-	std::string title;
+	/* The flash manager is opened more than once. */
+	slotImages.clear();
+
+	const std::string prefix = rootfsPrefix();
+	const int slotCount = countSlots();
+	std::vector<std::string> arguments;
+	for (int slot = 1; slot <= slotCount; ++slot)
+	{
+		std::string startupPath;
+		if (slot == activeSlot || !startupFileForSlot(slot, startupPath))
+			continue;
+		const flash_rules::SlotPlace place = flash_rules::slotPlace(readTextFile(startupPath.c_str()), prefix, slot);
+		if (place.device.empty())
+			continue;
+		arguments.push_back(to_string(slot));
+		arguments.push_back(place.device);
+		arguments.push_back(place.directory);
+	}
+	if (!arguments.empty())
+		slotImages = flash_rules::parseSlotReport(readSlotReport(arguments), slotCount);
+}
+
+flash_rules::SlotImage CFlashManager::slotImage(int slot) const
+{
+	flash_rules::SlotImage image;
 	if (slot == activeSlot)
-		title = flash_rules::imageTitle(readTextFile("/etc/image-version"));
-	return title.empty() ? std::string(g_Locale->getText(LOCALE_FLASHMANAGER_SLOT_UNKNOWN)) : title;
+	{
+		image.title = flash_rules::imageTitle(readTextFile("/etc/image-version"));
+		if (!image.title.empty())
+			image.state = flash_rules::SlotImage::IMAGE;
+	}
+	else if (slot >= 1 && (size_t)slot <= slotImages.size())
+		image = slotImages[slot - 1];
+	return image;
+}
+
+/* What lies in a slot, for the menu and the questions. */
+std::string CFlashManager::slotTitle(const flash_rules::SlotImage &image)
+{
+	if (image.state == flash_rules::SlotImage::IMAGE)
+		return image.title;
+	return g_Locale->getText(image.state == flash_rules::SlotImage::EMPTY
+		? LOCALE_FLASHMANAGER_SLOT_EMPTY : LOCALE_FLASHMANAGER_SLOT_UNKNOWN);
 }
 
 CFlashManager::Step CFlashManager::overview(ImageChoice *choice, const std::string &fixedImage)
@@ -1605,7 +1766,7 @@ CFlashManager::Step CFlashManager::overview(ImageChoice *choice, const std::stri
 	const int slotCount = countSlots();
 	const std::string hint = choice != NULL ? imageHint() : std::string();
 	char text[512];
-	snprintf(text, sizeof(text), g_Locale->getText(LOCALE_FLASHMANAGER_RUNNING), activeSlot, slotTitle(activeSlot).c_str());
+	snprintf(text, sizeof(text), g_Locale->getText(LOCALE_FLASHMANAGER_RUNNING), activeSlot, slotTitle(slotImage(activeSlot)).c_str());
 	const std::string running = text;
 
 	selectedSlot = -1;
@@ -1646,12 +1807,13 @@ CFlashManager::Step CFlashManager::overview(ImageChoice *choice, const std::stri
 		menu.addItem(new CMenuSeparator(CMenuSeparator::LINE | CMenuSeparator::STRING, LOCALE_FLASHMANAGER_SECTION_SLOT));
 		for (int slot = 1; slot <= slotCount; ++slot)
 		{
-			const bool runs = slot == activeSlot;
-			const std::string title = slotTitle(slot);
+			const flash_rules::SlotImage image = slotImage(slot);
+			const std::string title = slotTitle(image);
 			CMenuForwarder *item = new CMenuForwarder(std::string(g_Locale->getText(LOCALE_FLASHMANAGER_SLOT)) + " " + to_string(slot),
-				haveImage, runs ? title.c_str() : NULL, &selector, to_string(slot).c_str(), CRCInput::convertDigitToKey(slot));
-			item->iconName_Info_right = runs ? NEUTRINO_ICON_MARKER_DIALOG_OK : NULL;
-			snprintf(text, sizeof(text), g_Locale->getText(LOCALE_FLASHMANAGER_HINT_SLOT), title.c_str());
+				haveImage, title.c_str(), &selector, to_string(slot).c_str(), CRCInput::convertDigitToKey(slot));
+			item->iconName_Info_right = slot == activeSlot ? NEUTRINO_ICON_MARKER_DIALOG_OK : NULL;
+			snprintf(text, sizeof(text), g_Locale->getText(image.state == flash_rules::SlotImage::EMPTY
+				? LOCALE_FLASHMANAGER_HINT_SLOT_EMPTY : LOCALE_FLASHMANAGER_HINT_SLOT), title.c_str());
 			item->setHint("", std::string(text));
 			menu.addItem(item, slot == slotAtCursor);
 		}
@@ -1689,7 +1851,9 @@ CFlashManager::Step CFlashManager::confirmWrite(const std::string &image, bool r
 	snprintf(line, sizeof(line), g_Locale->getText(LOCALE_FLASHMANAGER_CONFIRM_WRITE), image.c_str(), selectedSlot);
 	std::string text = line;
 	text += "\n\n";
-	snprintf(line, sizeof(line), g_Locale->getText(LOCALE_FLASHMANAGER_CONFIRM_SLOT_HOLDS), selectedSlot, slotTitle(selectedSlot).c_str());
+	const flash_rules::SlotImage held = slotImage(selectedSlot);
+	snprintf(line, sizeof(line), g_Locale->getText(held.state == flash_rules::SlotImage::EMPTY
+		? LOCALE_FLASHMANAGER_CONFIRM_SLOT_EMPTY : LOCALE_FLASHMANAGER_CONFIRM_SLOT_HOLDS), selectedSlot, slotTitle(held).c_str());
 	text += line;
 	text += "\n";
 	text += g_Locale->getText(restoreSettings ? LOCALE_FLASHMANAGER_CONFIRM_SETTINGS_YES : LOCALE_FLASHMANAGER_CONFIRM_SETTINGS_NO);
@@ -1734,6 +1898,11 @@ CFlashManager::Step CFlashManager::readyToWrite(neutrino_locale_t &refusal) cons
 		refusal = LOCALE_SERVICEMENU_RESTART_REFUSED_RECORDING;
 	else if (recordingSoon)
 		refusal = LOCALE_FLASHMANAGER_ERROR_RECORDING_SOON;
+	else if (!slotReaderEnded())
+	{
+		dprintf(DEBUG_NORMAL, "[flash_manager] a disk with slots does not answer\n");
+		refusal = LOCALE_FLASHMANAGER_ERROR_PREFLIGHT;
+	}
 	else if (selectedSlot != activeSlot && !startSlotReady(selectedSlot))
 		refusal = LOCALE_FLASHMANAGER_ERROR_START_SLOT;
 	else
@@ -2380,6 +2549,7 @@ int CFlashManager::execOnline()
 	if (!findOnlineImage(image))
 		return menu_return::RETURN_REPAINT;
 
+	readSlotImages();
 	while (true)
 	{
 		Step step = overview(NULL, image.title);
@@ -2529,6 +2699,7 @@ int CFlashManager::exec(CMenuTarget *parent, const std::string &actionKey)
 	if (!checkPrerequisites() || !findRunningSlot())
 		return menu_return::RETURN_REPAINT;
 
+	readSlotImages();
 	ImageChoice choice;
 	while (true)
 	{
