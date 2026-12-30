@@ -318,10 +318,11 @@ std::string imageVersionForMessage(const std::string &imageVersion)
 	return line;
 }
 
-/* Result of a flash that did not begin because settings are being
- * restored; outside the exit codes of the ofgwrite handoff and of what
- * my_system() gives back. */
+/* Results of a flash that did not begin, because settings are being
+ * restored or because a recording runs; outside the exit codes of the
+ * ofgwrite handoff and of what my_system() gives back. */
 const int kFlashRestoreRunning = 1000;
+const int kFlashRecordingRunning = 1001;
 
 neutrino_locale_t resultLocale(int exitCode)
 {
@@ -331,6 +332,8 @@ neutrino_locale_t resultLocale(int exitCode)
 			return LOCALE_FLASHMANAGER_SUCCESS;
 		case kFlashRestoreRunning:
 			return LOCALE_FLASHUPDATE_RESTORE_RUNNING;
+		case kFlashRecordingRunning:
+			return LOCALE_SERVICEMENU_RESTART_REFUSED_RECORDING;
 		case 2:
 			return LOCALE_FLASHMANAGER_ERROR_INPUT;
 		case 3:
@@ -706,7 +709,7 @@ bool CFlashManager::checkPrerequisites()
 		return false;
 	}
 
-	if (CRecordManager::getInstance()->RecordingStatus() && !CRecordManager::getInstance()->TimeshiftOnly())
+	if (!isFlashAllowedNow())
 	{
 		DisplayErrorMessage(g_Locale->getText(LOCALE_SERVICEMENU_RESTART_REFUSED_RECORDING));
 		return false;
@@ -1144,6 +1147,11 @@ int CFlashManager::flashSlot(int slot, const std::string &archivePath, bool allo
 	if (!turn.taken())
 		return kFlashRestoreRunning;
 
+	/* A timer can have started a recording since checkPrerequisites()
+	 * looked: the questions on the way here handle its message. */
+	if (!isFlashAllowedNow())
+		return kFlashRecordingRunning;
+
 	const std::string slotArg = to_string(slot);
 
 	/* Neutrino calls only the internal ofgwrite handoff; /usr/bin/flash is
@@ -1264,6 +1272,10 @@ int CFlashManager::flashActiveSlot(int slot, const std::string &archivePath, boo
 	if (!turn.taken())
 		return kFlashRestoreRunning;
 
+	// As in flashSlot(); here the restart would end the recording.
+	if (!isFlashAllowedNow())
+		return kFlashRecordingRunning;
+
 	CHintBox hintBox(LOCALE_FLASHMANAGER_HEAD, LOCALE_FLASHMANAGER_HANDOFF_ACTIVE);
 	hintBox.paint();
 	const std::string slotArg = to_string(slot);
@@ -1289,6 +1301,15 @@ bool CFlashManager::switchStartupAndReboot()
 {
 	if (selectedSlot <= 0)
 		return false;
+
+	/* The question for the restart handles messages as well. ExitRun() asks
+	 * about a recording only once STARTUP names the new slot, and a No there
+	 * would leave it so for the next start. */
+	if (!isFlashAllowedNow())
+	{
+		DisplayErrorMessage(g_Locale->getText(LOCALE_SERVICEMENU_RESTART_REFUSED_RECORDING));
+		return false;
+	}
 
 	const std::string startupTarget = joinPath(bootDir, "STARTUP");
 	std::string startupNew;
