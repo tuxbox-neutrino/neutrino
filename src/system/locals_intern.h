@@ -755,6 +755,7 @@ const char * locale_real_names[] =
 	"filesystem.is.utf8.option.iso8859.1",
 	"filesystem.is.utf8.option.utf8",
 	"flashmanager.apply_settings",
+	"flashmanager.box_names",
 	"flashmanager.checking_archive",
 	"flashmanager.choose_image",
 	"flashmanager.confirm_restart",

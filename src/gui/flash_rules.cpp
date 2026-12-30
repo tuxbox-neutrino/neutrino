@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <ctype.h>
 #include <sstream>
+#include <stdio.h>
 #include <vector>
 
 namespace flash_rules
@@ -669,6 +670,17 @@ bool isSystemEntry(const std::string &name)
 	static const std::string privateDir = "systemd-private-";
 	return (!name.empty() && name[0] == '.' && name != "..")
 		|| name.compare(0, privateDir.length(), privateDir) == 0;
+}
+
+std::string boxName(const std::string &machine, const std::string &build, const std::string &bothNames)
+{
+	if (machine.empty())
+		return build;
+	if (build.empty() || build == machine)
+		return machine;
+	char text[256];
+	snprintf(text, sizeof(text), bothNames.c_str(), machine.c_str(), build.c_str());
+	return text;
 }
 
 std::string exampleArchiveName(const std::string &imageFileName, const std::string &imageVersion)

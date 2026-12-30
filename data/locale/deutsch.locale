@@ -728,6 +728,7 @@ filesystem.is.utf8 Dateisystem
 filesystem.is.utf8.option.iso8859.1 ISO-8859-1
 filesystem.is.utf8.option.utf8 UTF-8
 flashmanager.apply_settings Sollen deine Einstellungen in das neue Image übernommen werden?\nDanach folgt noch eine letzte Frage.
+flashmanager.box_names %s, kompatibel mit %s
 flashmanager.checking_archive Archiv wird geprüft ...
 flashmanager.choose_image Image wählen
 flashmanager.confirm_restart Die Box startet danach von selbst neu.

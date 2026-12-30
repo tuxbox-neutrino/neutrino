@@ -1462,9 +1462,8 @@ flash_rules::ArchiveOrigin CFlashManager::archiveOrigin(const std::string &name,
 
 void CFlashManager::refuseOtherBoxImage(const std::string &imageVersion) const
 {
-	std::string thisBox = mapValue(machineProfileKeys, "FLASH_MACHINEBUILD");
-	if (thisBox.empty())
-		thisBox = mapValue(machineProfileKeys, "FLASH_MACHINE");
+	const std::string thisBox = flash_rules::boxName(mapValue(machineProfileKeys, "FLASH_MACHINE"),
+		mapValue(machineProfileKeys, "FLASH_MACHINEBUILD"), g_Locale->getText(LOCALE_FLASHMANAGER_BOX_NAMES));
 	const std::string image = imageVersionForMessage(imageVersion);
 	dprintf(DEBUG_NORMAL, "[flash_manager] image for another box (%s): %s\n", thisBox.c_str(), image.c_str());
 

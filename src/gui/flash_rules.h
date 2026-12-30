@@ -167,6 +167,11 @@ bool isImageArchiveName(const std::string &name);
  * looking for a file: hidden, or a private directory of systemd. */
 bool isSystemEntry(const std::string &name);
 
+/* The name of a box for a message: machine, the name its images are built
+ * under, and build, the one its maker gave it. Where they differ, bothNames
+ * tells how to write them, with a %s for each in this order. */
+std::string boxName(const std::string &machine, const std::string &build, const std::string &bothNames);
+
 /* The name an image for this box has, for a message: the one of the running
  * image with "..." from its version on to the last underscore. */
 std::string exampleArchiveName(const std::string &imageFileName, const std::string &imageVersion);

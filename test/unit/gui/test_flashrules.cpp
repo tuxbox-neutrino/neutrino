@@ -30,6 +30,7 @@
 
 #include <gui/flash_rules.h>
 
+using flash_rules::boxName;
 using flash_rules::compareImages;
 using flash_rules::exampleArchiveName;
 using flash_rules::imageTitle;
@@ -334,6 +335,17 @@ TEST_CASE("an archive with another version than the one on offer is told", "[fla
 	CHECK_FALSE(namesOtherVersion("tuxbox-zgemmah7-20261202\n", "4.0.35.562"));
 	/* Only the first line names the image. */
 	CHECK_FALSE(namesOtherVersion("tuxbox-4.0.35.562-zgemmah7-20261229\nneeds 1.2.3\n", "4.0.35.562"));
+}
+
+TEST_CASE("a box is told with both of its names when they differ", "[flashrules]")
+{
+	const std::string both = "%s, compatible with %s";
+	CHECK(boxName("hd60", "ax60", both) == "hd60, compatible with ax60");
+	CHECK(boxName("h7", "zgemmah7", both) == "h7, compatible with zgemmah7");
+	CHECK(boxName("osmio4k", "osmio4k", both) == "osmio4k");
+	CHECK(boxName("hd60", "", both) == "hd60");
+	CHECK(boxName("", "ax60", both) == "ax60");
+	CHECK(boxName("", "", both).empty());
 }
 
 TEST_CASE("an image is named by its distribution and version", "[flashrules]")
