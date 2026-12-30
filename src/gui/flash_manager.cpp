@@ -655,7 +655,8 @@ enum OnlineDownloadResult
 	ONLINE_DOWNLOAD_FETCH_FAILED = 1,
 	ONLINE_DOWNLOAD_HASH_UNAVAILABLE = 2,
 	ONLINE_DOWNLOAD_HASH_MISMATCH = 3,
-	ONLINE_DOWNLOAD_TLS_FAILED = 4
+	ONLINE_DOWNLOAD_TLS_FAILED = 4,
+	ONLINE_DOWNLOAD_RECORDING_SOON = 5
 };
 
 /* Update address owned by a package, so that a package update can change
@@ -676,6 +677,9 @@ const long long kRunningSlotReserveBytes = 64LL * 1024 * 1024;
 /* Archive sizes above this are counted as this, which no box has room
  * for; keeps the space arithmetic far from overflowing. */
 const long long kMaxArchiveBytes = 1LL << 40;
+
+/* How often the timers are looked at while an archive loads. */
+const uint64_t kRecordingLookUs = 30 * 1000 * 1000;
 
 #ifndef TMPFS_MAGIC
 #define TMPFS_MAGIC 0x01021994
@@ -2191,9 +2195,28 @@ int CFlashManager::downloadAndVerify(const std::string &url, const std::string &
 	if (!serviceKey.empty())
 		http.setExtraHeader("X-Tuxbox-Service-Key: " + serviceKey);
 
+	/* No message is handled while the archive loads, so a recording that
+	 * begins in the meantime would wait for the end of it. */
+	bool recordingSoon = false;
+	uint64_t nextLook = time_monotonic_us() + kRecordingLookUs;
+	http.setAbortCheck([&recordingSoon, &nextLook]() {
+		if (time_monotonic_us() >= nextLook)
+		{
+			recordingSoon = recordingDue();
+			nextLook = time_monotonic_us() + kRecordingLookUs;
+		}
+		return recordingSoon;
+	});
+
 	/* Download occupies 0-90% of the global bar. */
 	const bool dlOk = http.downloadFile(url, destPath.c_str(), 90, 10000, 1800);
 	httpCode = http.getLastHttpCode();
+	if (recordingSoon)
+	{
+		progress.hide();
+		dprintf(DEBUG_NORMAL, "[flash_manager] download ended for a recording\n");
+		return ONLINE_DOWNLOAD_RECORDING_SOON;
+	}
 	if (!dlOk)
 	{
 		progress.hide();
@@ -2399,6 +2422,12 @@ int CFlashManager::execOnline()
 		long httpCode = 0;
 		const int downloadStatus = downloadAndVerify(joinUrl(updateUrl, image.archiveName), resolveServiceKey(),
 			archivePath, image.sha256, download.file, httpCode);
+		if (downloadStatus == ONLINE_DOWNLOAD_RECORDING_SOON)
+		{
+			download.remove();
+			refuse(LOCALE_FLASHMANAGER_ERROR_RECORDING_SOON);
+			continue;
+		}
 		if (downloadStatus != ONLINE_DOWNLOAD_OK)
 		{
 			neutrino_locale_t errorLocale = onlineHttpErrorLocale(httpCode, LOCALE_FLASHMANAGER_ONLINE_ERROR_DOWNLOAD);

@@ -273,7 +273,7 @@ int CHTTPTool::show_progress(void *clientp, curl_off_t dltotal, curl_off_t dlnow
 		if(hTool->iGlobalProgressEnd!=-1)
 			hTool->statusViewer->showGlobalStatus(progressBetween(hTool->iGlobalProgressBegin, hTool->iGlobalProgressEnd, progress));
 	}
-	return 0;
+	return hTool->abortCheck && hTool->abortCheck() ? 1 : 0;
 }
 #if !CURL_AT_LEAST_VERSION( 7,32,0 )
 int CHTTPTool::show_progress_old(void *clientp, double dltotal, double dlnow, double ultotal, double ulnow)

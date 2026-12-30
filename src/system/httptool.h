@@ -36,6 +36,7 @@
 #include <gui/widget/progresswindow.h>
 #include <curl/curl.h>
 
+#include <functional>
 #include <string>
 
 /* A User-Agent that names the program, where its makers are found and why it
@@ -57,6 +58,7 @@ class CHTTPTool
 		bool	verifyTls;
 		bool	lastTlsFailure;
 
+		std::function<bool()>	abortCheck;
 		CProgressWindow*	statusViewer;
 #if !CURL_AT_LEAST_VERSION( 7,32,0 )
 		static int show_progress_old(void *clientp, double dltotal, double dlnow, double ultotal, double ulnow);
@@ -73,6 +75,10 @@ class CHTTPTool
 		/* The User-Agent sent from the next call on. Some services refuse
 		 * a generic one and want the program and a way to reach its makers. */
 		void setUserAgent(const std::string& ua) { userAgent = ua; }
+		/* Asked again and again while a request runs, on its thread, from
+		 * the next call on. An answer of true ends the request as failed.
+		 * An empty function asks nothing. */
+		void setAbortCheck(const std::function<bool()> &check) { abortCheck = check; }
 		/* HTTP response code of the last request (0 if none). */
 		long getLastHttpCode() const { return lastHttpCode; }
 		/* From the next call on: check certificate and host name of an
