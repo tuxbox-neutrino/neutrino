@@ -36,10 +36,16 @@ using flash_rules::imageTitle;
 using flash_rules::imageVersionOrigin;
 using flash_rules::isImageArchiveName;
 using flash_rules::isSystemEntry;
+using flash_rules::liveMounts;
+using flash_rules::LiveMount;
 using flash_rules::mountPointOfDevice;
 using flash_rules::namesOtherVersion;
+using flash_rules::parseSlotReport;
 using flash_rules::pathInRunningRoot;
 using flash_rules::slotOfStartLine;
+using flash_rules::slotPlace;
+using flash_rules::SlotImage;
+using flash_rules::SlotPlace;
 using flash_rules::startupNamesForSlot;
 using flash_rules::storageMountPoints;
 using flash_rules::OFFER_CURRENT;
@@ -338,6 +344,26 @@ TEST_CASE("an image is named by its distribution and version", "[flashrules]")
 	CHECK(imageTitle("foo=bar\n").empty());
 }
 
+TEST_CASE("the name of an image fits a menu line", "[flashrules]")
+{
+	/* some images write their values in quotes */
+	CHECK(imageTitle("distro=openatv\nimageversion='7.5'\n") == "openatv 7.5");
+	CHECK(imageTitle("distro=\"openatv\"\nimageversion=7.5\n") == "openatv 7.5");
+	CHECK(imageTitle("distro='\nimageversion=7.5\n") == "' 7.5");
+	CHECK(imageTitle("distro=''\ncreator=openATV\n") == "openATV");
+	CHECK(imageTitle("distro=open\tatv\x1b[0m\n") == "open atv [0m");
+	CHECK(imageTitle("distro=open\x7f" "atv\n") == "open atv");
+
+	const std::string exact(48, 'a');
+	CHECK(imageTitle("distro=" + exact + "\n") == exact);
+	CHECK(imageTitle("distro=" + std::string(200, 'a') + "\n") == std::string(45, 'a') + "...");
+	/* a character of two bytes where the name is cut */
+	CHECK(imageTitle("distro=" + std::string(44, 'a') + "\xc3\xa4" + std::string(20, 'b') + "\n")
+		== std::string(44, 'a') + "...");
+	CHECK(imageTitle("distro=" + std::string(43, 'a') + "\xc3\xa4" + std::string(20, 'b') + "\n")
+		== std::string(43, 'a') + "\xc3\xa4...");
+}
+
 TEST_CASE("images are looked for on disks and sticks, not on network shares", "[flashrules]")
 {
 	const std::string shares = kSharedPartition
@@ -421,4 +447,128 @@ TEST_CASE("a start line names the slot it starts", "[flashrules]")
 	/* the same slot twice is one slot, a second name for it is not */
 	CHECK(slotOfStartLine("rootsubdir=linuxrootfs2 rootsubdir=linuxrootfs2", "linuxrootfs") == 2);
 	CHECK(slotOfStartLine("rootsubdir=linuxrootfs2 rootsubdir=other2", "linuxrootfs") == 0);
+}
+
+TEST_CASE("a start file tells where its slot lies", "[flashrules]")
+{
+	const std::string h7 = "boot emmcflash0.linuxkernel2 'root=/dev/mmcblk0p8 rootsubdir=linuxrootfs2 kernel=/dev/mmcblk0p4 rw'\n";
+	SlotPlace place = slotPlace(h7, "linuxrootfs", 2);
+	CHECK(place.device == "/dev/mmcblk0p8");
+	CHECK(place.directory == "linuxrootfs2");
+
+	const std::string hd60 = "bootcmd=bootm 0x1000000\nbootargs=root=/dev/mmcblk0p23 rootsubdir=linuxrootfs1 rootfstype=ext4\n";
+	place = slotPlace(hd60, "linuxrootfs", 1);
+	CHECK(place.device == "/dev/mmcblk0p23");
+	CHECK(place.directory == "linuxrootfs1");
+
+	/* a word that only holds the text names no partition */
+	place = slotPlace("foo=root=/dev/sda1 root=/dev/mmcblk0p8 rootsubdir=linuxrootfs2\n", "linuxrootfs", 2);
+	CHECK(place.device == "/dev/mmcblk0p8");
+	/* the same partition twice is one */
+	place = slotPlace("root=/dev/mmcblk0p8 root=/dev/mmcblk0p8 rootsubdir=linuxrootfs2\n", "linuxrootfs", 2);
+	CHECK(place.device == "/dev/mmcblk0p8");
+}
+
+TEST_CASE("a slot whose place is not clear has none", "[flashrules]")
+{
+	const char *const none[] = { "",
+		"bootcmd=x\nbootargs=root=/dev/mmcblk0p23 rootsubdir=linuxrootfs1 rootfstype=ext4\n",
+		"root=/dev/mmcblk0p8 rw\n",
+		"rootsubdir=linuxrootfs2 rw\n",
+		"root=PARTUUID=0a1b2c3d-02 rootsubdir=linuxrootfs2\n",
+		"root= rootsubdir=linuxrootfs2\n",
+		"root=/dev/ rootsubdir=linuxrootfs2\n",
+		"root=/dev/../x rootsubdir=linuxrootfs2\n",
+		"root=/dev/mmcblk0p8 root=/dev/mmcblk0p3 rootsubdir=linuxrootfs2\n",
+		"root=/dev/mmcblk0p8 root=PARTUUID=0a1b2c3d-02 rootsubdir=linuxrootfs2\n",
+		"root=PARTUUID=0a1b2c3d-02 root=/dev/mmcblk0p8 rootsubdir=linuxrootfs2\n",
+		"xroot=/dev/sda1 rootsubdir=linuxrootfs2\n",
+		"foo=root=/dev/sda1 rootsubdir=linuxrootfs2\n" };
+	for (size_t i = 0; i < sizeof(none) / sizeof(none[0]); ++i)
+	{
+		INFO(none[i]);
+		const SlotPlace place = slotPlace(none[i], "linuxrootfs", 2);
+		CHECK(place.device.empty());
+		CHECK(place.directory.empty());
+	}
+	/* a file without a slot is not the one of slot 0 */
+	CHECK(slotPlace("root=/dev/mmcblk0p8 rw\n", "linuxrootfs", 0).device.empty());
+}
+
+TEST_CASE("the mounts of a partition are those a path reaches", "[flashrules]")
+{
+	std::vector<LiveMount> mounts = liveMounts(kSharedPartition, 179, 7);
+	REQUIRE(mounts.size() == 1);
+	CHECK(mounts[0].point == "/");
+	CHECK(mounts[0].type == "ext4");
+	CHECK(mounts[0].writable);
+
+	const std::string more = kSharedPartition
+		+ "30 21 179:7 / /mnt/userdata rw,relatime shared:9 - ext4 /dev/mmcblk0p7 rw\n"
+		+ "31 21 179:3 / /mnt/linuxrootfs rw,relatime shared:10 - ext4 /dev/mmcblk0p3 rw\n";
+	mounts = liveMounts(more, 179, 7);
+	REQUIRE(mounts.size() == 2);
+	CHECK(mounts[0].point == "/");
+	CHECK(mounts[1].point == "/mnt/userdata");
+	mounts = liveMounts(more, 179, 3);
+	REQUIRE(mounts.size() == 1);
+	CHECK(mounts[0].point == "/mnt/linuxrootfs");
+	CHECK(liveMounts(more, 179, 30).empty());
+	CHECK(liveMounts("", 179, 7).empty());
+
+	/* hidden by a later mount on the directory above */
+	mounts = liveMounts(more + "32 21 0:42 / /mnt rw shared:11 - tmpfs tmpfs rw\n", 179, 7);
+	REQUIRE(mounts.size() == 1);
+	CHECK(mounts[0].point == "/");
+	/* and by another file system over the root */
+	CHECK(liveMounts(kSharedPartition + "32 21 0:42 / / rw shared:11 - overlay overlay rw\n", 179, 7).empty());
+}
+
+TEST_CASE("whether a partition is written to is told by its file system", "[flashrules]")
+{
+	/* only this mount of it is for reading */
+	std::vector<LiveMount> mounts = liveMounts("21 1 179:7 / / ro,relatime shared:1 - ext4 /dev/root rw,errors=continue\n", 179, 7);
+	REQUIRE(mounts.size() == 1);
+	CHECK(mounts[0].writable);
+	mounts = liveMounts("21 1 179:7 / / ro - ext4 /dev/root ro,noload\n", 179, 7);
+	REQUIRE(mounts.size() == 1);
+	CHECK_FALSE(mounts[0].writable);
+	/* a table that does not say */
+	CHECK(liveMounts("21 1 179:7 / / rw - ext4 /dev/root\n", 179, 7).empty());
+	CHECK(liveMounts("21 1 179:7 / / rw - ext4 /dev/root noload\n", 179, 7).empty());
+}
+
+TEST_CASE("the report on the slots names what each one holds", "[flashrules]")
+{
+	const std::vector<SlotImage> slots = parseSlotReport("1 image openatv 7.5\n3 empty\n", 4);
+	REQUIRE(slots.size() == 4);
+	CHECK(slots[0].state == SlotImage::IMAGE);
+	CHECK(slots[0].title == "openatv 7.5");
+	CHECK(slots[1].state == SlotImage::UNKNOWN);
+	CHECK(slots[2].state == SlotImage::EMPTY);
+	CHECK(slots[2].title.empty());
+	CHECK(slots[3].state == SlotImage::UNKNOWN);
+	CHECK(parseSlotReport("", 0).empty());
+}
+
+TEST_CASE("a line of the report that is not clear leaves its slot unknown", "[flashrules]")
+{
+	/* slot 1 is told in each of them, slot 2 in none */
+	const char *const unclear[] = { "1 empty\n", "1 empty\n2 image openatv 7.5", "1 empty\n2 empty",
+		"0 empty\n1 empty\n", "1 empty\n5 empty\n", "x empty\n1 empty\n", "1 empty\n02 empty\n",
+		"1 empty\n2 image\n", "1 empty\n2 image \n", "1 empty\n2 vacant\n", "1 empty\n2 empty now\n",
+		"1 empty\n2\n", "1 empty\n\n", "1 empty\n2 unknown\n",
+		"1 empty\n2 empty\n2 empty\n", "2 image a\n2 image b\n2 image c\n1 empty\n",
+		"2 unknown\n1 empty\n2 empty\n" };
+	for (size_t i = 0; i < sizeof(unclear) / sizeof(unclear[0]); ++i)
+	{
+		INFO(unclear[i]);
+		const std::vector<SlotImage> slots = parseSlotReport(unclear[i], 4);
+		REQUIRE(slots.size() == 4);
+		CHECK(slots[0].state == SlotImage::EMPTY);
+		CHECK(slots[1].state == SlotImage::UNKNOWN);
+		CHECK(slots[1].title.empty());
+		CHECK(slots[2].state == SlotImage::UNKNOWN);
+		CHECK(slots[3].state == SlotImage::UNKNOWN);
+	}
 }

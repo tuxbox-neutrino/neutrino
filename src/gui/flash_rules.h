@@ -72,6 +72,42 @@ std::vector<std::string> startupNamesForSlot(int slot, const std::string &startu
  * the backend compares the text, for which 02 is not slot 2. */
 int slotOfStartLine(const std::string &content, const std::string &rootfsPrefix);
 
+/* Where a slot lies: the partition, as a path below /dev, and the
+ * directory on it. */
+struct SlotPlace
+{
+	std::string device;
+	std::string directory;
+};
+
+/* The place of slot by the text of its start file, which has to start that
+ * slot. The partition is the value of root=, at the start of a word or of
+ * the value of bootargs=. Both fields are empty when the text does not name
+ * one partition below /dev, or names more than one. */
+SlotPlace slotPlace(const std::string &startText, const std::string &rootfsPrefix, int slot);
+
+/* What a slot holds. */
+struct SlotImage
+{
+	enum State
+	{
+		UNKNOWN,	/* it could not be told */
+		EMPTY,		/* no system */
+		IMAGE		/* the system named by title */
+	};
+
+	State state;
+	std::string title;
+
+	SlotImage() : state(UNKNOWN) {}
+};
+
+/* The slots 1 to slots by the report of the program that reads them, slot N
+ * at N - 1. Each line is <slot> image <name>, <slot> empty or
+ * <slot> unknown. A slot without a clear line is unknown, and so is one with
+ * two. */
+std::vector<SlotImage> parseSlotReport(const std::string &report, int slots);
+
 /* What an image on offer is to the one that runs. */
 enum ImageOffer
 {
@@ -94,8 +130,9 @@ ImageOffer compareImages(const std::string &localVersion, const std::string &loc
 bool namesOtherVersion(const std::string &imageVersion, const std::string &version);
 
 /* The name of an image for a menu, by the text of its /etc/image-version:
- * its distribution, or else its creator, and its version. Empty when the
- * text names none of them. */
+ * its distribution, or else its creator, and its version, without the quotes
+ * around a value. Control characters become spaces, and a name of more than
+ * 48 bytes ends in "...". Empty when the text names none of them. */
 std::string imageTitle(const std::string &imageVersionText);
 
 /* Where disks and sticks are mounted below /media, by the text of
@@ -107,6 +144,20 @@ std::vector<std::string> storageMountPoints(const std::string &mountinfo);
 /* Where the file system of a partition is mounted as a whole and can be
  * reached, by the text of /proc/self/mountinfo. Empty when it is nowhere. */
 std::string mountPointOfDevice(const std::string &mountinfo, unsigned int major, unsigned int minor);
+
+/* One mount of a partition. */
+struct LiveMount
+{
+	std::string point;
+	std::string type;	/* the type of the file system */
+	bool writable;		/* the file system, not only this mount of it */
+};
+
+/* The mounts of a partition that a lookup of their point reaches, by the
+ * text of /proc/self/mountinfo and in its order. One that shows only a
+ * directory of the partition is among them. Left out is a mount whose line
+ * does not say whether its file system is written to. */
+std::vector<LiveMount> liveMounts(const std::string &mountinfo, unsigned int major, unsigned int minor);
 
 /* Whether name is one of an archive the ofgwrite handoff unpacks. It knows
  * the endings in lower case only. Hidden files are none. */

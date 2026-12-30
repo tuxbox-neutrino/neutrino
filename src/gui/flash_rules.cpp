@@ -37,6 +37,7 @@ struct Mount
 	std::string root;	/* the directory of the file system it shows */
 	std::string point;	/* where it is mounted */
 	std::string type;	/* the type of the file system */
+	std::string mode;	/* rw or ro, that of the file system itself */
 };
 
 /* mountinfo writes space, tab, newline and backslash as \ and three octal
@@ -81,7 +82,9 @@ std::vector<Mount> parseMountinfo(const std::string &text)
 		std::string word;
 		while (fields >> word && word != "-")
 			;
-		fields >> m.type;
+		std::string source, options;
+		fields >> m.type >> source >> options;
+		m.mode = options.substr(0, options.find(','));
 		mounts.push_back(m);
 	}
 	return mounts;
@@ -137,6 +140,14 @@ int mountOf(const std::vector<Mount> &mounts, int top, const std::string &path)
 		at = next;
 	}
 	return at;
+}
+
+/* The numbers of a device as mountinfo writes them. */
+std::string deviceName(unsigned int major, unsigned int minor)
+{
+	std::ostringstream device;
+	device << major << ':' << minor;
+	return device.str();
 }
 
 std::string trimmed(const std::string &s)
@@ -288,6 +299,40 @@ std::string valueOf(const std::string &text, const std::string &key)
 	return "";
 }
 
+/* The value without the pair of quotes around it. */
+std::string unquoted(const std::string &value)
+{
+	const size_t length = value.length();
+	if (length < 2 || value[0] != value[length - 1] || (value[0] != '\'' && value[0] != '"'))
+		return value;
+	return trimmed(value.substr(1, length - 2));
+}
+
+/* The words of a start file or a kernel command line. They end at white
+ * space, a zero byte or a quote. */
+std::vector<std::string> startWords(const std::string &content)
+{
+	static const std::string separators(" \t\r\n\0'\"", 7);
+	std::vector<std::string> words;
+	size_t start = content.find_first_not_of(separators);
+	while (start != std::string::npos)
+	{
+		const size_t end = content.find_first_of(separators, start);
+		words.push_back(content.substr(start, end == std::string::npos ? std::string::npos : end - start));
+		start = end == std::string::npos ? end : content.find_first_not_of(separators, end);
+	}
+	return words;
+}
+
+/* The number of a slot, or 0 when the text is not one as the backend writes
+ * it. */
+int slotNumber(const std::string &text)
+{
+	if (!allDigits(text) || text[0] == '0' || text.length() > 9)
+		return 0;
+	return numberOf(text);
+}
+
 bool endsWith(const std::string &value, const std::string &end)
 {
 	return value.length() > end.length()
@@ -387,30 +432,93 @@ int slotOfStartLine(const std::string &content, const std::string &rootfsPrefix)
 	if (rootfsPrefix.empty())
 		return 0;
 
-	static const std::string separators(" \t\r\n\0'\"", 7);
 	static const std::string key = "rootsubdir=";
+	const std::vector<std::string> words = startWords(content);
 	std::string directory;
-	size_t start = content.find_first_not_of(separators);
-	while (start != std::string::npos)
+	for (size_t i = 0; i < words.size(); ++i)
 	{
-		const size_t end = content.find_first_of(separators, start);
-		const std::string word = content.substr(start, end == std::string::npos ? std::string::npos : end - start);
-		if (word.compare(0, key.length(), key) == 0)
-		{
-			const std::string named = word.substr(key.length());
-			if (named.empty() || (!directory.empty() && named != directory))
-				return 0;
-			directory = named;
-		}
-		start = end == std::string::npos ? end : content.find_first_not_of(separators, end);
+		if (words[i].compare(0, key.length(), key) != 0)
+			continue;
+		const std::string named = words[i].substr(key.length());
+		if (named.empty() || (!directory.empty() && named != directory))
+			return 0;
+		directory = named;
 	}
 
 	if (directory.compare(0, rootfsPrefix.length(), rootfsPrefix) != 0)
 		return 0;
-	const std::string number = directory.substr(rootfsPrefix.length());
-	if (!allDigits(number) || number[0] == '0' || number.length() > 9)
-		return 0;
-	return numberOf(number);
+	return slotNumber(directory.substr(rootfsPrefix.length()));
+}
+
+SlotPlace slotPlace(const std::string &startText, const std::string &rootfsPrefix, int slot)
+{
+	if (slot < 1 || slotOfStartLine(startText, rootfsPrefix) != slot)
+		return SlotPlace();
+
+	/* Some start files hold the command line as the value of bootargs. */
+	static const std::string keys[] = { "root=", "bootargs=root=" };
+	static const std::string devices = "/dev/";
+	const std::vector<std::string> words = startWords(startText);
+	std::string device;
+	for (size_t i = 0; i < words.size(); ++i)
+	{
+		for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); ++k)
+		{
+			if (words[i].compare(0, keys[k].length(), keys[k]) != 0)
+				continue;
+			const std::string named = words[i].substr(keys[k].length());
+			if (named.length() <= devices.length() || named.compare(0, devices.length(), devices) != 0
+				|| named.find("..") != std::string::npos
+				|| (!device.empty() && named != device))
+				return SlotPlace();
+			device = named;
+		}
+	}
+	if (device.empty())
+		return SlotPlace();
+
+	std::ostringstream directory;
+	directory << rootfsPrefix << slot;
+	SlotPlace place;
+	place.device = device;
+	place.directory = directory.str();
+	return place;
+}
+
+std::vector<SlotImage> parseSlotReport(const std::string &report, int slots)
+{
+	std::vector<SlotImage> images(slots > 0 ? slots : 0);
+	std::vector<bool> told(images.size(), false);
+	size_t start = 0, end;
+	/* A last line without its end may have been cut off. */
+	while ((end = report.find('\n', start)) != std::string::npos)
+	{
+		const std::string line = report.substr(start, end - start);
+		start = end + 1;
+		const size_t space = line.find(' ');
+		const int slot = slotNumber(line.substr(0, space));
+		if (slot < 1 || (size_t)slot > images.size())
+			continue;
+
+		SlotImage &image = images[slot - 1];
+		const bool again = told[slot - 1];
+		told[slot - 1] = true;
+		image = SlotImage();
+		if (again || space == std::string::npos)
+			continue;
+
+		static const std::string named = "image ";
+		const std::string what = line.substr(space + 1);
+		if (what == "empty")
+			image.state = SlotImage::EMPTY;
+		else if (what.compare(0, named.length(), named) == 0)
+		{
+			image.title = trimmed(what.substr(named.length()));
+			if (!image.title.empty())
+				image.state = SlotImage::IMAGE;
+		}
+	}
+	return images;
 }
 
 ImageOffer compareImages(const std::string &localVersion, const std::string &localBuild,
@@ -459,13 +567,30 @@ bool namesOtherVersion(const std::string &imageVersion, const std::string &versi
 
 std::string imageTitle(const std::string &imageVersionText)
 {
-	std::string title = valueOf(imageVersionText, "distro");
+	std::string title = unquoted(valueOf(imageVersionText, "distro"));
 	if (title.empty())
-		title = valueOf(imageVersionText, "creator");
-	const std::string version = valueOf(imageVersionText, "imageversion");
+		title = unquoted(valueOf(imageVersionText, "creator"));
+	const std::string version = unquoted(valueOf(imageVersionText, "imageversion"));
 	if (!title.empty() && !version.empty())
 		title += " ";
-	return title + version;
+	title += version;
+
+	for (size_t i = 0; i < title.length(); ++i)
+		if ((unsigned char)title[i] < 0x20 || title[i] == 0x7f)
+			title[i] = ' ';
+	title = trimmed(title);
+
+	static const size_t longest = 48;
+	static const std::string cut = "...";
+	if (title.length() > longest)
+	{
+		size_t end = longest - cut.length();
+		/* not within a character of several bytes */
+		while (end > 0 && ((unsigned char)title[end] & 0xc0) == 0x80)
+			--end;
+		title = title.substr(0, end) + cut;
+	}
+	return title;
 }
 
 std::vector<std::string> storageMountPoints(const std::string &mountinfo)
@@ -494,15 +619,38 @@ std::string mountPointOfDevice(const std::string &mountinfo, unsigned int major,
 	if (top < 0)
 		return "";
 
-	std::ostringstream device;
-	device << major << ':' << minor;
+	const std::string device = deviceName(major, minor);
 	for (size_t i = 0; i < mounts.size(); ++i)
 	{
-		if (mounts[i].device == device.str() && mounts[i].root == "/"
+		if (mounts[i].device == device && mounts[i].root == "/"
 			&& mountOf(mounts, top, mounts[i].point) == (int)i)
 			return mounts[i].point;
 	}
 	return "";
+}
+
+std::vector<LiveMount> liveMounts(const std::string &mountinfo, unsigned int major, unsigned int minor)
+{
+	std::vector<LiveMount> live;
+	const std::vector<Mount> mounts = parseMountinfo(mountinfo);
+	const int top = tableRoot(mounts);
+	if (top < 0)
+		return live;
+
+	const std::string device = deviceName(major, minor);
+	for (size_t i = 0; i < mounts.size(); ++i)
+	{
+		const bool writable = mounts[i].mode == "rw";
+		if (mounts[i].device != device || (!writable && mounts[i].mode != "ro")
+			|| mountOf(mounts, top, mounts[i].point) != (int)i)
+			continue;
+		LiveMount mount;
+		mount.point = mounts[i].point;
+		mount.type = mounts[i].type;
+		mount.writable = writable;
+		live.push_back(mount);
+	}
+	return live;
 }
 
 bool isImageArchiveName(const std::string &name)
