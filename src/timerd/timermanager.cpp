@@ -162,7 +162,7 @@ void* CTimerManager::timerThread(void *arg)
 			bool changed = false;
 
 			CTimerEventMap::iterator pos = timerManager->events.begin();
-			for(;pos != timerManager->events.end();++pos)
+			while (pos != timerManager->events.end())
 			{
 #ifdef ENABLE_GRAPHLCD
 				if (!setTimerIcon) {
@@ -229,12 +229,12 @@ void* CTimerManager::timerThread(void *arg)
 						pos->second->printEvent();
 					dprintf("\n");
 					delete pos->second;										// delete event
-					timerManager->events.erase(pos++);				// remove from list
+					timerManager->events.erase(pos++);				// remove from list, on to the next one
 					timerManager->m_saveEvents = true;
 					changed = true;
-					if(pos == timerManager->events.end())
-						break;
 				}
+				else
+					++pos;
 			}
 #ifdef ENABLE_GRAPHLCD
 			if (setTimerIcon)
