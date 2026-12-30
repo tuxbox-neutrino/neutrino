@@ -672,7 +672,8 @@ void EpgPlus::createChannelEntries(int selectedChannelEntryIndex)
 
 	this->selectedChannelEntry = NULL;
 
-	if (selectedChannelEntryIndex < this->channelList->getSize())
+	// the last entry of an empty list is -1
+	if (selectedChannelEntryIndex >= 0 && selectedChannelEntryIndex < this->channelList->getSize())
 	{
 		for (;;)
 		{
@@ -911,6 +912,28 @@ void EpgPlus::free()
 	delete this->footer;
 }
 
+/* The keys that move from the selected entry or work with its channel. Left and
+   right do so while scrolling; stretching, they build the entries anew. */
+static bool usesSelectedEntry(neutrino_msg_t msg, bool scrolling)
+{
+	switch (msg)
+	{
+		case CRCInput::RC_left:
+		case CRCInput::RC_right:
+			return scrolling;
+		case CRCInput::RC_up:
+		case CRCInput::RC_down:
+		case CRCInput::RC_page_up:
+		case CRCInput::RC_page_down:
+		case CRCInput::RC_ok:
+		case CRCInput::RC_info:
+		case CRCInput::RC_red:
+			return true;
+		default:
+			return false;
+	}
+}
+
 int EpgPlus::exec(CChannelList *pchannelList, int selectedChannelIndex, CBouquetList *pbouquetList)
 {
 	CNeutrinoApp::ListViewOpen view;
@@ -965,6 +988,11 @@ int EpgPlus::exec(CChannelList *pchannelList, int selectedChannelIndex, CBouquet
 			if (msg <= CRCInput::RC_MaxRC)
 				timeoutEnd = CRCInput::calcTimeoutEnd(timeout);
 
+			/* zapit empties the list when it reads the channels anew, and frees the
+			   channels the entries here point to. The message at the end of that
+			   closes this view, a key that needs an entry does so before. */
+			const bool entryFreed = usesSelectedEntry(msg, this->currentViewMode == ViewMode_Scroll)
+				&& this->selectedChannelEntry != NULL && this->channelList->isEmpty();
 
 			if ((msg == NeutrinoMessages::EVT_TIMER) && (data == fader.GetFadeTimer()))
 			{
@@ -978,8 +1006,15 @@ int EpgPlus::exec(CChannelList *pchannelList, int selectedChannelIndex, CBouquet
 					timeoutEnd = CRCInput::calcTimeoutEnd(1);
 					msg = 0;
 				}
+				else if (entryFreed)
+					break;	// the key would go on to its other use below
 				else
 					loop = false;
+			}
+			else if (entryFreed)
+			{
+				res = menu_return::RETURN_EXIT_ALL;
+				break;
 			}
 			else if (msg == CRCInput::RC_epg)
 			{
@@ -1133,13 +1168,18 @@ int EpgPlus::exec(CChannelList *pchannelList, int selectedChannelIndex, CBouquet
 			}
 			else if (msg == CRCInput::RC_up && this->selectedChannelEntry != NULL)
 			{
+				// Read once: zapit can empty the list after the check above.
+				const int channels = this->channelList->getSize();
+				if (channels == 0)
+					continue;
+
 				int selectedChannelEntryIndex = this->selectedChannelEntry->index;
 				int prevSelectedChannelEntryIndex = selectedChannelEntryIndex;
 
 				--selectedChannelEntryIndex;
 				if (selectedChannelEntryIndex < 0)
 				{
-					selectedChannelEntryIndex = this->channelList->getSize() - 1;
+					selectedChannelEntryIndex = channels - 1;
 				}
 
 
@@ -1161,10 +1201,14 @@ int EpgPlus::exec(CChannelList *pchannelList, int selectedChannelIndex, CBouquet
 			}
 			else if (msg == CRCInput::RC_down && this->selectedChannelEntry != NULL)
 			{
+				const int channels = this->channelList->getSize();	// as above
+				if (channels == 0)
+					continue;
+
 				int selectedChannelEntryIndex = this->selectedChannelEntry->index;
 				int prevSelectedChannelEntryIndex = this->selectedChannelEntry->index;
 
-				selectedChannelEntryIndex = (selectedChannelEntryIndex + 1) % this->channelList->getSize();
+				selectedChannelEntryIndex = (selectedChannelEntryIndex + 1) % channels;
 
 
 				int oldChannelListStartIndex = this->channelListStartIndex;
