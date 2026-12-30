@@ -40,6 +40,8 @@ const std::string CRCLock::NO_USER_INPUT = "NO_USER_INPUT";
 CRCLock::CRCLock()
 {
 	locked = false;
+	announced = false;
+	unlocked = false;
 	lockIcon = NULL;
 }
 
@@ -62,8 +64,10 @@ CRCLock* CRCLock::getInstance()
 
 int CRCLock::exec(CMenuTarget* parent, const std::string &actionKey)
 {
-	if (locked)
+	if (locked || announced)
 	{
+		// after an unlock that has not been carried out yet, the later one counts
+		unlocked = false;
 		printf("CRCLock::%s: already locked; exiting\n", __func__);
 		return menu_return::RETURN_EXIT_ALL;
 	}
@@ -76,9 +80,16 @@ int CRCLock::exec(CMenuTarget* parent, const std::string &actionKey)
 	char lock_msg[1024];
 	snprintf(lock_msg, sizeof(lock_msg)-1, g_Locale->getText(LOCALE_RCLOCK_LOCKMSG), key_unlock.c_str());
 
-	if (ShowMsg(LOCALE_RCLOCK_TITLE, lock_msg, CMsgBox::mbrYes, CMsgBox::mbYes | CMsgBox::mbCancel,
-			 NEUTRINO_ICON_INFO, 450, no_input ? 5 : -1, no_input) == CMsgBox::mbrCancel)
+	announced = no_input;
+	unlocked = false;
+	// without an answer the message locks only where it asks for none
+	const bool lock = ShowMsg(LOCALE_RCLOCK_TITLE, lock_msg, CMsgBox::mbrYes, CMsgBox::mbYes | CMsgBox::mbCancel,
+			 NEUTRINO_ICON_INFO, 450, no_input ? 5 : -1, no_input) == CMsgBox::mbrYes;
+	announced = false;
+	// and only there an unlock counts
+	if (!lock || (no_input && unlocked))
 		return menu_return::RETURN_EXIT_ALL;
+	unlocked = false;
 
 	locked = true;
 	lockRC();
@@ -122,6 +133,9 @@ void CRCLock::lockRC()
 		if (msg > CRCInput::RC_MaxRC)
 		{
 			CNeutrinoApp::getInstance()->handleMsg(msg, data);
+			// read here after the red key, or by a window over the lock
+			if (unlocked)
+				break;
 		}
 		else
 		{

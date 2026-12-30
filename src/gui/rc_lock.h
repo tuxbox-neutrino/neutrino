@@ -33,6 +33,10 @@ class CRCLock: public CMenuTarget
 {
 private:
 	bool locked;
+	/* the message is on the screen after which the box locks by itself */
+	bool announced;
+	/* an unlock has come in since the lock was asked for */
+	bool unlocked;
 	CComponentsPicture *lockIcon;
 
 	void lockRC();
@@ -45,6 +49,10 @@ public:
 	static const std::string NO_USER_INPUT;
 
 	int isLocked() { return locked; }
+	/* Notes that an unlock has come in. A lock that is on ends when the
+	   window over it that has read the unlock is closed. One that is
+	   announced does not come on when its message has run out. */
+	void unlock() { unlocked = true; }
 	int exec(CMenuTarget* parent, const std::string & actionKey);
 };
 

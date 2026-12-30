@@ -70,6 +70,15 @@ class CHeldMessages
 			return true;
 		}
 
+		/* Takes back all that is held of a message without a payload. */
+		void drop(const neutrino_msg_t msg)
+		{
+			OpenThreads::ScopedLock<OpenThreads::Mutex> lock(mutex);
+			for (size_t i = msgs.size(); i-- > 0;)
+				if (msgs[i].msg == msg)
+					msgs.erase(msgs.begin() + i);
+		}
+
 		/* a message is held */
 		bool waiting() const
 		{

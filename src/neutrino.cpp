@@ -6542,9 +6542,14 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		CRCLock::getInstance()->exec(NULL, CRCLock::NO_USER_INPUT);
 		return messages_return::handled;
 	}
-	else if (msg == NeutrinoMessages::UNLOCK_RC && rc_lock_waits)
+	else if (msg == NeutrinoMessages::UNLOCK_RC)
 	{
+		/* The lock may not be on yet: held back for the bouquet editor, waiting
+		   for the views to close, or with its message on the screen. No window
+		   closes for it: the one that has read this can be another's. */
+		held_msgs.drop(NeutrinoMessages::LOCK_RC);
 		rc_lock_waits = false;
+		CRCLock::getInstance()->unlock();
 		return messages_return::handled;
 	}
 	else if (msg == NeutrinoMessages::LOCK_RC_EXTERN || msg == NeutrinoMessages::UNLOCK_RC_EXTERN)

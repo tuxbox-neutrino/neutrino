@@ -837,8 +837,8 @@ void CControlAPI::RCCGI(CyhookHandler *hh)
 		}
 		else if (hh->ParamList["1"] == "unlock")
 		{
-			if (locked)
-				NeutrinoAPI->EventServer->sendEvent(NeutrinoMessages::UNLOCK_RC, CEventServer::INITID_HTTPD);
+			// a lock on its way does not count as locked yet, but can be taken back
+			NeutrinoAPI->EventServer->sendEvent(NeutrinoMessages::UNLOCK_RC, CEventServer::INITID_HTTPD);
 		}
 		else
 		{

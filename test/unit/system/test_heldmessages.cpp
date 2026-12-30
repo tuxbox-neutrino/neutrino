@@ -165,6 +165,26 @@ TEST_CASE("toHold answers as hold decides without keeping a message", "[heldmess
 		}
 }
 
+TEST_CASE("drop takes back every one of a message and leaves the others", "[heldmessages]")
+{
+	CHeldMessages h;
+	h.start();
+	REQUIRE(h.hold(NeutrinoMessages::LOCK_RC, 0));
+	REQUIRE(h.hold(NeutrinoMessages::SHUTDOWN, 0));
+	REQUIRE(h.hold(NeutrinoMessages::LOCK_RC, 0));
+	REQUIRE(h.hold(NeutrinoMessages::REBOOT, 0));
+	h.drop(NeutrinoMessages::LOCK_RC);
+	h.drop(NeutrinoMessages::RESTART);
+	REQUIRE(h.active());
+	REQUIRE(h.hold(NeutrinoMessages::LOCK_RC, 0));
+
+	const std::vector<CHeldMessages::Held> back = h.stop();
+	REQUIRE(back.size() == 3);
+	REQUIRE(back[0].msg == NeutrinoMessages::SHUTDOWN);
+	REQUIRE(back[1].msg == NeutrinoMessages::REBOOT);
+	REQUIRE(back[2].msg == NeutrinoMessages::LOCK_RC);
+}
+
 TEST_CASE("stop hands back what was held, in order and unchanged", "[heldmessages]")
 {
 	static char cec[] = "cec";
