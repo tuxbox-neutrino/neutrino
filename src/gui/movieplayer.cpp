@@ -1114,6 +1114,14 @@ void CMoviePlayerGui::cutNeutrino()
 		bool isRadioMode = (m_LastMode == NeutrinoModes::mode_radio || m_LastMode == NeutrinoModes::mode_webradio);
 		m_ThisMode = (isRadioMode) ? NeutrinoModes::mode_webradio : NeutrinoModes::mode_webtv;
 		m_LastMode |= NeutrinoModes::norezap;
+#if HAVE_CST_HARDWARE
+		/* lockPlayBack() keeps the last picture, for a paused timeshift.
+		 * On the way to a web stream it would stand there until the first
+		 * new one, with which libcoolstream unblanks. Web radio keeps its
+		 * picture. */
+		if (!isRadioMode)
+			videoDecoder->setBlank(true);
+#endif
 	}
 	else
 	{
