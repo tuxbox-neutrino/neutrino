@@ -430,6 +430,33 @@ ImageOffer compareImages(const std::string &localVersion, const std::string &loc
 	return remoteBuild > localBuild ? OFFER_NEWER : OFFER_CURRENT;
 }
 
+bool namesOtherVersion(const std::string &imageVersion, const std::string &version)
+{
+	std::vector<int> offered, named;
+	if (!parseVersion(version, offered))
+		return false;
+
+	static const std::string separators("-_ \t\r");
+	const std::string line = imageVersion.substr(0, imageVersion.find('\n'));
+	bool other = false;
+	size_t start = line.find_first_not_of(separators);
+	while (start != std::string::npos)
+	{
+		const size_t end = line.find_first_of(separators, start);
+		const std::string word = line.substr(start, end == std::string::npos ? std::string::npos : end - start);
+		/* A date is a row of digits as well, but has no dot. */
+		if (word.find('.') != std::string::npos && parseVersion(word, named))
+		{
+			const size_t fields = std::min(offered.size(), named.size());
+			if (std::equal(named.begin(), named.begin() + fields, offered.begin()))
+				return false;
+			other = true;
+		}
+		start = end == std::string::npos ? end : line.find_first_not_of(separators, end);
+	}
+	return other;
+}
+
 std::string imageTitle(const std::string &imageVersionText)
 {
 	std::string title = valueOf(imageVersionText, "distro");

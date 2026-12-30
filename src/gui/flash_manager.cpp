@@ -2350,6 +2350,7 @@ bool CFlashManager::findOnlineImage(OnlineImage &image)
 	}
 
 	const std::string distro = jsonString(manifest, "distro");
+	image.version = version;
 	image.title = imageVersionForMessage((distro.empty() ? distro : distro + " ") + version + " (" + build + ")");
 	image.settings = manifestAllowsSettingsRestore(manifest, image.sha256, reason);
 	if (!image.settings)
@@ -2455,6 +2456,14 @@ int CFlashManager::execOnline()
 		{
 			download.remove();
 			refuseOtherBoxImage(imageVersion);
+			return menu_return::RETURN_REPAINT;
+		}
+		if (origin == flash_rules::ARCHIVE_THIS_BOX && flash_rules::namesOtherVersion(imageVersion, image.version))
+		{
+			dprintf(DEBUG_NORMAL, "[flash_manager] archive holds another image than the one on offer: '%s'\n",
+				imageVersionForMessage(imageVersion).c_str());
+			download.remove();
+			DisplayErrorMessage(g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_ERROR_MANIFEST));
 			return menu_return::RETURN_REPAINT;
 		}
 		const bool restoreCompatible = image.settings && origin == flash_rules::ARCHIVE_THIS_BOX;

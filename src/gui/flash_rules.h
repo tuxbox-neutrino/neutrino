@@ -86,6 +86,13 @@ enum ImageOffer
 ImageOffer compareImages(const std::string &localVersion, const std::string &localBuild,
 	const std::string &remoteVersion, const std::string &remoteBuild);
 
+/* Whether the text of an imageversion file speaks against version, which is
+ * the one on offer. Its first line names the version of the image as a word
+ * between dashes, underscores or white space; some images name only the first
+ * numbers of it. Numbers that both have decide, and a text without a version
+ * speaks against none. */
+bool namesOtherVersion(const std::string &imageVersion, const std::string &version);
+
 /* The name of an image for a menu, by the text of its /etc/image-version:
  * its distribution, or else its creator, and its version. Empty when the
  * text names none of them. */

@@ -158,6 +158,7 @@ private:
 	struct OnlineImage
 	{
 		std::string title;
+		std::string version;
 		std::string archiveName;
 		std::string sha256;
 		long long bytes;

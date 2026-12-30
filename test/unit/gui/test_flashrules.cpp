@@ -37,6 +37,7 @@ using flash_rules::imageVersionOrigin;
 using flash_rules::isImageArchiveName;
 using flash_rules::isSystemEntry;
 using flash_rules::mountPointOfDevice;
+using flash_rules::namesOtherVersion;
 using flash_rules::pathInRunningRoot;
 using flash_rules::slotOfStartLine;
 using flash_rules::startupNamesForSlot;
@@ -309,6 +310,24 @@ TEST_CASE("an image offer needs a version and a date that can be read", "[flashr
 	/* a leap day, and one in a year without */
 	CHECK(compareImages(v, b, v, "20280229000000") == OFFER_NEWER);
 	CHECK(compareImages(v, b, v, "20270229000000") == OFFER_INVALID);
+}
+
+TEST_CASE("an archive with another version than the one on offer is told", "[flashrules]")
+{
+	/* As the archives of our images say it, by box. */
+	CHECK_FALSE(namesOtherVersion("tuxbox-4.0.35.515-zgemmah7-20261202\n", "4.0.35.515"));
+	CHECK_FALSE(namesOtherVersion("tuxbox-image-hd60-4.0.35.489-20260802145420\n", "4.0.35.489"));
+	CHECK(namesOtherVersion("tuxbox-4.0.35.515-zgemmah7-20261202\n", "4.0.35.562"));
+	CHECK(namesOtherVersion("tuxbox-4.0.35.56-zgemmah7-20261202\n", "4.0.35.562"));
+	CHECK(namesOtherVersion("tuxbox-4.0.35.5621-zgemmah7-20261202\n", "4.0.35.562"));
+	/* The version of the distribution alone says nothing about the image. */
+	CHECK_FALSE(namesOtherVersion("Tuxbox-OS-4.0.35-mutant51-20260802\n", "4.0.35.489"));
+	CHECK(namesOtherVersion("Tuxbox-OS-4.0.34-mutant51-20260802\n", "4.0.35.489"));
+	/* Nothing to compare: no text, and one without a version. */
+	CHECK_FALSE(namesOtherVersion("", "4.0.35.562"));
+	CHECK_FALSE(namesOtherVersion("tuxbox-zgemmah7-20261202\n", "4.0.35.562"));
+	/* Only the first line names the image. */
+	CHECK_FALSE(namesOtherVersion("tuxbox-4.0.35.562-zgemmah7-20261229\nneeds 1.2.3\n", "4.0.35.562"));
 }
 
 TEST_CASE("an image is named by its distribution and version", "[flashrules]")
