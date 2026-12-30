@@ -24,49 +24,59 @@
 
 #include <global.h>
 #include <neutrino.h>
+#include <driver/abstime.h>
 #include <driver/rcinput.h>
 #include <driver/slide.h>
 #include <system/proc_tools.h>
+#include <system/set_threadname.h>
 
-#include <sys/types.h>
-#include <sys/stat.h>
-#include <fcntl.h>
-#include <unistd.h>
+#include <algorithm>
+#include <chrono>
 
 #define MAX_HEIGHT 576
 #define MAX_WIDTH 720
-#define MIN_HEIGHT 0
-#define STEPSIZE 10
-#define SLIDETIME 2*5000
+#define MIN_WIDTH 10			/* the driver refuses a window without a width */
+
+#define SLIDE_SPEED 1000		/* window units per second */
+#define FRAME_US 20000			/* a step per frame of a 50 Hz output */
+#define PAINT_US 500000			/* the longest a slide in waits for ReleaseSlideIn() */
+#define HIDDEN_US 2000000		/* the longest the OSD stays away when nobody hides it */
 
 COSDSlider::COSDSlider(int percent, int mode)
 {
-	slideTimer = 0;
-	slideIn = false;
-	slideOut = false;
+	quit = false;
+	state = SHOWN;
 	slideMode = mode;
 	if (mode == MID2SIDE)
-		slideMax = MAX_WIDTH;
+		slideMax = MAX_WIDTH - MIN_WIDTH;
 	else
 		slideMax = MAX_HEIGHT * percent / 100;
+	slideValue = 0;
+	startValue = 0;
+	startTime = 0;
 }
 
 COSDSlider::~COSDSlider()
 {
 	StopSlide();
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		quit = true;
+	}
+	cond.notify_all();
+	if (worker.joinable())
+		worker.join();
 }
 
+/* mutex held */
 void COSDSlider::setValue(int val)
 {
-	//printf("setvalue: %d\n",val);
+	slideValue = val;
 
 	if (slideMode == MID2SIDE)
 	{
-		int w = MAX_WIDTH - val;
-		proc_put_hex("/proc/stb/fb/dst_width", w);
-
-		int l = (MAX_WIDTH - w) / 2;
-		proc_put_hex("/proc/stb/fb/dst_left", l);
+		proc_put_hex("/proc/stb/fb/dst_width", MAX_WIDTH - val);
+		proc_put_hex("/proc/stb/fb/dst_left", val / 2);
 	}
 	else
 	{
@@ -76,20 +86,41 @@ void COSDSlider::setValue(int val)
 	proc_put_hex("/proc/stb/fb/dst_apply", 1);
 }
 
-void COSDSlider::StartSlideIn()
+/* mutex held */
+void COSDSlider::start(state_t newstate, int from, uint64_t delay)
 {
-	slideIn = true;
-	slideOut = false;
-	slideValue = slideMax;
-	setValue(slideMax);
-	slideTimer = g_RCInput->addTimer(SLIDETIME, false);
+	state = newstate;
+	startValue = from;
+	startTime = time_monotonic_us() + delay;
+	if (slideValue != from)
+		setValue(from);
+	if (!worker.joinable())
+		worker = std::thread(&COSDSlider::run, this);
+	cond.notify_all();
 }
 
-/* return true if slide out started */
+void COSDSlider::StartSlideIn()
+{
+	if (!g_settings.widget_fade)
+		return;
+
+	std::lock_guard<std::mutex> lock(mutex);
+	/* turned round on the way out: on from there */
+	start(SLIDE_IN, (state == SLIDE_OUT) ? slideValue : slideMax, PAINT_US);
+}
+
+void COSDSlider::ReleaseSlideIn()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	if (state == SLIDE_IN)
+	{
+		startTime = std::min(startTime, time_monotonic_us());
+		cond.notify_all();
+	}
+}
+
 bool COSDSlider::StartSlideOut()
 {
-	bool ret = false;
-
 	/* no slide out either when sliding is off: the caller hides at once */
 	if (!g_settings.widget_fade)
 	{
@@ -97,67 +128,86 @@ bool COSDSlider::StartSlideOut()
 		return false;
 	}
 
-	if (slideIn)
-	{
-		g_RCInput->killTimer(slideTimer);
-		slideIn = false;
-	}
+	std::lock_guard<std::mutex> lock(mutex);
+	if (state == SLIDE_OUT || state == HIDDEN)
+		return false;
 
-	if (!slideOut)
-	{
-		slideOut = true;
-		g_RCInput->postMsg(NeutrinoMessages::EVT_SLIDER, BEFORE_SLIDEOUT);
-		setValue(MIN_HEIGHT);
-		slideTimer = g_RCInput->addTimer(SLIDETIME, false);
-		ret = true;
-	}
-
-	return ret;
+	/* from where the window is, also in the middle of a slide in */
+	start(SLIDE_OUT, slideValue, 0);
+	return true;
 }
 
 void COSDSlider::StopSlide()
 {
-	if (slideIn || slideOut)
-	{
-		g_RCInput->killTimer(slideTimer);
-		//usleep(SLIDETIME * 3);
-		setValue(MIN_HEIGHT);
-		slideIn = slideOut = false;
-	}
+	std::lock_guard<std::mutex> lock(mutex);
+	state = SHOWN;
+	if (slideValue != 0)
+		setValue(0);
 }
 
-/* return true, if slide out done */
-bool COSDSlider::SlideDone()
+bool COSDSlider::SlideInDone()
 {
-	bool ret = false;
+	std::lock_guard<std::mutex> lock(mutex);
+	return state == SHOWN;
+}
 
-	if (slideOut) // disappear
+bool COSDSlider::SlideOutDone()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return state == HIDDEN;
+}
+
+uint32_t COSDSlider::GetSlideTime()
+{
+	return slideMax * 1000 / SLIDE_SPEED;
+}
+
+void COSDSlider::run()
+{
+	set_threadname("n:osdslider");
+
+	std::unique_lock<std::mutex> lock(mutex);
+	while (!quit)
 	{
-		slideValue += STEPSIZE;
-
-		if (slideValue >= slideMax)
+		if (state == SHOWN)
 		{
-			slideValue = slideMax;
-			g_RCInput->killTimer(slideTimer);
-			ret = true;
+			cond.wait(lock);
+			continue;
 		}
-		else
-			setValue(slideValue);
-	}
-	else // appear
-	{
-		slideValue -= STEPSIZE;
 
-		if (slideValue <= MIN_HEIGHT)
+		uint64_t now = time_monotonic_us();
+		if (now < startTime)
 		{
-			slideValue = MIN_HEIGHT;
-			g_RCInput->killTimer(slideTimer);
-			slideIn = false;
+			/* slide in, still being painted; or slid out, still to be hidden */
+			cond.wait_for(lock, std::chrono::microseconds(startTime - now));
+			continue;
+		}
+
+		if (state == HIDDEN)
+		{
+			/* the message got lost: rather an infobar left than no OSD at all */
+			state = SHOWN;
+			setValue(0);
+			continue;
+		}
+
+		int way = (int) std::min<uint64_t>((now - startTime) * SLIDE_SPEED / 1000000, slideMax);
+		int val = (state == SLIDE_IN) ? std::max(startValue - way, 0) : std::min(startValue + way, slideMax);
+		if (val != slideValue)
+			setValue(val);
+
+		if (state == SLIDE_IN && val == 0)
+		{
+			state = SHOWN;
 			g_RCInput->postMsg(NeutrinoMessages::EVT_SLIDER, AFTER_SLIDEIN);
 		}
+		else if (state == SLIDE_OUT && val == slideMax)
+		{
+			state = HIDDEN;
+			startTime = now + HIDDEN_US;
+			g_RCInput->postMsg(NeutrinoMessages::EVT_SLIDER, AFTER_SLIDEOUT);
+		}
 		else
-			setValue(slideValue);
+			cond.wait_for(lock, std::chrono::microseconds(FRAME_US));
 	}
-
-	return ret;
 }

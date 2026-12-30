@@ -87,6 +87,9 @@ struct NeutrinoMessages
 		// timerd's own list changed, whoever caused it
 		EVT_TIMERLIST_CHANGED			= CRCInput::RC_Messages + 30,
 
+		/* the OSD slider: a slide is over, data: COSDSlider::AFTER_... */
+		EVT_SLIDER				= CRCInput::RC_Messages + 32,
+
 		/* END of CRCInput::RC_Messages */
 
 		EVT_VOLCHANGED				= CRCInput::RC_Events + 1,
@@ -222,7 +225,7 @@ struct NeutrinoMessages
 		EVT_FORMAT_DRIVE			= CRCInput::RC_WithData + 27, /* data: char */
 		EVT_WEBTV_ZAP_COMPLETE			= CRCInput::RC_WithData + 28, /* data: (t_channel_id *) */
 		EVT_SCAN_REPORT_FREQUENCYP		= CRCInput::RC_WithData + 29,
-		EVT_SLIDER				= CRCInput::RC_WithData + 30, /* data: int */
+		/* CRCInput::RC_WithData + 30 is free */
 		EVT_WEBTV_RESTART			= CRCInput::RC_WithData + 31, /* data: (t_channel_id *) */
 
 		/* from nhttpd: a finished recording to play, data: the path, NUL terminated */
