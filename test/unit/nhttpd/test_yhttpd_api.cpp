@@ -674,7 +674,8 @@ TEST_CASE("the api header reader stops at the empty line, at EOF, at the limit a
 		std::string big = "X-Long: " + std::string(70000, 'a') + "\r\n\r\n";
 		std::thread writer([&big, fd]() { (void) write(fd[1], big.data(), big.size()); });
 		CHECK_FALSE(CWebserverRequest::readApiHeader(s, raw, 65536, 5000));
-		close(fd[0]);
+		// ends the writer; the descriptor belongs to s, which closes it below
+		s.shutdown();
 		writer.join();
 	}
 	SECTION("a peer that stops mid-header meets the deadline")
