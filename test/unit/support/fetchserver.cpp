@@ -26,6 +26,9 @@ namespace
 // any fetch of a case, short enough that a gate nobody opens ends the case.
 const unsigned kGateMs = 20000;
 
+// How many ports are tried until one is free in both families.
+const unsigned kPortTries = 100;
+
 const char *reasonFor(int status)
 {
 	switch (status)
@@ -52,6 +55,62 @@ bool sendAll(int fd, const char *data, size_t n)
 	return true;
 }
 
+// A socket at a numeric address, port 0 for one the system picks; -1 with
+// errno. SO_REUSEADDR stays off: with it another program could listen at a
+// port that is only held.
+int boundSocket(const std::string &address, int port)
+{
+	struct sockaddr_storage where;
+	std::memset(&where, 0, sizeof(where));
+	struct sockaddr_in *v4 = (struct sockaddr_in *) &where;
+	struct sockaddr_in6 *v6 = (struct sockaddr_in6 *) &where;
+	socklen_t len = 0;
+	if (inet_pton(AF_INET, address.c_str(), &v4->sin_addr) == 1)
+	{
+		v4->sin_family = AF_INET;
+		v4->sin_port = htons(port);
+		len = sizeof(*v4);
+	}
+	else if (inet_pton(AF_INET6, address.c_str(), &v6->sin6_addr) == 1)
+	{
+		v6->sin6_family = AF_INET6;
+		v6->sin6_port = htons(port);
+		len = sizeof(*v6);
+	}
+	else
+	{
+		errno = EINVAL;
+		return -1;
+	}
+
+	const int fd = ::socket(where.ss_family, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	if (fd < 0)
+		return -1;
+	// one family per socket, so that "::" does not take IPv4 as well
+	int on = 1;
+	if (where.ss_family == AF_INET6)
+		::setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &on, sizeof(on));
+	if (::bind(fd, (struct sockaddr *) &where, len) != 0)
+	{
+		const int why = errno;
+		::close(fd);
+		errno = why;
+		return -1;
+	}
+	return fd;
+}
+
+// The port a socket is bound to, 0 when it cannot be told.
+int portOf(int fd)
+{
+	struct sockaddr_storage where;
+	socklen_t len = sizeof(where);
+	if (::getsockname(fd, (struct sockaddr *) &where, &len) != 0)
+		return 0;
+	return ntohs(where.ss_family == AF_INET ? ((struct sockaddr_in *) &where)->sin_port
+						: ((struct sockaddr_in6 *) &where)->sin6_port);
+}
+
 } // namespace
 
 FetchReply::FetchReply()
@@ -65,7 +124,7 @@ FetchReply::FetchReply(const std::string &b, int s)
 }
 
 FetchServer::FetchServer()
-	: fd_(-1), port_(0), running_(false), stopping_(false), connections_(0)
+	: fd_(-1), held_(-1), port_(0), running_(false), stopping_(false), connections_(0)
 {
 	pthread_mutex_init(&lock_, NULL);
 	pthread_condattr_t attr;
@@ -84,63 +143,45 @@ FetchServer::~FetchServer()
 
 bool FetchServer::start(const std::string &address)
 {
-	struct sockaddr_storage where;
-	std::memset(&where, 0, sizeof(where));
-	socklen_t len = 0;
-	int family = AF_INET;
-
-	struct sockaddr_in *v4 = (struct sockaddr_in *) &where;
-	struct sockaddr_in6 *v6 = (struct sockaddr_in6 *) &where;
-	if (inet_pton(AF_INET, address.c_str(), &v4->sin_addr) == 1)
+	const char *const other = address.find(':') == std::string::npos ? "::" : "0.0.0.0";
+	for (unsigned i = 0; i < kPortTries && fd_ < 0; ++i)
 	{
-		v4->sin_family = AF_INET;
-		len = sizeof(*v4);
+		fd_ = boundSocket(address, 0);
+		if (fd_ < 0)
+			return false;
+		port_ = portOf(fd_);
+		if (port_ == 0 || ::listen(fd_, 16) != 0)
+		{
+			closeSockets();
+			return false;
+		}
+		// in use there: the next port, any other reason: nobody is there
+		held_ = boundSocket(other, port_);
+		if (held_ < 0 && errno == EADDRINUSE)
+			closeSockets();
 	}
-	else if (inet_pton(AF_INET6, address.c_str(), &v6->sin6_addr) == 1)
-	{
-		family = AF_INET6;
-		v6->sin6_family = AF_INET6;
-		len = sizeof(*v6);
-	}
-	else
-	{
-		return false;
-	}
-
-	fd_ = ::socket(family, SOCK_STREAM | SOCK_CLOEXEC, 0);
 	if (fd_ < 0)
 		return false;
-	int on = 1;
-	::setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
-	// one family per server, so that "::" does not take IPv4 as well
-	if (family == AF_INET6)
-		::setsockopt(fd_, IPPROTO_IPV6, IPV6_V6ONLY, &on, sizeof(on));
-
-	if (::bind(fd_, (struct sockaddr *) &where, len) != 0 || ::listen(fd_, 16) != 0)
-	{
-		::close(fd_);
-		fd_ = -1;
-		return false;
-	}
-	socklen_t got = sizeof(where);
-	if (::getsockname(fd_, (struct sockaddr *) &where, &got) != 0)
-	{
-		::close(fd_);
-		fd_ = -1;
-		return false;
-	}
-	port_ = ntohs(family == AF_INET ? v4->sin_port : v6->sin6_port);
 
 	stopping_ = false;
 	running_ = true;
 	if (pthread_create(&acceptor_, NULL, &acceptLoop, this) != 0)
 	{
 		running_ = false;
-		::close(fd_);
-		fd_ = -1;
+		closeSockets();
 		return false;
 	}
 	return true;
+}
+
+void FetchServer::closeSockets()
+{
+	if (fd_ >= 0)
+		::close(fd_);
+	if (held_ >= 0)
+		::close(held_);
+	fd_ = -1;
+	held_ = -1;
 }
 
 void FetchServer::stop()
@@ -156,11 +197,7 @@ void FetchServer::stop()
 		::shutdown(fd_, SHUT_RDWR);
 	if (was_running)
 		pthread_join(acceptor_, NULL);
-	if (fd_ >= 0)
-	{
-		::close(fd_);
-		fd_ = -1;
-	}
+	closeSockets();
 
 	// The acceptor has ended, so no connection is added after this.
 	pthread_mutex_lock(&lock_);

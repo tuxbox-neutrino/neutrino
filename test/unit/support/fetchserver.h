@@ -54,7 +54,10 @@ class FetchServer
 		~FetchServer();
 
 		// Listens on one numeric address ("127.0.0.1", "0.0.0.0", "::1",
-		// "::") at a port the system picks. False where this host cannot.
+		// "::") at a port the system picks, and holds the same port of the
+		// other family without answering there. A fetch from "localhost"
+		// tries both families, and another program's server must not be the
+		// one it finds. False where this host cannot.
 		bool start(const std::string &address);
 		void stop();
 
@@ -78,6 +81,8 @@ class FetchServer
 		};
 
 		int                                 fd_;
+		// the port in the other family, -1 on a host without that family
+		int                                 held_;
 		int                                 port_;
 		bool                                running_;
 		bool                                stopping_;
@@ -90,6 +95,7 @@ class FetchServer
 		std::vector<pthread_t>              workers_;
 		unsigned                            connections_;
 
+		void closeSockets();
 		static void *acceptLoop(void *cls);
 		static void *serveOne(void *cls);
 		void serve(int fd);
