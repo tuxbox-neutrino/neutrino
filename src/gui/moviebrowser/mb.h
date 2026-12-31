@@ -169,6 +169,7 @@ class CMovieBrowser : public CMenuTarget, public CProgressSignals
 		std::vector<MI_MOVIE_INFO*> m_vHandleRecordList;
 		std::vector<MI_MOVIE_INFO*> m_vHandlePlayList;
 		std::vector<std::string> m_dirNames;
+		std::set<std::string> m_realDirNames; // the directories of m_dirNames with all links resolved
 		std::vector<MI_MOVIE_INFO*> m_vHandleSerienames;
 
 		unsigned int m_currentBrowserSelection;

@@ -109,6 +109,7 @@ CMovieBrowser::~CMovieBrowser()
 	m_dir.clear();
 
 	m_dirNames.clear();
+	m_realDirNames.clear();
 
 	m_vHandleBrowserList.clear();
 	m_vHandleRecordList.clear();
@@ -145,6 +146,7 @@ void CMovieBrowser::fileInfoStale(void)
 
 	// Also release memory buffers, since we have to reload this stuff next time anyhow
 	m_dirNames.clear();
+	m_realDirNames.clear();
 
 	m_vHandleBrowserList.clear();
 	m_vHandleRecordList.clear();

@@ -50,6 +50,7 @@
 #include <dirent.h>
 #include <inttypes.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <strings.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -123,6 +124,7 @@ void CMovieBrowser::loadAllTsFileNamesFromStorage(void)
 
 	m_movieSelectionHandler = NULL;
 	m_dirNames.clear();
+	m_realDirNames.clear();
 	m_vHandleBrowserList.clear();
 	m_vHandleRecordList.clear();
 	m_vHandlePlayList.clear();
@@ -235,6 +237,20 @@ bool CMovieBrowser::addFile(CFile &file, int dirItNr, bool hasXml)
 	return true;
 }
 
+/* The path of a directory with all links resolved: the same for every path
+   that leads to the directory over links. Two directories never share it,
+   which device and inode do not promise on network shares. A path that
+   cannot be resolved stands for itself. */
+static std::string realDirName(const std::string &dirname)
+{
+	char *resolved = realpath(dirname.c_str(), NULL);
+	if (resolved == NULL)
+		return dirname;
+	std::string real = resolved;
+	free(resolved);
+	return real;
+}
+
 /************************************************************************
 Note: this function is used recursive, do not add any return within the body due to the recursive counter
 ************************************************************************/
@@ -250,15 +266,14 @@ bool CMovieBrowser::loadTsFileNamesFromDir(const std::string & dirname)
 		return (false); // do not go deeper than 10 directories
 	}
 
-	/* check if directory was already searched once */
-	for (int i = 0; i < (int) m_dirNames.size(); i++)
+	/* check if directory was already searched once, by this path or another:
+	   its movies would be listed once more for each path, and deleting one of
+	   these entries deletes the only file */
+	const std::string realName = realDirName(dirname);
+	if (!m_realDirNames.insert(realName).second)
 	{
-		if (strcmp(m_dirNames[i].c_str(),dirname.c_str()) == 0)
-		{
-			// string is identical to previous one
-			dprintf(DEBUG_DEBUG, "[mb]Dir already in list: %s\n",dirname.c_str());
-			return (false);
-		}
+		dprintf(DEBUG_DEBUG, "[mb]Dir already in list: %s (%s)\n", dirname.c_str(), realName.c_str());
+		return (false);
 	}
 	/* FIXME hack to fix movie dir path on recursive scan.
 	   dirs without files but with subdirs with files will be shown in path filter */
@@ -295,7 +310,10 @@ bool CMovieBrowser::loadTsFileNamesFromDir(const std::string & dirname)
 		//result = true;
 	}
 	if (!result)
+	{
 		m_dirNames.pop_back();
+		m_realDirNames.erase(realName);
+	}
 
 	recursive_counter--;
 	return (result);
