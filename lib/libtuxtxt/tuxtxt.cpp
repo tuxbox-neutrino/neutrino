@@ -1715,6 +1715,9 @@ int tuxtx_main(int pid, int page, int source)
 	/* initialisations */
 	transpmode[0] = 0;
 	transpmode[1] = 0;
+	/* a zoom left on when teletext was closed would come back with the next start */
+	zoommode[0] = 0;
+	zoommode[1] = 0;
 
 	if (Init(source) == 0)
 		return 0;
