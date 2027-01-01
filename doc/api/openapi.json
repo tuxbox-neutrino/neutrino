@@ -9432,6 +9432,16 @@
 						"minimum": 0,
 						"description": "how much of the root filesystem is available, in bytes: the blocks the filesystem reports as available to a program without privileges, which can be fewer than it has unallocated, counted the same way as free of the mount at / in the mount list; under a root_total of 0 this is a reading that failed"
 					},
+					"swap_total": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "how much swap space the box has, in bytes, and 0 where it has none or where it could not be read"
+					},
+					"swap_free": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "how much of the swap space is unused, in bytes, and 0 under a swap_total of 0"
+					},
 					"api_doc": {
 						"type": "boolean",
 						"description": "whether this build carries the API documentation, which is the prose in the document this server writes about itself"
@@ -9514,6 +9524,8 @@
 					"memory_free",
 					"root_total",
 					"root_free",
+					"swap_total",
+					"swap_free",
 					"api_doc",
 					"ai_access",
 					"api",
@@ -14275,7 +14287,7 @@
 					"system"
 				],
 				"summary": "what the box is and what it is running",
-				"description": "Reads what the box is and what it is currently running: the vendor, the model, the chipset, the firmware version, the kernel release, the hostname, its uptime, its memory and root filesystem usage, whether this build carries the API documentation, and the version of this interface itself. Every field is read fresh for each request but `image_version`, `os` and `support`, which are read once and kept for as long as the program runs.\n\n**Refusals:**\n- `500 box-unreadable`: the box could not be identified at all. This is a box fault, not a request problem; try again later.",
+				"description": "Reads what the box is and what it is currently running: the vendor, the model, the chipset, the firmware version, the kernel release, the hostname, its uptime, its memory, swap and root filesystem usage, whether this build carries the API documentation, and the version of this interface itself. Every field is read fresh for each request but `image_version`, `os` and `support`, which are read once and kept for as long as the program runs.\n\n**Refusals:**\n- `500 box-unreadable`: the box could not be identified at all. This is a box fault, not a request problem; try again later.",
 				"x-auth-level": "read",
 				"security": [
 					{

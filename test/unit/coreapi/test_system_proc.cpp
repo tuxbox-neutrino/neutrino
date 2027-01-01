@@ -318,6 +318,26 @@ TEST_CASE("a kernel that does not say what is available has it counted from its 
 	REQUIRE(system::memory().available == 0);
 }
 
+TEST_CASE("the swap space is what the kernel says of it", "[system][memory]")
+{
+	FakeRoots r;
+	r.put(r.proc + "/meminfo",
+	      "MemTotal:       32702104 kB\nMemAvailable:   16351052 kB\nSwapCached:        20480 kB\n"
+	      "SwapTotal:       8388604 kB\nSwapFree:        6291456 kB\n");
+	REQUIRE(system::memory().swap_total == 8388604ULL * 1024);
+	REQUIRE(system::memory().swap_free == 6291456ULL * 1024);
+
+	// never more than there is
+	r.put(r.proc + "/meminfo", "MemTotal:         165944 kB\nSwapTotal:        262140 kB\nSwapFree:         262141 kB\n");
+	REQUIRE(system::memory().swap_free == 262140ULL * 1024);
+
+	// a box without swap, and a kernel built without it, says nought for both
+	r.put(r.proc + "/meminfo", "MemTotal:         165944 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\n");
+	REQUIRE(system::memory().total == 165944ULL * 1024);
+	REQUIRE(system::memory().swap_total == 0);
+	REQUIRE(system::memory().swap_free == 0);
+}
+
 TEST_CASE("memory that cannot be read has a total of nought", "[system][memory]")
 {
 	FakeRoots r;
@@ -327,6 +347,8 @@ TEST_CASE("memory that cannot be read has a total of nought", "[system][memory]"
 	r.put(r.proc + "/meminfo", "");
 	REQUIRE(system::memory().total == 0);
 	REQUIRE(system::memory().available == 0);
+	REQUIRE(system::memory().swap_total == 0);
+	REQUIRE(system::memory().swap_free == 0);
 }
 
 TEST_CASE("the load is what the processors spent busy between two readings", "[system]")

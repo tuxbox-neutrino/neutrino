@@ -171,6 +171,8 @@ class RealSystemSource : public SystemSource
 			const system::MemoryInfo memory = system::memory();
 			out.memory_total = memory.total;
 			out.memory_free = memory.available;
+			out.swap_total = memory.swap_total;
+			out.swap_free = memory.swap_free;
 
 			/* The root filesystem, which on the smallest box is the whole of
 			   what an image has to fit in and is the first thing an image runs

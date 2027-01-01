@@ -3325,6 +3325,28 @@ TEST_CASE("an uptime below nought is a reading that failed and not a duration", 
 	checkShape(parsed(r.body), *ep->schema, "/api/v1/system/info");
 }
 
+TEST_CASE("the memory and the swap and the root filesystem are what the box reads", "[endpoints]")
+{
+	ShippedRoutes shipped;
+	FakeSystemSource src;
+	// six numbers that differ, and no total that 32 bits hold
+	src.box.memory_total = 33486954496ULL;
+	src.box.memory_free = 16743477248ULL;
+	src.box.root_total = 7516192768ULL;
+	src.box.root_free = 2576980378ULL;
+	src.box.swap_total = 8589930496ULL;
+	src.box.swap_free = 6442450944ULL;
+	InstalledSystemSource installed(&src);
+
+	const ::Json::Value got = parsed(get("/api/v1/system/info").body);
+	REQUIRE(got["memory_total"].asUInt64() == 33486954496ULL);
+	REQUIRE(got["memory_free"].asUInt64() == 16743477248ULL);
+	REQUIRE(got["root_total"].asUInt64() == 7516192768ULL);
+	REQUIRE(got["root_free"].asUInt64() == 2576980378ULL);
+	REQUIRE(got["swap_total"].asUInt64() == 8589930496ULL);
+	REQUIRE(got["swap_free"].asUInt64() == 6442450944ULL);
+}
+
 TEST_CASE("the processor, the load, the temperature and where to find help are what the box reads", "[endpoints]")
 {
 	ShippedRoutes shipped;

@@ -538,6 +538,10 @@ struct BoxInfo
 	unsigned long long root_total;
 	unsigned long long root_free;
 
+	// The swap space in bytes, nought for both on a box that has none.
+	unsigned long long swap_total;
+	unsigned long long swap_free;
+
 	/* The processor as the kernel names it and its cores, and how busy it was
 	   lately, in percent; -1 for a load that could not be read. */
 	std::string cpu_model;
@@ -565,9 +569,9 @@ struct BoxInfo
 	std::string copyright;
 
 	BoxInfo()
-		: uptime(0), memory_total(0), memory_free(0), root_total(0), root_free(0), cpu_cores(0),
-		  cpu_load_percent(-1), processes_running(0), processes_total(0), temperature_known(false),
-		  temperature(0)
+		: uptime(0), memory_total(0), memory_free(0), root_total(0), root_free(0), swap_total(0),
+		  swap_free(0), cpu_cores(0), cpu_load_percent(-1), processes_running(0), processes_total(0),
+		  temperature_known(false), temperature(0)
 	{
 		load_average[0] = load_average[1] = load_average[2] = 0;
 	}

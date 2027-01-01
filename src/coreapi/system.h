@@ -38,13 +38,16 @@ Result<BoxInfo> info();
 /* The memory of the box in bytes: how much there is, and about how much of it
    programs can still get, what the kernel can take back for them from its
    buffers and caches included. Both are nought where the kernel could not be
-   asked, so a total of nought is a reading that failed. */
+   asked, so a total of nought is a reading that failed. So it is with the swap
+   space, where a total of nought is also what a box without any has. */
 struct MemoryInfo
 {
 	unsigned long long total;
 	unsigned long long available;
+	unsigned long long swap_total;
+	unsigned long long swap_free;
 
-	MemoryInfo() : total(0), available(0) {}
+	MemoryInfo() : total(0), available(0), swap_total(0), swap_free(0) {}
 };
 
 // Read afresh with every call, out of /proc/meminfo.

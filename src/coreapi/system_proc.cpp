@@ -209,6 +209,8 @@ MemoryInfo memory()
 	MemoryInfo out;
 	out.total = total * 1024;
 	out.available = std::min(available, total) * 1024;
+	out.swap_total = kb["SwapTotal"] * 1024;
+	out.swap_free = std::min(kb["SwapFree"], kb["SwapTotal"]) * 1024;
 	return out;
 }
 

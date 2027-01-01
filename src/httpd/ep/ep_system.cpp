@@ -117,6 +117,10 @@ const FieldDesc kBoxFields[] = {
 		"how large the root filesystem is in bytes, which on the smallest box is the whole of what an image has to fit in"),
 	HTTPD_MEMBER("root_free", FieldType::UInt,
 		"how much of the root filesystem is available, in bytes: the blocks the filesystem reports as available to a program without privileges, which can be fewer than it has unallocated, counted the same way as free of the mount at / in the mount list; under a root_total of 0 this is a reading that failed"),
+	HTTPD_MEMBER("swap_total", FieldType::UInt,
+		"how much swap space the box has, in bytes, and 0 where it has none or where it could not be read"),
+	HTTPD_MEMBER("swap_free", FieldType::UInt,
+		"how much of the swap space is unused, in bytes, and 0 under a swap_total of 0"),
 	HTTPD_MEMBER("api_doc", FieldType::Bool,
 		"whether this build carries the API documentation, which is the prose in the document this server writes about itself"),
 	HTTPD_MEMBER("ai_access", FieldType::Bool,
@@ -282,11 +286,12 @@ Response boxInfo(const Request &)
 	j.key("uptime");
 	j.value((unsigned long long)(box.uptime > 0 ? box.uptime : 0));
 
-	/* Four numbers about the two places a box runs out of, written whether or
+	/* Six numbers about the three places a box runs out of, written whether or
 	   not they could be read. Nought under a total of nought is a reading that
-	   failed and nought under a total that is not is a place that is full, and
-	   both of those are things a caller can act on; a member that comes and
-	   goes is one every caller has to test for before it reads anything. */
+	   failed, or a box without swap, and nought under a total that is not is a
+	   place that is full, and both of those are things a caller can act on; a
+	   member that comes and goes is one every caller has to test for before it
+	   reads anything. */
 	j.key("memory_total");
 	j.value(box.memory_total);
 	j.key("memory_free");
@@ -295,6 +300,10 @@ Response boxInfo(const Request &)
 	j.value(box.root_total);
 	j.key("root_free");
 	j.value(box.root_free);
+	j.key("swap_total");
+	j.value(box.swap_total);
+	j.key("swap_free");
+	j.value(box.swap_free);
 
 	/* Read off the build and not off the box. The page is the same bytes on
 	   every box and cannot see a compile time flag, so a build told to leave
@@ -729,7 +738,7 @@ const Endpoint kSystemEndpoints[] = {
 	{ Method::Get, "/api/v1/system/info", AuthLevel::Read,
 	  "what the box is and what it is running", "Reads what the box is and what it is currently "
 	  "running: the vendor, the model, the chipset, the firmware version, the kernel release, "
-	  "the hostname, its uptime, its memory and root filesystem usage, whether this build "
+	  "the hostname, its uptime, its memory, swap and root filesystem usage, whether this build "
 	  "carries the API documentation, and the version of this interface itself. Every field is "
 	  "read fresh for each request but `image_version`, `os` and `support`, which are read once "
 	  "and kept for as long as the program runs.\n\n"
