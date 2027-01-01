@@ -51,6 +51,7 @@
 
 #include <zapit/femanager.h>
 
+#include <coreapi/system.h>
 #include <sys/sysinfo.h>
 #include <sys/vfs.h>
 #include <system/sysload.h>
@@ -213,8 +214,6 @@ void CDBoxInfoWidget::hide()
 	frameBuffer->paintBackgroundBoxRel(x,y, width,height);
 }
 
-static std::string bytes2string(uint64_t bytes, bool binary = true);
-
 #if HAVE_GENERIC_HARDWARE
 struct generic_mount_t
 {
@@ -271,18 +270,17 @@ static std::string decodeMountField(const std::string &field)
 }
 #endif
 
-static std::string bytes2string(uint64_t bytes, bool binary)
+// Sizes of memory and of file systems alike, so that the two can be compared
+static std::string bytes2string(uint64_t bytes)
 {
 	uint64_t b = bytes;
-	uint64_t base = binary ? 1024 : 1000;
+	const uint64_t base = 1024;
 	uint64_t factor = 1;
-	const char *unit = binary ? "\0KMGT" : "\0kMGT";
+	const char *unit = "\0KMGT";
 
-	while (b > base) {
+	while (b >= base && *(unit + 1)) {
 		b /= base;
 		factor *= base;
-		if (!*(unit + 1))
-			break;
 		unit++;
 	}
 
@@ -297,11 +295,16 @@ static std::string bytes2string(uint64_t bytes, bool binary)
 	std::string res(result);
 	if (*unit) {
 		res.append(1, *unit);
-		if (binary)
-			res.append(1, 'i');
+		res.append(1, 'i');
 	}
 	res.append(1, 'B');
 	return res;
+}
+
+// To the nearest percent, 0 where there is nothing to be used
+static int percentUsed(uint64_t used, uint64_t total)
+{
+	return total ? (used * 200 + total) / 2 / total : 0;
 }
 
 void CDBoxInfoWidget::paint()
@@ -336,32 +339,12 @@ void CDBoxInfoWidget::paint()
 #define MEMINFO_RAM 0
 #define MEMINFO_SWAP 1
 #define MEMINFO_ROWS 2
-	unsigned long long memstat[MEMINFO_ROWS][MEMINFO_COLUMNS] = { { 0, 0, 0 }, { 0, 0, 0 } }; // total, used, free
+	const coreapi::system::MemoryInfo memory = coreapi::system::memory();
+	const unsigned long long memstat[MEMINFO_ROWS][MEMINFO_COLUMNS] = { // total, used, free
+		{ memory.total, memory.total - memory.available, memory.available },
+		{ memory.swap_total, memory.swap_total - memory.swap_free, memory.swap_free }
+	};
 	const char *memtype[MEMINFO_ROWS] = { g_Locale->getText(LOCALE_EXTRA_DBOXINFO_RAM), g_Locale->getText(LOCALE_EXTRA_DBOXINFO_SWAP) };
-	FILE *procmeminfo = fopen("/proc/meminfo", "r");
-	if (procmeminfo) {
-		char buf[80], a[80];
-		long long unsigned v;
-		while (fgets(buf, sizeof(buf), procmeminfo)) {
-			char unit[10];
-			*unit = 0;
-			if ((sscanf(buf, "%[^:]: %llu %s", a, &v, unit) == 3) || (sscanf(buf, "%[^:]: %llu", a, &v) == 2)) {
-				if (*unit == 'k')
-					v <<= 10;
-				if (!strcasecmp(a, "MemTotal"))
-					memstat[MEMINFO_RAM][MEMINFO_TOTAL] += v;
-				else if (!strcasecmp(a, "MemFree"))
-					memstat[MEMINFO_RAM][MEMINFO_FREE] += v;
-				else if (!strcasecmp(a, "Inactive"))
-					memstat[MEMINFO_RAM][MEMINFO_FREE] += v;
-				else if (!strcasecmp(a, "SwapTotal"))
-					memstat[MEMINFO_SWAP][MEMINFO_TOTAL] = v;
-				else if (!strcasecmp(a, "SwapFree"))
-					memstat[MEMINFO_SWAP][MEMINFO_FREE] += v;
-			}
-		}
-		fclose(procmeminfo);
-	}
 	bool have_swap = memstat[MEMINFO_SWAP][MEMINFO_TOTAL];
 	height += mheight;		// header
 	height += mheight;		// ram
@@ -686,7 +669,8 @@ void CDBoxInfoWidget::paint()
 
 	for (int row = 0; row < 1 + have_swap; row++) {
 		std::string tmp;
-		memstat[row][MEMINFO_USED] = memstat[row][MEMINFO_TOTAL] - memstat[row][MEMINFO_FREE];
+		const bool known = memstat[row][MEMINFO_TOTAL] > 0;
+		const int percent_used = percentUsed(memstat[row][MEMINFO_USED], memstat[row][MEMINFO_TOTAL]);
 		for (int column = 0; column < headSize; column++) {
 			switch (column) {
 				case 0:
@@ -702,9 +686,11 @@ void CDBoxInfoWidget::paint()
 					tmp = bytes2string(memstat[row][MEMINFO_FREE]);
 					break;
 				case 4:
-					tmp = to_string(memstat[row][MEMINFO_TOTAL] ? (memstat[row][MEMINFO_USED] * 100) / memstat[row][MEMINFO_TOTAL] : 0) + "%";
+					tmp = to_string(percent_used) + "%";
 					break;
 			}
+			if (!known && column > 0)
+				tmp = column == 1 ? g_Locale->getText(LOCALE_STREAMINFO_NOT_AVAILABLE) : "";
 			mpOffset = offsets[column];
 			int space = 0;
 			if (column > 0) {
@@ -716,11 +702,11 @@ void CDBoxInfoWidget::paint()
 			}
 			fm->RenderString(x + mpOffset + space, ypos+ mheight, width, tmp, COL_MENUCONTENT_TEXT);
 		}
-		if (pbw-pbw_fix > 8) /* smaller progressbar is not useful ;) */
+		if (known && pbw-pbw_fix > 8) /* smaller progressbar is not useful ;) */
 		{
 			CProgressBar pb(x+offsetw+pbw_fix, ypos+mheight/4, pbw-pbw_fix, mheight/2);
 			pb.setType(CProgressBar::PB_REDRIGHT);
-			pb.setValues(memstat[row][MEMINFO_TOTAL] ? (memstat[row][MEMINFO_USED] * 100) / memstat[row][MEMINFO_TOTAL] : 0, 100);
+			pb.setValues(percent_used, 100);
 			pb.paint(false);
 		}
 		ypos += mheight;
@@ -738,9 +724,10 @@ void CDBoxInfoWidget::paint()
 		if (::statfs((*it).first.c_str(), &s) == 0) {
 			if (s.f_blocks > 0) {
 				uint64_t bytes_total = s.f_blocks * statfs_block_unit(s);
-				uint64_t bytes_free  = s.f_bfree  * statfs_block_unit(s);
+				// free to programs: what a file system keeps for root counts as used
+				uint64_t bytes_free  = std::min(s.f_bavail, s.f_blocks) * statfs_block_unit(s);
 				uint64_t bytes_used = bytes_total - bytes_free;
-				int percent_used = (bytes_used * 200 + bytes_total) / 2 / bytes_total;
+				int percent_used = percentUsed(bytes_used, bytes_total);
 				//paint mountpoints
 				for (int column = 0; column < headSize; column++) {
 					std::string tmp;
@@ -760,13 +747,13 @@ void CDBoxInfoWidget::paint()
 						_w += width_i/2;
 						break;
 					case 1:
-						tmp = bytes2string(bytes_total, false);
+						tmp = bytes2string(bytes_total);
 						break;
 					case 2:
-						tmp = bytes2string(bytes_used, false);
+						tmp = bytes2string(bytes_used);
 						break;
 					case 3:
-						tmp = bytes2string(bytes_free, false);
+						tmp = bytes2string(bytes_free);
 						break;
 					case 4:
 						tmp = to_string(percent_used) + "%";
