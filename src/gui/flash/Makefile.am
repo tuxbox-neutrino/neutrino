@@ -24,16 +24,18 @@ AM_CPPFLAGS += \
 
 noinst_LIBRARIES = libneutrino_gui_flash.a
 
-# flash_file.cpp and flash_rules.cpp are built in every configuration, as the
-# file browser and the unit tests link them; the flash manager that uses them
-# only where a box has one
+# flash_file.cpp, flash_rules.cpp and flash_unpack.cpp are built in every
+# configuration, as the file browser and the unit tests link them; the flash
+# manager that uses them only where a box has one
 libneutrino_gui_flash_a_SOURCES = \
 	flash_file.cpp \
-	flash_rules.cpp
+	flash_rules.cpp \
+	flash_unpack.cpp
 
 if !BOXTYPE_CST
 libneutrino_gui_flash_a_SOURCES += \
-	flash_manager.cpp
+	flash_manager.cpp \
+	flash_progress.cpp
 
 # The flash manager starts flashslots to read what the other slots hold. It
 # stands here and not in src/tools, which is made before this directory: it

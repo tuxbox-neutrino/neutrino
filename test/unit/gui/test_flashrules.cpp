@@ -42,13 +42,18 @@ using flash_rules::LiveMount;
 using flash_rules::mountPointOfDevice;
 using flash_rules::namesOtherVersion;
 using flash_rules::parseSlotReport;
+using flash_rules::parseWriteStep;
 using flash_rules::pathInRunningRoot;
 using flash_rules::slotOfStartLine;
 using flash_rules::slotPlace;
+using flash_rules::secondsToTell;
 using flash_rules::SlotImage;
 using flash_rules::SlotPlace;
 using flash_rules::startupNamesForSlot;
 using flash_rules::storageMountPoints;
+using flash_rules::unpackedSize;
+using flash_rules::writeStage;
+using flash_rules::WriteStep;
 using flash_rules::OFFER_CURRENT;
 using flash_rules::OFFER_INVALID;
 using flash_rules::OFFER_LOCAL_UNKNOWN;
@@ -582,5 +587,128 @@ TEST_CASE("a line of the report that is not clear leaves its slot unknown", "[fl
 		CHECK(slots[1].title.empty());
 		CHECK(slots[2].state == SlotImage::UNKNOWN);
 		CHECK(slots[3].state == SlotImage::UNKNOWN);
+	}
+}
+
+TEST_CASE("a step of ofgwrite is read with the whole name of its stage", "[flashrules]")
+{
+	WriteStep step;
+	REQUIRE(parseWriteStep("PROGRESS step=3/6 percent=40 stage=Extracting rootfs", step));
+	CHECK(step.step == 3);
+	CHECK(step.total == 6);
+	CHECK(step.percent == 40);
+	CHECK(step.stage == "Extracting rootfs");
+
+	/* the name ofgwrite writes when it has none */
+	REQUIRE(parseWriteStep("PROGRESS step=1/0 percent=0 stage=-", step));
+	CHECK(step.total == 0);
+	CHECK(step.stage.empty());
+	REQUIRE(parseWriteStep("PROGRESS step=2/6 percent=100", step));
+	CHECK(step.percent == 100);
+	CHECK(step.stage.empty());
+
+	/* a bar does not go beyond its ends */
+	REQUIRE(parseWriteStep("PROGRESS step=2/6 percent=140 stage=a", step));
+	CHECK(step.percent == 100);
+	REQUIRE(parseWriteStep("PROGRESS step=2/6 percent=-3 stage=a", step));
+	CHECK(step.percent == 0);
+	REQUIRE(parseWriteStep("PROGRESS step=7/6 percent=50 stage=a", step));
+	CHECK(step.step == 6);
+}
+
+TEST_CASE("a line that is no step of ofgwrite is none", "[flashrules]")
+{
+	const char *const others[] = { "", "PROGRESS", "PROGRESS done", "Syncing filesystem", "PROGRESS step=x/6 percent=1 stage=a",
+		"PROGRESS step=1/6", " PROGRESS step=1/6 percent=1 stage=a", "PROGRESS step=0/6 percent=1 stage=a" };
+	for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); ++i)
+	{
+		INFO(others[i]);
+		WriteStep step;
+		CHECK_FALSE(parseWriteStep(others[i], step));
+		CHECK(step.step == 0);
+	}
+}
+
+TEST_CASE("the stages of ofgwrite are told apart by what they do", "[flashrules]")
+{
+	const char *const prepare[] = { "Killing processes", "init 2", "Wait until GUI is stopped", "Wait until neutrino is stopped",
+		"Mount rootfs", "Moving old rootfs", "Deleting rootfs", "Erasing rootfs", "Erasing kernel" };
+	for (size_t i = 0; i < sizeof(prepare) / sizeof(prepare[0]); ++i)
+	{
+		INFO(prepare[i]);
+		CHECK(writeStage(prepare[i]) == flash_rules::STAGE_PREPARE);
+	}
+	const char *const system[] = { "Extracting rootfs", "Copying rootfs", "Writing rootfs", "Flashing UBI image",
+		"Formatting remaining eraseblocks" };
+	for (size_t i = 0; i < sizeof(system) / sizeof(system[0]); ++i)
+	{
+		INFO(system[i]);
+		CHECK(writeStage(system[i]) == flash_rules::STAGE_SYSTEM);
+	}
+	const char *const kernel[] = { "Writing kernel", "Writing ext4 kernel", "Create Kernel.img",
+		"Writing and verifying Dream kernel A" };
+	for (size_t i = 0; i < sizeof(kernel) / sizeof(kernel[0]); ++i)
+	{
+		INFO(kernel[i]);
+		CHECK(writeStage(kernel[i]) == flash_rules::STAGE_KERNEL);
+	}
+	CHECK(writeStage("Syncing filesystem") == flash_rules::STAGE_SYNC);
+	CHECK(writeStage("Restoring old rootfs") == flash_rules::STAGE_RESTORE);
+
+	CHECK(writeStage("") == flash_rules::STAGE_OTHER);
+	CHECK(writeStage("Extracting") == flash_rules::STAGE_OTHER);
+	CHECK(writeStage("Wait") == flash_rules::STAGE_OTHER);
+	CHECK(writeStage("Something new") == flash_rules::STAGE_OTHER);
+}
+
+TEST_CASE("what a zip archive needs once unpacked is added up from its listing", "[flashrules]")
+{
+	const std::string head = "Archive:  /media/usb/a b.zip\n"
+		"  Length      Date    Time    Name\n"
+		"---------  ---------- -----   ----\n";
+	CHECK(unpackedSize(head
+		+ "       36  2027-01-01 06:04   zgemma/h7/imageversion\n"
+		  "  4816976  2027-01-01 06:04   zgemma/h7/kernel.bin\n"
+		  "        0  2027-01-01 06:04   zgemma/h7/\n"
+		  " 99357825  2027-01-01 06:03   zgemma/h7/rootfs.tar.bz2\n"
+		  "---------                     -------\n"
+		  "104174837                     4 files\n") == 104174837LL);
+
+	/* beyond 32 bit, a name with spaces, and the disk image left out */
+	CHECK(unpackedSize(head
+		+ "5000000000  01-01-2027 06:04   my box/rootfs file.ubi\n"
+		  "7000000000  01-01-2027 06:04   my box/disk.img\n"
+		  "7000000000  01-01-2027 06:04   my box/x_disk.img.gz\n") == 5000000000LL);
+
+	CHECK(unpackedSize("") == 0);
+	CHECK(unpackedSize(head) == 0);
+	CHECK(unpackedSize("unzip: cannot find or open a.zip\n") == 0);
+	/* a listing that was cut off in a line */
+	CHECK(unpackedSize(head + "  100  2027-01-01 06:04   a\n  2") == 100);
+	CHECK(unpackedSize(head + "  -5  2027-01-01 06:04   a\n") == 0);
+	/* sizes no image has */
+	CHECK(unpackedSize(head + "9000000000000000000  2027-01-01 06:04   a\n  100  2027-01-01 06:04   b\n") == 0);
+	CHECK(unpackedSize(head + "99999999999999999999  2027-01-01 06:04   a\n") == 0);
+}
+
+TEST_CASE("seconds are told while the bar of a flash stands still", "[flashrules]")
+{
+	/* not known, at its start, at its end */
+	for (int percent : { -1, 0, 100 })
+	{
+		CAPTURE(percent);
+		CHECK(secondsToTell(percent, 0) == 0);
+		CHECK(secondsToTell(percent, 1) == 0);
+		CHECK(secondsToTell(percent, 2) == 2);
+		CHECK(secondsToTell(percent, 61) == 61);
+	}
+	/* on its way it may take a moment for the next step */
+	for (int percent : { 1, 50, 99 })
+	{
+		CAPTURE(percent);
+		CHECK(secondsToTell(percent, 0) == 0);
+		CHECK(secondsToTell(percent, 4) == 0);
+		CHECK(secondsToTell(percent, 5) == 5);
+		CHECK(secondsToTell(percent, 300) == 300);
 	}
 }

@@ -282,6 +282,7 @@ coreapi_tests_SOURCES = \
 	gui/test_opkgsystem.cpp \
 	gui/test_flashrules.cpp \
 	gui/test_flashfile.cpp \
+	gui/test_flashunpack.cpp \
 	eitd/test_dvbstring.cpp \
 	eitd/test_xmltvtime.cpp \
 	scriptapi/test_scriptcurl.cpp \
@@ -387,9 +388,10 @@ coreapi_tests_SOURCES = \
 # categories and searches them, and opkg_system.o, which knows those a box can
 # not do without. flash_rules.o holds what the flash manager decides from text
 # it reads on the box and needs nothing but the C++ library, flash_file.o
-# the image file it holds, which needs the system calls for files besides, and
-# flash_slots.o reads for the program flashslots what the slots hold; all three
-# are linked alone as well, without the flash manager.
+# the image file it holds, which needs the system calls for files besides,
+# flash_unpack.o how far an archive is unpacked, and flash_slots.o reads for the
+# program flashslots what the slots hold; all of them are linked alone as well,
+# without the flash manager.
 # script_curl.o is the download the Lua and the Python binding both make. It
 # reads the proxy out of the settings struct that test_postmsg.cpp defines.
 # helpers.o carries the spawn helper the shipped program uses, so the case that
@@ -454,6 +456,7 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/gui/flash/flash_rules.o \
 	$(FLASHSLOTS_LIBS) \
 	$(top_builddir)/src/gui/flash/flash_file.o \
+	$(top_builddir)/src/gui/flash/flash_unpack.o \
 	$(top_builddir)/src/eitd/edvbstring.o \
 	$(top_builddir)/src/eitd/SIutils.o \
 	$(top_builddir)/src/eitd/xmltvtime.o \

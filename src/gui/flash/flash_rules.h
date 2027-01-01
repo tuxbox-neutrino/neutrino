@@ -176,6 +176,45 @@ std::string boxName(const std::string &machine, const std::string &build, const 
  * image with "..." from its version on to the last underscore. */
 std::string exampleArchiveName(const std::string &imageFileName, const std::string &imageVersion);
 
+/* A line in which ofgwrite tells how far it is. */
+struct WriteStep
+{
+	int step;
+	int total;	/* 0 when not told */
+	int percent;
+	std::string stage;	/* its name, empty when not told */
+
+	WriteStep() : step(0), total(0), percent(0) {}
+};
+
+/* Reads a line of the form PROGRESS step=N/M percent=P stage=<name>. The
+ * name is the rest of the line. False for any other line. */
+bool parseWriteStep(const std::string &line, WriteStep &step);
+
+/* What ofgwrite does in a stage, as far as it matters to somebody who waits
+ * for it. */
+enum WriteStage
+{
+	STAGE_PREPARE,
+	STAGE_SYNC,	/* what was unpacked goes to the disk */
+	STAGE_SYSTEM,
+	STAGE_KERNEL,
+	STAGE_RESTORE,	/* the system that was there comes back */
+	STAGE_OTHER
+};
+
+WriteStage writeStage(const std::string &name);
+
+/* The seconds to tell beside a bar that has not moved for so many of them, or
+ * 0. percent is where it stands, -1 when that is not known. On its way a bar
+ * may take a moment longer for its next step. */
+int secondsToTell(int percent, int passed);
+
+/* How many bytes the handoff unpacks from a zip archive, by the listing of
+ * unzip -l. It leaves disk images out. 0 when the listing names no file or
+ * sizes no image has. */
+long long unpackedSize(const std::string &listing);
+
 } // namespace flash_rules
 
 #endif

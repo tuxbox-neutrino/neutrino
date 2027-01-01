@@ -694,4 +694,89 @@ std::string exampleArchiveName(const std::string &imageFileName, const std::stri
 	return imageFileName.substr(0, version) + "..." + imageFileName.substr(rest);
 }
 
+bool parseWriteStep(const std::string &line, WriteStep &step)
+{
+	int number = 0, total = 0, percent = 0;
+	if (sscanf(line.c_str(), "PROGRESS step=%d/%d percent=%d", &number, &total, &percent) != 3 || number < 1)
+		return false;
+
+	step.total = std::max(total, 0);
+	step.step = step.total > 0 ? std::min(number, step.total) : number;
+	step.percent = std::max(0, std::min(percent, 100));
+
+	const std::string key = " stage=";
+	const size_t at = line.find(key);
+	step.stage = at == std::string::npos ? std::string() : line.substr(at + key.length());
+	if (step.stage == "-")
+		step.stage.clear();
+	return true;
+}
+
+WriteStage writeStage(const std::string &name)
+{
+	static const struct
+	{
+		const char *name;
+		WriteStage stage;
+	} known[] =
+	{
+		{ "Killing processes", STAGE_PREPARE },
+		{ "init 2", STAGE_PREPARE },
+		{ "Mount rootfs", STAGE_PREPARE },
+		{ "Moving old rootfs", STAGE_PREPARE },
+		{ "Deleting rootfs", STAGE_PREPARE },
+		{ "Erasing rootfs", STAGE_PREPARE },
+		{ "Erasing kernel", STAGE_PREPARE },
+		{ "Syncing filesystem", STAGE_SYNC },
+		{ "Extracting rootfs", STAGE_SYSTEM },
+		{ "Copying rootfs", STAGE_SYSTEM },
+		{ "Writing rootfs", STAGE_SYSTEM },
+		{ "Flashing UBI image", STAGE_SYSTEM },
+		{ "Formatting remaining eraseblocks", STAGE_SYSTEM },
+		{ "Writing kernel", STAGE_KERNEL },
+		{ "Writing ext4 kernel", STAGE_KERNEL },
+		{ "Create Kernel.img", STAGE_KERNEL },
+		{ "Writing and verifying Dream kernel A", STAGE_KERNEL },
+		{ "Restoring old rootfs", STAGE_RESTORE }
+	};
+	for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); ++i)
+		if (name == known[i].name)
+			return known[i].stage;
+
+	/* It names the program it waits for. */
+	const std::string wait = "Wait until ";
+	return name.compare(0, wait.length(), wait) == 0 ? STAGE_PREPARE : STAGE_OTHER;
+}
+
+int secondsToTell(int percent, int passed)
+{
+	const bool on = percent > 0 && percent < 100;
+	return passed < (on ? 5 : 2) ? 0 : passed;
+}
+
+long long unpackedSize(const std::string &listing)
+{
+	const long long kMost = 1LL << 40;	/* no image is that large */
+	long long sum = 0;
+	std::istringstream lines(listing);
+	std::string line;
+	while (std::getline(lines, line))
+	{
+		/* length, date, time and name; the lines around them and the last
+		 * one with the sum have no date and time */
+		std::istringstream fields(line);
+		long long length;
+		std::string date, time, name;
+		if (!(fields >> length >> date >> time) || date.find('-') == std::string::npos || time.find(':') == std::string::npos)
+			continue;
+		std::getline(fields, name);
+		if (length <= 0 || name.find("disk.img") != std::string::npos)
+			continue;
+		if (length > kMost || sum + length > kMost)
+			return 0;
+		sum += length;
+	}
+	return sum;
+}
+
 } // namespace flash_rules

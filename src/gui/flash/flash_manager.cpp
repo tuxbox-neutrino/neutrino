@@ -24,7 +24,9 @@
 #include <neutrino.h>
 
 #include "flash_manager.h"
+#include "flash_progress.h"
 #include "flash_rules.h"
+#include "flash_unpack.h"
 
 #include <coreapi/backup.h>
 #include <coreapi/base/bootmode.h>
@@ -50,6 +52,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -525,6 +528,31 @@ bool slotReaderEnded()
 	return slotReader <= 0;
 }
 
+/* Starts a program in a session of its own and returns without waiting for
+ * it. What it prints goes to out, or where neutrino prints with -1. */
+pid_t startProgram(const std::vector<std::string> &command, int out)
+{
+	std::vector<char *> argv;
+	for (size_t i = 0; i < command.size(); ++i)
+		argv.push_back(const_cast<char *>(command[i].c_str()));
+	argv.push_back(NULL);
+
+	const int maxfd = getdtablesize();
+	const pid_t pid = vfork();
+	if (pid == 0)
+	{
+		if (out == STDOUT_FILENO)
+			fcntl(STDOUT_FILENO, F_SETFD, 0);
+		else if (out >= 0)
+			dup2(out, STDOUT_FILENO);
+		closeFdsFrom3(maxfd);
+		setsid();
+		execv(argv[0], argv.data());
+		_exit(127);
+	}
+	return pid;
+}
+
 /* Starts the program that reads the slots. Returns where its report comes
  * from, without waiting for it, or -1. */
 int startSlotReader(const std::vector<std::string> &arguments)
@@ -533,30 +561,15 @@ int startSlotReader(const std::vector<std::string> &arguments)
 	if (program.empty())
 		return -1;
 
-	std::vector<char *> argv;
-	argv.push_back(const_cast<char *>(program.c_str()));
-	for (size_t i = 0; i < arguments.size(); ++i)
-		argv.push_back(const_cast<char *>(arguments[i].c_str()));
-	argv.push_back(NULL);
+	std::vector<std::string> command(1, program);
+	command.insert(command.end(), arguments.begin(), arguments.end());
 
 	int ends[2];
 	if (pipe2(ends, O_CLOEXEC) != 0)
 		return -1;
 	fcntl(ends[0], F_SETFL, O_NONBLOCK);
 
-	const int maxfd = getdtablesize();
-	const pid_t pid = vfork();
-	if (pid == 0)
-	{
-		if (ends[1] == STDOUT_FILENO)
-			fcntl(STDOUT_FILENO, F_SETFD, 0);
-		else
-			dup2(ends[1], STDOUT_FILENO);
-		closeFdsFrom3(maxfd);
-		setsid();
-		execv(argv[0], argv.data());
-		_exit(127);
-	}
+	const pid_t pid = startProgram(command, ends[1]);
 	close(ends[1]);
 	if (pid < 0)
 	{
@@ -1089,6 +1102,115 @@ std::string computeSha256(const std::string &filePath)
 	if (sp == std::string::npos || sp < 64)
 		return "";
 	return toLowerHex(line.substr(0, 64));
+}
+
+/* How often the display is brought up to date while the handoff works. */
+const int kLookMs = 200;
+
+/* The bytes the handoff unpacks from an archive, or 0. Only a zip archive
+ * tells them without being unpacked. */
+long long bytesToUnpack(const std::string &archivePath)
+{
+	const std::string zip = ".zip";
+	const std::string unzipCmd = find_executable("unzip");
+	if (unzipCmd.empty() || archivePath.length() < zip.length()
+		|| archivePath.compare(archivePath.length() - zip.length(), zip.length(), zip) != 0)
+		return 0;
+	return flash_rules::unpackedSize(readCommandOutput(shellQuote(unzipCmd) + " -l " + shellQuote(archivePath) + " 2>/dev/null", 65536));
+}
+
+/* Brings the bar for the unpacking up to date. */
+void showUnpacking(CFlashUnpack &unpack, CFlashProgress &progress)
+{
+	const int percent = unpack.percent();
+	if (percent >= 0)
+		progress.setBar(percent);
+}
+
+/* Shows a step ofgwrite reports. */
+void showWriteStep(const flash_rules::WriteStep &step, CFlashProgress &progress)
+{
+	std::string text;
+	switch (flash_rules::writeStage(step.stage))
+	{
+		case flash_rules::STAGE_PREPARE:
+			text = g_Locale->getText(LOCALE_FLASHMANAGER_PROGRESS_PREPARE);
+			break;
+		case flash_rules::STAGE_SYNC:
+			text = g_Locale->getText(LOCALE_FLASHMANAGER_PROGRESS_SYNC);
+			break;
+		case flash_rules::STAGE_SYSTEM:
+			text = g_Locale->getText(LOCALE_FLASHMANAGER_PROGRESS_SYSTEM);
+			break;
+		case flash_rules::STAGE_KERNEL:
+			text = g_Locale->getText(LOCALE_FLASHMANAGER_PROGRESS_KERNEL);
+			break;
+		case flash_rules::STAGE_RESTORE:
+			text = g_Locale->getText(LOCALE_FLASHMANAGER_PROGRESS_RESTORE);
+			break;
+		case flash_rules::STAGE_OTHER:
+			text = step.stage;
+			break;
+	}
+	if (step.total > 0)
+		text = "[" + to_string(step.step) + "/" + to_string(step.total) + "] " + text;
+	progress.show(text);
+	progress.setBar(step.percent);
+	if (step.total > 0)
+		progress.setWhole(((step.step - 1) * 100 + step.percent) / step.total);
+}
+
+/* Shows what the handoff does until it ends. Returns its exit code, or -1. */
+int followHandoff(FILE *pipe, CFlashUnpack &unpack, CFlashProgress &progress)
+{
+	bool unpacking = true;
+	std::string output;
+	while (true)
+	{
+		struct pollfd look = { fileno(pipe), POLLIN, 0 };
+		const int ready = poll(&look, 1, kLookMs);
+		if (ready > 0)
+		{
+			char part[512];
+			const ssize_t length = read(look.fd, part, sizeof(part));
+			if (length > 0)
+				output.append(part, length);
+			else if (length == 0 || errno != EINTR)
+				break;
+		}
+		else if (ready < 0 && errno != EINTR)
+			break;
+
+		size_t end;
+		while ((end = output.find_first_of("\r\n")) != std::string::npos)
+		{
+			const std::string line = output.substr(0, end);
+			output.erase(0, end + 1);
+			if (!line.empty())
+				dprintf(DEBUG_INFO, "[flash_manager] ofgwrite: %s\n", line.c_str());
+
+			flash_rules::WriteStep step;
+			if (line == "PROGRESS done")
+			{
+				progress.setWhole(100);
+				progress.showEnd(g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_DONE));
+			}
+			else if (flash_rules::parseWriteStep(line, step))
+				showWriteStep(step, progress);
+			else if (line.find("creating settings backup") != std::string::npos)
+				progress.show(g_Locale->getText(LOCALE_FLASHMANAGER_PROGRESS_SETTINGS));
+			else
+				continue;
+			unpacking = false;
+		}
+
+		if (unpacking)
+			showUnpacking(unpack, progress);
+		progress.tick();
+	}
+
+	const int status = pclose(pipe);
+	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 }
 
@@ -1980,91 +2102,25 @@ int CFlashManager::flashSlot(int slot, const std::string &archivePath, bool allo
 		cmd += " --allow-active-slot";
 	cmd += " 2>&1";
 
-	CProgressWindow progress;
-	progress.showHeader(false);
-	progress.setTitle(LOCALE_FLASHMANAGER_HEAD);
-	progress.paint();
-	progress.showStatusMessageUTF(g_Locale->getText(LOCALE_FLASHMANAGER_STARTING));
-
-	FILE *pipe = popen(cmd.c_str(), "r");
-	if (!pipe)
 	{
-		progress.hide();
-		dprintf(DEBUG_NORMAL, "[flash_manager] popen failed for ofgwrite handoff\n");
-		CHintBox hintBox(LOCALE_FLASHMANAGER_HEAD, LOCALE_FLASHMANAGER_STARTING);
-		hintBox.paint();
-		std::string fallbackCmd = env + shellQuote(ofgwriteHandoff)
-			+ " --slot " + shellQuote(slotArg)
-			+ " --archive " + shellQuote(archivePath);
-		if (allowActiveSlot)
-			fallbackCmd += " --allow-active-slot";
-		const int rc = my_system(3, "/bin/sh", "-c", fallbackCmd.c_str());
-		hintBox.hide();
-		return rc;
+		/* The handoff says nothing until it has unpacked the archive. */
+		CFlashProgress progress(g_Locale->getText(LOCALE_FLASHMANAGER_PROGRESS_UNPACK));
+		CFlashUnpack unpack(archivePath, bytesToUnpack(archivePath));
+		FILE *pipe = popen(cmd.c_str(), "r");
+		if (pipe)
+			return followHandoff(pipe, unpack, progress);
 	}
 
-	int lastTotal = 0;
-	int lastPercent = -1;
-	std::string currentStage;
-
-	char line[512];
-	while (fgets(line, sizeof(line), pipe) != NULL)
-	{
-		size_t len = strlen(line);
-		while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
-			line[--len] = '\0';
-		dprintf(DEBUG_INFO, "[flash_manager] ofgwrite: %s\n", line);
-
-		if (strncmp(line, "PROGRESS ", 9) != 0)
-			continue;
-
-		if (strcmp(line, "PROGRESS done") == 0)
-		{
-			progress.showGlobalStatus(100);
-			progress.showStatusMessageUTF(g_Locale->getText(LOCALE_FLASHMANAGER_ONLINE_DONE));
-			continue;
-		}
-
-		/* Parse: PROGRESS step=N/M percent=P stage=<name> */
-		int step = 0, total = 0, percent = 0;
-		char stage[128] = {0};
-		if (sscanf(line, "PROGRESS step=%d/%d percent=%d stage=%127s",
-			   &step, &total, &percent, stage) >= 3)
-		{
-			if (total > 0)
-				lastTotal = total;
-			if (lastTotal > 0 && step >= 1)
-			{
-				const int globalPercent = ((step - 1) * 100 + percent) / lastTotal;
-				progress.showGlobalStatus(globalPercent);
-			}
-			progress.showLocalStatus(percent);
-
-			const std::string newStage = stage;
-			if (newStage != currentStage)
-			{
-				currentStage = newStage;
-				std::string label;
-				if (lastTotal > 0)
-				{
-					char buf[64];
-					snprintf(buf, sizeof(buf), "[%d/%d] ", step, lastTotal);
-					label = buf;
-				}
-				label += currentStage;
-				progress.showStatusMessageUTF(label);
-			}
-			lastPercent = percent;
-		}
-	}
-
-	const int waitStatus = pclose(pipe);
-	int rc = -1;
-	if (WIFEXITED(waitStatus))
-		rc = WEXITSTATUS(waitStatus);
-
-	progress.hide();
-	(void)lastPercent;
+	dprintf(DEBUG_NORMAL, "[flash_manager] popen failed for ofgwrite handoff\n");
+	CHintBox hintBox(LOCALE_FLASHMANAGER_HEAD, LOCALE_FLASHMANAGER_STARTING);
+	hintBox.paint();
+	std::string fallbackCmd = env + shellQuote(ofgwriteHandoff)
+		+ " --slot " + shellQuote(slotArg)
+		+ " --archive " + shellQuote(archivePath);
+	if (allowActiveSlot)
+		fallbackCmd += " --allow-active-slot";
+	const int rc = my_system(3, "/bin/sh", "-c", fallbackCmd.c_str());
+	hintBox.hide();
 	return rc;
 }
 
@@ -2081,8 +2137,8 @@ int CFlashManager::flashActiveSlot(int slot, const std::string &archivePath, boo
 	if (!isFlashAllowedNow())
 		return kFlashRecordingRunning;
 
-	CHintBox hintBox(LOCALE_FLASHMANAGER_HEAD, LOCALE_FLASHMANAGER_HANDOFF_ACTIVE);
-	hintBox.paint();
+	CFlashProgress progress(g_Locale->getText(LOCALE_FLASHMANAGER_HANDOFF_ACTIVE));
+	CFlashUnpack unpack(archivePath, bytesToUnpack(archivePath));
 	const std::string slotArg = to_string(slot);
 	std::string cmd = "FLASH_ALLOW_ACTIVE_SLOT=1 ";
 	cmd += "FLASH_RESTORE_SETTINGS=";
@@ -2095,10 +2151,28 @@ int CFlashManager::flashActiveSlot(int slot, const std::string &archivePath, boo
 	cmd += " --archive ";
 	cmd += shellQuote(archivePath);
 	cmd += " --allow-active-slot";
-	const int rc = my_system(3, "/bin/sh", "-c", cmd.c_str());
+
+	/* Its output goes where that of neutrino goes and not through a pipe:
+	 * it ends neutrino, and ofgwrite can be the same process that would
+	 * then write into a pipe nobody reads. */
+	std::vector<std::string> command(1, "/bin/sh");
+	command.push_back("-c");
+	command.push_back(cmd);
+	const pid_t handoff = startProgram(command, -1);
+	if (handoff < 0)
+		return -1;
+
+	int status = 0;
+	pid_t ended;
+	while ((ended = waitpid(handoff, &status, WNOHANG)) == 0 || (ended < 0 && errno == EINTR))
+	{
+		showUnpacking(unpack, progress);
+		progress.tick();
+		usleep(kLookMs * 1000);
+	}
+	const int rc = ended == handoff && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 	if (rc == 0)
 		turn.holdUntilRestart();
-	hintBox.hide();
 	return rc;
 }
 
