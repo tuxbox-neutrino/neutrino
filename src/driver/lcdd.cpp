@@ -649,6 +649,10 @@ void CLCD::showMenuText(const int position, const char *text, const int highligh
 	if (!has_lcd)
 		return;
 
+	/* in standby the display keeps its clock, also when a menu repaints */
+	if (mode == MODE_STANDBY)
+		return;
+
 	showTextScreen(text, "", true, true);
 }
 

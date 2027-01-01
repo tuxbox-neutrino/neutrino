@@ -1207,7 +1207,8 @@ int CMenuWidget::exec(CMenuTarget* parent, const std::string &)
 
 	fader.StopFade();
 
-	if(!parent)
+	/* in standby the display shows that, and waking the box sets its mode */
+	if(!parent && CNeutrinoApp::getInstance()->getMode() != NeutrinoModes::mode_standby)
 		if(oldLcdMode != CVFD::getInstance()->getMode())
 			CVFD::getInstance()->setMode(CVFD::MODE_TVRADIO);
 
@@ -1501,7 +1502,9 @@ void CMenuWidget::paint()
 			selected--;
 	}
 
-	CVFD::getInstance()->setMode(CVFD::MODE_MENU_UTF8 /*, nameString.c_str()*/);
+	/* not in standby, see the end of exec() */
+	if (CNeutrinoApp::getInstance()->getMode() != NeutrinoModes::mode_standby)
+		CVFD::getInstance()->setMode(CVFD::MODE_MENU_UTF8 /*, nameString.c_str()*/);
 
 
 	/* prepare footer:
