@@ -54,6 +54,7 @@
 #include <coreapi/channels.h>
 #include <coreapi/base/accessfiles.h>
 #include <coreapi/base/settingswrites.h>
+#include <coreapi/system.h>
 #include <coreapi/websources.h>
 #include <coreapi/webui.h>
 #include <mod_auth.h>
@@ -1334,27 +1335,12 @@ void CControlAPI::SysInfoCGI(CyhookHandler *hh)
 			cpu_percent = (int)(((total_delta - idle_delta) * 100) / total_delta);
 	}
 
-	// Memory info from /proc/meminfo
-	long mem_total = 0, mem_free = 0, mem_buffers = 0, mem_cached = 0;
-	std::ifstream meminfo("/proc/meminfo");
-	if (meminfo.is_open())
-	{
-		std::string line;
-		while (std::getline(meminfo, line))
-		{
-			if (line.compare(0, 9, "MemTotal:") == 0)
-				sscanf(line.c_str(), "MemTotal: %ld", &mem_total);
-			else if (line.compare(0, 8, "MemFree:") == 0)
-				sscanf(line.c_str(), "MemFree: %ld", &mem_free);
-			else if (line.compare(0, 8, "Buffers:") == 0)
-				sscanf(line.c_str(), "Buffers: %ld", &mem_buffers);
-			else if (line.compare(0, 7, "Cached:") == 0)
-				sscanf(line.c_str(), "Cached: %ld", &mem_cached);
-		}
-		meminfo.close();
-	}
-	long mem_used = mem_total - mem_free - mem_buffers - mem_cached;
-	int mem_percent = (mem_total > 0) ? (int)((mem_used * 100) / mem_total) : 0;
+	// Memory in KiB, the same reading GET /api/v1/system/info answers
+	const coreapi::system::MemoryInfo memory = coreapi::system::memory();
+	const long mem_total = (long)(memory.total / 1024);
+	const long mem_free = (long)(memory.available / 1024);
+	const long mem_used = mem_total - mem_free;
+	const int mem_percent = (memory.total > 0) ? (int)(((memory.total - memory.available) * 100) / memory.total) : 0;
 
 	// Disk info for root filesystem
 	long disk_total = 0, disk_free = 0, disk_used = 0;
@@ -1618,7 +1604,7 @@ void CControlAPI::SysInfoCGI(CyhookHandler *hh)
 	hh->printf("  \"memory\": {\n");
 	hh->printf("    \"total\": %ld,\n", mem_total);
 	hh->printf("    \"used\": %ld,\n", mem_used);
-	hh->printf("    \"free\": %ld,\n", mem_free + mem_buffers + mem_cached);
+	hh->printf("    \"free\": %ld,\n", mem_free);
 	hh->printf("    \"percent\": %d\n", mem_percent);
 	hh->printf("  },\n");
 	hh->printf("  \"disk\": {\n");

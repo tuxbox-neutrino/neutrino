@@ -35,6 +35,21 @@ namespace system
 
 Result<BoxInfo> info();
 
+/* The memory of the box in bytes: how much there is, and about how much of it
+   programs can still get, what the kernel can take back for them from its
+   buffers and caches included. Both are nought where the kernel could not be
+   asked, so a total of nought is a reading that failed. */
+struct MemoryInfo
+{
+	unsigned long long total;
+	unsigned long long available;
+
+	MemoryInfo() : total(0), available(0) {}
+};
+
+// Read afresh with every call, out of /proc/meminfo.
+MemoryInfo memory();
+
 /* One process as /proc tells of it: its number and its parent's, the user it
    runs as (numeric), the state letter, the memory it holds and has mapped, the
    name the kernel keeps and the command line it was started with (a kernel

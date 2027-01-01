@@ -24,6 +24,7 @@
 #include "coreapi/base/bootmode.h"
 #include "coreapi/base/deps.h"
 #include "coreapi/box/proc_internal.h"
+#include "coreapi/system.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -167,18 +168,9 @@ class RealSystemSource : public SystemSource
 			if (::sysinfo(&si) == 0)
 				out.uptime = (time_t) si.uptime;
 
-			/* Read through the program's own reader rather than through a
-			   second one written here. Free memory there counts what the
-			   buffers and the cache are holding, which is memory a program
-			   asking for some would get. The reader's unit is kilobytes,
-			   multiplied out into bytes here. */
-			unsigned long ram_total = 0;
-			unsigned long ram_free = 0;
-			if (get_mem_usage(ram_total, ram_free))
-			{
-				out.memory_total = (unsigned long long) ram_total * 1024;
-				out.memory_free = (unsigned long long) ram_free * 1024;
-			}
+			const system::MemoryInfo memory = system::memory();
+			out.memory_total = memory.total;
+			out.memory_free = memory.available;
 
 			/* The root filesystem, which on the smallest box is the whole of
 			   what an image has to fit in and is the first thing an image runs

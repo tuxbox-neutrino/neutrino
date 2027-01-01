@@ -1,5 +1,5 @@
 /*
- * system_proc.cpp - the processes running on the box and the kernel's log
+ * system_proc.cpp - the processes running on the box, its memory and the kernel's log
  *
  * Copyright (C) 2026 Thilo Graf
  *
@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -128,6 +129,22 @@ bool readProcess(const std::string &dir, int pid, ProcessInfo &p)
 	return true;
 }
 
+/* The numbers of meminfo by their names: the sizes in kilobytes, as the kernel
+   writes them, and a few counts without a unit. Empty where it cannot be read. */
+std::map<std::string, unsigned long long> readMeminfo()
+{
+	std::map<std::string, unsigned long long> out;
+	std::ifstream in((std::string(internal::proc_root) + "/meminfo").c_str());
+	std::string line;
+	while (std::getline(in, line))
+	{
+		const size_t colon = line.find(':');
+		if (colon != std::string::npos)
+			out[line.substr(0, colon)] = strtoull(line.c_str() + colon + 1, NULL, 10);
+	}
+	return out;
+}
+
 Result<std::string> readKernelLog()
 {
 	// SYSLOG_ACTION_SIZE_BUFFER and SYSLOG_ACTION_READ_ALL, which leaves the
@@ -169,6 +186,30 @@ Result<std::vector<ProcessInfo> > processes()
 
 	std::sort(out.begin(), out.end(), [](const ProcessInfo &a, const ProcessInfo &b) { return a.pid < b.pid; });
 	return ok(std::move(out));
+}
+
+MemoryInfo memory()
+{
+	std::map<std::string, unsigned long long> kb = readMeminfo();
+	const unsigned long long total = kb["MemTotal"];
+	unsigned long long available;
+	if (kb.count("MemAvailable") > 0)
+		available = kb["MemAvailable"];
+	else
+	{
+		/* Linux says what is available since 3.14. Where it does not, what is
+		   free and all that the buffers and the caches hold stand in for that,
+		   a rougher estimate. Shared memory is counted among the cached pages,
+		   and the files in a tmpfs with it, but the kernel cannot simply drop
+		   it, so it is taken off again. */
+		available = kb["MemFree"] + kb["Buffers"] + kb["Cached"] + kb["SReclaimable"];
+		available -= std::min(kb["Shmem"], available);
+	}
+
+	MemoryInfo out;
+	out.total = total * 1024;
+	out.available = std::min(available, total) * 1024;
+	return out;
 }
 
 Result<std::vector<KernelLogLine> > kernelLog()

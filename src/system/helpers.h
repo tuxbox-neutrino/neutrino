@@ -136,7 +136,6 @@ struct statfs;
    the fragment size f_frsize where the filesystem reports one, else f_bsize,
    the same choice statvfs() and df make; 0 where neither is above zero. */
 uint64_t statfs_block_unit(const struct statfs &s);
-bool get_mem_usage(unsigned long &total, unsigned long &free);
 int mySleep(int sec);
 
 std::string find_executable(const char *name);

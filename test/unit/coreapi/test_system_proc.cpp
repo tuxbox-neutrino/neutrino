@@ -1,5 +1,5 @@
 /*
- * test_system_proc.cpp - the process list and the kernel's log
+ * test_system_proc.cpp - the process list, the memory and the kernel's log
  *
  * Copyright (C) 2026 Thilo Graf
  *
@@ -260,6 +260,73 @@ TEST_CASE("the processor and its system are read the way their kernels write the
 	REQUIRE(system::internal::readOsName() == "Tuxbox OS 4.0");
 	r.put(r.etc + "/os-release", "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\n");
 	REQUIRE(system::internal::readOsName() == "Debian GNU/Linux 13 (trixie)");
+}
+
+TEST_CASE("the memory left is what the kernel says is available", "[system][memory]")
+{
+	FakeRoots r;
+
+	// more than 32 bits hold, and numbers beside it that would add up to less
+	r.put(r.proc + "/meminfo",
+	      "MemTotal:       32702104 kB\nMemFree:          812340 kB\nMemAvailable:   16351052 kB\n"
+	      "Buffers:          402116 kB\nCached:          9120480 kB\nSwapCached:        20480 kB\n"
+	      "Inactive:       11534336 kB\nShmem:           1048576 kB\nSReclaimable:     524288 kB\n");
+	REQUIRE(system::memory().total == 32702104ULL * 1024);
+	REQUIRE(system::memory().available == 16351052ULL * 1024);
+
+	// nothing available is an answer as well, whatever the caches hold
+	r.put(r.proc + "/meminfo",
+	      "MemTotal:         252120 kB\nMemFree:            2048 kB\nMemAvailable:          0 kB\n"
+	      "Buffers:            1024 kB\nCached:            20480 kB\n");
+	REQUIRE(system::memory().total == 252120ULL * 1024);
+	REQUIRE(system::memory().available == 0);
+
+	// never more than there is
+	r.put(r.proc + "/meminfo", "MemTotal:         252120 kB\nMemAvailable:     252121 kB\n");
+	REQUIRE(system::memory().available == 252120ULL * 1024);
+}
+
+TEST_CASE("a kernel that does not say what is available has it counted from its other numbers", "[system][memory]")
+{
+	FakeRoots r;
+
+	/* Two boxes with kernel 3.10, as measured. Most of the cache of the first
+	   is in use and so not in Inactive, which leaves it 30 percent used. */
+	r.put(r.proc + "/meminfo",
+	      "MemTotal:         165944 kB\nMemFree:            3732 kB\nBuffers:            7028 kB\n"
+	      "Cached:            97740 kB\nSwapCached:            0 kB\nInactive:          60560 kB\n"
+	      "Shmem:                 0 kB\nSReclaimable:       7620 kB\n");
+	system::MemoryInfo m = system::memory();
+	REQUIRE(m.total == 165944ULL * 1024);
+	REQUIRE(m.available == 116120ULL * 1024);
+	REQUIRE((m.total - m.available) * 100 / m.total == 30);
+
+	// files in a tmpfs are counted in Cached and in Shmem, which is taken off
+	r.put(r.proc + "/meminfo",
+	      "MemTotal:         247176 kB\nMemFree:          140472 kB\nBuffers:             100 kB\n"
+	      "Cached:            27572 kB\nSwapCached:            0 kB\nInactive:          11236 kB\n"
+	      "Inactive(anon):     6856 kB\nShmem:              8960 kB\nSReclaimable:       2832 kB\n");
+	m = system::memory();
+	REQUIRE(m.total == 247176ULL * 1024);
+	REQUIRE(m.available == 162016ULL * 1024);
+	REQUIRE((m.total - m.available) * 100 / m.total == 34);
+
+	// more shared memory than caches, read a moment apart: nought and no number below it
+	r.put(r.proc + "/meminfo",
+	      "MemTotal:         247176 kB\nMemFree:             100 kB\nBuffers:               0 kB\n"
+	      "Cached:             4000 kB\nShmem:              4200 kB\n");
+	REQUIRE(system::memory().available == 0);
+}
+
+TEST_CASE("memory that cannot be read has a total of nought", "[system][memory]")
+{
+	FakeRoots r;
+	REQUIRE(system::memory().total == 0);
+	REQUIRE(system::memory().available == 0);
+
+	r.put(r.proc + "/meminfo", "");
+	REQUIRE(system::memory().total == 0);
+	REQUIRE(system::memory().available == 0);
 }
 
 TEST_CASE("the load is what the processors spent busy between two readings", "[system]")

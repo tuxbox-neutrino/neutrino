@@ -112,7 +112,7 @@ const FieldDesc kBoxFields[] = {
 	HTTPD_MEMBER("memory_total", FieldType::UInt,
 		"how much memory the box has, in bytes, and 0 where it could not be read"),
 	HTTPD_MEMBER("memory_free", FieldType::UInt,
-		"how much of that is unused, counting what the buffers and the cache hold, in bytes; under a memory_total of 0 this is a reading that failed, not an empty box"),
+		"about how much of that programs can still get, in bytes: the kernel's own estimate, or, where it gives none, a rougher one, which is what is free and all that the buffers and caches hold except shared memory; under a memory_total of 0 this is a reading that failed, not an empty box"),
 	HTTPD_MEMBER("root_total", FieldType::UInt,
 		"how large the root filesystem is in bytes, which on the smallest box is the whole of what an image has to fit in"),
 	HTTPD_MEMBER("root_free", FieldType::UInt,
