@@ -20,6 +20,7 @@
 #define __neutrino_timerepg__
 
 #include <limits>
+#include <string>
 
 #include <stdint.h>
 #include <time.h>
@@ -61,6 +62,15 @@ T checkTimeFor(T alarm, T stop, bool safety, int pre, int post)
    made with. A time asked for that is empty, reversed or out of the range
    of time_t falls back to the middle of the whole time. */
 time_t checkTime(time_t alarm, time_t stop, bool safety, int pre, int post);
+
+/* Whether the name a timer came with is one of its own. A client that makes
+   a timer out of the guide sends the title of the event along, and that is
+   the guide's name and has to follow the guide when the timer is moved.
+   guide is the title of the event the timer names, empty where the guide
+   does not hold it. A name is cut to size bytes on its way to the daemon,
+   at a whole UTF-8 character or inside one, so a title longer than that is
+   compared by what can be left of it. */
+bool titleGiven(const std::string &title, const std::string &guide, size_t size);
 
 } // namespace timerepg
 

@@ -15,6 +15,8 @@
 #include <stdint.h>
 #include <time.h>
 
+#include <string>
+
 #include <timerd/timerepg.h>
 
 namespace
@@ -105,4 +107,33 @@ TEST_CASE("E7: a margin that would carry the time past what the type holds falls
 	REQUIRE(timerepg::checkTimeFor<int32_t>(early, later, true, 0, 600) == early / 2 + later / 2);
 	// The same times in 64 bits hold the result and take the margins off.
 	REQUIRE(timerepg::checkTimeFor<int64_t>(alarm, stop, true, -50, -50) == ((int64_t) alarm - 50) / 2 + ((int64_t) stop + 50) / 2);
+}
+
+TEST_CASE("E8: the title of the timer's own event is the guide's name", "[timerd][timerepg]")
+{
+	REQUIRE_FALSE(timerepg::titleGiven("Mandy", "Mandy", 50));
+	// Made on the box, without a name.
+	REQUIRE_FALSE(timerepg::titleGiven("", "Mandy", 50));
+	REQUIRE_FALSE(timerepg::titleGiven("", "", 50));
+}
+
+TEST_CASE("E9: any other name belongs to the timer", "[timerd][timerepg]")
+{
+	REQUIRE(timerepg::titleGiven("Film for Tina", "Mandy", 50));
+	// The guide does not hold the event.
+	REQUIRE(timerepg::titleGiven("Mandy", "", 50));
+	// The beginning of a title that fits is not what is left of it.
+	REQUIRE(timerepg::titleGiven("Man", "Mandy", 50));
+	REQUIRE(timerepg::titleGiven("Mandy", "Mandy 2", 5 + 2));
+}
+
+TEST_CASE("E10: a title cut on its way to the daemon is still the guide's", "[timerd][timerepg]")
+{
+	const std::string guide = std::string(49, 'a') + "\xc3\xa4" + " and the rest";
+	// Cut inside the character at the end, and in front of it.
+	REQUIRE_FALSE(timerepg::titleGiven(guide.substr(0, 50), guide, 50));
+	REQUIRE_FALSE(timerepg::titleGiven(guide.substr(0, 49), guide, 50));
+	// Shorter than any cut leaves it, or as long and another name.
+	REQUIRE(timerepg::titleGiven(guide.substr(0, 40), guide, 50));
+	REQUIRE(timerepg::titleGiven(std::string(50, 'b'), guide, 50));
 }

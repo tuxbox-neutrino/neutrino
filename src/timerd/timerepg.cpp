@@ -26,4 +26,18 @@ time_t checkTime(time_t alarm, time_t stop, bool safety, int pre, int post)
 	return checkTimeFor<time_t>(alarm, stop, safety, pre, post);
 }
 
+bool titleGiven(const std::string &title, const std::string &guide, size_t size)
+{
+	if (title.empty())
+		return false;
+	if (guide.empty())
+		return true;
+	if (title == guide)
+		return false;
+	// up to three bytes of a character that did not fit are left out as well
+	if (guide.size() <= size || title.size() > size || title.size() + 3 < size)
+		return true;
+	return guide.compare(0, title.size(), title) != 0;
+}
+
 } // namespace timerepg

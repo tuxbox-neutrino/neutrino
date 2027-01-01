@@ -441,6 +441,7 @@ int CTimerManager::modifyEvent(int peventID, time_t announceTime, time_t alarmTi
 			{
 				CTimerEvent_Record *event_record = static_cast<CTimerEvent_Record*>(event);
 				event_record->recordingDir = data.recordingDir;
+				event_record->checkTitleGiven();
 				event_record->eventInfo.epg_id = 0;
 				event_record->eventInfo.epg_starttime = 0;
 				event_record->getEpgId();
@@ -1294,6 +1295,7 @@ CTimerEvent_Record::CTimerEvent_Record(time_t announce_Time, time_t alarm_Time, 
 	recordingDir = recDir;
 	epgTitle=epg_title;
 	epgTitleGiven = !epgTitle.empty();
+	checkTitleGiven();
 	autoAdjustToEPG = _autoAdjustToEPG;
 	recordingSafety = _recordingSafety;
 	/* The guide names the recording where nobody else did. Everything made
@@ -1425,6 +1427,7 @@ void CTimerEvent_Record::saveToConfig(CConfigFile *config)
 //------------------------------------------------------------
 void CTimerEvent_Record::Reschedule()
 {
+	checkTitleGiven();
 	// clear epg_id on reschedule
 	eventInfo.epg_id = 0;
 	eventInfo.epg_starttime = 0;
@@ -1434,6 +1437,18 @@ void CTimerEvent_Record::Reschedule()
 		epgTitle="";
 	CTimerEvent::Reschedule();
 	getEpgId();
+}
+//------------------------------------------------------------
+void CTimerEvent_Record::checkTitleGiven()
+{
+	/* The web interface sends the title of the event along with the timer.
+	   Kept as the timer's own, it would stay when the timer is moved to
+	   another event. */
+	if (!epgTitleGiven || eventInfo.epg_id == 0)
+		return;
+	CShortEPGData epgdata;
+	if (CEitManager::getInstance()->getEPGidShort(eventInfo.epg_id, &epgdata))
+		epgTitleGiven = timerepg::titleGiven(epgTitle, epgdata.title, EPG_TITLE_MAXLEN - 1);
 }
 //------------------------------------------------------------
 void CTimerEvent_Record::getEpgId()

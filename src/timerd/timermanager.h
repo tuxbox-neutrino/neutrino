@@ -121,11 +121,12 @@ class CTimerEvent_Record : public CTimerEvent
 	CTimerd::EventInfo eventInfo;
 	std::string recordingDir;
 	std::string epgTitle;
-	/* Whether the name above is one the timer was handed rather than one
-	   read out of the guide. Everything made on the box is made without a
-	   name and leaves this false, so the guide names those exactly as it
-	   always has; a name that came in with the timer is the one thing the
-	   guide cannot know better and is left alone wherever this is true. */
+	/* Whether the name above is the timer's own rather than the guide's.
+	   Everything made on the box is made without a name and leaves this
+	   false, so the guide names those exactly as it always has. A name that
+	   came in with the timer is left alone wherever this is true, but the
+	   title of the event the timer was made from is the guide's name, no
+	   matter who sent it, and leaves this false too. */
 	bool epgTitleGiven;
 	bool recordingSafety;
 	bool autoAdjustToEPG;
@@ -151,6 +152,8 @@ class CTimerEvent_Record : public CTimerEvent
 	virtual void saveToConfig(CConfigFile *config);
 	virtual void Reschedule();
 	virtual void getEpgId();
+	// To be asked while the timer still names the event it was made from.
+	void checkTitleGiven();
 	virtual void Refresh();
 	virtual bool adjustToCurrentEPG();
 };

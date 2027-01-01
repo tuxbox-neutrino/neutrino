@@ -7,7 +7,12 @@
 # the one that moves the timer onto it, take the moment from timerepg, with
 # the timer's own choice of the margin.
 #
-# The unit cases drive timerepg over times; this holds the timer daemon to
+# A timer made over the network can carry the title of its event. Whether the
+# name is the timer's own is asked of the event it still names, so before a
+# change or the next run of a repeating timer clears that event; otherwise the
+# old title stays on the new event.
+#
+# The unit cases drive timerepg over times and titles; this holds the timer daemon to
 # asking it. The timer manager cannot be linked into the test binary, so it
 # is checked as text.
 set -e
@@ -53,5 +58,19 @@ for f in 'void CTimerEvent_Record::getEpgId(' 'bool CTimerEvent_Record::adjustTo
 		fail=1
 	fi
 done
+
+for f in 'int CTimerManager::modifyEvent(int peventID, time_t' 'void CTimerEvent_Record::Reschedule('; do
+	body "$f" < "$tmp/manager" > "$tmp/fn"
+	[ -s "$tmp/fn" ] || { echo "check-timer-epgid.sh: no $f...) in src/timerd/timermanager.cpp" >&2; exit 1; }
+	awk '/checkTitleGiven\(/ { asked = 1 } /epg_id[[:space:]]*=[[:space:]]*0/ { exit } END { exit !asked }' "$tmp/fn" || {
+		echo "src/timerd/timermanager.cpp: $f...) clears the event without asking checkTitleGiven() first" >&2
+		fail=1
+	}
+done
+body 'void CTimerEvent_Record::checkTitleGiven(' < "$tmp/manager" > "$tmp/fn"
+grep -q 'timerepg::titleGiven(' "$tmp/fn" || {
+	echo "src/timerd/timermanager.cpp: CTimerEvent_Record::checkTitleGiven() does not ask timerepg::titleGiven()" >&2
+	fail=1
+}
 
 exit $fail

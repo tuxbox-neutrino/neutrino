@@ -513,7 +513,8 @@ const Param kCreateParams[] = {
 		"when a recording ends, Unix time in seconds, after `start`; any value but `0` is refused for the "
 		"kinds that do not record", 0, kLatestTime),
 	HTTPD_BODY_TEXT("title",
-		"the programme title stored with a `record` or `immediate-record` timer, the text a `remind` timer "
+		"the programme title stored with a `record` or `immediate-record` timer (the title of the event `epg_id` "
+		"names follows the guide when the timer is moved, any other title stays), the text a `remind` timer "
 		"shows, or the name of the plugin an `exec-plugin` timer starts; ignored by the other kinds, and cut to "
 		"what the daemon stores", 512),
 	HTTPD_BODY_IN("repeat", ParamType::Int, kRepeatDoc, 0, kMaxRepeat),
