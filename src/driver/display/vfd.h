@@ -29,7 +29,7 @@
 #include <config.h>
 #endif
 
-#include "display.h"
+#include <driver/display.h>
 #include <pthread.h>
 #include <string>
 

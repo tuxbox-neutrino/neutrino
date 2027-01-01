@@ -1,11 +1,11 @@
 /* helper for different display CVFD implementations */
 #if HAVE_CST_HARDWARE
-#include <driver/vfd.h>
+#include <driver/display/vfd.h>
 #elif defined(ENABLE_LCD)
-#include <driver/lcdd.h>
+#include <driver/display/lcdd.h>
 #define CVFD CLCD
 #else
-#include <driver/simple_display.h>
+#include <driver/display/simple_display.h>
 #endif
 #ifdef ENABLE_GRAPHLCD
 #include <driver/glcd/glcd.h>

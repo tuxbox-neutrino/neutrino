@@ -31,7 +31,7 @@
 #include <config.h>
 #endif
 
-#include "display.h"
+#include <driver/display.h>
 #include <configfile.h>
 #include <pthread.h>
 

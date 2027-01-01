@@ -213,7 +213,7 @@ AC_ARG_ENABLE(lcd,
 	AS_HELP_STRING([--enable-lcd], [enable internal lcd support @<:@default=no@:>@]))
 if test "$enable_lcd" = "yes"; then
 	if test "$BOXTYPE" = "coolstream"; then
-		AC_MSG_ERROR([--enable-lcd is for the CLCD of driver/lcdd.cpp; a coolstream drives its front display with driver/vfd.cpp])
+		AC_MSG_ERROR([--enable-lcd is for the CLCD of driver/display/lcdd.cpp; a coolstream drives its front display with driver/display/vfd.cpp])
 	fi
 	AC_DEFINE(ENABLE_LCD, 1, [enable internal lcd support])
 fi
@@ -1015,6 +1015,7 @@ src/Makefile
 src/daemonc/Makefile
 src/driver/Makefile
 src/driver/audiodec/Makefile
+src/driver/display/Makefile
 src/driver/glcd/Makefile
 src/driver/pictureviewer/Makefile
 src/driver/satip/Makefile

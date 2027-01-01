@@ -1,7 +1,7 @@
 AM_CXXFLAGS = -fno-rtti -fno-exceptions -D__STDC_FORMAT_MACROS -D__STDC_LIMIT_MACROS
 AM_CPPFLAGS = -D_FILE_OFFSET_BITS=64
 
-SUBDIRS = pictureviewer audiodec satip
+SUBDIRS = pictureviewer audiodec display satip
 
 if ENABLE_GRAPHLCD
 SUBDIRS += glcd
@@ -103,21 +103,5 @@ libneutrino_driver_a_SOURCES += \
 	fb_accel_mips.cpp
 endif
 # end framebuffer drivers
-
-# different display drivers, chosen as src/driver/display.h chooses
-# their headers
-if BOXTYPE_CST
-libneutrino_driver_a_SOURCES += \
-	vfd.cpp
-else
-if ENABLE_LCD
-libneutrino_driver_a_SOURCES += \
-	lcdd.cpp
-else
-libneutrino_driver_a_SOURCES += \
-	simple_display.cpp
-endif
-endif
-# end display drivers
 
 libneutrino_driver_netfile_a_SOURCES = netfile.cpp

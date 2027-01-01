@@ -24,7 +24,7 @@
 #include <config.h>
 #endif
 
-#include <driver/simple_display.h>
+#include <driver/display/simple_display.h>
 #include <driver/framebuffer.h>
 #include <system/helpers.h>
 #include <system/proc_tools.h>

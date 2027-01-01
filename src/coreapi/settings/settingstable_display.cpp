@@ -43,11 +43,11 @@ namespace
 
    lcd_scroll is offered twice and is one setting either way: how many times a
    line too long for the panel is scrolled past, which the driver writes to
-   /proc/stb/lcd/scroll_repeats, src/driver/simple_display.cpp:521, and which
+   /proc/stb/lcd/scroll_repeats, src/driver/display/simple_display.cpp:521, and which
    nought turns off. The screen picks between a count and an on and an off by
    whether that file is there, src/gui/vfd_setup.cpp:194, and on the panels
    where it is not the driver does nothing with the number but read it as a
-   flag, src/driver/vfd.cpp:811. So the row is the count, and the on and the off
+   flag, src/driver/display/vfd.cpp:811. So the row is the count, and the on and the off
    are its nought and its one. The two items carry two labels and the row names
    the one the count carries. */
 
@@ -207,7 +207,7 @@ constexpr Descriptor kSettings[] =
 		.field(COREAPI_NUMBER_FIELD_ON(lcd_setting_dim_brightness, canSetPanelBrightness, NULL)),
 	/* Minutes kept as text. The screen takes three digits and nothing else,
 	   src/gui/vfd_setup.cpp:333, and the driver reads the text with atoi,
-	   src/driver/vfd.cpp. A String row carries neither the length nor the
+	   src/driver/display/vfd.cpp. A String row carries neither the length nor the
 	   digits. */
 	// src/neutrino.cpp:634 src/gui/vfd_setup.cpp:335
 	textRow("lcd_dim_time")

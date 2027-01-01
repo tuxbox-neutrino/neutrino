@@ -111,6 +111,7 @@ neutrino_LDADD = \
 	driver/pictureviewer/libneutrino_pictureviewer.a \
 	eitd/libsectionsd.a \
 	gui/volumebar.o \
+	driver/display/libneutrino_driver_display.a \
 	driver/libneutrino_driver.a \
 	driver/satip/libneutrino_driver_satip.a \
 	driver/audiodec/libneutrino_driver_audiodec.a \

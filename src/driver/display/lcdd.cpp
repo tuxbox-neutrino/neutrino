@@ -30,7 +30,7 @@
 #include <config.h>
 #endif
 
-#include <driver/lcdd.h>
+#include <driver/display/lcdd.h>
 
 #include <global.h>
 #include <neutrino.h>

@@ -25,7 +25,7 @@
 #include <config.h>
 #endif
 
-#include <driver/vfd.h>
+#include <driver/display/vfd.h>
 
 #include <global.h>
 #include <neutrino.h>
