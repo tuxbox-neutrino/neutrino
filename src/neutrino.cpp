@@ -183,6 +183,7 @@ static void queueNeutrinoChannelReload(const std::function<bool()> &job);
 
 #include <timerdclient/timerdclient.h>
 #include <timerd/timermanager.h>
+#include <timerd/timerepg.h>
 
 #include <zapit/debug.h>
 #include <zapit/zapit.h>
@@ -8796,19 +8797,13 @@ void CNeutrinoApp::getAnnounceEpgName(CTimerd::RecordingInfo * eventinfo, std::s
 		zAddData = g_Locale->getText(LOCALE_TIMERLIST_PROGRAM_UNKNOWN);
 	}
 
-	if(eventinfo->epg_id!=0) {
-		CEPGData epgdata;
+	CEPGData epgdata;
+	if (eventinfo->epg_id != 0 && !CEitManager::getInstance()->getEPGid(eventinfo->epg_id, eventinfo->epg_starttime, &epgdata))
+		epgdata.title.clear();
+	const std::string title = timerepg::shownTitle(eventinfo->epgTitle, eventinfo->epgTitleGiven, epgdata.title);
+	if (!title.empty()) {
 		zAddData += " :\n";
-		if (CEitManager::getInstance()->getEPGid(eventinfo->epg_id, eventinfo->epg_starttime, &epgdata)) {
-			zAddData += epgdata.title;
-		}
-		else if(strlen(eventinfo->epgTitle)!=0) {
-			zAddData += eventinfo->epgTitle;
-		}
-	}
-	else if(strlen(eventinfo->epgTitle)!=0) {
-		zAddData += " :\n";
-		zAddData += eventinfo->epgTitle;
+		zAddData += title;
 	}
 
 	name += zAddData;

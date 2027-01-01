@@ -72,6 +72,15 @@ time_t checkTime(time_t alarm, time_t stop, bool safety, int pre, int post);
    compared by what can be left of it. */
 bool titleGiven(const std::string &title, const std::string &guide, size_t size);
 
+/* The title a timer and its recording go by: the timer's own (given), else
+   the one the guide has for its event now, else the one the timer keeps. */
+inline std::string shownTitle(const std::string &title, bool given, const std::string &guide)
+{
+	if (!title.empty() && given)
+		return title;
+	return guide.empty() ? title : guide;
+}
+
 } // namespace timerepg
 
 #endif

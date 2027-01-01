@@ -10,7 +10,13 @@
 # A timer made over the network can carry the title of its event. Whether the
 # name is the timer's own is asked of the event it still names, so before a
 # change or the next run of a repeating timer clears that event; otherwise the
-# old title stays on the new event.
+# old title stays on the new event. It is asked as well before the timer is
+# announced or fired, because a title of its own names the recording.
+#
+# That title reaches the places that show or write one only if timerd tells it
+# apart: both answers and both events carry the flag, and the timer list, the
+# announcement, the .xml and the file name take the title from
+# timerepg::shownTitle().
 #
 # The unit cases drive timerepg over times and titles; this holds the timer daemon to
 # asking it. The timer manager cannot be linked into the test binary, so it
@@ -25,7 +31,7 @@ SRC="$1"
 	exit 2
 }
 HERE=`dirname "$0"`
-for f in src/timerd/timermanager.cpp; do
+for f in src/timerd/timermanager.cpp src/timerd/timerd.cpp src/gui/timerlist.cpp src/neutrino.cpp src/driver/record.cpp; do
 	[ -r "$SRC/$f" ] || { echo "check-timer-epgid.sh: cannot read $SRC/$f" >&2; exit 1; }
 done
 [ -r "$HERE/strip-comments.awk" ] || { echo "check-timer-epgid.sh: cannot read $HERE/strip-comments.awk" >&2; exit 1; }
@@ -72,5 +78,29 @@ grep -q 'timerepg::titleGiven(' "$tmp/fn" || {
 	echo "src/timerd/timermanager.cpp: CTimerEvent_Record::checkTitleGiven() does not ask timerepg::titleGiven()" >&2
 	fail=1
 }
+
+for f in 'void CTimerEvent_Record::fireEvent(' 'void CTimerEvent_Record::announceEvent('; do
+	body "$f" < "$tmp/manager" > "$tmp/fn"
+	grep -q 'checkTitleGiven(' "$tmp/fn" && grep -q 'ri\.epgTitleGiven[[:space:]]*=[[:space:]]*epgTitleGiven' "$tmp/fn" || {
+		echo "src/timerd/timermanager.cpp: $f...) does not say whether the title is the timer's own" >&2
+		fail=1
+	}
+done
+strip "$SRC/src/timerd/timerd.cpp" > "$tmp/timerd"
+[ `grep -c 'resp\.epgTitleGiven[[:space:]]*=' "$tmp/timerd"` -eq 2 ] || {
+	echo "src/timerd/timerd.cpp: not both answers about a recording timer say whether the title is its own" >&2
+	fail=1
+}
+shown() {
+	strip "$SRC/$1" | body "$2" > "$tmp/fn"
+	grep -q 'timerepg::shownTitle(' "$tmp/fn" || {
+		echo "$1: $2...) does not take the title from timerepg::shownTitle()" >&2
+		fail=1
+	}
+}
+shown src/gui/timerlist.cpp 'static std::string timerTitle('
+shown src/neutrino.cpp 'void CNeutrinoApp::getAnnounceEpgName('
+shown src/driver/record.cpp 'void CRecordInstance::FillMovieInfo('
+shown src/driver/record.cpp 'void CRecordInstance::MakeExtFileName('
 
 exit $fail

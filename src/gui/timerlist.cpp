@@ -83,6 +83,7 @@
 
 #include <timerdclient/timerdclient.h>
 #include <timerdclient/timerdannounce.h>
+#include <timerd/timerepg.h>
 
 #include <eitd/sectionsd.h>
 
@@ -1208,6 +1209,15 @@ bool CTimerList::RemoteBoxSetup()
 	return ret;
 }
 
+// The title of a recording or a zap, empty where there is none.
+static std::string timerTitle(const CTimerd::responseGetTimer &timer)
+{
+	CEPGData epgdata;
+	if (timer.epg_id != 0 && !CEitManager::getInstance()->getEPGid(timer.epg_id, timer.epg_starttime, &epgdata))
+		epgdata.title.clear();
+	return timerepg::shownTitle(timer.epgTitle, timer.epgTitleGiven, epgdata.title);
+}
+
 void CTimerList::paintItem(int pos)
 {
 	int ypos = y + header_height + pos * item_height;
@@ -1340,24 +1350,11 @@ void CTimerList::paintItem(int pos)
 					}
 					zAddData += ')';
 				}
-				if (timer.epg_id != 0)
-				{
-					CEPGData epgdata;
-					if (CEitManager::getInstance()->getEPGid(timer.epg_id, timer.epg_starttime, &epgdata))
-					{
-						zAddData += " : ";
-						zAddData += epgdata.title;
-					}
-					else if (strlen(timer.epgTitle) != 0)
-					{
-						zAddData += " : ";
-						zAddData += timer.epgTitle;
-					}
-				}
-				else if (strlen(timer.epgTitle) != 0)
+				const std::string title = timerTitle(timer);
+				if (!title.empty())
 				{
 					zAddData += " : ";
-					zAddData += timer.epgTitle;
+					zAddData += title;
 				}
 			}
 			break;
@@ -1942,19 +1939,11 @@ bool CTimerList::askUserOnRemoteTimerConflict(time_t announceTime, time_t stopTi
 		timerbuf += CTimerList::convertTimerType2String(it->eventType);
 		timerbuf += " (";
 		timerbuf += CTimerList::convertChannelId2String(it->channel_id);
-		if (it->epg_id != 0)
+		const std::string title = timerTitle(*it);
+		if (!title.empty())
 		{
-			CEPGData epgdata;
-			if (CEitManager::getInstance()->getEPGid(it->epg_id, it->epg_starttime, &epgdata))
-			{
-				timerbuf += ":";
-				timerbuf += epgdata.title;
-			}
-			else if (strlen(it->epgTitle) != 0)
-			{
-				timerbuf += ":";
-				timerbuf += it->epgTitle;
-			}
+			timerbuf += ":";
+			timerbuf += title;
 		}
 		timerbuf += "):\n";
 
@@ -2005,19 +1994,11 @@ bool askUserOnTimerConflict(time_t announceTime, time_t stopTime, t_channel_id c
 			timerbuf += CTimerList::convertTimerType2String(it->eventType);
 			timerbuf += " (";
 			timerbuf += CTimerList::convertChannelId2String(it->channel_id);
-			if (it->epg_id != 0)
+			const std::string title = timerTitle(*it);
+			if (!title.empty())
 			{
-				CEPGData epgdata;
-				if (CEitManager::getInstance()->getEPGid(it->epg_id, it->epg_starttime, &epgdata))
-				{
-					timerbuf += ":";
-					timerbuf += epgdata.title;
-				}
-				else if (strlen(it->epgTitle) != 0)
-				{
-					timerbuf += ":";
-					timerbuf += it->epgTitle;
-				}
+				timerbuf += ":";
+				timerbuf += title;
 			}
 			timerbuf += "):\n";
 
@@ -2047,9 +2028,15 @@ bool askUserOnTimerRemoval(int timer_id, t_channel_id channel_id, uint64_t epg_i
 		return true;
 
 	std::string title;
+	CTimerd::responseGetTimer timer;
+	g_Timerd->getTimer(timer, timer_id);
 	CEPGData epgdata;
-	if (CEitManager::getInstance()->getEPGid(epg_id, epg_starttime, &epgdata) && !epgdata.title.empty())
-		title = "(" + epgdata.title + ")\n";
+	if (timer.eventID == timer_id && timer.epgTitleGiven)
+		title = timer.epgTitle;
+	else if (CEitManager::getInstance()->getEPGid(epg_id, epg_starttime, &epgdata))
+		title = epgdata.title;
+	if (!title.empty())
+		title = "(" + title + ")\n";
 
 	char text[1024];
 	snprintf(text, sizeof(text), g_Locale->getText(LOCALE_TIMERLIST_ASK_TO_DELETE), title.c_str());

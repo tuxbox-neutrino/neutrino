@@ -137,3 +137,17 @@ TEST_CASE("E10: a title cut on its way to the daemon is still the guide's", "[ti
 	REQUIRE(timerepg::titleGiven(guide.substr(0, 40), guide, 50));
 	REQUIRE(timerepg::titleGiven(std::string(50, 'b'), guide, 50));
 }
+
+TEST_CASE("E11: a title of the timer's own goes before the guide's", "[timerd][timerepg]")
+{
+	REQUIRE(timerepg::shownTitle("Film for Tina", true, "Mandy") == "Film for Tina");
+	REQUIRE(timerepg::shownTitle("Film for Tina", true, "") == "Film for Tina");
+}
+
+TEST_CASE("E12: without one the guide names the timer, and the kept title stands in for it", "[timerd][timerepg]")
+{
+	REQUIRE(timerepg::shownTitle("Mandy", false, "Mandy 2") == "Mandy 2");
+	REQUIRE(timerepg::shownTitle("Mandy", false, "") == "Mandy");
+	REQUIRE(timerepg::shownTitle("", true, "Mandy") == "Mandy");
+	REQUIRE(timerepg::shownTitle("", false, "") == "");
+}

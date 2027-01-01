@@ -81,6 +81,7 @@ class CRecordInstance
 		t_channel_id	channel_id;
 		t_event_id	epg_id;
 		std::string	epgTitle;
+		bool		epgTitleGiven;	// epgTitle is the timer's own, not the guide's
 		std::string	epgInfo1;
 		unsigned char	apidmode;
 		time_t		epg_time;

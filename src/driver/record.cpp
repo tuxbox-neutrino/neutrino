@@ -68,6 +68,7 @@
 #include <zapit/client/zapittools.h>
 #include <eitd/sectionsd.h>
 #include <timerdclient/timerdclient.h>
+#include <timerd/timerepg.h>
 #include <cs_api.h>
 #include <coreapi/archive.h>
 #include <coreapi/base/messagebridge.h>
@@ -149,6 +150,7 @@ CRecordInstance::CRecordInstance(const CTimerd::RecordingInfo * const eventinfo,
 	channel_id = eventinfo->channel_id;
 	epg_id = eventinfo->epg_id;
 	epgTitle = eventinfo->epgTitle;
+	epgTitleGiven = eventinfo->epgTitleGiven;
 	epg_time = eventinfo->epg_starttime;
 	apidmode = eventinfo->apids;
 	recording_id = eventinfo->eventID;
@@ -922,7 +924,8 @@ void CRecordInstance::FillMovieInfo(CZapitChannel * channel, APIDList & apid_lis
 	} else if (!epgTitle.empty()) {
 		tmpstring = epgTitle;
 	}
-	recMovieInfo->epgTitle		= tmpstring;
+	// what the guide says about the event stays, only the title is the timer's own
+	recMovieInfo->epgTitle		= timerepg::shownTitle(epgTitle, epgTitleGiven, tmpstring);
 	recMovieInfo->channelId		= channel->getChannelID();
 	recMovieInfo->epgInfo1		= info1;
 	recMovieInfo->epgInfo2		= info2;
@@ -1094,6 +1097,8 @@ void CRecordInstance::MakeExtFileName(CZapitChannel * channel, std::string &File
 		title = epgdata.title;
 		info = epgdata.info1;
 	}
+	if (epgTitleGiven)
+		title = timerepg::shownTitle(epgTitle, epgTitleGiven, title);
 
 	FilenameTemplate = recordname::expand(recordname::defaultTemplate(FilenameTemplate),
 		channel->getName(), title, info, date, clock, g_settings.filesystem_is_utf8);

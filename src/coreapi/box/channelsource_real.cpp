@@ -910,6 +910,7 @@ void fill(const CTimerd::responseGetTimer &src, TimerInfo &dst)
 		case CTimerd::TIMER_RECORD:
 		case CTimerd::TIMER_ZAPTO:
 			dst.title = bounded(src.epgTitle, sizeof(src.epgTitle));
+			dst.title_given = src.epgTitleGiven;
 			break;
 		case CTimerd::TIMER_REMIND:
 			dst.title = bounded(src.message, sizeof(src.message));

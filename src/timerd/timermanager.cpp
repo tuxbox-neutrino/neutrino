@@ -1350,11 +1350,13 @@ void CTimerEvent_Record::fireEvent()
 {
 	if ((adjustToCurrentEPG()) && (alarmTime > time(NULL)))
 		return;
+	checkTitleGiven();
 	getEpgId();
 	CTimerd::RecordingInfo ri=eventInfo;
 	ri.eventID=eventID;
 	strcpy(ri.recordingDir, recordingDir.substr(0,sizeof(ri.recordingDir)-1).c_str());
 	strcpy(ri.epgTitle, epgTitle.substr(0,sizeof(ri.epgTitle)-1).c_str());
+	ri.epgTitleGiven = epgTitleGiven;
 	CTimerManager::getInstance()->getEventServer()->sendEvent(CTimerdClient::EVT_RECORD_START,
 								  CEventServer::INITID_TIMERD,
 								  &ri,
@@ -1366,11 +1368,13 @@ void CTimerEvent_Record::announceEvent()
 {
 	if ((adjustToCurrentEPG()) && (announceTime > time(NULL)))
 		return;
+	checkTitleGiven();
 	Refresh();
 	CTimerd::RecordingInfo ri=eventInfo;
 	ri.eventID=eventID;
 	strcpy(ri.recordingDir, recordingDir.substr(0,sizeof(ri.recordingDir)-1).c_str());
 	strcpy(ri.epgTitle, epgTitle.substr(0,sizeof(ri.epgTitle)-1).c_str());
+	ri.epgTitleGiven = epgTitleGiven;
 	CTimerManager::getInstance()->getEventServer()->sendEvent(CTimerdClient::EVT_ANNOUNCE_RECORD, CEventServer::INITID_TIMERD,
 								  &ri,sizeof(CTimerd::RecordingInfo));
 	dprintf("Record announcement\n");

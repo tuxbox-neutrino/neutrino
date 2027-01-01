@@ -475,6 +475,9 @@ struct TimerInfo
 	// a zap, the words of a reminder, the plugin of an exec timer. Which of
 	// them it holds follows from type, and nothing else distinguishes them.
 	std::string   title;
+	// Read only: the title of a recording is the timer's own and goes before
+	// the one the guide has for its event.
+	bool          title_given;
 	int           repeat;
 	// What the daemon is doing with the timer, in its own numbering.
 	int           state;
@@ -501,7 +504,7 @@ struct TimerInfo
 	// by the timer screen after it has read another box, never by the daemon.
 
 	TimerInfo()
-		: id(0), type(0), channel_id(0), start(0), stop(0), repeat(0),
+		: id(0), type(0), channel_id(0), start(0), stop(0), title_given(false), repeat(0),
 		  state(0), announce(0), repeat_count(0), epg_id(0), epg_start(0),
 		  apids(0), apids_set(false), standby_on(false),
 		  recording_safety(false), auto_adjust(false) {}

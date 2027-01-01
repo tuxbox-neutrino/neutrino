@@ -115,11 +115,12 @@ class CTimerd
 				   stack left there. Every sender fills the directory and only
 				   some fill the title, so an unwritten title has to read as no
 				   title at all and not as a text nobody put there. */
-				RecordingInfo(){ recordingDir[0] = 0; epgTitle[0] = 0; };
+				RecordingInfo(){ recordingDir[0] = 0; epgTitle[0] = 0; epgTitleGiven = false; };
 				RecordingInfo(EventInfo& e)
 					{
 						recordingDir[0] = 0;
 						epgTitle[0] = 0;
+						epgTitleGiven = false;
 						apids = e.apids;
 						channel_id = e.channel_id;
 						epg_id = e.epg_id;
@@ -141,6 +142,9 @@ class CTimerd
 				int eventID;
 				char recordingDir[RECORD_DIR_MAXLEN];
 				char epgTitle[EPG_TITLE_MAXLEN];
+				/* Told by timerd: the title is the timer's own
+				   and goes before the one of the guide. */
+				bool epgTitleGiven;
 			};
 
 		struct RecordingStopInfo
@@ -168,6 +172,7 @@ class CTimerd
 			char              pluginName[EXEC_PLUGIN_NAME_MAXLEN];      //only filled if applicable
 			char              recordingDir[RECORD_DIR_MAXLEN];       //only filled if applicable
 			char              epgTitle[EPG_TITLE_MAXLEN];       //only filled if applicable
+			bool              epgTitleGiven;                    //epgTitle is the timer's own, not the guide's
 			char              remotebox_name[25];
 			int               rem_pre;
 			int               rem_post;
