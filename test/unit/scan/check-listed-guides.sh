@@ -10,9 +10,12 @@
 #     menu, readOwnGuides in src/coreapi/box/websources_real.cpp and the
 #     sectionsdcontrol tool, besides its declaration and its definition. A
 #     call anywhere else, or one more in these places, has to be placed here
-#     first. xmltv_xml_auto_readepg and readListedGuides call
-#     readSIfromListedXMLTV, and every line of websources_real.cpp that
-#     passes xmltv_xml_auto on hands it to readListedGuides.
+#     first. xmltv_xml_auto_readepg calls readSIfromListedXMLTV, and
+#     readSIfromXMLTV once, for a file of the box that a list of the box
+#     named (addListedGuide in src/zapit/bouquets.cpp lets no other list name
+#     one). readListedGuides calls readSIfromListedXMLTV, and every line of
+#     websources_real.cpp that passes xmltv_xml_auto on hands it to
+#     readListedGuides.
 #  2. Each of the two client calls sends its own command and no other.
 #  3. sectionsd::commands indexes connectionCommands: both have as many
 #     entries, no name in sectionsd::commands has a value of its own, not
@@ -30,6 +33,12 @@
 #     opening brace. Its one fetch picks downloadListedUrl for a listed
 #     source, in one statement, and it calls downloadUrl and
 #     downloadListedUrl nowhere else.
+#  5. A channel list hands its guide sources on only through addListedGuide
+#     in src/zapit/bouquets.cpp, the one caller of
+#     g_settings_xmltv_xml_auto_pushback, which refuses a path of the box
+#     named by a list that is not a path of the box itself: it returns
+#     before the push when the guide starts with a slash and the list does
+#     not.
 #
 # This reads the shape of the source, not where its values go. The guide
 # reader links into no test binary, so it is read as text, with comments and
@@ -61,7 +70,8 @@ CLIENTH=lib/sectionsdclient/sectionsdclient.h
 MSG=lib/sectionsdclient/sectionsdMsg.h
 DAEMON=src/eitd/sectionsd.cpp
 READER=src/eitd/xmlutil.cpp
-FILES="$NEUTRINO $MENU $SOURCES $CONTROL $CLIENT $CLIENTH $MSG $DAEMON $READER"
+BOUQUETS=src/zapit/bouquets.cpp
+FILES="$NEUTRINO $MENU $SOURCES $CONTROL $CLIENT $CLIENTH $MSG $DAEMON $READER $BOUQUETS"
 for f in "$STRIP" "$BLANK"; do
 	[ -r "$f" ] || { echo "$ME: cannot read $f" >&2; exit 1; }
 done
@@ -72,7 +82,7 @@ done
 # The places that may call readSIfromXMLTV: file, the function the call has
 # to stand in ("-" for anywhere in the file) and how many calls.
 PLACES="$CLIENTH|-|1 $CLIENT|CSectionsdClient::readSIfromXMLTV|1 $CONTROL|-|1 $MENU|-|1 \
-$NEUTRINO|xmltv_xml_readepg|1 $SOURCES|readOwnGuides|1"
+$NEUTRINO|xmltv_xml_readepg|1 $NEUTRINO|xmltv_xml_auto_readepg|1 $SOURCES|readOwnGuides|1"
 
 tmp=`mktemp -d`
 trap 'rm -rf "$tmp"' EXIT
@@ -152,42 +162,60 @@ judge() {
 		fn=${rest%%|*}
 		[ "$fn" != - ] || continue
 		lines=`strip "$T/$file" | body "$fn" lines`
-		printf '%s\t%s\n' "$file" "$lines" >> "$tmp/ranges"
+		printf '%s\t%s\t%s\n' "$file" "$fn" "$lines" >> "$tmp/ranges"
 	done
+	# A file can have several places; a call counts for the one whose
+	# function it stands in, or for the file's "-".
 	awk -F '\t' -v places="$PLACES" -v ranges="$tmp/ranges" '
 		BEGIN {
 			n = split(places, P, " ")
 			for (i = 1; i <= n; i++) {
 				split(P[i], q, "|")
-				order[i] = q[1]
-				fn[q[1]] = q[2]
-				want[q[1]] = q[3]
+				key[i] = q[1] "|" q[2]
+				file[i] = q[1]
+				fn[i] = q[2]
+				want[key[i]] = q[3]
+				known[q[1]] = 1
 			}
 			while ((getline l < ranges) > 0) {
 				split(l, q, "\t")
-				split(q[2], r, " ")
-				from[q[1]] = r[1]
-				to[q[1]] = r[2]
+				split(q[3], r, " ")
+				from[q[1] "|" q[2]] = r[1]
+				to[q[1] "|" q[2]] = r[2]
 			}
 		}
 		{
 			t = $0
 			sub(/^[^\t]*\t[^\t]*\t/, "", t)
 			sub(/^[[:space:]]+/, "", t)
-			if (!($1 in want)) {
+			if (!($1 in known)) {
 				printf "  %s:%d: %s\n    readSIfromXMLTV, which reads paths of the box and takes the proxy, called outside the places for own sources\n", $1, $2, t
 				bad = 1
-			} else if (fn[$1] != "-" && !(from[$1] != "" && $2 + 0 >= from[$1] + 0 && $2 + 0 <= to[$1] + 0)) {
-				printf "  %s:%d: %s\n    readSIfromXMLTV called outside %s\n", $1, $2, t, fn[$1]
+				next
+			}
+			placed = ""
+			names = ""
+			for (i = 1; i <= n; i++) {
+				if (file[i] != $1)
+					continue
+				k = key[i]
+				if (fn[i] == "-" || (from[k] != "" && $2 + 0 >= from[k] + 0 && $2 + 0 <= to[k] + 0)) {
+					placed = k
+					break
+				}
+				names = names (names == "" ? "" : " or ") fn[i]
+			}
+			if (placed == "") {
+				printf "  %s:%d: %s\n    readSIfromXMLTV called outside %s\n", $1, $2, t, names
 				bad = 1
 			} else
-				got[$1]++
+				got[placed]++
 		}
 		END {
 			for (i = 1; i <= n; i++) {
-				f = order[i]
-				if (got[f] + 0 != want[f] + 0) {
-					printf "  %s: readSIfromXMLTV called %d times%s, %d expected\n", f, got[f], (fn[f] == "-" ? "" : " in " fn[f]), want[f]
+				k = key[i]
+				if (got[k] + 0 != want[k] + 0) {
+					printf "  %s: readSIfromXMLTV called %d times%s, %d expected\n", file[i], got[k], (fn[i] == "-" ? "" : " in " fn[i]), want[k]
 					bad = 1
 				}
 			}
@@ -390,6 +418,33 @@ judge() {
 			bad=1
 		fi
 	fi
+
+	# 5. The guides a channel list names go on through addListedGuide alone,
+	# which keeps a foreign list from naming a path of the box.
+	pushes=`cd "$T" && grep -rn --include='*.cpp' --include='*.h' 'g_settings_xmltv_xml_auto_pushback[[:space:]]*(' src lib 2>/dev/null |
+		grep -v -E "^$NEUTRINO:[0-9]+:[[:space:]]*void[[:space:]]+g_settings_xmltv_xml_auto_pushback" | grep -v -E "^$BOUQUETS:" || true`
+	if [ -n "$pushes" ]; then
+		echo "$pushes" | while read -r l; do
+			echo "  $l"
+			echo "    g_settings_xmltv_xml_auto_pushback called outside addListedGuide"
+		done
+		bad=1
+	fi
+	strip "$T/$BOUQUETS" > "$tmp/bouquets"
+	body addListedGuide < "$tmp/bouquets" > "$tmp/body"
+	total=`calls g_settings_xmltv_xml_auto_pushback "$tmp/bouquets"`
+	inside=`calls g_settings_xmltv_xml_auto_pushback "$tmp/body"`
+	if [ ! -s "$tmp/body" ]; then
+		echo "  $BOUQUETS: no addListedGuide"
+		bad=1
+	elif [ "$total" != 1 ] || [ "$inside" != 1 ]; then
+		echo "  $BOUQUETS: g_settings_xmltv_xml_auto_pushback called $total times, $inside of them in addListedGuide; once there expected"
+		bad=1
+	elif ! tr -d ' \t\n' < "$tmp/body" |
+	     grep -q -E 'if[(]guide[.]compare[(]0,1,[0-9]+[)]==0&&list[.]compare[(]0,1,[0-9]+[)]!=0[)][{][^{}]*return;[}]'; then
+		echo "  $BOUQUETS: addListedGuide does not refuse a path of the box that a foreign list names before it passes the guide on"
+		bad=1
+	fi
 	return $bad
 }
 
@@ -493,4 +548,11 @@ probe "the reading thread calls downloadUrl once more, inside the parentheses of
 	"$READER" ": ::downloadUrl(url, tmp_name, AGENT, 15 * 60, DOWNLOAD_LIMIT_GUIDE);" \
 	": ::downloadUrl(downloadUrl(url, tmp_name, AGENT, 15 * 60) ? url : url, tmp_name, AGENT, 15 * 60, DOWNLOAD_LIMIT_GUIDE);"
 
-echo "$ME: the guide sources the channel lists name reach sectionsd only as listed ones; $probes copies that break a rule refused"
+probe "addListedGuide lets a foreign list name a path of the box" \
+	"$BOUQUETS" "list.compare(0, 1, \"/\") != 0" "list.compare(0, 1, \"/\") == 0"
+probe "addListedGuide passes a guide on before it looks at it" \
+	"$BOUQUETS" "if (guide.compare(0, 1, \"/\") == 0" "CNeutrinoApp::getInstance()->g_settings_xmltv_xml_auto_pushback(guide); if (guide.compare(0, 1, \"/\") == 0"
+probe "a channel list passes a guide on without addListedGuide" \
+	"$BOUQUETS" "addListedGuide(filename, epg_url);" "CNeutrinoApp::getInstance()->g_settings_xmltv_xml_auto_pushback(epg_url);"
+
+echo "$ME: the guide sources the channel lists name reach sectionsd only as listed ones, or as files of the box that a list of the box named; $probes copies that break a rule refused"

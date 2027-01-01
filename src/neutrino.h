@@ -467,10 +467,17 @@ public:
 	{
 		/* A copy, as above: a channel reload empties and fills this list from
 		   the channel daemon's thread. The channel lists named these sources,
-		   so sectionsd fetches them under the rules of downloadListedUrl. */
+		   so sectionsd fetches them under the rules of downloadListedUrl. A
+		   file of the box is here only if a list of the box named it
+		   (addListedGuide in bouquets.cpp), and is read as one of the user's. */
 		std::list<std::string> xmltv = settingsCopy(g_settings.xmltv_xml_auto);
 		for (std::list<std::string>::iterator it = xmltv.begin(); it != xmltv.end(); it++)
-			g_Sectionsd->readSIfromListedXMLTV((*it).c_str());
+		{
+			if (it->compare(0, 1, "/") == 0)
+				g_Sectionsd->readSIfromXMLTV(it->c_str());
+			else
+				g_Sectionsd->readSIfromListedXMLTV(it->c_str());
+		}
 	}
 };
 #endif

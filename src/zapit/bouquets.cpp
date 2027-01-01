@@ -1359,6 +1359,19 @@ static void buildWebchannelSources(int mode, std::list<std::string> &sources)
 	}
 }
 
+/* A guide that a channel list names. A file of the box is taken from a list
+   that lies on the box itself only: one fetched from somewhere else must not
+   make the box read its own files. */
+static void addListedGuide(const std::string &list, const std::string &guide)
+{
+	if (guide.compare(0, 1, "/") == 0 && list.compare(0, 1, "/") != 0)
+	{
+		INFO("[webchannels] guide %s refused, %s is no list of the box", guide.c_str(), list.c_str());
+		return;
+	}
+	CNeutrinoApp::getInstance()->g_settings_xmltv_xml_auto_pushback(guide);
+}
+
 void CBouquetManager::loadWebchannels(int mode)
 {
 	const char *tag = (mode == MODE_WEBTV) ? "webtv" : "webradio";
@@ -1529,7 +1542,7 @@ void CBouquetManager::loadWebchannels(int mode)
 								channel->setEPGid(new_epgid);
 							if (xmltv)
 							{
-								CNeutrinoApp::getInstance()->g_settings_xmltv_xml_auto_pushback(std::string(xmltv));
+								addListedGuide(filename, xmltv);
 							}
 							char buf[100];
 							snprintf(buf, sizeof(buf), "%llx", chid & 0xFFFFFFFFFFFFULL);
@@ -1617,10 +1630,10 @@ void CBouquetManager::loadWebchannels(int mode)
 							{
 								std::vector<std::string> epg_list = ::split(epg_url, ',');
 								for (std::vector<std::string>::iterator it_epg = epg_list.begin(); it_epg != epg_list.end(); it_epg++)
-									CNeutrinoApp::getInstance()->g_settings_xmltv_xml_auto_pushback((*it_epg));
+									addListedGuide(filename, *it_epg);
 							}
 							else
-								CNeutrinoApp::getInstance()->g_settings_xmltv_xml_auto_pushback(epg_url);
+								addListedGuide(filename, epg_url);
 						}
 					}
 					if (strLine.find(M3U_INFO_MARKER) != std::string::npos)
