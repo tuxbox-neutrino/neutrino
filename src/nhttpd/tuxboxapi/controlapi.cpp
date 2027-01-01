@@ -1342,14 +1342,14 @@ void CControlAPI::SysInfoCGI(CyhookHandler *hh)
 	const long mem_used = mem_total - mem_free;
 	const int mem_percent = (memory.total > 0) ? (int)(((memory.total - memory.available) * 100) / memory.total) : 0;
 
-	// Disk info for root filesystem
-	long disk_total = 0, disk_free = 0, disk_used = 0;
+	// Disk info for root filesystem, in KiB and 64 bits like the disks below
+	long long disk_total = 0, disk_free = 0, disk_used = 0;
 	int disk_percent = 0;
 	struct statfs sfs;
 	if (statfs("/", &sfs) == 0)
 	{
-		disk_total = (long)((sfs.f_blocks * statfs_block_unit(sfs)) / 1024);
-		disk_free = (long)((sfs.f_bavail * statfs_block_unit(sfs)) / 1024);
+		disk_total = (long long)((sfs.f_blocks * statfs_block_unit(sfs)) / 1024);
+		disk_free = (long long)((sfs.f_bavail * statfs_block_unit(sfs)) / 1024);
 		disk_used = disk_total - disk_free;
 		disk_percent = (disk_total > 0) ? (int)((disk_used * 100) / disk_total) : 0;
 	}
@@ -1608,9 +1608,9 @@ void CControlAPI::SysInfoCGI(CyhookHandler *hh)
 	hh->printf("    \"percent\": %d\n", mem_percent);
 	hh->printf("  },\n");
 	hh->printf("  \"disk\": {\n");
-	hh->printf("    \"total\": %ld,\n", disk_total);
-	hh->printf("    \"used\": %ld,\n", disk_used);
-	hh->printf("    \"free\": %ld,\n", disk_free);
+	hh->printf("    \"total\": %lld,\n", disk_total);
+	hh->printf("    \"used\": %lld,\n", disk_used);
+	hh->printf("    \"free\": %lld,\n", disk_free);
 	hh->printf("    \"percent\": %d\n", disk_percent);
 	hh->printf("  },\n");
 	hh->printf("  \"disks\": [\n");
