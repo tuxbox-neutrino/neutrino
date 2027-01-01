@@ -50,16 +50,18 @@ std::string partOf(const std::string &address, CURLUPart part)
 	return got;
 }
 
-// The proxy settings and http_proxy, put back after the case.
+// The proxy settings, http_proxy and no_proxy, put back after the case.
 struct ProxyGuard
 {
-	std::string server, user, password, was;
-	bool had;
+	std::string server, user, password, was, was_none;
+	bool had, had_none;
 
-	ProxyGuard() : had(getenv("http_proxy") != NULL)
+	ProxyGuard() : had(getenv("http_proxy") != NULL), had_none(getenv("no_proxy") != NULL)
 	{
 		if (had)
 			was = getenv("http_proxy");
+		if (had_none)
+			was_none = getenv("no_proxy");
 		CSettingsTextGuard lock;
 		server = g_settings.softupdate_proxyserver;
 		user = g_settings.softupdate_proxyusername;
@@ -72,6 +74,10 @@ struct ProxyGuard
 			setenv("http_proxy", was.c_str(), 1);
 		else
 			unsetenv("http_proxy");
+		if (had_none)
+			setenv("no_proxy", was_none.c_str(), 1);
+		else
+			unsetenv("no_proxy");
 	}
 	static void set(const std::string &s, const std::string &u, const std::string &p)
 	{
@@ -136,4 +142,28 @@ TEST_CASE("http_proxy follows the proxy settings", "[helpers][proxyaddress]")
 	ProxyGuard::set("", "name", "a#b");
 	exportProxySettings();
 	CHECK(getenv("http_proxy") == NULL);
+}
+
+TEST_CASE("no_proxy names the box itself", "[helpers][proxyaddress]")
+{
+	ProxyGuard guard;
+	unsetenv("no_proxy");
+
+	ProxyGuard::set("proxy:3128", "", "");
+	exportProxySettings();
+	const char *now = getenv("no_proxy");
+	REQUIRE(now != NULL);
+	CHECK(std::string(now) == "localhost,127.0.0.1");
+}
+
+TEST_CASE("a no_proxy the environment brought stays as it is", "[helpers][proxyaddress]")
+{
+	ProxyGuard guard;
+	setenv("no_proxy", "192.168.0.1", 1);
+
+	ProxyGuard::set("proxy:3128", "", "");
+	exportProxySettings();
+	const char *now = getenv("no_proxy");
+	REQUIRE(now != NULL);
+	CHECK(std::string(now) == "192.168.0.1");
 }

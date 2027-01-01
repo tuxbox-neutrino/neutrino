@@ -296,7 +296,9 @@ std::string decodeUrl(std::string url);
 /* The proxy of the settings as the address the programs Neutrino starts read
    out of http_proxy; empty without a server. */
 std::string proxyAddress(const std::string &server, const std::string &user, const std::string &password);
-/* Puts that address into the environment, or takes it out without a server. */
+/* Puts that address into the environment, or takes it out without a server.
+   The box itself is asked without the proxy: no_proxy names it, unless the
+   environment brought a no_proxy of its own. */
 void exportProxySettings();
 
 bool getUrl(std::string &url, std::string &answer, const std::string userAgent = AGENT, unsigned int timeout = 60);
