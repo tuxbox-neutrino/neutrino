@@ -1668,14 +1668,15 @@ void CTimeThread::run()
 			time_ntp = true;
 			success = true;
 		} else if (dvb_time_update) {
+			/* real_pause() closed the demux before the last sleep, change() opens it again */
+			if(!first_time)
+				change(1);
+			else
+				change(0);
+
 			if (!isOpen()) {
 				no_demux = true;
 			} else {
-				if(!first_time)
-					change(1);
-				else
-					change(0);
-
 				debug(DEBUG_ERROR, "%s: get DVB time ch 0x%012" PRIx64 " (isOpen %d)",
 					name.c_str(), current_service, isOpen());
 				int rc = 0;
