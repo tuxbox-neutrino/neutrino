@@ -1094,7 +1094,7 @@ std::string computeSha256(const std::string &filePath)
 
 CFlashManager::CFlashManager()
 {
-	width = 40;
+	width = 100;
 	activeSlot = -1;
 	selectedSlot = -1;
 	bootMountedByManager = false;
@@ -1778,7 +1778,10 @@ CFlashManager::Step CFlashManager::overview(ImageChoice *choice, const std::stri
 	while (true)
 	{
 		const bool haveImage = choice == NULL || !choice->file.path().empty();
+		/* The online flash updates the running image, a file usually goes
+		 * to another slot. */
 		const int slotAtCursor = !haveImage || stayAtImage ? 0
+			: choice == NULL ? activeSlot
 			: activeSlot != 1 ? 1 : slotCount > 1 ? 2 : 0;
 
 		int selection = -1;
@@ -1795,7 +1798,7 @@ CFlashManager::Step CFlashManager::overview(ImageChoice *choice, const std::stri
 				snprintf(text, sizeof(text), g_Locale->getText(LOCALE_FLASHMANAGER_IMAGES_FOUND), found);
 				image = found > 0 ? text : g_Locale->getText(LOCALE_FLASHMANAGER_NO_IMAGE_FOUND);
 			}
-			CMenuForwarder *item = new CMenuForwarder(LOCALE_FLASHMANAGER_CHOOSE_IMAGE, true, image.c_str(),
+			CMenuForwarder *item = new CMenuForwarder(LOCALE_FLASHMANAGER_FLASH_IMAGE, true, image.c_str(),
 				&selector, to_string(kChooseImage).c_str());
 			item->setHint("", hint);
 			menu.addItem(item, slotAtCursor == 0);
@@ -1808,11 +1811,21 @@ CFlashManager::Step CFlashManager::overview(ImageChoice *choice, const std::stri
 		{
 			const flash_rules::SlotImage image = slotImage(slot);
 			const std::string title = slotTitle(image);
-			CMenuForwarder *item = new CMenuForwarder(std::string(g_Locale->getText(LOCALE_FLASHMANAGER_SLOT)) + " " + to_string(slot),
-				haveImage, title.c_str(), &selector, to_string(slot).c_str(), CRCInput::convertDigitToKey(slot));
-			item->iconName_Info_right = slot == activeSlot ? NEUTRINO_ICON_MARKER_DIALOG_OK : NULL;
-			snprintf(text, sizeof(text), g_Locale->getText(image.state == flash_rules::SlotImage::EMPTY
-				? LOCALE_FLASHMANAGER_HINT_SLOT_EMPTY : LOCALE_FLASHMANAGER_HINT_SLOT), title.c_str());
+			const bool runs = slot == activeSlot;
+			const bool update = choice == NULL && runs;
+			std::string name = std::string(g_Locale->getText(LOCALE_FLASHMANAGER_SLOT)) + " " + to_string(slot);
+			if (update)
+			{
+				snprintf(text, sizeof(text), g_Locale->getText(LOCALE_FLASHMANAGER_SLOT_UPDATE), slot);
+				name = text;
+			}
+			CMenuForwarder *item = new CMenuForwarder(name, haveImage, title.c_str(), &selector, to_string(slot).c_str(),
+				CRCInput::convertDigitToKey(slot));
+			item->setMarked(runs);
+			item->iconName_Info_right = runs ? NEUTRINO_ICON_MARKER_DIALOG_OK : NULL;
+			snprintf(text, sizeof(text), g_Locale->getText(update ? LOCALE_FLASHMANAGER_HINT_SLOT_UPDATE
+				: image.state == flash_rules::SlotImage::EMPTY ? LOCALE_FLASHMANAGER_HINT_SLOT_EMPTY
+				: LOCALE_FLASHMANAGER_HINT_SLOT), title.c_str());
 			item->setHint("", std::string(text));
 			menu.addItem(item, slot == slotAtCursor);
 		}

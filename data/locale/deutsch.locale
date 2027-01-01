@@ -732,7 +732,7 @@ flashmanager.box_names %s, kompatibel mit %s
 flashmanager.checking_archive Archiv wird geprüft ...
 flashmanager.choose_image Image wählen
 flashmanager.confirm_restart Die Box startet danach von selbst neu.
-flashmanager.confirm_restart_slot Die Box startet danach von selbst neu, und zwar in Slot %d.
+flashmanager.confirm_restart_slot Die Box startet danach von selbst neu, und zwar in Slot %d, denn der ist als Startslot eingestellt.
 flashmanager.confirm_settings_no Das neue Image startet ohne deine Einstellungen.
 flashmanager.confirm_settings_yes Deine Einstellungen werden übernommen.
 flashmanager.confirm_slot_empty Slot %d ist frei.
@@ -753,11 +753,13 @@ flashmanager.error.start_slot Slot %d ließe sich danach nicht starten: Auf der 
 flashmanager.error.startup_switch Slot %d ist geschrieben, aber der Startslot ließ sich nicht umstellen.\nDie Box startet weiter wie bisher.
 flashmanager.error.verify Flash-Verifikation fehlgeschlagen.
 flashmanager.error.write Flash-Schreibvorgang fehlgeschlagen.
+flashmanager.flash_image Image zum Flashen auswählen
 flashmanager.handoff_active Image wird geschrieben, die Box startet danach neu ...
 flashmanager.head Flash-Manager
 flashmanager.hint_image Kopiere die Image-Datei für deine Box (%s) auf einen USB-Stick oder nach /tmp.
 flashmanager.hint_slot In diesem Slot liegt: %s. Es wird beim Flashen überschrieben.
 flashmanager.hint_slot_empty Dieser Slot ist frei.
+flashmanager.hint_slot_update Hier läuft gerade: %s. Das neue Image ersetzt es, die Box startet danach von selbst neu.
 flashmanager.images_found %d gefunden
 flashmanager.no_image_found keins gefunden
 flashmanager.online.done Flashvorgang abgeschlossen
@@ -790,6 +792,7 @@ flashmanager.section_slot In welchen Slot?
 flashmanager.slot Slot
 flashmanager.slot_empty frei
 flashmanager.slot_unknown unbekannt
+flashmanager.slot_update Slot %d aktualisieren
 flashmanager.starting Flashvorgang wird gestartet ...
 flashmanager.success Flashvorgang erfolgreich abgeschlossen.
 flashupdate.actionreadflash lese Flash

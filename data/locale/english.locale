@@ -732,7 +732,7 @@ flashmanager.box_names %s, compatible with %s
 flashmanager.checking_archive Checking archive ...
 flashmanager.choose_image Choose image
 flashmanager.confirm_restart The box restarts by itself afterwards.
-flashmanager.confirm_restart_slot The box restarts by itself afterwards, into slot %d.
+flashmanager.confirm_restart_slot The box restarts by itself afterwards, into slot %d, because that one is set as the start slot.
 flashmanager.confirm_settings_no The new image starts without your settings.
 flashmanager.confirm_settings_yes Your settings are taken over.
 flashmanager.confirm_slot_empty Slot %d is empty.
@@ -753,11 +753,13 @@ flashmanager.error.start_slot Slot %d could not be started afterwards: the boot 
 flashmanager.error.startup_switch Slot %d was written, but the start slot could not be changed.\nThe box goes on starting as before.
 flashmanager.error.verify Flash verification failed.
 flashmanager.error.write Flash write failed.
+flashmanager.flash_image Choose image to flash
 flashmanager.handoff_active Writing the image, the box restarts afterwards ...
 flashmanager.head Flash Manager
 flashmanager.hint_image Copy the image file for your box (%s) to a USB stick or to /tmp.
 flashmanager.hint_slot This slot holds: %s. Flashing overwrites it.
 flashmanager.hint_slot_empty This slot is empty.
+flashmanager.hint_slot_update Running here now: %s. The new image replaces it, then the box restarts by itself.
 flashmanager.images_found %d found
 flashmanager.no_image_found none found
 flashmanager.online.done Flash complete
@@ -790,6 +792,7 @@ flashmanager.section_slot Into which slot?
 flashmanager.slot Slot
 flashmanager.slot_empty empty
 flashmanager.slot_unknown unknown
+flashmanager.slot_update Update slot %d
 flashmanager.starting Starting flash ...
 flashmanager.success Flash completed successfully.
 flashupdate.actionreadflash reading
