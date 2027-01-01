@@ -597,6 +597,7 @@ class CMenuWidget : public CMenuTarget, public CComponentsSignals
 		unsigned int		total_pages;
 		bool			no_action;
 		int			from_wizard;
+		bool			close_on_standby;
 		bool			fade;
 		bool			washidden;
 		int			nextShortcut;
@@ -664,6 +665,10 @@ class CMenuWidget : public CMenuTarget, public CComponentsSignals
 		int getWidth() {calcSize(); return full_width - DETAILSLINE_WIDTH;}
 		int getSelectedLine(void)const {return no_action ? -1 : selected;};
 		void setWizardMode(int _from_wizard) { from_wizard = _from_wizard;};
+		/* A standby that begins while the menu is open closes it with
+		   RETURN_EXIT_ALL before it reads another key. Without this it
+		   stays open, and the key that wakes the box acts on it. */
+		void closeOnStandby(bool enable = true) { close_on_standby = enable; }
 		void enableFade(bool _enable) { fade = _enable; };
 		void enableSaveScreen(bool enable = true);
 		void disableSaveScreen() {enableSaveScreen(false);}

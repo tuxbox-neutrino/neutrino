@@ -107,6 +107,29 @@ CNetworkSetup *CNetworkSetup::getInstance()
 	return me;
 }
 
+static bool inStandby()
+{
+	return CNeutrinoApp::getInstance()->getMode() == NeutrinoModes::mode_standby;
+}
+
+/* asks with yes and no. Returns false when the question ended without an
+   answer: the power key, which the box puts back for the main loop, a message
+   that closes all windows, or a standby that began under it. Left open in
+   standby, the box would take OK for the preselected answer. */
+static bool askUser(const neutrino_locale_t question, const CMsgBox::msg_result_t preselected, const int width, int &answer)
+{
+	CMsgBox msgBox(g_Locale->getText(question), g_Locale->getText(LOCALE_MAINSETTINGS_NETWORK), NEUTRINO_ICON_QUESTION, NULL,
+			width, MSGBOX_MIN_HEIGHT, CMsgBox::mbYes | CMsgBox::mbNo, preselected);
+	msgBox.setTimeOut(NO_TIMEOUT);
+	msgBox.closeOnStandby();
+	msgBox.paint();
+	const bool answered = msgBox.exec() != menu_return::RETURN_EXIT_ALL && !inStandby();
+	msgBox.hide();
+
+	answer = msgBox.getResult();
+	return answered;
+}
+
 int CNetworkSetup::exec(CMenuTarget *parent, const std::string &actionKey)
 {
 	int   res = menu_return::RETURN_REPAINT;
@@ -163,13 +186,25 @@ int CNetworkSetup::exec(CMenuTarget *parent, const std::string &actionKey)
 		return showNetworkNFSMounts();
 	}
 #endif
+	else if (actionKey == "leave")
+	{
+		/* With another key set for switching off, this one only closes the
+		   menus, and the question comes as for any other key. */
+		const bool changed = settingsChanged();
+		if (changed && g_settings.key_power_off != (int) CRCInput::RC_standby)
+			return menu_return::RETURN_EXIT_ALL;
+		/* It goes before what was entered here, so nothing is asked, and
+		   back ahead of keys pressed after it. */
+		if (changed)
+			dropChanges();
+		g_RCInput->putMsgBack(CRCInput::RC_standby, 0);
+		return menu_return::RETURN_EXIT_ALL;
+	}
 	else if (actionKey == "restore")
 	{
-		int result =  	ShowMsg(LOCALE_MAINSETTINGS_NETWORK, g_Locale->getText(LOCALE_NETWORKMENU_RESET_SETTINGS_NOW), CMsgBox::mbrNo,
-				CMsgBox::mbYes |
-				CMsgBox::mbNo,
-				NEUTRINO_ICON_QUESTION,
-				width);
+		int result = CMsgBox::mbrNo;
+		if (!askUser(LOCALE_NETWORKMENU_RESET_SETTINGS_NOW, CMsgBox::mbrNo, width, result))
+			return menu_return::RETURN_EXIT_ALL;
 
 		if (result ==  CMsgBox::mbrYes)
 		{
@@ -518,15 +553,27 @@ int CNetworkSetup::showNetworkSetup()
 	networkSettings->setFooter(CNetworkSetupFooterButtons, CNetworkSetupFooterButtonCount);
 	networkSettings->addKey(NETWORKTEST_KEY, this, "networktest");
 	networkSettings->addKey(CRCInput::RC_info, this, "networkshow");
+	networkSettings->addKey(CRCInput::RC_standby, this, "leave");
+	networkSettings->closeOnStandby();
+	/* its rows take effect at once, without a question */
+	ntp.addKey(CRCInput::RC_standby, this, "leave");
+	ntp.closeOnStandby();
 	while (true)
 	{
-		int res = menu_return::RETURN_EXIT;
 		ret = networkSettings->exec(NULL, "");
-
-		if (settingsChanged())
-			res = saveChangesDialog();
-		if (res == menu_return::RETURN_EXIT)
+		if (!settingsChanged())
 			break;
+
+		/* A standby goes before what was entered here as well, and so does
+		   the power key pressed in the question or in a menu below. That key
+		   waits in the queue for the main loop: shown again, this menu would
+		   read it and put it back once more, without end. */
+		if (inStandby() || saveChangesDialog() == menu_return::RETURN_EXIT_ALL)
+		{
+			dropChanges();
+			ret = menu_return::RETURN_EXIT_ALL;
+			break;
+		}
 	}
 
 	dhcpDisable.Clear();
@@ -899,14 +946,13 @@ bool CNetworkSetup::applyNetworkSettings()
 //open a message dialog with buttons,
 //yes:		applies networksettings and exit network setup
 //no:		ask to restore networksettings, and return to menu
+//returns RETURN_EXIT_ALL when a question ended without an answer, see askUser()
 int  CNetworkSetup::saveChangesDialog()
 {
 	// Save the settings after changes, if user wants to!
-	int result = 	ShowMsg(LOCALE_MAINSETTINGS_NETWORK, g_Locale->getText(LOCALE_NETWORKMENU_APPLY_SETTINGS_NOW), CMsgBox::mbrYes,
-			CMsgBox::mbYes |
-			CMsgBox::mbNo,
-			NEUTRINO_ICON_QUESTION,
-			width);
+	int result = CMsgBox::mbrNo;
+	if (!askUser(LOCALE_NETWORKMENU_APPLY_SETTINGS_NOW, CMsgBox::mbrYes, width, result))
+		return menu_return::RETURN_EXIT_ALL;
 
 	switch (result)
 	{
@@ -921,6 +967,16 @@ int  CNetworkSetup::saveChangesDialog()
 			break;
 	}
 	return menu_return::RETURN_REPAINT;
+}
+
+//forgets what was entered and not applied, without writing anything
+void CNetworkSetup::dropChanges()
+{
+	setSettingsText(g_settings.ifname, old_ifname);
+	networkConfig->readConfig(g_settings.ifname);
+	readNetworkSettings();
+	/* nothing is left to ask about, also when an address is another one by now */
+	backupNetworkSettings();
 }
 
 //restores settings

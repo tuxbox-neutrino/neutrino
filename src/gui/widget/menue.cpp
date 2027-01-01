@@ -657,6 +657,7 @@ void CMenuWidget::Init(const std::string &NameString, const std::string &Icon, c
 	iconOffset 	= 0;
 	offx = offy 	= 0;
 	from_wizard 	= SNeutrinoSettings::WIZARD_OFF;
+	close_on_standby = false;
 	fade 		= true;
 	scrollbar_width	= 0;
 	savescreen	= false;
@@ -908,6 +909,11 @@ int CMenuWidget::exec(CMenuTarget* parent, const std::string &)
 			bAllowRepeatLR = items[selected]->isMenueOptionChooser();
 		bAllowRepeatLR |= bAllowRepeatLR_override;
 
+		if (close_on_standby && CNeutrinoApp::getInstance()->getMode() == NeutrinoModes::mode_standby)
+		{
+			retval = menu_return::RETURN_EXIT_ALL;
+			break;
+		}
 		// a message held for the bouquet editors below closes the menu
 		if (CNeutrinoApp::getInstance()->systemMsgWaiting())
 		{

@@ -79,6 +79,7 @@ class CNetworkSetup : public CMenuTarget, CChangeObserver
 		CMenuForwarder *broadcast_item;
 			
 		void restoreNetworkSettings();
+		void dropChanges();
 		void prepareSettings();
 		void readNetworkSettings();
 		void readNetworkAddresses();
