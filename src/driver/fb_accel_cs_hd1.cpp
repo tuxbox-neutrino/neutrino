@@ -30,13 +30,11 @@
 #include <driver/abstime.h>
 #include <driver/fb_pixel.h>
 
-/* 1 is the default: the GXA, the blitter of the HD1, draws. With
-   -DUSE_NEVIS_GXA=0 it is left alone and the processor draws everything. That is
-   also what happens if /dev/mem can not be opened, so there is only one place
-   that asks for this: init(). Everything else looks at gxa_base. */
-#ifndef USE_NEVIS_GXA
-#define USE_NEVIS_GXA 1
-#endif
+/* The processor draws, unless neutrino is built with -DUSE_NEVIS_GXA. The GXA,
+   the blitter of the HD1, writes in bursts into the memory the display reads the
+   menus from: with a 1080p50 stream and a HD PiP the display gets its lines too
+   late then, and the menu flickers. Only init() asks for the switch, everything
+   else looks at gxa_base, which also stays empty if /dev/mem can not be opened. */
 
 /*******************************************************************************/
 #define GXA_BASE		0xE0600000
