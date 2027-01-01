@@ -1973,7 +1973,11 @@ void parseURL_url(URL& url) {
 	if (!ptr)
 	{
 		url.access_mode = MODE_FILE;
-		STRCPY(url.file, url.url);
+		/* url is longer than file: cut at the size of file, as STRCPY
+		   would, without strncpy() and its warning about that */
+		size_t len = strnlen(url.url, sizeof(url.file) - 1);
+		memcpy(url.file, url.url, len);
+		url.file[len] = 0;
 		url.host[0] = 0;
 		url.port = 0;
 		url.tls = false;
