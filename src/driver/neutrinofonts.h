@@ -80,7 +80,6 @@ class CNeutrinoFonts
 		typedef std::vector<dyn_font_t> v_dyn_fonts_t;
 		v_dyn_fonts_t v_share_fonts;
 		v_dyn_fonts_t v_dyn_fonts;
-		v_dyn_fonts_t v_dyn_fonts_ext;
 		bool useDigitOffset;
 
 		void InitDynFonts();
@@ -91,7 +90,6 @@ class CNeutrinoFonts
 		Font **getDynFontShare(int &dx, int &dy, std::string text, int style);
 		Font **getDynFontWithID(int &dx, int &dy, std::string text, int style, unsigned int f_id);
 		void clearDynFontStruct(dyn_font_t* f);
-		void initDynFontExt();
 
 	public:
 		enum {
@@ -119,7 +117,7 @@ class CNeutrinoFonts
 		};
 
 		enum {
-			DYNFONTEXT_MAX = 16
+			DYNFONTEXT_MAX = 16	/* fonts one window of a script may have, see getDynFontExt() */
 		};
 
 		CNeutrinoFonts();
@@ -140,8 +138,9 @@ class CNeutrinoFonts
 		Font **getDynFont(int &dx, int &dy, std::string text="", int style=FONT_STYLE_REGULAR, int share=FONT_ID_SHARE);
 		void setFontUseDigitHeight(bool set=true) {useDigitOffset = set;}
 
-		Font *getDynFontExt(int &dx, int &dy, unsigned int f_id, std::string text="", int style=FONT_STYLE_REGULAR);
-		void deleteDynFontExtAll();
+		/* A font of its own for a window of a script. It belongs to the
+		 * caller, who deletes it; no other window shares it. */
+		Font *getDynFontExt(int &dx, int &dy, std::string text="", int style=FONT_STYLE_REGULAR);
 };
 
 

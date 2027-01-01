@@ -58,6 +58,7 @@
 
 #include <driver/fb_generic.h>
 #include <driver/fb_window.h>
+#include <driver/fontrenderer.h>
 #include <driver/neutrinofonts.h>
 
 #include <gui/movieplayer.h>
@@ -74,9 +75,10 @@ class ScriptNeutrino
 {
 	public:
 		/* The end of a window of the API, the same in both bindings down to the
-		 * order: the screens it saved are freed, its two maps are let go of, the
-		 * box's dynamic fonts are dropped, and a movie the script left playing
-		 * behind it is taken up again. The window and its input go last.
+		 * order: the screens it saved and the dynamic fonts it made are freed -
+		 * its own only, another window may still draw with its fonts - and a
+		 * movie the script left playing behind it is taken up again. The window
+		 * and its input go last.
 		 *
 		 * It answers whether that movie was taken up, because one binding has
 		 * an older way of its own beside it - a channel that is rezapped where
@@ -92,9 +94,10 @@ class ScriptNeutrino
 				if (it->second != NULL)
 					delete[] it->second;
 			screenmap.clear();
-			fontmap.clear();
 
-			CNeutrinoFonts::getInstance()->deleteDynFontExtAll();
+			for (typename FontMapT::iterator it = fontmap.begin(); it != fontmap.end(); ++it)
+				delete it->second;
+			fontmap.clear();
 
 			/* restoreNeutrino at plugin closing, when blocked from plugin,
 			 * unless the caller knows of a play that still runs */
@@ -192,10 +195,10 @@ class ScriptNeutrino
 		};
 
 		/* w.getDynFont(dx, dy[, text, style]): the font this window makes, or
-		 * NULL with the reason why not. fontID is the place in the window's own
-		 * map the font gets - the binding hands it in, because that map is the
-		 * one thing here whose shape belongs to the binding. */
-		static Font *GetDynFont(int dx, int dy, int fontID, const std::string &text,
+		 * NULL with the reason why not. The binding puts it into the map of the
+		 * window, which owns it from then on, see WindowDrop(). count is the
+		 * number of fonts in that map: a window has room for DYNFONT.MAX. */
+		static Font *GetDynFont(int dx, int dy, int count, const std::string &text,
 				int style, DynFontStatus &status);
 
 		/* w.RenderString(font, text, x, y[, color, w, boxh, center]): the width

@@ -128,7 +128,6 @@ CNeutrinoFonts::~CNeutrinoFonts()
 	if (!vDynSize.empty()) {
 		vDynSize.clear();
 	}
-	deleteDynFontExtAll();
 }
 
 CNeutrinoFonts* CNeutrinoFonts::getInstance()
@@ -532,64 +531,22 @@ Font **CNeutrinoFonts::getDynFontWithID(int &dx, int &dy, std::string text, int 
 	return ret;
 }
 
-void CNeutrinoFonts::initDynFontExt()
-{
-	for (int i = 0; i < DYNFONTEXT_MAX; i++) {
-		dyn_font_t dyn_font;
-		clearDynFontStruct(&dyn_font);
-		v_dyn_fonts_ext.push_back(dyn_font);
-	}
-}
-
-void CNeutrinoFonts::deleteDynFontExtAll()
-{
-	if (!v_dyn_fonts_ext.empty()) {
-		for (size_t i = 0; i < v_dyn_fonts_ext.size(); ++i) {
-			if (v_dyn_fonts_ext[i].font != NULL){
-				delete v_dyn_fonts_ext[i].font;
-				v_dyn_fonts_ext[i].font = NULL;
-			}
-		}
-		v_dyn_fonts_ext.clear();
-	}
-}
-
-Font *CNeutrinoFonts::getDynFontExt(int &dx, int &dy, unsigned int f_id, std::string text/*=""*/, int style/*=FONT_STYLE_REGULAR*/)
+Font *CNeutrinoFonts::getDynFontExt(int &dx, int &dy, std::string text/*=""*/, int style/*=FONT_STYLE_REGULAR*/)
 {
 	ensureValidDynSize(dx, dy);
 	if ((fontDescr.name.empty()) || (fontDescr.filename.empty()))
 		SetupNeutrinoFonts();
 	if (g_dynFontRenderer == NULL)
 		SetupDynamicFonts();
-	if (v_dyn_fonts_ext.empty())
-		initDynFontExt();
 
 	int dynSize = getDynFontSize(dx, dy, text, style);
-	Font *dynFont = NULL;
-	Font *ret = NULL;
-
-	if (f_id < v_dyn_fonts_ext.size()) {
-		dynFont = g_dynFontRenderer->getFont(fontDescr.name.c_str(), dynFontStyle[style].c_str(), dynSize);
-		if (v_dyn_fonts_ext[f_id].font != NULL)
-			delete v_dyn_fonts_ext[f_id].font;
-		v_dyn_fonts_ext[f_id].dx		= dx;
-		v_dyn_fonts_ext[f_id].dy		= dy;
-		v_dyn_fonts_ext[f_id].size		= dynSize;
-		v_dyn_fonts_ext[f_id].style		= style;
-		v_dyn_fonts_ext[f_id].text		= text;
-		v_dyn_fonts_ext[f_id].font		= dynFont;
-		v_dyn_fonts_ext[f_id].useDigitOffset	= useDigitOffset;
-		ret = v_dyn_fonts_ext[f_id].font;
-	}
-	else
-		// invalid FontID: fall back to a shared font instead of returning NULL
-		return *getDynFontShare(dx, dy, text, style);
+	Font *ret = g_dynFontRenderer->getFont(fontDescr.name.c_str(), dynFontStyle[style].c_str(), dynSize);
 
 	dy = ret->getHeight();
 	if (!text.empty())
 		dx = ret->getRenderWidth(text);
 #ifdef DEBUG_NFONTS
-	printf("##### [%s] dx: %d, dy: %d, dynSize: %d, dynFont: %p, ret: %p, FontID: %d\n", __FUNCTION__, dx, dy, dynSize, *ret, ret, f_id);
+	printf("##### [%s] dx: %d, dy: %d, dynSize: %d, ret: %p\n", __FUNCTION__, dx, dy, dynSize, ret);
 #endif
 	return ret;
 }

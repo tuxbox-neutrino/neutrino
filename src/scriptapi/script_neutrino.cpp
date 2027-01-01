@@ -87,12 +87,12 @@ void ScriptNeutrino::PassInput(neutrino_msg_t msg, neutrino_msg_data_t data)
 /* The dynamic font a script asks this window for. Both bindings asked the same
  * three questions and called the same one; only reading the numbers of their
  * own syntax was theirs. */
-Font *ScriptNeutrino::GetDynFont(int dx, int dy, int fontID, const std::string &text,
+Font *ScriptNeutrino::GetDynFont(int dx, int dy, int count, const std::string &text,
 		int style, DynFontStatus &status)
 {
 	status = DynFontOk;
 
-	if (fontID >= CNeutrinoFonts::DYNFONTEXT_MAX)
+	if (count >= CNeutrinoFonts::DYNFONTEXT_MAX)
 	{
 		status = DynFontNoRoom;
 		return NULL;
@@ -107,10 +107,10 @@ Font *ScriptNeutrino::GetDynFont(int dx, int dy, int fontID, const std::string &
 		status = DynFontTooHigh;
 		return NULL;
 	}
-	if (style > CNeutrinoFonts::FONT_STYLE_ITALIC)
+	if (style < CNeutrinoFonts::FONT_STYLE_REGULAR || style > CNeutrinoFonts::FONT_STYLE_ITALIC)
 		style = CNeutrinoFonts::FONT_STYLE_REGULAR;
 
-	return CNeutrinoFonts::getInstance()->getDynFontExt(dx, dy, fontID, text, style);
+	return CNeutrinoFonts::getInstance()->getDynFontExt(dx, dy, text, style);
 }
 
 /* The three notes below are the ones both bindings carried: the numbers a
