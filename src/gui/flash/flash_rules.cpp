@@ -18,6 +18,7 @@
 
 #include "flash_rules.h"
 
+
 #include <algorithm>
 #include <ctype.h>
 #include <sstream>
@@ -332,6 +333,32 @@ int slotNumber(const std::string &text)
 	if (!allDigits(text) || text[0] == '0' || text.length() > 9)
 		return 0;
 	return numberOf(text);
+}
+
+/* The box mode a start file or a kernel command line names, 0 without one and
+ * -1 when it is no number or two words do not agree. Some boxes put a name
+ * before the word, like hd51_4.boxmode=12. Some start files hold the command
+ * line as the value of bootargs. */
+int boxModeIn(const std::string &content)
+{
+	static const std::string key = "boxmode", bootargs = "bootargs=";
+	const std::vector<std::string> words = startWords(content);
+	int mode = 0;
+	for (size_t i = 0; i < words.size(); ++i)
+	{
+		const std::string word = words[i].compare(0, bootargs.length(), bootargs) == 0 ? words[i].substr(bootargs.length()) : words[i];
+		const size_t equals = word.find('=');
+		if (equals == std::string::npos || equals < key.length())
+			continue;
+		const size_t at = equals - key.length();
+		if (word.compare(at, key.length(), key) != 0 || (at > 0 && word[at - 1] != '.' && word[at - 1] != '_'))
+			continue;
+		const int named = slotNumber(word.substr(equals + 1));
+		if (named == 0 || (mode != 0 && named != mode))
+			return -1;
+		mode = named;
+	}
+	return mode;
 }
 
 bool endsWith(const std::string &value, const std::string &end)
@@ -692,6 +719,16 @@ std::string exampleArchiveName(const std::string &imageFileName, const std::stri
 	if (version == std::string::npos || rest == std::string::npos || rest < version + imageVersion.length())
 		return imageFileName;
 	return imageFileName.substr(0, version) + "..." + imageFileName.substr(rest);
+}
+
+BoxModeChange boxModeAfter(const std::string &cmdline, const std::string &startContent)
+{
+	if (startContent.empty() || boxModeIn(cmdline) != 12)
+		return BOXMODE_NOTHING;
+	const int next = boxModeIn(startContent);
+	if (next < 0)
+		return BOXMODE_NOTHING;
+	return next == 12 ? BOXMODE_KEPT : BOXMODE_LOST;
 }
 
 bool parseWriteStep(const std::string &line, WriteStep &step)

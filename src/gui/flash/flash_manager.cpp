@@ -1104,6 +1104,22 @@ std::string computeSha256(const std::string &filePath)
 	return toLowerHex(line.substr(0, 64));
 }
 
+/* What a restart with startFile does to box mode 12, as text. Empty when
+ * there is nothing to tell. */
+std::string boxModeText(const std::string &startFile)
+{
+	switch (flash_rules::boxModeAfter(readTextFile("/proc/cmdline"), readTextFile(startFile.c_str())))
+	{
+		case flash_rules::BOXMODE_KEPT:
+			return g_Locale->getText(LOCALE_FLASHMANAGER_BOXMODE_KEPT);
+		case flash_rules::BOXMODE_LOST:
+			return g_Locale->getText(LOCALE_FLASHMANAGER_BOXMODE_LOST);
+		case flash_rules::BOXMODE_NOTHING:
+			break;
+	}
+	return "";
+}
+
 /* How often the display is brought up to date while the handoff works. */
 const int kLookMs = 200;
 
@@ -1997,7 +2013,8 @@ CFlashManager::Step CFlashManager::confirmWrite(const std::string &image, bool r
 	{
 		/* A box started once in this slot goes back to the one STARTUP
 		 * names, which the flash leaves as it is. */
-		const int startSlot = flash_rules::slotOfStartLine(readTextFile(joinPath(bootDir, "STARTUP").c_str()), rootfsPrefix());
+		const std::string startup = joinPath(bootDir, "STARTUP");
+		const int startSlot = flash_rules::slotOfStartLine(readTextFile(startup.c_str()), rootfsPrefix());
 		text += "\n";
 		if (startSlot > 0 && startSlot != activeSlot)
 		{
@@ -2006,6 +2023,9 @@ CFlashManager::Step CFlashManager::confirmWrite(const std::string &image, bool r
 		}
 		else
 			text += g_Locale->getText(LOCALE_FLASHMANAGER_CONFIRM_RESTART);
+		const std::string mode = boxModeText(startup);
+		if (!mode.empty())
+			text += "\n" + mode;
 	}
 
 	int answer = CMsgBox::mbrNo;
@@ -2239,6 +2259,10 @@ void CFlashManager::showResult(int exitCode)
 	{
 		std::string text = g_Locale->getText(LOCALE_FLASHMANAGER_SUCCESS);
 		text += "\n\n";
+		std::string startFile;
+		const std::string mode = startupFileForSlot(selectedSlot, startFile) ? boxModeText(startFile) : std::string();
+		if (!mode.empty())
+			text += mode + "\n\n";
 		text += g_Locale->getText(LOCALE_FLASHMANAGER_REBOOT_NOW);
 
 		/* No is the default: Yes rewrites STARTUP, which boxes with a

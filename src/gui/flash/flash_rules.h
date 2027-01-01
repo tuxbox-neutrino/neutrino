@@ -176,6 +176,18 @@ std::string boxName(const std::string &machine, const std::string &build, const 
  * image with "..." from its version on to the last underscore. */
 std::string exampleArchiveName(const std::string &imageFileName, const std::string &imageVersion);
 
+/* What a restart does to box mode 12, which only some start files name. */
+enum BoxModeChange
+{
+	BOXMODE_NOTHING,	/* the box does not run in it, or nothing is known */
+	BOXMODE_KEPT,
+	BOXMODE_LOST
+};
+
+/* What a restart with the start file startContent does to the mode of a box
+ * started with cmdline. */
+BoxModeChange boxModeAfter(const std::string &cmdline, const std::string &startContent);
+
 /* A line in which ofgwrite tells how far it is. */
 struct WriteStep
 {

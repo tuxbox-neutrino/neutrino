@@ -30,6 +30,7 @@
 
 #include <gui/flash/flash_rules.h>
 
+using flash_rules::boxModeAfter;
 using flash_rules::boxName;
 using flash_rules::compareImages;
 using flash_rules::exampleArchiveName;
@@ -588,6 +589,44 @@ TEST_CASE("a line of the report that is not clear leaves its slot unknown", "[fl
 		CHECK(slots[2].state == SlotImage::UNKNOWN);
 		CHECK(slots[3].state == SlotImage::UNKNOWN);
 	}
+}
+
+TEST_CASE("a restart keeps box mode 12 only with a start file that names it", "[flashrules]")
+{
+	const std::string one = "boot emmcflash0.kernel1 'root=/dev/mmcblk0p3 rw rootwait hd51_4.boxmode=1'\n";
+	const std::string twelve = "boot emmcflash0.kernel1 'brcm_cma=520M@248M root=/dev/mmcblk0p3 rw rootwait hd51_4.boxmode=12'\n";
+	const std::string none = "boot emmcflash0.kernel1 'root=/dev/mmcblk0p3 rw rootwait'\n";
+
+	CHECK(boxModeAfter(twelve, twelve) == flash_rules::BOXMODE_KEPT);
+	CHECK(boxModeAfter(twelve, one) == flash_rules::BOXMODE_LOST);
+	CHECK(boxModeAfter(twelve, none) == flash_rules::BOXMODE_LOST);
+
+	/* a box in mode 1, or one without modes, has nothing to lose */
+	CHECK(boxModeAfter(one, one) == flash_rules::BOXMODE_NOTHING);
+	CHECK(boxModeAfter(one, twelve) == flash_rules::BOXMODE_NOTHING);
+	CHECK(boxModeAfter(none, one) == flash_rules::BOXMODE_NOTHING);
+	CHECK(boxModeAfter("", twelve) == flash_rules::BOXMODE_NOTHING);
+
+	/* a start file that could not be read says nothing */
+	CHECK(boxModeAfter(twelve, "") == flash_rules::BOXMODE_NOTHING);
+
+	/* only the word of the mode counts, whatever the box puts before it */
+	CHECK(boxModeAfter("root=/dev/mmcblk0p3 boxmode=12", "'root=/dev/mmcblk0p3 h7_4.boxmode=12'") == flash_rules::BOXMODE_KEPT);
+	CHECK(boxModeAfter("root=/dev/mmcblk0p3 _boxmode=12", twelve) == flash_rules::BOXMODE_KEPT);
+	CHECK(boxModeAfter(twelve, "bootcmd=x\nbootargs=hd51_4.boxmode=12 root=/dev/mmcblk0p3\n") == flash_rules::BOXMODE_KEPT);
+	CHECK(boxModeAfter(twelve, "bootcmd=x\nbootargs=boxmode=1 root=/dev/mmcblk0p3\n") == flash_rules::BOXMODE_LOST);
+	CHECK(boxModeAfter(twelve, "bootcmd=x\nbootargs=boxmode=12 boxmode=1\n") == flash_rules::BOXMODE_NOTHING);
+	CHECK(boxModeAfter(twelve, one + "note=boxmode=12\n") == flash_rules::BOXMODE_LOST);
+	CHECK(boxModeAfter(twelve, "boot emmcflash0.kernel1 'root=/dev/mmcblk0p3 noboxmode=12'") == flash_rules::BOXMODE_LOST);
+	CHECK(boxModeAfter("root=/dev/mmcblk0p3 hd51_4.boxmode=1 note=boxmode=12", twelve) == flash_rules::BOXMODE_NOTHING);
+	CHECK(boxModeAfter("hd51_4.boxmode=120", twelve) == flash_rules::BOXMODE_NOTHING);
+	CHECK(boxModeAfter(twelve, "hd51_4.boxmode=120") == flash_rules::BOXMODE_LOST);
+
+	/* nothing is said where two words do not agree, or the mode is no number */
+	CHECK(boxModeAfter(twelve, "hd51_4.boxmode=1 hd51_4.boxmode=12") == flash_rules::BOXMODE_NOTHING);
+	CHECK(boxModeAfter("boxmode=12 boxmode=1", twelve) == flash_rules::BOXMODE_NOTHING);
+	CHECK(boxModeAfter(twelve, "hd51_4.boxmode=") == flash_rules::BOXMODE_NOTHING);
+	CHECK(boxModeAfter(twelve, "hd51_4.boxmode=12 hd51_4.boxmode=12") == flash_rules::BOXMODE_KEPT);
 }
 
 TEST_CASE("a step of ofgwrite is read with the whole name of its stage", "[flashrules]")

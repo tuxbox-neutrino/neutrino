@@ -729,6 +729,8 @@ filesystem.is.utf8.option.iso8859.1 ISO-8859-1
 filesystem.is.utf8.option.utf8 UTF-8
 flashmanager.apply_settings Take your settings over into the new image?\nOne last question follows.
 flashmanager.box_names %s, compatible with %s
+flashmanager.boxmode_kept Box mode 12 is kept.
+flashmanager.boxmode_lost After the restart the box no longer runs in box mode 12.\nThe plugin "Multiboot" can set it again.
 flashmanager.checking_archive Checking archive ...
 flashmanager.choose_image Choose image
 flashmanager.confirm_restart The box restarts by itself afterwards.
