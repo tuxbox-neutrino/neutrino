@@ -29,7 +29,7 @@
 #include <string>
 #include <utility>
 
-#include <gui/flash_file.h>
+#include <gui/flash/flash_file.h>
 
 namespace
 {

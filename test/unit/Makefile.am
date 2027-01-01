@@ -112,7 +112,7 @@ FLASHSLOTS_TEST_SOURCES = \
 
 if !BOXTYPE_CST
 FLASHSLOTS_TESTS = $(FLASHSLOTS_TEST_SOURCES)
-FLASHSLOTS_LIBS = $(top_builddir)/src/gui/flash_slots.o
+FLASHSLOTS_LIBS = $(top_builddir)/src/gui/flash/flash_slots.o
 endif
 
 # The Python binding is only built with --enable-python. Its argument
@@ -451,9 +451,9 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/gui/opkg/opkg_companions.o \
 	$(top_builddir)/src/gui/opkg/opkg_categories.o \
 	$(top_builddir)/src/gui/opkg/opkg_system.o \
-	$(top_builddir)/src/gui/flash_rules.o \
+	$(top_builddir)/src/gui/flash/flash_rules.o \
 	$(FLASHSLOTS_LIBS) \
-	$(top_builddir)/src/gui/flash_file.o \
+	$(top_builddir)/src/gui/flash/flash_file.o \
 	$(top_builddir)/src/eitd/edvbstring.o \
 	$(top_builddir)/src/eitd/SIutils.o \
 	$(top_builddir)/src/eitd/xmltvtime.o \

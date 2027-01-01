@@ -38,7 +38,7 @@
 #include <neutrino.h>
 #include <neutrino_menue.h>
 
-#include "flash_manager.h"
+#include "gui/flash/flash_manager.h"
 #include "update_menue.h"
 #include "update_settings.h"
 #if ENABLE_PKG_MANAGEMENT

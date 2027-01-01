@@ -27,7 +27,7 @@
 
 /* include <config.h> before <gui/filebrowser.h> to enable 64 bit file offsets */
 #include <gui/filebrowser.h>
-#include <gui/flash_rules.h>
+#include <gui/flash/flash_rules.h>
 
 #include <gui/components/cc.h>
 #include <gui/widget/buttons.h>

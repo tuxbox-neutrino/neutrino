@@ -110,7 +110,7 @@ static void queueNeutrinoChannelReload(const std::function<bool()> &job);
 #include "gui/eventlist.h"
 #include "gui/favorites.h"
 #include "gui/filebrowser.h"
-#include "gui/flash_manager.h"
+#include "gui/flash/flash_manager.h"
 #include "gui/followscreenings.h"
 #ifdef ENABLE_GRAPHLCD
 #include "gui/glcdthemes.h"

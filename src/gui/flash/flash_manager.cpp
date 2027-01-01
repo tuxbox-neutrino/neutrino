@@ -25,12 +25,12 @@
 
 #include "flash_manager.h"
 #include "flash_rules.h"
-#include "filebrowser.h"
 
 #include <coreapi/backup.h>
 #include <coreapi/base/bootmode.h>
 #include <driver/abstime.h>
 #include <driver/record.h>
+#include <gui/filebrowser.h>
 #include <gui/widget/hintbox.h>
 #include <gui/widget/icons.h>
 #include <gui/widget/msgbox.h>

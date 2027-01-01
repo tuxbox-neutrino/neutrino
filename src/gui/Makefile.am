@@ -31,7 +31,7 @@ check-scriptapi:
 
 all-local: check-scriptapi
 
-SUBDIRS = bedit cam components moviebrowser moviedb opkg widget
+SUBDIRS = bedit cam components flash moviebrowser moviedb opkg widget
 
 if ENABLE_LUA
 SUBDIRS += lua
@@ -84,8 +84,6 @@ libneutrino_gui_a_SOURCES = \
 	eventlist.cpp \
 	favorites.cpp \
 	filebrowser.cpp \
-	flash_file.cpp \
-	flash_rules.cpp \
 	followscreenings.cpp \
 	frontend_label.cpp \
 	imageinfo.cpp \
@@ -184,7 +182,6 @@ libneutrino_gui_a_SOURCES += \
 	streaminfo1.cpp
 else
 libneutrino_gui_a_SOURCES += \
-	flash_manager.cpp \
 	streaminfo2.cpp
 endif
 
@@ -216,12 +213,3 @@ endif
 
 libtimerlist_a_SOURCES = \
 	timerlist.cpp
-
-if !BOXTYPE_CST
-# The flash manager starts flashslots to read what the other slots hold. It
-# stands here and not in src/tools, which is made before this directory: it
-# needs the rules of the flash manager.
-bin_PROGRAMS = flashslots
-flashslots_SOURCES = flashslots.cpp flash_slots.cpp
-flashslots_LDADD = flash_rules.o
-endif

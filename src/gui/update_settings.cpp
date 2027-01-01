@@ -36,7 +36,7 @@
 #include <global.h>
 #include <neutrino.h>
 #include <neutrino_menue.h>
-#include <gui/flash_manager.h>
+#include <gui/flash/flash_manager.h>
 #include <gui/filebrowser.h>
 #include <gui/update_check.h>
 #if ENABLE_PKG_MANAGEMENT

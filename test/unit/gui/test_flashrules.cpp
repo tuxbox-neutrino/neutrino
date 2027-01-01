@@ -28,7 +28,7 @@
 #include <string>
 #include <vector>
 
-#include <gui/flash_rules.h>
+#include <gui/flash/flash_rules.h>
 
 using flash_rules::boxName;
 using flash_rules::compareImages;

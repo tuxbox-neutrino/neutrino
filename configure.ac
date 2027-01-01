@@ -1023,6 +1023,7 @@ src/gui/Makefile
 src/gui/bedit/Makefile
 src/gui/cam/Makefile
 src/gui/components/Makefile
+src/gui/flash/Makefile
 src/gui/lua/Makefile
 src/gui/python/Makefile
 src/gui/moviedb/Makefile

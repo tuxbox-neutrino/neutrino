@@ -47,8 +47,8 @@ public:
 #else
 #include <json/json.h>
 
-#include <gui/flash_file.h>
-#include <gui/flash_rules.h>
+#include <gui/flash/flash_file.h>
+#include <gui/flash/flash_rules.h>
 
 #include <time.h>
 #include <map>

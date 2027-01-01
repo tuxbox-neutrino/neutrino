@@ -35,7 +35,7 @@
 #include <string>
 #include <vector>
 
-#include <gui/flash_slots.h>
+#include <gui/flash/flash_slots.h>
 
 using flash_rules::SlotImage;
 using flash_slots::readDirectory;
