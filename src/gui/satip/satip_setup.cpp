@@ -24,9 +24,9 @@
 #include <neutrino.h>
 #include <neutrino_menue.h>
 
-#include <gui/satip_devices.h>
-#include <gui/satip_setup.h>
-#include <gui/satip_use.h>
+#include <gui/satip/satip_devices.h>
+#include <gui/satip/satip_setup.h>
+#include <gui/satip/satip_use.h>
 #include <gui/widget/icons.h>
 #include <gui/widget/menue_options.h>
 #include <gui/widget/msgbox.h>

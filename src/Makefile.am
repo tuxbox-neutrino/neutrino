@@ -80,6 +80,7 @@ neutrino_LDADD = \
 	gui/libneutrino_gui.a \
 	gui/flash/libneutrino_gui_flash.a \
 	gui/opkg/libneutrino_gui_opkg.a \
+	gui/satip/libneutrino_gui_satip.a \
 	gui/widget/libneutrino_gui_widget.a \
 	gui/widget/libneutrino_gui_widget2.a \
 	driver/pictureviewer/libneutrino_pictureviewer.a \

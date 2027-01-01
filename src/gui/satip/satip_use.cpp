@@ -25,7 +25,7 @@
 #include <neutrino_menue.h>
 #include <neutrinoMessages.h>
 
-#include <gui/satip_use.h>
+#include <gui/satip/satip_use.h>
 #include <gui/widget/hintbox.h>
 #include <gui/widget/icons.h>
 #include <gui/widget/keyboard_input.h>

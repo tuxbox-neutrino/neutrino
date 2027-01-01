@@ -64,7 +64,7 @@
 #include "gui/pluginlist.h"
 #include "gui/plugins.h"
 #include "gui/record_setup.h"
-#include "gui/satip_use.h"
+#include "gui/satip/satip_use.h"
 #include "gui/scan_setup.h"
 #include "gui/settings_manager.h"
 #include "gui/sleeptimer.h"

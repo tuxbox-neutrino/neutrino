@@ -25,7 +25,7 @@ SRC="$1"
 	exit 2
 }
 HERE=`dirname "$0"`
-for f in src/zapit/femanager.cpp src/zapit/fastscan.cpp src/gui/scan_setup.cpp src/gui/satip_use.cpp; do
+for f in src/zapit/femanager.cpp src/zapit/fastscan.cpp src/gui/scan_setup.cpp src/gui/satip/satip_use.cpp; do
 	[ -r "$SRC/$f" ] || { echo "check-network-setup.sh: cannot read $SRC/$f" >&2; exit 1; }
 done
 [ -r "$HERE/strip-comments.awk" ] || { echo "check-network-setup.sh: cannot read $HERE/strip-comments.awk" >&2; exit 1; }
@@ -86,7 +86,7 @@ grep -q -E 'if \(fecount == 1 && femode != CFrontend::FE_MODE_UNUSED && !satip::
 # 5. The page of a new tuner hears of its address and its port, and proposes
 #    the satellites for them until one was chosen. It offers all it may
 #    propose: a row shows the first of its choice for one it does not know.
-awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/src/gui/satip_use.cpp" > "$tmp/use"
+awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/src/gui/satip/satip_use.cpp" > "$tmp/use"
 grep -q -E 'CIPInput address_input\(LOCALE_SATIP_DEVICE_ADDRESS, &tuner\.address, NONEXISTANT_LOCALE, NONEXISTANT_LOCALE, this\);' "$tmp/use" &&
 grep -q -E 'CIntInput port_input\(LOCALE_SATIP_SERVER_PORT, &tuner\.port, 5, NONEXISTANT_LOCALE, NONEXISTANT_LOCALE, this\);' "$tmp/use" ||
 	bad "the page of a network tuner does not hear of another address or port"

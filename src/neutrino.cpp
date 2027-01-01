@@ -127,7 +127,7 @@ static void queueNeutrinoChannelReload(const std::function<bool()> &job);
 #include "gui/pictureviewer.h"
 #include "gui/plugins.h"
 #include "gui/rc_lock.h"
-#include "gui/satip_devices.h"
+#include "gui/satip/satip_devices.h"
 #include "gui/scan_setup.h"
 #include "gui/screensaver.h"
 #include "gui/sleeptimer.h"

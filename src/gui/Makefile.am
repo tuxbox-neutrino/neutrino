@@ -31,7 +31,7 @@ check-scriptapi:
 
 all-local: check-scriptapi
 
-SUBDIRS = bedit cam components flash moviebrowser moviedb opkg widget
+SUBDIRS = bedit cam components flash moviebrowser moviedb opkg satip widget
 
 if ENABLE_LUA
 SUBDIRS += lua
@@ -117,9 +117,6 @@ libneutrino_gui_a_SOURCES = \
 	rc_lock.cpp \
 	record_setup.cpp \
 	scan.cpp \
-	satip_devices.cpp \
-	satip_setup.cpp \
-	satip_use.cpp \
 	scan_setup.cpp \
 	screensaver.cpp \
 	screensetup.cpp \

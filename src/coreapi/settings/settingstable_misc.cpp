@@ -56,7 +56,7 @@ constexpr EnumValue kTvPriority[] =
 };
 
 #ifndef DYNAMIC_DEMUX
-// src/gui/satip_setup.cpp
+// src/gui/satip/satip_setup.cpp
 constexpr EnumValue kSatipAccess[] =
 {
 	option(0).label("satip.server_access_all"),

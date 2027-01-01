@@ -42,8 +42,8 @@
 
 #include <gui/scan.h>
 #include <gui/scan_setup.h>
-#include <gui/satip_setup.h>
-#include <gui/satip_use.h>
+#include <gui/satip/satip_setup.h>
+#include <gui/satip/satip_use.h>
 #include <gui/frontend_label.h>
 #include <gui/motorcontrol.h>
 #include <gui/bedit/bouqueteditor_bouquets.h>

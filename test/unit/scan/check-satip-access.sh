@@ -41,7 +41,7 @@ SRC="$1"
 }
 HERE=`dirname "$0"`
 GLUE=src/driver/satip/satipsource.cpp
-MENU=src/gui/satip_devices.cpp
+MENU=src/gui/satip/satip_devices.cpp
 INPUT=src/driver/rcinput.cpp
 BOX=src/gui/widget/msgbox.cpp
 for f in $GLUE $MENU $INPUT $BOX src/neutrino.cpp; do
