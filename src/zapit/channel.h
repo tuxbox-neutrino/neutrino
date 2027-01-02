@@ -305,7 +305,11 @@ class CZapitChannel : public CZapitChannelProvider
 		int addAudioChannel(const unsigned short pid, const CZapitAudioChannel::ZapitAudioChannelType audioChannelType, const std::string & description, const unsigned char componentTag);
 
 		/* set methods */
-		void setServiceType(const unsigned char pserviceType)	{ serviceType = pserviceType; }
+		/* Radio with an advanced codec has a service type of its own, 0x0A. A
+		   channel keeps it as radio, as the scan stores it: any type but
+		   radio counts as television. */
+		static unsigned char keptServiceType(const unsigned char type);
+		void setServiceType(const unsigned char pserviceType);
 		inline void setName(const std::string &pName)            { name = pName; }
 		inline void setUserName(const std::string &pName)            { uname = pName; }
 		void setAudioChannel(unsigned char pAudioChannel)	{ if (pAudioChannel < owned.audioChannels.size()) currentAudioChannel = pAudioChannel; }

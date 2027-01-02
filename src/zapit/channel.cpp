@@ -36,7 +36,7 @@ CZapitChannel::CZapitChannel(const std::string & p_name, t_service_id p_sid, t_t
 	service_id = p_sid;
 	transport_stream_id = p_tsid;
 	original_network_id = p_onid;
-	serviceType = p_service_type;
+	serviceType = keptServiceType(p_service_type);
 	satellitePosition = p_satellite_position;
 	freq = p_freq;
 	channel_id = CREATE_CHANNEL_ID64;
@@ -53,7 +53,7 @@ CZapitChannel::CZapitChannel(const std::string & p_name, t_channel_id p_channel_
 	service_id = GET_SERVICE_ID_FROM_CHANNEL_ID(channel_id);
 	transport_stream_id = GET_TRANSPORT_STREAM_ID_FROM_CHANNEL_ID(channel_id);
 	original_network_id = GET_ORIGINAL_NETWORK_ID_FROM_CHANNEL_ID(channel_id);
-	serviceType = p_service_type;
+	serviceType = keptServiceType(p_service_type);
 	satellitePosition = p_satellite_position;
 	freq = p_freq;
 	epg_id = channel_id;
@@ -220,6 +220,16 @@ void CZapitChannel::resetPids(void)
 		delete *subI;
 	owned.channelSubs.clear();
 	currentSub = 0;
+}
+
+unsigned char CZapitChannel::keptServiceType(const unsigned char type)
+{
+	return type == 0x0A ? (unsigned char) ST_DIGITAL_RADIO_SOUND_SERVICE : type;
+}
+
+void CZapitChannel::setServiceType(const unsigned char pserviceType)
+{
+	serviceType = keptServiceType(pserviceType);
 }
 
 unsigned char CZapitChannel::getServiceType(bool real)

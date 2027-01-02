@@ -440,7 +440,7 @@ bool CServiceScan::ParseFst(unsigned short pid, fast_scan_operator_t * op)
 				case 0x48:
 					{
 						unsigned char * dbuf = &buffer[pos2];
-						uint8_t service_type = dbuf[2];
+						uint8_t service_type = CZapitChannel::keptServiceType(dbuf[2]);
 						uint8_t service_provider_name_length = dbuf[3];
 						/*uint8_t service_name_length = dbuf[service_provider_name_length + 4];*/
 						int service_name_length = (2 + dbuf[1]) - (4 + service_provider_name_length + 1);

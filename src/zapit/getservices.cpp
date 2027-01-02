@@ -615,7 +615,7 @@ void CServiceManager::ParseChannels(xmlNodePtr node, const t_transport_stream_id
 
 		channel->delsys = delsys;
 
-		service_number_map_t * channel_numbers = (service_type == ST_DIGITAL_RADIO_SOUND_SERVICE) ? &radio_numbers : &tv_numbers;
+		service_number_map_t * channel_numbers = (channel->getServiceType() == ST_DIGITAL_RADIO_SOUND_SERVICE) ? &radio_numbers : &tv_numbers;
 
 		if(!keep_numbers)
 			number = 0;

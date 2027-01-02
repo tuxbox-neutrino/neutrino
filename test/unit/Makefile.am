@@ -156,6 +156,7 @@ coreapi_tests_SOURCES = \
 	zapit/test_zapitchannel_copy.cpp \
 	zapit/test_zapitchannel_epg.cpp \
 	zapit/test_zapitchannel_pmt.cpp \
+	zapit/test_zapitchannel_type.cpp \
 	coreapi/test_channelstreams.cpp \
 	zapit/test_bouquetname.cpp \
 	zapit/test_zapitclient_getpids.cpp \
