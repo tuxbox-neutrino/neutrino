@@ -1097,8 +1097,8 @@ void CRecordInstance::MakeExtFileName(CZapitChannel * channel, std::string &File
 		title = epgdata.title;
 		info = epgdata.info1;
 	}
-	if (epgTitleGiven)
-		title = timerepg::shownTitle(epgTitle, epgTitleGiven, title);
+	// also where the guide holds the event no more: the timer kept its title
+	title = timerepg::shownTitle(epgTitle, epgTitleGiven, title);
 
 	FilenameTemplate = recordname::expand(recordname::defaultTemplate(FilenameTemplate),
 		channel->getName(), title, info, date, clock, g_settings.filesystem_is_utf8);
