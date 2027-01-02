@@ -133,12 +133,13 @@ Die Installation (`POST /api/v1/webui/extensions`) erzwingt:
   make install des Kerns) — eigene Dateien via `$0`-Pfad finden
   (`SCRIPTDIR=$(cd -- "$(dirname -- "$0")" && pwd)`).
 
-Bau-Kommando fuer ein Archiv, das als Datei installiert wird (die Archive
+Bau-Kommando fuer ein Archiv, das als Datei installiert wird, aufgerufen im
+Ordner der Erweiterung; das Archiv liegt danach in `/tmp/stage` (die Archive
 des Index packt `tools/build-index.py` im Index-Repo):
 \code{.sh}
 mkdir -p /tmp/stage/<ordner> && \
-rsync -a --exclude .git --exclude .github ./ /tmp/stage/<ordner>/ && \
-tar -czf <ordner>.tar.gz -C /tmp/stage <ordner>
+rsync -a --delete --exclude .git --exclude .github ./ /tmp/stage/<ordner>/ && \
+tar -czf /tmp/stage/<ordner>.tar.gz -C /tmp/stage <ordner>
 \endcode
 
 \section ywebext_index index.json (signierter Index)
@@ -330,12 +331,13 @@ The install (`POST /api/v1/webui/extensions`) enforces:
   make install does that) — find the extension's own files via the `$0`
   path (`SCRIPTDIR=$(cd -- "$(dirname -- "$0")" && pwd)`).
 
-Build command for an archive installed as a file (the index's archives
-are packed by `tools/build-index.py` in the index repo):
+Build command for an archive installed as a file, run in the extension's
+folder; the archive is then in `/tmp/stage` (the index's archives are packed
+by `tools/build-index.py` in the index repo):
 \code{.sh}
 mkdir -p /tmp/stage/<folder> && \
-rsync -a --exclude .git --exclude .github ./ /tmp/stage/<folder>/ && \
-tar -czf <folder>.tar.gz -C /tmp/stage <folder>
+rsync -a --delete --exclude .git --exclude .github ./ /tmp/stage/<folder>/ && \
+tar -czf /tmp/stage/<folder>.tar.gz -C /tmp/stage <folder>
 \endcode
 
 \section ywebext_en_index index.json (signed index)

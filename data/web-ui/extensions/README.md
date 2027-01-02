@@ -367,13 +367,15 @@ openssl pkeyutl -sign -rawin -inkey index-key.pem -in index.json | base64 -w0 > 
   SCRIPTDIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
   EXTDIR=$(dirname -- "$SCRIPTDIR")
   ```
-- An archive to install as a file is made like this; the index
+- An archive to install as a file is made like this, run in the
+  extension's folder; the archive is then in `/tmp/stage`. The index
   repository packs its archives with `tools/build-index.py`:
 
 ```sh
 mkdir -p /tmp/stage/<folder> && \
-rsync -a --exclude .git --exclude .github ./ /tmp/stage/<folder>/ && \
-tar -czf <folder>.tar.gz -C /tmp/stage <folder>
+rsync -a --delete-excluded --exclude .git --exclude .github \
+  --exclude '/<folder>.tar.gz' ./ /tmp/stage/<folder>/ && \
+tar -czf /tmp/stage/<folder>.tar.gz -C /tmp/stage <folder>
 ```
 
 ## Rules

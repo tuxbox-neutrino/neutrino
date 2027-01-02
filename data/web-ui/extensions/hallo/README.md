@@ -48,8 +48,9 @@ folder:
 
 ```sh
 mkdir -p /tmp/stage/hallo && \
-rsync -a --exclude .git --exclude .github ./ /tmp/stage/hallo/ && \
-tar -czf hallo.tar.gz -C /tmp/stage hallo
+rsync -a --delete-excluded --exclude .git --exclude .github \
+  --exclude '/hallo.tar.gz' ./ /tmp/stage/hallo/ && \
+tar -czf /tmp/stage/hallo.tar.gz -C /tmp/stage hallo
 ```
 
 Settings → Extensions installs it from a file, or from the signed index

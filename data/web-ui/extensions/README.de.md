@@ -385,13 +385,15 @@ openssl pkeyutl -sign -rawin -inkey index-key.pem -in index.json | base64 -w0 > 
   SCRIPTDIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
   EXTDIR=$(dirname -- "$SCRIPTDIR")
   ```
-- Ein Archiv, das als Datei installiert wird, entsteht so; das
-  Index-Repository packt seine Archive mit `tools/build-index.py`:
+- Ein Archiv, das als Datei installiert wird, entsteht so, aufgerufen
+  im Ordner der Erweiterung; das Archiv liegt danach in `/tmp/stage`.
+  Das Index-Repository packt seine Archive mit `tools/build-index.py`:
 
 ```sh
 mkdir -p /tmp/stage/<ordner> && \
-rsync -a --exclude .git --exclude .github ./ /tmp/stage/<ordner>/ && \
-tar -czf <ordner>.tar.gz -C /tmp/stage <ordner>
+rsync -a --delete-excluded --exclude .git --exclude .github \
+  --exclude '/<ordner>.tar.gz' ./ /tmp/stage/<ordner>/ && \
+tar -czf /tmp/stage/<ordner>.tar.gz -C /tmp/stage <ordner>
 ```
 
 ## Regeln

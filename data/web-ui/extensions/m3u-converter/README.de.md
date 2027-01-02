@@ -36,6 +36,7 @@ der Oberfläche und nimmt das Paket in die eigenen Texte der Seite auf
 
 ```sh
 mkdir -p /tmp/stage/m3u-converter && \
-rsync -a --exclude .git --exclude .github ./ /tmp/stage/m3u-converter/ && \
-tar -czf m3u-converter.tar.gz -C /tmp/stage m3u-converter
+rsync -a --delete-excluded --exclude .git --exclude .github \
+  --exclude '/m3u-converter.tar.gz' ./ /tmp/stage/m3u-converter/ && \
+tar -czf /tmp/stage/m3u-converter.tar.gz -C /tmp/stage m3u-converter
 ```

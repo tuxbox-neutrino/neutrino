@@ -18,6 +18,7 @@ pages do and takes the pack into the page's own texts
 
 ```sh
 mkdir -p /tmp/stage/bouquet-editor && \
-rsync -a --exclude .git --exclude .github ./ /tmp/stage/bouquet-editor/ && \
-tar -czf bouquet-editor.tar.gz -C /tmp/stage bouquet-editor
+rsync -a --delete-excluded --exclude .git --exclude .github \
+  --exclude '/bouquet-editor.tar.gz' ./ /tmp/stage/bouquet-editor/ && \
+tar -czf /tmp/stage/bouquet-editor.tar.gz -C /tmp/stage bouquet-editor
 ```

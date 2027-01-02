@@ -20,6 +20,7 @@ pages do and takes the pack into the page's own texts
 
 ```sh
 mkdir -p /tmp/stage/files && \
-rsync -a --exclude .git --exclude .github ./ /tmp/stage/files/ && \
-tar -czf files.tar.gz -C /tmp/stage files
+rsync -a --delete-excluded --exclude .git --exclude .github \
+  --exclude '/files.tar.gz' ./ /tmp/stage/files/ && \
+tar -czf /tmp/stage/files.tar.gz -C /tmp/stage files
 ```

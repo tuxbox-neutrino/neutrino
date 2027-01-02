@@ -25,6 +25,7 @@ pages do and takes the pack into the page's own texts
 
 ```sh
 mkdir -p /tmp/stage/services && \
-rsync -a --exclude .git --exclude .github ./ /tmp/stage/services/ && \
-tar -czf services.tar.gz -C /tmp/stage services
+rsync -a --delete-excluded --exclude .git --exclude .github \
+  --exclude '/services.tar.gz' ./ /tmp/stage/services/ && \
+tar -czf /tmp/stage/services.tar.gz -C /tmp/stage services
 ```

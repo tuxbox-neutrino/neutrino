@@ -35,6 +35,7 @@ pages do and takes the pack into the page's own texts
 
 ```sh
 mkdir -p /tmp/stage/netfs && \
-rsync -a --exclude .git --exclude .github ./ /tmp/stage/netfs/ && \
-tar -czf netfs.tar.gz -C /tmp/stage netfs
+rsync -a --delete-excluded --exclude .git --exclude .github \
+  --exclude '/netfs.tar.gz' ./ /tmp/stage/netfs/ && \
+tar -czf /tmp/stage/netfs.tar.gz -C /tmp/stage netfs
 ```

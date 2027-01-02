@@ -22,6 +22,7 @@ changes it here too.
 
 ```sh
 mkdir -p /tmp/stage/screenshot && \
-rsync -a --exclude .git --exclude .github ./ /tmp/stage/screenshot/ && \
-tar -czf screenshot.tar.gz -C /tmp/stage screenshot
+rsync -a --delete-excluded --exclude .git --exclude .github \
+  --exclude '/screenshot.tar.gz' ./ /tmp/stage/screenshot/ && \
+tar -czf /tmp/stage/screenshot.tar.gz -C /tmp/stage screenshot
 ```

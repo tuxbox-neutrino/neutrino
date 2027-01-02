@@ -19,6 +19,7 @@ pages do and takes the pack into the page's own texts
 
 ```sh
 mkdir -p /tmp/stage/sysinfo && \
-rsync -a --exclude .git --exclude .github ./ /tmp/stage/sysinfo/ && \
-tar -czf sysinfo.tar.gz -C /tmp/stage sysinfo
+rsync -a --delete-excluded --exclude .git --exclude .github \
+  --exclude '/sysinfo.tar.gz' ./ /tmp/stage/sysinfo/ && \
+tar -czf /tmp/stage/sysinfo.tar.gz -C /tmp/stage sysinfo
 ```

@@ -26,6 +26,7 @@ Its texts are in `languages/` (`webuiExtTexts('lcd4linux')`).
 
 ```sh
 mkdir -p /tmp/stage/lcd4linux && \
-rsync -a --exclude .git --exclude .github ./ /tmp/stage/lcd4linux/ && \
-tar -czf lcd4linux.tar.gz -C /tmp/stage lcd4linux
+rsync -a --delete-excluded --exclude .git --exclude .github \
+  --exclude '/lcd4linux.tar.gz' ./ /tmp/stage/lcd4linux/ && \
+tar -czf /tmp/stage/lcd4linux.tar.gz -C /tmp/stage lcd4linux
 ```
