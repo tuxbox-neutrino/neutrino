@@ -13,9 +13,6 @@
 /* shoutcast example:                                             */
 /*	fd = fopen("icy://find.me:666/funky/station/", "r");      */
 /*                                                                */
-/* shoutcast example: (opens the shoutcast station 666 directly)  */
-/*	fd = fopen("scast://666", "r");                           */
-/*                                                                */
 /* NOTE: only read access is implemented !                        */
 /******************************************************************/
 #ifndef NETFILE_H
@@ -52,9 +49,6 @@ extern "C" {
 
 #define MODE_FILE	0
 #define MODE_HTTP	1
-#define MODE_SCAST	2	/* pseudo transfer mode; is actually HTTP/SHOUTCAST */
-#define MODE_ICAST	3	/* pseudo transfer mode; is actually HTTP/SHOUTCAST */
-#define MODE_PLS	4	/* pseudo transfer mode; is actually HTTP/SHOUTCAST */
 
 #define HTTP10		0
 #define HTTP11		1

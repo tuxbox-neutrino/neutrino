@@ -28,8 +28,8 @@
 |	starting with protocol headers (i.e. 'http://'). If the
 |	given file ends with '.url', then the file is opened and read
 |	and its content is assumed to be a valid URL which opened then.
-|	This works for all protocols provided by this code, e.g. 'http://',
-|	'icy://' and 'scast://'
+|	This works for all protocols provided by this code, e.g. 'http://'
+|	and 'icy://'
 |	All restrictions apply for the protocols themself as follows.
 |
 |
@@ -47,24 +47,12 @@
 |
 | shoutcast example:
 |
-|	fd = fopen("scast://666", "r");
-|
-|	This opens a shoutcast sation; all you need to know is the
-|	station number. The query of the shoutcast directory and the
-|	lookup of a working server is done automatically. The stream
-|	is opened read-only.
-|	I recommend this for official shoutcast stations.
-|
-| shoutcast example:
-|
 |	fd = fopen("icy://find.me:666/funky/station/", "r");
 |       or
 |       fd = fopen("icy://username:password@find.me:666/station", "r");
 |
 |	This is a low level mechanism that can be used for all
-|	shoutcast servers, but it mainly is intended to be used for
-|	private radio stations which are not listed in the official
-|	shoutcast directory. The stream is opened read-only.
+|	shoutcast servers. The stream is opened read-only.
 |       The second format contains a basic authentication string before '@'
 |       of username:passwort to be sent to the server.
 |
@@ -1088,9 +1076,6 @@ FILE *f_open(const char *filename, const char *acctype)
 	dprintf(stderr, "URL  to open: %s, access mode %s%s\n",
 		url.url,
 		(url.access_mode == MODE_HTTP)  ? 	"HTTP" :
-		(url.access_mode == MODE_SCAST) ? 	"SHOUTCAST" :
-		(url.access_mode == MODE_ICAST) ? 	"ICECAST" :
-		(url.access_mode == MODE_PLS)   ? 	"PLAYLIST" :
 									"FILE",
 		(url.access_mode != MODE_FILE)   ? (
 		(url.proto_version == HTTP10)	 ? 	"/1.0" :
@@ -1211,137 +1196,6 @@ FILE *f_open(const char *filename, const char *acctype)
 				}
 			}
 		} /* endcase MODE_HTTP */
-		break;
-
-		case MODE_ICAST:
-		case MODE_SCAST:
-			/* pseude transport mode; create the url to fetch the shoutcast */
-			/* directory playlist, fetch it, parse it and try to open the   */
-			/* stream url in it until we find one that works. The we open   */
-			/* this one and return with the opened stream.                  */
-			/* CAUTION: this is a nasty nested thing, because we call       */
-			/* f_open() several times recursively - so the function should  */
-			/* better be free from any bugs ;)                              */
-
-			/* if we didn't get a station number, query the shoutcast database */
-			/* and look in the reply for the station number */
-			char *endptr;
-			strtol(url.host, &endptr, 10);
-			if((endptr-url.host) < (int)strlen(url.host))
-			{
-				char buf2[32768];
-				FILE *_fd;
-
-				/* convert into shoutcast query format */
-				for(ptr=url.host; *ptr; ptr++)
-					*ptr = (*ptr != 32) ? *ptr : '+';
-
-				CRLFCut(url.host);
-
-				/* create either a shoutcast or an icecast query */
-				if(url.access_mode == MODE_SCAST)
-					SPRINTF(buf2, "http://classic.shoutcast.com/directory/?orderby=listeners&s=%s", url.host);
-				else
-					SPRINTF(buf2, "http://www.icecast.org/streamlist.php?search=%s", url.host);
-
-				//findme
-				// ICECAST: it ain't that simple. Icecast doesn't work yet */
-
-				_fd = f_open(buf2, "rc");
-
-				if(!_fd)
-				{
-					SPRINTF(err_txt, "%s database query failed\nfailed action: %s",
-						((url.access_mode == MODE_SCAST) ? "shoutcast" : "icecast"), buf2);
-					return NULL;
-				}
-
-				fread(buf2, 1, 32768, _fd);
-				f_close(_fd);
-
-				ptr = strstr(buf2, "rn=");
-
-				if(!ptr)
-				{
-					strcpy(err_txt, "failed to find station number");
-					dprintf(stderr, "%s\n", buf2);
-					return NULL;
-				}
-
-				SPRINTF(url.host, "%d", atoi(ptr + 3));
-			}
-
-			/* create the correct url from the station number */
-			CRLFCut(url.host);
-			SPRINTF(url.url, "http://classic.shoutcast.com/sbin/shoutcast-playlist.pls?rn=%s&file=filename.pls", url.host);
-			/* fall through */
-
-		case MODE_PLS:	{
-			char *ptr2, /*buf[4096], use local buf from function */ servers[25][1024];
-			int /*rval,*/ retries = retry_num;
-			ptr = NULL;
-
-			/* fetch the playlist from the shoutcast directory with our own */
-			/* url-capable f_open() call. We need the compatibility mode for */
-			/* this because we will read the data with the standard OS fread() call */
-			do
-			{
-				fd = f_open(url.url, "rc");
-
-				if(fd)
-				{
-					/* read the playlist (we use the standard fopen() call from the */
-					/* operating system because we don't need/want stream caching for */
-					/* this operation */
-
-					/*rval =*/ fread(buf, sizeof(char), 4096, fd);
-					f_close(fd);
-
-					ptr = strstr(buf, "http://");
-				}
-
-				retries--;
-
-			} while(!ptr && retries > 0);
-
-
-			/* extract the servers from the received playlist */
-			if(!ptr)
-			{
-				dprintf(stderr, "Ups! Playlist doesn't seem to contain any URL !\nbuffer:%s\n", buf);
-				strcpy(err_txt, "Ups! Playlist doesn't seem to contain any URL !");
-				return NULL;
-			}
-
-			for(int i=0; ((ptr != NULL) && (i<25)); ptr = strstr(ptr, "http://") )
-			{
-				strncpy(servers[i], ptr, 1023);
-				servers[i][1023] = '\0';
-				ptr2 = strchr(servers[i], '\n');
-				if(ptr2) *ptr2 = 0;
-				// change ptr so that next strstr searches in buf and not in servers[i]
-				ptr = strchr(ptr,'\n');
-				if (ptr != NULL)
-					ptr++;
-				dprintf(stderr, "server[%d]: %s\n", i, servers[i]);
-				i++;
-			}
-
-			/* try to connect to all servers until we find one that */
-			/* is willing to serve us */
-			{
-				int i;
-				for(i=0, fd = NULL; ((fd == NULL) && (i<25)); i++)
-				{
-					const char* const chptr = strstr(servers[i], "://");
-					if(chptr)
-					{
-						snprintf(url.url, sizeof(url.url)-1, "icy%s", chptr);
-						fd = f_open(url.url, "r");
-					}
-				}
-			}
-		}
 		break;
 
 		case MODE_FILE:
@@ -2139,21 +1993,6 @@ void parseURL_url(URL& url) {
 		const char *https = strstr(url.url, "https");
 		url.tls = https && https < ptr;
 		transport("icy",   MODE_HTTP, SHOUTCAST);
-		transport("scast", MODE_SCAST, SHOUTCAST);
-		//findme
-		transport("icast", MODE_ICAST, SHOUTCAST);
-
-		/* if we fetch a playlist file, then set the access mode */
-		/* that it will be parsed and processed automatically. If */
-		/* it does not fail, then the call returns with an opened stream */
-
-/* this currently results in an endless loop due to recursive calls of f_open()
-    if((url.access_mode == HTTP11) && (strstr(url.url, ".pls")))
-    {
-      url.access_mode = MODE_PLS;
-      url.proto_version = SHOUTCAST;
-    }
-*/
 
 		/* extract the file path from the url */
 		ptr = strchr(ptr + 3, '/');

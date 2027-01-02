@@ -1527,10 +1527,6 @@ bool CAudioPlayerGui::openFilebrowser(void)
 					{
 						addUrl2Playlist(url, title, NULL, entry.duration);
 					}
-					else if ((url = strstr(entry.target.c_str(), "scast:://")) != NULL)
-					{
-						addUrl2Playlist(url, title, NULL, entry.duration);
-					}
 					else
 					{
 						// a full path, or one that starts at the folder of the playlist
