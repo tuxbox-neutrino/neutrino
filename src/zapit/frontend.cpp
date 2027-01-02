@@ -218,6 +218,8 @@ CFrontend::CFrontend(int Number, int Adapter)
 	network			= false;
 
 	deliverySystemMask = UNKNOWN_DS;
+	// every kind, until forceDelSys() applies the setting; kept when the device is opened again
+	forcedSystemMask = ALL_CABLE|ALL_TERR|ALL_SAT;
 	fe_can_multistream = false;
 }
 
@@ -306,7 +308,6 @@ void CFrontend::getFEInfo(void)
 	bool legacy = true;
 
 	deliverySystemMask = UNKNOWN_DS;
-	forcedSystemMask = ALL_CABLE|ALL_TERR|ALL_SAT;
 
 #if HAVE_ARM_HARDWARE || HAVE_MIPS_HARDWARE
 	std::ifstream in;
