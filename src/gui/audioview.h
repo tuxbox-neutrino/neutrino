@@ -104,6 +104,7 @@ class CAudioView
 		bool loadPicture();
 		bool onPicture();
 		bool otherScreen();
+		bool otherPlace();
 		int infobarTop();
 		void calcArea();
 		void tapOn(bool on);
@@ -124,6 +125,7 @@ class CAudioView
 		int bars_h, floor_h;
 		int infobar_y;		// the infobar's top the area was fitted to
 		int screen_w, screen_h;	// the resolution it was fitted to
+		int place_x, place_y, place_w, place_h;	// the OSD position
 		std::vector<fb_pixel_t> pic;	// the picture, the OSD's size
 		int pic_w, pic_h;
 		std::vector<fb_pixel_t> buf;	// the bars' area as painted

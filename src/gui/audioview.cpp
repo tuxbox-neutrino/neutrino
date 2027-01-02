@@ -65,6 +65,7 @@ CAudioView::CAudioView()
 	bars_h = floor_h = 0;
 	infobar_y = -1;
 	screen_w = screen_h = 0;
+	place_x = place_y = place_w = place_h = 0;
 	pic_w = pic_h = 0;
 	acc = 0;
 }
@@ -259,6 +260,13 @@ bool CAudioView::otherScreen()
 	return screen_w != (int)frameBuffer->getScreenWidth(true) || screen_h != (int)frameBuffer->getScreenHeight(true);
 }
 
+/* the OSD position has changed in the menu since the area was fitted to it */
+bool CAudioView::otherPlace()
+{
+	return place_x != (int)frameBuffer->getScreenX() || place_y != (int)frameBuffer->getScreenY()
+		|| place_w != (int)frameBuffer->getScreenWidth() || place_h != (int)frameBuffer->getScreenHeight();
+}
+
 /* the infobar's upper edge; three quarters down the screen while the
    infobar has none */
 int CAudioView::infobarTop()
@@ -277,6 +285,10 @@ void CAudioView::calcArea()
 	int sw = frameBuffer->getScreenWidth(), sh = frameBuffer->getScreenHeight();
 	int top = infobarTop();
 	infobar_y = top;
+	place_x = sx;
+	place_y = sy;
+	place_w = sw;
+	place_h = sh;
 	screen_w = frameBuffer->getScreenWidth(true);
 	screen_h = frameBuffer->getScreenHeight(true);
 
@@ -447,10 +459,11 @@ void CAudioView::paint(int64_t pts)
 		return;
 	if (osd_picture && !onPicture())
 		return;
-	/* the infobar has moved or the resolution is another one: a new area
-	   only once the bars are off the old one. A window over them has saved
-	   them with its background and brings them back when it closes. */
-	if (w == 0 || otherScreen() || infobarTop() != infobar_y) {
+	/* the infobar has moved, the OSD position or the resolution is another
+	   one: a new area only once the bars are off the old one. A window over
+	   them has saved them with its background and brings them back when it
+	   closes. */
+	if (w == 0 || otherScreen() || otherPlace() || infobarTop() != infobar_y) {
 		if (!restoreArea())
 			return;
 		calcArea();
