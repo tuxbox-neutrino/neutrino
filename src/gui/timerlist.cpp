@@ -903,7 +903,8 @@ void CTimerList::RemoteBoxTimerList(CTimerd::TimerList &rtimerlist)
 
 		for (unsigned int i = 0; i < remotetimers.size(); i++)
 		{
-			CTimerd::responseGetTimer rtimer;
+			// what the other box does not tell reads as 0
+			CTimerd::responseGetTimer rtimer = CTimerd::responseGetTimer();
 			if (atoi(remotetimers[i].get("type_number", "").asString()) == 5)
 			{
 				strncpy(rtimer.remotebox_name, it->rbname.c_str(), sizeof(rtimer.remotebox_name));
@@ -929,10 +930,25 @@ void CTimerList::RemoteBoxTimerList(CTimerd::TimerList &rtimerlist)
 				CZapitChannel *channel = CServiceManager::getInstance()->FindChannel48(rtimer.channel_id);
 				if (channel)
 					rtimer.channel_id = channel->getChannelID();
-				strncpy(rtimer.epgTitle, remotetimers[i].get("title", "").asString().c_str(), sizeof(rtimer.epgTitle) - 1);
+				const std::string rtitle = remotetimers[i].get("title", "").asString();
+				strncpy(rtimer.epgTitle, rtitle.c_str(), sizeof(rtimer.epgTitle) - 1);
 				rtimer.epgTitle[sizeof(rtimer.epgTitle) - 1] = 0;
-				if (remotetimers[i]["audio"].get("apids_conf", "").asString() == "true")
-					rtimer.apids = TIMERD_APIDS_CONF;
+				/* The title the other box goes by, its own or the one of
+				   its guide, goes before the guide of this box. One that
+				   does not fit here is from the guide there, and the guide
+				   of this box may have all of it. */
+				rtimer.epgTitleGiven = rtitle.size() < sizeof(rtimer.epgTitle);
+				const Json::Value &audio = remotetimers[i]["audio"];
+				rtimer.apids = TIMERD_APIDS_CONF;
+				if (audio.get("apids_conf", "").asString() != "true")
+				{
+					if (audio.get("apids_std", "").asString() == "true")
+						rtimer.apids |= TIMERD_APIDS_STD;
+					if (audio.get("apids_alt", "").asString() == "true")
+						rtimer.apids |= TIMERD_APIDS_ALT;
+					if (audio.get("apids_ac3", "").asString() == "true")
+						rtimer.apids |= TIMERD_APIDS_AC3;
+				}
 				//printf("[remotetimer] r-timer:%s - %s\n", remotetimers[i].get("channel_id","").asString().c_str(), remotetimers[i].get("title","").asString().c_str());
 				rtimerlist.push_back(rtimer);
 			}
