@@ -37,10 +37,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
@@ -56,6 +58,20 @@
 #include <unistd.h>
 
 namespace {
+
+// the threads of this process that are not in known, by their ids
+std::set<std::string> threadsBeside(const std::set<std::string> &known)
+{
+	std::set<std::string> ids;
+	DIR *tasks = opendir("/proc/self/task");
+	if (tasks == NULL)
+		return ids;
+	while (const struct dirent *entry = readdir(tasks))
+		if (entry->d_name[0] != '.' && known.count(entry->d_name) == 0)
+			ids.insert(entry->d_name);
+	closedir(tasks);
+	return ids;
+}
 
 long long millisNow()
 {
@@ -1286,10 +1302,9 @@ TEST_CASE("a stop wakes the connection threads and waits for every one of them",
 {
 	/* The restart seam deletes the hooks and the server after the stop, so
 	   no connection thread may still be inside them. A caller that sent half
-	   a legacy request holds its thread in a header read without a deadline;
-	   the stop has to wake that thread and wait for it, and a wait that only
-	   waited would sit here until the caller gave up. (A GET does not do
-	   for this: its header read takes what is there and goes on.) */
+	   a request holds its thread in the header read until the head's
+	   deadline, 10 s after its start; the stop has to wake that thread and
+	   wait for it, and a wait that only waited would sit here until then. */
 	const bool threading_was = CWebserver::is_threading;
 	CWebserver ws;
 	const int port = freeLoopbackPort();
@@ -1305,6 +1320,7 @@ TEST_CASE("a stop wakes the connection threads and waits for every one of them",
 			return NULL;
 		}
 	};
+	const std::set<std::string> before = threadsBeside(std::set<std::string>());
 	REQUIRE(pthread_create(&runner, NULL, &Runner::run, &ws) == 0);
 
 	struct sockaddr_in to;
@@ -1330,13 +1346,19 @@ TEST_CASE("a stop wakes the connection threads and waits for every one of them",
 	INFO("port " << port << ", last connect: " << std::strerror(refused_with));
 	REQUIRE(cfd >= 0);
 
-	// half a request: a POST's line, and never the empty line after it; a
-	// POST reads its header line by line, and that read has no deadline
+	// half a request: a POST's line, and never the empty line after it; the
+	// header read waits for that line until the head's deadline
 	const char half[] = "POST /nothing HTTP/1.0\r\n";
 	REQUIRE(write(cfd, half, sizeof(half) - 1) == (ssize_t) (sizeof(half) - 1));
+	// two threads are new, the server's and the connection's; a busy machine
+	// may start the second one late
+	const long long sent = millisNow();
+	while (threadsBeside(before).size() < 2 && millisNow() - sent < 10000)
+		usleep(10 * 1000);
 	usleep(300 * 1000);
-	// the thread that took the connection is still there, waiting
-	CHECK_FALSE(ws.waitForConnections(0));
+	// the thread that took the connection is still there, waiting. Not asked
+	// of waitForConnections(): that wakes the thread before it looks.
+	CHECK(threadsBeside(before).size() == 2);
 
 	ws.stop();
 	struct timespec until;
