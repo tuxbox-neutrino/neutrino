@@ -774,6 +774,9 @@ void CPersonalizeGui::ApplySettings()
 		v_widget[i]->resetWidget();
 
 	addPersonalizedItems();
+	// one of these menus is open behind this one
+	for (int i = 0; i<(widget_count); i++)
+		v_widget[i]->refreshPlugins();
 }
 
 void CPersonalizeGui::SaveAndExit()

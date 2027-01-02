@@ -601,6 +601,12 @@ class CMenuWidget : public CMenuTarget, public CComponentsSignals
 		bool			fade;
 		bool			washidden;
 		int			nextShortcut;
+		int			plugin_place;	// -1: none
+		int			first_plugin;	// item with the line above the plugin rows, -1: no such rows
+		int			open_count;	// how often the menu is open, one above the other
+		/* Plugin rows taken out while the menu is open. One of them may
+		   be running its plugin, so they stay until the menu is closed. */
+		std::vector<CMenuItem*>	old_plugins;
 
 		void Init(const std::string &NameString, const std::string & Icon, const int mwidth, const mn_widget_id_t &w_index);
 		virtual void paintItems();
@@ -611,6 +617,8 @@ class CMenuWidget : public CMenuTarget, public CComponentsSignals
 		void setMenuPos(const int& menu_width);
 		void initHeader();
 		void initSubHeader();
+		void removePlugins();
+		void deleteOldPlugins();
 
 	public:
 		CMenuWidget();
@@ -651,6 +659,13 @@ class CMenuWidget : public CMenuTarget, public CComponentsSignals
 		virtual int exec(CMenuTarget* parent, const std::string & actionKey);
 		virtual const char *getName();
 		virtual void integratePlugins(int integration, const unsigned int shortcut=RC_NOKEY, bool enabled=true);
+		/* For a menu that is kept while the plugins can be read anew: the
+		   plugins of this place, one of PLUGIN_INTEGRATION_*, are its last
+		   rows, taken from the plugin list whenever the menu opens. */
+		void setPluginPlace(const int place) { plugin_place = place; }
+		/* Takes them from the list now. Does nothing in a menu without a
+		   place. */
+		void refreshPlugins();
 		void initSelectable();
 		void setSelected(const int &Preselected){ selected = Preselected; };
 		void setSelectedByName(const neutrino_locale_t &Locale);

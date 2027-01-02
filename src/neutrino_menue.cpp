@@ -117,22 +117,10 @@ void CNeutrinoApp::InitMenu()
 
 	personalize.addPersonalizedItems();
 
-	unsigned int nextShortcut;
-
-	// add PLUGIN_INTEGRATION_SETTING plugins
-	CMenuWidget &menuSettings = personalize.getWidget(MENU_SETTINGS);
-	nextShortcut = (unsigned int)menuSettings.getNextShortcut();
-	menuSettings.integratePlugins(PLUGIN_INTEGRATION_SETTING, nextShortcut);
-
-	// add PLUGIN_INTEGRATION_SERVICE plugins
-	CMenuWidget &menuService = personalize.getWidget(MENU_SERVICE);
-	nextShortcut = (unsigned int)menuService.getNextShortcut();
-	menuService.integratePlugins(PLUGIN_INTEGRATION_SERVICE, nextShortcut);
-
-	// add PLUGIN_INTEGRATION_MAIN plugins
-	CMenuWidget &menuMain = personalize.getWidget(MENU_MAIN);
-	nextShortcut = (unsigned int)menuMain.getNextShortcut();
-	menuMain.integratePlugins(PLUGIN_INTEGRATION_MAIN, nextShortcut);
+	// these menus are kept, so they take their plugins whenever they open
+	personalize.getWidget(MENU_SETTINGS).setPluginPlace(PLUGIN_INTEGRATION_SETTING);
+	personalize.getWidget(MENU_SERVICE).setPluginPlace(PLUGIN_INTEGRATION_SERVICE);
+	personalize.getWidget(MENU_MAIN).setPluginPlace(PLUGIN_INTEGRATION_MAIN);
 }
 
 // init main menu

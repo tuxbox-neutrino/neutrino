@@ -662,6 +662,9 @@ void CMenuWidget::Init(const std::string &NameString, const std::string &Icon, c
 	savescreen	= false;
 	preselected 	= -1;
 	nextShortcut	= 1;
+	plugin_place	= -1;
+	first_plugin	= -1;
+	open_count	= 0;
 	current_page	= 0;
 	has_hints	= false;
 	brief_hints	= BRIEF_HINT_NO;
@@ -737,6 +740,7 @@ CMenuWidget::~CMenuWidget()
 	/* the registry must not keep a pointer to an object that is going away */
 	frameBuffer->removeOverlay(this);
 	resetWidget(true);
+	deleteOldPlugins();
 	ResetModules();
 }
 
@@ -789,6 +793,7 @@ void CMenuWidget::addItem(CMenuItem* menuItem, const bool defaultselected)
 
 void CMenuWidget::resetWidget(bool delete_items)
 {
+	removePlugins();
 	for(unsigned int count=0;count<items.size();count++) {
 		CMenuItem * item = items[count];
 		if (delete_items && !item->isStatic){
@@ -866,6 +871,9 @@ int CMenuWidget::exec(CMenuTarget* parent, const std::string &)
 	CVFD::MODES oldLcdMode = CVFD::getInstance()->getMode();
 
 	no_action = false;
+
+	open_count++;
+	refreshPlugins();
 
 	frameBuffer->Lock();
 
@@ -1236,6 +1244,10 @@ int CMenuWidget::exec(CMenuTarget* parent, const std::string &)
  		mglobal->v_selected[widget_index] = selected;
 
 	frameBuffer->Unlock();
+
+	open_count--;
+	if (open_count == 0)
+		deleteOldPlugins();
 	return retval;
 }
 
@@ -1262,6 +1274,52 @@ void CMenuWidget::integratePlugins(int integration, const unsigned int shortcut,
 			addItem(fw_plugin);
 		}
 	}
+}
+
+void CMenuWidget::refreshPlugins()
+{
+	if (plugin_place < 0)
+		return;
+
+	// behind the line stand only the rows of integratePlugins()
+	std::string chosen;
+	const bool on_plugin = first_plugin >= 0 && selected > first_plugin && selected < (int)items.size();
+	if (on_plugin)
+		chosen = static_cast<CMenuForwarder*>(items[selected])->getActionKey();
+
+	removePlugins();
+	const int count = (int)items.size();
+	integratePlugins(plugin_place, getNextShortcut());
+	if ((int)items.size() > count)
+		first_plugin = count;
+
+	if (on_plugin)
+	{
+		selected = -1;
+		for (int i = count + 1; i < (int)items.size(); i++)
+			if (chosen == static_cast<CMenuForwarder*>(items[i])->getActionKey())
+				selected = i;
+	}
+}
+
+void CMenuWidget::removePlugins()
+{
+	if (first_plugin < 0)
+		return;
+	for (size_t i = first_plugin; i < items.size(); i++)
+		if (!items[i]->isStatic)
+			old_plugins.push_back(items[i]);
+	items.resize(first_plugin);
+	first_plugin = -1;
+	if (open_count == 0)
+		deleteOldPlugins();
+}
+
+void CMenuWidget::deleteOldPlugins()
+{
+	for (size_t i = 0; i < old_plugins.size(); i++)
+		delete old_plugins[i];
+	old_plugins.clear();
 }
 
 void CMenuWidget::hide()
