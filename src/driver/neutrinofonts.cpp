@@ -140,6 +140,7 @@ CNeutrinoFonts* CNeutrinoFonts::getInstance()
 
 void CNeutrinoFonts::SetupDynamicFonts(bool initRenderClass/*=true*/)
 {
+	std::lock_guard<std::recursive_mutex> lock(mutex);
 	if (initRenderClass) {
 		if (g_dynFontRenderer != NULL)
 			delete g_dynFontRenderer;
@@ -148,6 +149,7 @@ void CNeutrinoFonts::SetupDynamicFonts(bool initRenderClass/*=true*/)
 		dynFontStyle[0] = g_dynFontRenderer->AddFont(fontDescr.filename.c_str());
 
 		fontDescr.name = g_dynFontRenderer->getFamily(fontDescr.filename.c_str());
+		dynFontName = fontDescr.name;
 		if (!vDynSize.empty()) {
 			vDynSize.clear();
 		}
@@ -161,6 +163,7 @@ void CNeutrinoFonts::SetupDynamicFonts(bool initRenderClass/*=true*/)
 
 void CNeutrinoFonts::SetupNeutrinoFonts(bool initRenderClass/*=true*/)
 {
+	std::lock_guard<std::recursive_mutex> lock(mutex);
 	if (initRenderClass) {
 		if (g_fontRenderer != NULL)
 			delete g_fontRenderer;
@@ -239,6 +242,7 @@ std::string CNeutrinoFonts::getShellTTF()
 
 void CNeutrinoFonts::SetupShellFont()
 {
+	std::lock_guard<std::recursive_mutex> lock(mutex);
 	if (g_ShellFont)
 	{
 		delete g_ShellFont;
@@ -274,6 +278,7 @@ std::string CNeutrinoFonts::getIconTTF()
 
 void CNeutrinoFonts::SetupIconFont()
 {
+	std::lock_guard<std::recursive_mutex> lock(mutex);
 	if (g_IconFont)
 	{
 		delete g_IconFont;
@@ -298,6 +303,7 @@ void CNeutrinoFonts::SetupIconFont()
 
 void CNeutrinoFonts::refreshDynFonts()
 {
+	std::lock_guard<std::recursive_mutex> lock(mutex);
 	if (!v_share_fonts.empty()) {
 		for (unsigned int i = 0; i < v_share_fonts.size(); i++) {
 			if (v_share_fonts[i].font != NULL)
@@ -333,7 +339,7 @@ void CNeutrinoFonts::refreshDynFont(int dx, int dy, std::string text, int style,
 
 	if (dyn_font->font != NULL)
 		delete dyn_font->font;
-	Font *dynFont	= g_dynFontRenderer->getFont(fontDescr.name.c_str(), dynFontStyle[style].c_str(), dynSize);
+	Font *dynFont	= g_dynFontRenderer->getFont(dynFontName.c_str(), dynFontStyle[style].c_str(), dynSize);
 	dyn_font->font = dynFont;
 	dyn_font->size = dynSize;
 	if (dyn_font->size != dynSize){
@@ -375,7 +381,7 @@ int CNeutrinoFonts::getDynFontSize(int dx, int dy, std::string text, int style)
 	while (1) {
 		if (dynFont)
 			delete dynFont;
-		dynFont = g_dynFontRenderer->getFont(fontDescr.name.c_str(), dynFontStyle[style].c_str(), dynSize);
+		dynFont = g_dynFontRenderer->getFont(dynFontName.c_str(), dynFontStyle[style].c_str(), dynSize);
 		// calculate height & width
 		int _width 	= 0;
 		int _height 	= getFontHeight(dynFont);;
@@ -478,6 +484,7 @@ void CNeutrinoFonts::ensureValidDynSize(int &dx, int &dy)
 
 Font **CNeutrinoFonts::getDynFont(int &dx, int &dy, std::string text/*=""*/, int style/*=FONT_STYLE_REGULAR*/, int share/*=FONT_ID_SHARE*/)
 {
+	std::lock_guard<std::recursive_mutex> lock(mutex);
 	ensureValidDynSize(dx, dy);
 	if (share > FONT_ID_SHARE)
 		return getDynFontWithID(dx, dy, text, style, share);
@@ -506,7 +513,7 @@ Font **CNeutrinoFonts::getDynFontWithID(int &dx, int &dy, std::string text, int 
 			return &(v_dyn_fonts[f_id].font);
 		}
 
-		dynFont = g_dynFontRenderer->getFont(fontDescr.name.c_str(), dynFontStyle[style].c_str(), dynSize);
+		dynFont = g_dynFontRenderer->getFont(dynFontName.c_str(), dynFontStyle[style].c_str(), dynSize);
 		if (v_dyn_fonts[f_id].font != NULL)
 			delete v_dyn_fonts[f_id].font;
 		v_dyn_fonts[f_id].dx			= dx;
@@ -533,6 +540,7 @@ Font **CNeutrinoFonts::getDynFontWithID(int &dx, int &dy, std::string text, int 
 
 Font *CNeutrinoFonts::getDynFontExt(int &dx, int &dy, std::string text/*=""*/, int style/*=FONT_STYLE_REGULAR*/)
 {
+	std::lock_guard<std::recursive_mutex> lock(mutex);
 	ensureValidDynSize(dx, dy);
 	if ((fontDescr.name.empty()) || (fontDescr.filename.empty()))
 		SetupNeutrinoFonts();
@@ -540,7 +548,7 @@ Font *CNeutrinoFonts::getDynFontExt(int &dx, int &dy, std::string text/*=""*/, i
 		SetupDynamicFonts();
 
 	int dynSize = getDynFontSize(dx, dy, text, style);
-	Font *ret = g_dynFontRenderer->getFont(fontDescr.name.c_str(), dynFontStyle[style].c_str(), dynSize);
+	Font *ret = g_dynFontRenderer->getFont(dynFontName.c_str(), dynFontStyle[style].c_str(), dynSize);
 
 	dy = ret->getHeight();
 	if (!text.empty())
@@ -583,7 +591,7 @@ Font **CNeutrinoFonts::getDynFontShare(int &dx, int &dy, std::string text, int s
 		ret = &(v_share_fonts[i].font);
 	}
 	else {
-		dynFont			= g_dynFontRenderer->getFont(fontDescr.name.c_str(), dynFontStyle[style].c_str(), dynSize);
+		dynFont			= g_dynFontRenderer->getFont(dynFontName.c_str(), dynFontStyle[style].c_str(), dynSize);
 		dyn_font_t dyn_font;
 		dyn_font.dx		= dx;
 		dyn_font.dy		= dy;

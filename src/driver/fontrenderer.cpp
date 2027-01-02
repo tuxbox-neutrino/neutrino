@@ -92,7 +92,6 @@ FBFontRenderCore::FBFontRenderCore(const int xr, const int yr)
 		printf(" imagecache failed!\n");
 	}
 */
-	pthread_mutex_init( &render_mutex, NULL );
 }
 
 FBFontRenderCore::~FBFontRenderCore()
@@ -261,6 +260,7 @@ FT_Error Font::getGlyphBitmap(FT_ULong glyph_index, FTC_SBit *sbit)
 
 int Font::setSize(int isize)
 {
+	std::lock_guard<std::mutex> lock(renderer->render_mutex);
 	int temp = font.width;
 	font.width = font.height = isize;
 	scaler.width  = isize * 64;
@@ -528,7 +528,7 @@ void Font::RenderString(int x, int y, const int width, const char *text, const f
 	if (render_to_fb)
 		frameBuffer->checkFbArea(x, y-height, width, height, true);
 
-	pthread_mutex_lock( &renderer->render_mutex );
+	std::unique_lock<std::mutex> lock(renderer->render_mutex);
 
 #ifdef ENABLE_FRIBIDI
 	std::string Text = fribidi_shape_char(text);
@@ -539,7 +539,6 @@ void Font::RenderString(int x, int y, const int width, const char *text, const f
 	if (err != 0)
 	{
 		dprintf(DEBUG_NORMAL, "%s:FTC_Manager_LookupSize failed (0x%x)\n", __FUNCTION__, err);
-		pthread_mutex_unlock(&renderer->render_mutex);
 		return;
 	}
 	face = size->face;
@@ -719,7 +718,7 @@ void Font::RenderString(int x, int y, const int width, const char *text, const f
 		lastindex = index;
 	}
 	//printf("RenderStat: %d %d %d \n", renderer->cacheManager->num_nodes, renderer->cacheManager->num_bytes, renderer->cacheManager->max_bytes);
-	pthread_mutex_unlock( &renderer->render_mutex );
+	lock.unlock();
 	if (render_to_fb) {
 		frameBuffer->checkFbArea(x, y-height, width, height, false);
 		/* x is the rightmost position of the last drawn character */
@@ -734,7 +733,7 @@ void Font::RenderString(int x, int y, const int width, const std::string & text,
 
 int Font::getRenderWidth(const char *text, const bool utf8_encoded)
 {
-	pthread_mutex_lock( &renderer->render_mutex );
+	std::lock_guard<std::mutex> lock(renderer->render_mutex);
 
 #ifdef ENABLE_FRIBIDI
 	std::string Text = fribidi_shape_char(text);
@@ -745,7 +744,6 @@ int Font::getRenderWidth(const char *text, const bool utf8_encoded)
 	if (err != 0)
 	{
 		dprintf(DEBUG_NORMAL, "%s:FTC_Manager_LookupSize failed (0x%x)\n", __FUNCTION__, err);
-		pthread_mutex_unlock(&renderer->render_mutex);
 		return -1;
 	}
 	face = size->face;
@@ -795,8 +793,6 @@ int Font::getRenderWidth(const char *text, const bool utf8_encoded)
 
 		x += spread_by;
 	}
-
-	pthread_mutex_unlock( &renderer->render_mutex );
 
 	return x;
 }

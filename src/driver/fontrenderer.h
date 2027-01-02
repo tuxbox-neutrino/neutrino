@@ -27,8 +27,8 @@
 #ifndef __FONTRENDERER__
 #define __FONTRENDERER__
 
-#include <pthread.h>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <inttypes.h>
 
@@ -126,7 +126,7 @@ class FBFontRenderCore
 		int yres;	/* defaults to 72 dpi */
 
 	public:
-		pthread_mutex_t     render_mutex;
+		std::mutex	render_mutex;	// for the caches, which have no lock of their own
 
 		FT_Error FTC_Face_Requester(FTC_FaceID face_id, FT_Face* aface);
 

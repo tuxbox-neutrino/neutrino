@@ -27,6 +27,8 @@
 #ifndef __neutrinofonts__
 #define __neutrinofonts__
 
+#include <mutex>
+
 #include <src/system/settings.h>
 
 typedef struct neutrino_font_descr {
@@ -53,7 +55,13 @@ typedef struct font_sizes_groups {
 class CNeutrinoFonts
 {
 	private:
+		/* Taken by the methods that make fonts or renderers: a thread of a
+		   script may ask for a font while the font file is changed in the
+		   menu. Recursive, as they call each other. */
+		std::recursive_mutex mutex;
 		std::string fontStyle[3];
+		// the family g_dynFontRenderer has: after a change of the font file fontDescr is ahead of it
+		std::string dynFontName;
 		std::string dynFontStyle[3];
 		typedef struct dyn_size_t
 		{
@@ -136,7 +144,7 @@ class CNeutrinoFonts
 
 		void refreshDynFonts();
 		Font **getDynFont(int &dx, int &dy, std::string text="", int style=FONT_STYLE_REGULAR, int share=FONT_ID_SHARE);
-		void setFontUseDigitHeight(bool set=true) {useDigitOffset = set;}
+		void setFontUseDigitHeight(bool set=true) {std::lock_guard<std::recursive_mutex> lock(mutex); useDigitOffset = set;}
 
 		/* A font of its own for a window of a script. It belongs to the
 		 * caller, who deletes it; no other window shares it. */
