@@ -1071,17 +1071,8 @@ ok<br>
 Stoppt die erste laufende Aufnahme (Sofortaufnahme oder Timer-Aufnahme).
 Timeshift-Aufnahmen werden dabei &uuml;bersprungen.<br>
 <br>
-Intern wird &uuml;ber <code>CRecordManager::GetRecordMap()</code> die laufende
-Aufnahme ermittelt und ein <code>RECORD_STOP</code>-Event mit der korrekten
-<code>eventID</code> und <code>channel_id</code> gesendet.<br>
-<br>
-<b>Hinweis:</b> Diese Methode stoppt die Aufnahme selbst, entfernt aber nicht
-den zugeh&ouml;rigen Timer-Eintrag aus timerd. Der Timer-Eintrag bleibt
-mit <code>state=2</code> (aktiv) zur&uuml;ck und muss ggf. separat via
-<code>/control/timer?action=remove&amp;id=X</code> entfernt werden.
-F&uuml;r Timer-basierte Aufnahmen ist das direkte Entfernen des Timers
-via <code>/control/timer?action=remove&amp;id=X</code> die bevorzugte Methode,
-da dabei sowohl die Aufnahme gestoppt als auch der Timer-Eintrag entfernt wird.<br>
+Mit der Aufnahme endet auch ihr Timer. Ein Timer mit Wiederholung bleibt stehen,
+solange noch ein Termin aussteht.<br>
 <br>
 <b>R&uuml;ckgabe-Format:</b> ok<br>
 <div class="example">

@@ -54,6 +54,7 @@
 #include <coreapi/channels.h>
 #include <coreapi/base/accessfiles.h>
 #include <coreapi/base/settingswrites.h>
+#include <coreapi/recordings.h>
 #include <coreapi/system.h>
 #include <coreapi/websources.h>
 #include <coreapi/webui.h>
@@ -605,19 +606,26 @@ void CControlAPI::SetModeCGI(CyhookHandler *hh)
 		{
 			/* Values taken under the manager's lock, and the stop asked for
 			   by number: a copy of the map would hold pointers to recordings
-			   the loop may be deleting meanwhile. */
+			   the loop may be deleting meanwhile. The request goes by way of
+			   the timer, which ends with its recording; to the loop itself
+			   where there is none: the number is 0 when no timer could be
+			   set for an instant recording. */
 			std::vector<rec_running_t> running;
 			CRecordManager::getInstance()->GetRunningRecordings(running);
 			for (size_t i = 0; i < running.size(); ++i)
 			{
 				if (running[i].timeshift)
 					continue;
-				CTimerd::RecordingStopInfo stopinfo;
-				stopinfo.eventID = running[i].recording_id;
-				stopinfo.channel_id = running[i].channel_id;
-				NeutrinoAPI->EventServer->sendEvent(NeutrinoMessages::RECORD_STOP,
-					CEventServer::INITID_HTTPD, (void *)&stopinfo,
-					sizeof(CTimerd::RecordingStopInfo));
+				if (running[i].recording_id == 0
+				 || !coreapi::recordings::stop((uint32_t) running[i].recording_id).ok())
+				{
+					CTimerd::RecordingStopInfo stopinfo;
+					stopinfo.eventID = running[i].recording_id;
+					stopinfo.channel_id = running[i].channel_id;
+					NeutrinoAPI->EventServer->sendEvent(NeutrinoMessages::RECORD_STOP,
+						CEventServer::INITID_HTTPD, (void *)&stopinfo,
+						sizeof(CTimerd::RecordingStopInfo));
+				}
 				break; // stop first non-timeshift recording
 			}
 		}
