@@ -10,10 +10,10 @@
 #     menu, readOwnGuides in src/coreapi/box/websources_real.cpp and the
 #     sectionsdcontrol tool, besides its declaration and its definition. A
 #     call anywhere else, or one more in these places, has to be placed here
-#     first. xmltv_xml_auto_readepg calls readSIfromListedXMLTV, and
-#     readSIfromXMLTV once, for a file of the box that a list of the box
-#     named (addListedGuide in src/zapit/bouquets.cpp lets no other list name
-#     one). readListedGuides calls readSIfromListedXMLTV, and every line of
+#     first. xmltv_xml_auto_readepg and readListedGuides call
+#     readSIfromListedXMLTV, and readSIfromXMLTV once each, for a file of the
+#     box that a list of the box named (addListedGuide in
+#     src/zapit/bouquets.cpp lets no other list name one). Every line of
 #     websources_real.cpp that passes xmltv_xml_auto on hands it to
 #     readListedGuides.
 #  2. Each of the two client calls sends its own command and no other.
@@ -82,7 +82,8 @@ done
 # The places that may call readSIfromXMLTV: file, the function the call has
 # to stand in ("-" for anywhere in the file) and how many calls.
 PLACES="$CLIENTH|-|1 $CLIENT|CSectionsdClient::readSIfromXMLTV|1 $CONTROL|-|1 $MENU|-|1 \
-$NEUTRINO|xmltv_xml_readepg|1 $NEUTRINO|xmltv_xml_auto_readepg|1 $SOURCES|readOwnGuides|1"
+$NEUTRINO|xmltv_xml_readepg|1 $NEUTRINO|xmltv_xml_auto_readepg|1 $SOURCES|readOwnGuides|1 \
+$SOURCES|readListedGuides|1"
 
 tmp=`mktemp -d`
 trap 'rm -rf "$tmp"' EXIT
@@ -496,6 +497,8 @@ probe "xmltv_xml_auto_readepg asks with readSIfromXMLTV" \
 	"$NEUTRINO" "readSIfromListedXMLTV(" "readSIfromXMLTV("
 probe "the settings menu calls readSIfromXMLTV once more" \
 	"$MENU" "g_Sectionsd->readSIfromXMLTV((*it).c_str());" "g_Sectionsd->readSIfromXMLTV((*it).c_str()); g_Sectionsd->readSIfromXMLTV(0);"
+probe "readListedGuides asks with readSIfromXMLTV" \
+	"$SOURCES" "readSIfromListedXMLTV(" "readSIfromXMLTV("
 probe "xmltv_xml_auto goes to readOwnGuides" \
 	"$SOURCES" "readListedGuides(settingsCopy(" "readOwnGuides(settingsCopy("
 probe "readSIfromListedXMLTV sends readSIfromXMLTV" \
