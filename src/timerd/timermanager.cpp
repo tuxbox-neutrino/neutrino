@@ -258,7 +258,10 @@ void* CTimerManager::timerThread(void *arg)
 				timerManager->announceListChanged();
 			pthread_setcancelstate(PTHREAD_CANCEL_ENABLE,NULL);
 
-			wait.tv_sec = (((time(NULL) / sleeptime) * sleeptime) + sleeptime);
+			// From the time the timers were checked against: time() may
+			// tell the second before for a moment after the thread woke,
+			// and asked again it could be past the round not checked yet.
+			wait.tv_sec = (((now / sleeptime) * sleeptime) + sleeptime);
 			wait.tv_nsec = 0;
 			pthread_cond_timedwait(&dummy_cond, &dummy_mutex, &wait);
 		}

@@ -8,6 +8,9 @@
 # they are read then, once the thread is gone, so that a changed list is
 # written with them and not in their place, and where the clock is right, so
 # that the box wakes up for them.
+# A round sleeps until the next one by the time it checked the timers against:
+# asked again, the clock could be past a round that has not been checked, and
+# every timer of that one would be late.
 # The timer daemon cannot be linked into the test binary, so this is checked
 # as text; what timerclock answers is a unit test.
 set -e
@@ -51,6 +54,13 @@ awk '/const time_t began = time_monotonic\(\);/ { b = NR }
 awk '/if \(timerclock::known\(/ { k = 1 } k && /^\t\t\telse$/ { e = 1 } e && /^\t\t\t}/ { exit } e { print }' "$tmp/thread" > "$tmp/wait"
 grep -q -E '^[[:space:]]*sleep\([1-9][0-9]*\);' "$tmp/wait" && ! grep -q -E 'time\(|timedwait' "$tmp/wait" ||
 	bad "the timer thread waits for the clock by the clock it waits for"
+
+awk '/time_t now = time\(NULL\);/ { n = NR }
+     /time\(NULL\)/ { asks++ }
+     /wait\.tv_sec[ \t]*=/ { w = NR; ok = /\(now \/ sleeptime\)/ }
+     /pthread_cond_timedwait\(/ { c = NR }
+     END { exit !(n && asks == 1 && n < w && ok && w < c) }' "$tmp/thread" ||
+	bad "the timer thread does not work out its next round from the time it checked the timers against"
 
 body 'bool CTimerManager::shutdown(' > "$tmp/shutdown"
 [ -s "$tmp/shutdown" ] || { echo "$F: no CTimerManager::shutdown" >&2; exit 1; }
