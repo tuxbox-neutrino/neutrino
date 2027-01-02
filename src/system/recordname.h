@@ -46,9 +46,9 @@ namespace recordname
    and the other characters it knows. */
 std::string clean(const std::string &value, bool utf8);
 
-/* clean(value, utf8), cut to at most 255 bytes. With utf8 the cut goes
-   back over up to three continuation bytes; in valid UTF-8 it then falls
-   between two characters. */
+/* clean(value, utf8), cut to at most 255 bytes. With utf8 a character at the
+   end that lacks continuation bytes is dropped, whether this cut it or the
+   value came like that. */
 std::string field(const std::string &value, bool utf8);
 
 /* The template a recording is named by: tmpl, or "%C_%T_%d_%t" when it is
@@ -59,7 +59,10 @@ std::string defaultTemplate(const std::string &tmpl);
    ("no_channel", "no_title", "no_info" for an empty value) and %d, %t by
    date and time as given. The text of the template around them is
    converted like a value, without replace_char; then each '/' in it
-   becomes '_'. An empty template gives an empty name. */
+   becomes '_'. An empty template gives an empty name. The name is at most
+   242 bytes long, so that a number, "_temp" and the ending still fit a file
+   name of 255: a longer one loses the end of the info first, then of the
+   title, the channel and the whole. */
 std::string expand(const std::string &tmpl, const std::string &channel,
 		   const std::string &title, const std::string &info,
 		   const std::string &date, const std::string &time, bool utf8);

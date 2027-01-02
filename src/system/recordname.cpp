@@ -30,6 +30,34 @@
 namespace
 {
 
+/* The longest name expand() makes: a file system takes 255 bytes, and behind
+   the name go the number of a second recording ("_999"), "_temp" and the
+   ending (".xml"). */
+const size_t kMaxName = 255 - 4 - 5 - 4;
+
+/* s cut to at most max bytes. With utf8 a character at the end that lacks
+   continuation bytes goes as well, also when s came without them. */
+std::string cut(const std::string &s, size_t max, bool utf8)
+{
+	std::string out = s.substr(0, max);
+	if (!utf8)
+		return out;
+	size_t lead = out.size();
+	size_t follow = 0;
+	while (lead > 0 && follow < 3 && ((unsigned char) out[lead - 1] & 0xc0) == 0x80)
+	{
+		lead--;
+		follow++;
+	}
+	if (lead == 0)
+		return out;
+	const unsigned char c = out[lead - 1];
+	const size_t need = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : c >= 0xc0 ? 1 : 0;
+	if (follow < need)
+		out.resize(lead - 1);
+	return out;
+}
+
 /* s with each byte below 0x20 as '_', converted to Latin-1 without utf8.
    UTF8_to_Latin1 reads the continuation of a lead byte from the bytes after
    it and stops at a null byte, so it gets the text between those bytes one
@@ -72,45 +100,10 @@ std::string literal(const std::string &s, bool utf8)
 	return out;
 }
 
-} // namespace
-
-namespace recordname
-{
-
-std::string clean(const std::string &value, bool utf8)
-{
-	std::string out = encoded(value, utf8);
-	// encoded() leaves no null byte, so replace_char sees all of it
-	if (!out.empty())
-		ZapitTools::replace_char(&out[0]);
-	return out;
-}
-
-std::string field(const std::string &value, bool utf8)
-{
-	const size_t max = 255;
-	std::string out = clean(value, utf8);
-	if (out.size() <= max)
-		return out;
-	size_t n = max;
-	// in valid UTF-8 a continuation byte at the cut belongs to a character
-	// that starts at most three bytes before it
-	if (utf8)
-	{
-		for (int k = 0; k < 3 && n > 0 && ((unsigned char) out[n] & 0xc0) == 0x80; k++)
-			n--;
-	}
-	return out.substr(0, n);
-}
-
-std::string defaultTemplate(const std::string &tmpl)
-{
-	return tmpl.empty() ? std::string("%C_%T_%d_%t") : tmpl;
-}
-
-std::string expand(const std::string &tmpl, const std::string &channel,
-		   const std::string &title, const std::string &info,
-		   const std::string &date, const std::string &time, bool utf8)
+/* tmpl with its placeholders replaced by the values as they are */
+std::string fill(const std::string &tmpl, const std::string &channel,
+		 const std::string &title, const std::string &info,
+		 const std::string &date, const std::string &time, bool utf8)
 {
 	std::string out;
 	std::string text;	// template text since the last placeholder
@@ -123,13 +116,13 @@ std::string expand(const std::string &tmpl, const std::string &channel,
 			switch (tmpl[i + 1])
 			{
 				case 'C':
-					value = channel.empty() ? std::string("no_channel") : field(channel, utf8);
+					value = channel;
 					break;
 				case 'T':
-					value = title.empty() ? std::string("no_title") : field(title, utf8);
+					value = title;
 					break;
 				case 'I':
-					value = info.empty() ? std::string("no_info") : field(info, utf8);
+					value = info;
 					break;
 				case 'd':
 					value = date;
@@ -151,6 +144,50 @@ std::string expand(const std::string &tmpl, const std::string &channel,
 		i++;
 	}
 	return out + literal(text, utf8);
+}
+
+} // namespace
+
+namespace recordname
+{
+
+std::string clean(const std::string &value, bool utf8)
+{
+	std::string out = encoded(value, utf8);
+	// encoded() leaves no null byte, so replace_char sees all of it
+	if (!out.empty())
+		ZapitTools::replace_char(&out[0]);
+	return out;
+}
+
+std::string field(const std::string &value, bool utf8)
+{
+	return cut(clean(value, utf8), 255, utf8);
+}
+
+std::string defaultTemplate(const std::string &tmpl)
+{
+	return tmpl.empty() ? std::string("%C_%T_%d_%t") : tmpl;
+}
+
+std::string expand(const std::string &tmpl, const std::string &channel,
+		   const std::string &title, const std::string &info,
+		   const std::string &date, const std::string &time, bool utf8)
+{
+	std::string c = channel.empty() ? std::string("no_channel") : field(channel, utf8);
+	std::string t = title.empty() ? std::string("no_title") : field(title, utf8);
+	std::string i = info.empty() ? std::string("no_info") : field(info, utf8);
+	std::string out = fill(tmpl, c, t, i, date, time, utf8);
+	std::string *const values[] = { &i, &t, &c };
+	for (std::string *value : values)
+	{
+		if (out.size() <= kMaxName)
+			return out;
+		const size_t over = out.size() - kMaxName;
+		*value = cut(*value, value->size() > over ? value->size() - over : 0, utf8);
+		out = fill(tmpl, c, t, i, date, time, utf8);
+	}
+	return cut(out, kMaxName, utf8);
 }
 
 std::string channelFolder(const std::string &channel, bool utf8)

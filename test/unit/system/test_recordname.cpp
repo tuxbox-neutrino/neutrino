@@ -112,6 +112,36 @@ TEST_CASE("a field is cut to 255 bytes, in UTF-8 at a character boundary", "[rec
 	CHECK(recordname::field(four, true) == std::string(252, 'x'));
 }
 
+TEST_CASE("a character the value was cut in is dropped at its end", "[recordname]")
+{
+	CHECK(recordname::field("News \xc3", true) == "News_");
+	CHECK(recordname::field("News\xf0\x9f\x98", true) == "News");
+	CHECK(recordname::field("News\xc3\xa4", true) == "News\xc3\xa4");
+	CHECK(recordname::field("\xc3", true) == "");
+}
+
+TEST_CASE("a name leaves room for a number, _temp and the ending", "[recordname]")
+{
+	const size_t room = 255 - std::string("_999_temp.xml").size();
+	const std::string tmpl = "%C_%T_%I_%d_%t";
+	const std::string end = "_20261211_200000";
+	// the info goes first, and the date and the time stay
+	const std::string info = recordname::expand(tmpl, "ZDF", "News", std::string(255, 'i'), "20261211", "200000", true);
+	CHECK(info == "ZDF_News_" + std::string(room - 9 - end.size(), 'i') + end);
+	// then the title, then the channel
+	const std::string title = recordname::expand(tmpl, "ZDF", std::string(255, 't'), "i", "20261211", "200000", true);
+	CHECK(title == "ZDF_" + std::string(room - 5 - end.size(), 't') + "_" + end);
+	const std::string channel = recordname::expand("%C_%T_%d_%t", std::string(255, 'c'), "News", "", "20261211", "200000", true);
+	CHECK(channel == std::string(room - 1 - end.size(), 'c') + "_" + end);
+	// a cut never leaves half a character
+	const std::string umlaut = recordname::expand("%C_%T_%d_%t", std::string(186, 'A'), times("\xc3\xa4", 40), "", "20261211", "200000", true);
+	CHECK(umlaut == std::string(186, 'A') + "_" + times("\xc3\xa4", 19) + end);
+	// a template that is too long by itself is cut at its end
+	CHECK(recordname::expand(std::string(300, 'x'), "", "", "", "", "", true) == std::string(room, 'x'));
+	// a name that fits stays whole
+	CHECK(recordname::expand("%T", "", std::string(room, 't'), "", "", "", true) == std::string(room, 't'));
+}
+
 TEST_CASE("an empty template becomes channel, title, date and time", "[recordname]")
 {
 	CHECK(recordname::expand(recordname::defaultTemplate(""), "ZDF HD", "News", "",
