@@ -529,9 +529,12 @@ int CHDDMenuHandler::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t dat
 		} else {
 			mounted = is_mounted(dev.c_str());
 		}
+		/* The message can be out of date: the disk may be gone again, or
+		   the drives menu has only unmounted it. */
+		bool plugged = !access(("/dev/" + dev).c_str(), F_OK);
 		std::string tmp = dev.substr(0, 2);
 
-		if (added && !mounted && tmp != "sr") {
+		if (added && plugged && !mounted && tmp != "sr") {
 			std::string message = dev + ": " + g_Locale->getText(LOCALE_HDD_MOUNT_FAILED);
 			message +=  std::string(" ") + g_Locale->getText(LOCALE_HDD_FORMAT) + std::string(" ?");
 			int res = ShowMsg(LOCALE_MESSAGEBOX_INFO, message, CMsgBox::mbrNo, CMsgBox::mbYes | CMsgBox::mbNo);
@@ -543,7 +546,7 @@ int CHDDMenuHandler::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t dat
 					return messages_return::handled | messages_return::cancel_all;
 				}
 			}
-		} else {
+		} else if (added == plugged) {
 			std::string message = dev + ": " + (added ?
 					g_Locale->getText(mounted ? LOCALE_HDD_MOUNT_OK : LOCALE_HDD_MOUNT_FAILED)
 					: g_Locale->getText(LOCALE_HDD_UMOUNTED));
