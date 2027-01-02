@@ -50,18 +50,22 @@ std::string partOf(const std::string &address, CURLUPart part)
 	return got;
 }
 
-// The proxy settings, http_proxy and no_proxy, put back after the case.
+// The proxy settings, http_proxy and both spellings of no_proxy, put back
+// after the case.
 struct ProxyGuard
 {
-	std::string server, user, password, was, was_none;
-	bool had, had_none;
+	std::string server, user, password, was, was_none, was_upper;
+	bool had, had_none, had_upper;
 
-	ProxyGuard() : had(getenv("http_proxy") != NULL), had_none(getenv("no_proxy") != NULL)
+	ProxyGuard() : had(getenv("http_proxy") != NULL), had_none(getenv("no_proxy") != NULL),
+		had_upper(getenv("NO_PROXY") != NULL)
 	{
 		if (had)
 			was = getenv("http_proxy");
 		if (had_none)
 			was_none = getenv("no_proxy");
+		if (had_upper)
+			was_upper = getenv("NO_PROXY");
 		CSettingsTextGuard lock;
 		server = g_settings.softupdate_proxyserver;
 		user = g_settings.softupdate_proxyusername;
@@ -78,6 +82,10 @@ struct ProxyGuard
 			setenv("no_proxy", was_none.c_str(), 1);
 		else
 			unsetenv("no_proxy");
+		if (had_upper)
+			setenv("NO_PROXY", was_upper.c_str(), 1);
+		else
+			unsetenv("NO_PROXY");
 	}
 	static void set(const std::string &s, const std::string &u, const std::string &p)
 	{
@@ -148,6 +156,7 @@ TEST_CASE("no_proxy names the box itself", "[helpers][proxyaddress]")
 {
 	ProxyGuard guard;
 	unsetenv("no_proxy");
+	unsetenv("NO_PROXY");
 
 	ProxyGuard::set("proxy:3128", "", "");
 	exportProxySettings();
@@ -164,6 +173,20 @@ TEST_CASE("a no_proxy the environment brought stays as it is", "[helpers][proxya
 	ProxyGuard::set("proxy:3128", "", "");
 	exportProxySettings();
 	const char *now = getenv("no_proxy");
+	REQUIRE(now != NULL);
+	CHECK(std::string(now) == "192.168.0.1");
+}
+
+TEST_CASE("a NO_PROXY the environment brought is not hidden", "[helpers][proxyaddress]")
+{
+	ProxyGuard guard;
+	unsetenv("no_proxy");
+	setenv("NO_PROXY", "192.168.0.1", 1);
+
+	ProxyGuard::set("proxy:3128", "", "");
+	exportProxySettings();
+	CHECK(getenv("no_proxy") == NULL);
+	const char *now = getenv("NO_PROXY");
 	REQUIRE(now != NULL);
 	CHECK(std::string(now) == "192.168.0.1");
 }

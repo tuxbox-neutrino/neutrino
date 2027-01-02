@@ -2807,8 +2807,10 @@ void exportProxySettings()
 	else
 		setenv("http_proxy", address.c_str(), 1);
 
-	/* Without a proxy it changes nothing, so it is never taken out. */
-	setenv("no_proxy", "localhost,127.0.0.1", 0);
+	/* Without a proxy it changes nothing, so it is never taken out. curl
+	   asks for no_proxy first and would not see a NO_PROXY behind it. */
+	if (getenv("NO_PROXY") == NULL)
+		setenv("no_proxy", "localhost,127.0.0.1", 0);
 }
 
 bool isDigitWord(std::string str)
