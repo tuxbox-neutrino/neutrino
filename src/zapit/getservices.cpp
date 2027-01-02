@@ -585,7 +585,17 @@ void CServiceManager::ParseChannels(xmlNodePtr node, const t_transport_stream_id
 		bool add    = ptr ? (!strcmp(ptr, "add")    || !strcmp(ptr, "replace")) : true;
 
 		if (remove) {
-			int result = allchans.erase(chid);
+			/* the number goes with the channel: the one that takes its
+			   place may come with the same */
+			channel_map_iterator_t old = allchans.find(chid);
+			bool result = (old != allchans.end());
+			if (result) {
+				if (old->second.getServiceType() == ST_DIGITAL_RADIO_SOUND_SERVICE)
+					radio_numbers.erase(old->second.number);
+				else
+					tv_numbers.erase(old->second.number);
+				allchans.erase(old);
+			}
 			printf("[getservices]: %s '%s' (sid=0x%x): %s", add ? "replacing" : "removing",
 					name.c_str(), service_id, result ? "succeded.\n" : "FAILED!\n");
 
