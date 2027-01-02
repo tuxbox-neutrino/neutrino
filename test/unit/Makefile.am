@@ -187,6 +187,7 @@ coreapi_tests_SOURCES = \
 	system/test_screenshotname.cpp \
 	system/test_plugincfgname.cpp \
 	system/test_byteordermark.cpp \
+	system/test_pluginplaces.cpp \
 	system/test_safemkdir.cpp \
 	system/test_fileext.cpp \
 	system/test_mtdimage.cpp \
