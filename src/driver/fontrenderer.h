@@ -28,6 +28,7 @@
 #define __FONTRENDERER__
 
 #include <pthread.h>
+#include <memory>
 #include <string>
 #include <inttypes.h>
 
@@ -39,12 +40,12 @@
 #include FT_CACHE_SMALL_BITMAPS_H
 
 class CFrameBuffer;
-class FBFontRenderClass;
+class FBFontRenderCore;
 class Font
 {
 	CFrameBuffer	*frameBuffer;
 	FTC_ImageTypeRec	font;
-	FBFontRenderClass *renderer;
+	std::shared_ptr<FBFontRenderCore> renderer;	// kept for as long as the font
 	FT_Face		face;
 	FT_Size		size;
 	FTC_ScalerRec  scaler;
@@ -95,11 +96,14 @@ class Font
 	///distance from the baseline down to the y RenderString() takes without a boxheight
 	int getLower(){return lower;}
 
-	Font(FBFontRenderClass *render, FTC_FaceID faceid, const int isize, const fontmodifier _stylemodifier);
+	Font(const std::shared_ptr<FBFontRenderCore> &render, FTC_FaceID faceid, const int isize, const fontmodifier _stylemodifier);
 	~Font(){}
 };
 
-class FBFontRenderClass
+/* FreeType's library and caches with the font files they know. Every font made
+   from them holds a reference: it asks the caches each time it draws, also
+   when the renderer it came from has been replaced. */
+class FBFontRenderCore
 {
 		struct fontListEntry
 		{
@@ -133,16 +137,29 @@ class FBFontRenderClass
 		                                     FT_Face*    aface);
 
 		//FT_Face getFace(const char *family, const char *style);
-		Font *getFont(const char * const family, const char * const style, int size);
-
-    std::string getFamily(const char * const filename) const;
+		std::string getFamily(const char * const filename) const;
 
 		const char * AddFont(const char * const filename, const bool make_italics = false);
 
-		FBFontRenderClass(const int xres = 72, const int yres = 72);
-		~FBFontRenderClass();
+		FBFontRenderCore(const int xres, const int yres);
+		~FBFontRenderCore();
 
 		friend class Font;
+		friend class FBFontRenderClass;
+};
+
+class FBFontRenderClass
+{
+		std::shared_ptr<FBFontRenderCore> core;
+
+	public:
+		Font *getFont(const char * const family, const char * const style, int size);
+
+		std::string getFamily(const char * const filename) const { return core->getFamily(filename); }
+
+		const char * AddFont(const char * const filename, const bool make_italics = false) { return core->AddFont(filename, make_italics); }
+
+		FBFontRenderClass(const int xres = 72, const int yres = 72) : core(std::make_shared<FBFontRenderCore>(xres, yres)) {}
 };
 
 #endif

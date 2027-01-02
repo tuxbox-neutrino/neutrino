@@ -46,16 +46,16 @@
 #include <fribidi/fribidi.h>
 #endif
 
-FT_Error FBFontRenderClass::myFTC_Face_Requester(FTC_FaceID  face_id,
+FT_Error FBFontRenderCore::myFTC_Face_Requester(FTC_FaceID  face_id,
         FT_Library  /*library*/,
         FT_Pointer  request_data,
         FT_Face*    aface)
 {
-	return ((FBFontRenderClass*)request_data)->FTC_Face_Requester(face_id, aface);
+	return ((FBFontRenderCore*)request_data)->FTC_Face_Requester(face_id, aface);
 }
 
 
-FBFontRenderClass::FBFontRenderClass(const int xr, const int yr)
+FBFontRenderCore::FBFontRenderCore(const int xr, const int yr)
 {
 	dprintf(DEBUG_DEBUG, "[FONT] initializing core...\n");
 	if (FT_Init_FreeType(&library))
@@ -95,7 +95,7 @@ FBFontRenderClass::FBFontRenderClass(const int xr, const int yr)
 	pthread_mutex_init( &render_mutex, NULL );
 }
 
-FBFontRenderClass::~FBFontRenderClass()
+FBFontRenderCore::~FBFontRenderCore()
 {
 	fontListEntry * g;
 
@@ -109,7 +109,7 @@ FBFontRenderClass::~FBFontRenderClass()
 	FT_Done_FreeType(library);
 }
 
-FT_Error FBFontRenderClass::FTC_Face_Requester(FTC_FaceID face_id, FT_Face* aface)
+FT_Error FBFontRenderCore::FTC_Face_Requester(FTC_FaceID face_id, FT_Face* aface)
 {
 	fontListEntry *lfont=(fontListEntry *)face_id;
 	if (!lfont)
@@ -137,7 +137,7 @@ FT_Error FBFontRenderClass::FTC_Face_Requester(FTC_FaceID face_id, FT_Face* afac
 	return 0;
 }
 
-FTC_FaceID FBFontRenderClass::getFaceID(const char * const family, const char * const style)
+FTC_FaceID FBFontRenderCore::getFaceID(const char * const family, const char * const style)
 {
 	for (fontListEntry *f=font; f; f=f->next)
 	{
@@ -164,17 +164,17 @@ FTC_FaceID FBFontRenderClass::getFaceID(const char * const family, const char * 
 	return 0;
 }
 
-FT_Error FBFontRenderClass::getGlyphBitmap(FTC_ImageTypeRec *pfont, FT_ULong glyph_index, FTC_SBit *sbit)
+FT_Error FBFontRenderCore::getGlyphBitmap(FTC_ImageTypeRec *pfont, FT_ULong glyph_index, FTC_SBit *sbit)
 {
 	return FTC_SBitCache_Lookup(sbitsCache, pfont, glyph_index, sbit, NULL);
 }
 
-FT_Error FBFontRenderClass::getGlyphBitmap(FTC_ScalerRec *sc, FT_ULong glyph_index, FTC_SBit *sbit)
+FT_Error FBFontRenderCore::getGlyphBitmap(FTC_ScalerRec *sc, FT_ULong glyph_index, FTC_SBit *sbit)
 {
 	return FTC_SBitCache_LookupScaler(sbitsCache, sc, FT_LOAD_DEFAULT, glyph_index, sbit, NULL);
 }
 
-const char *FBFontRenderClass::AddFont(const char * const filename, const bool make_italics)
+const char *FBFontRenderCore::AddFont(const char * const filename, const bool make_italics)
 {
 	fflush(stdout);
 	int error;
@@ -197,7 +197,7 @@ const char *FBFontRenderClass::AddFont(const char * const filename, const bool m
 	return n->style;
 }
 
-FBFontRenderClass::fontListEntry::~fontListEntry()
+FBFontRenderCore::fontListEntry::~fontListEntry()
 {
 	free(filename);
 	free(family);
@@ -206,16 +206,16 @@ FBFontRenderClass::fontListEntry::~fontListEntry()
 
 Font *FBFontRenderClass::getFont(const char * const family, const char * const style, int size)
 {
-	FTC_FaceID id = getFaceID(family, style);
+	FTC_FaceID id = core->getFaceID(family, style);
 	if (!id) {
 		dprintf(DEBUG_DEBUG, "[FONT] getFont: family %s, style %s failed!\n", family, style);
 		return 0;
 	}
 	dprintf(DEBUG_DEBUG, "[FONT] getFont: family %s, style %s ok\n", family, style);
-	return new Font(this, id, size, (strcmp(((fontListEntry *)id)->style, style) == 0) ? Font::Regular : Font::Embolden);
+	return new Font(core, id, size, (strcmp(((FBFontRenderCore::fontListEntry *)id)->style, style) == 0) ? Font::Regular : Font::Embolden);
 }
 
-std::string FBFontRenderClass::getFamily(const char * const filename) const
+std::string FBFontRenderCore::getFamily(const char * const filename) const
 {
 	for (fontListEntry *f=font; f; f=f->next)
 	{
@@ -226,7 +226,7 @@ std::string FBFontRenderClass::getFamily(const char * const filename) const
 	return "";
 }
 
-Font::Font(FBFontRenderClass *render, FTC_FaceID faceid, const int isize, const fontmodifier _stylemodifier)
+Font::Font(const std::shared_ptr<FBFontRenderCore> &render, FTC_FaceID faceid, const int isize, const fontmodifier _stylemodifier)
 {
 	stylemodifier           = _stylemodifier;
 
