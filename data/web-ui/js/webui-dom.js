@@ -120,6 +120,15 @@ function webuiMarkup(markup) {
 function _webuiSyncSame(fresh, node, list) {
 	if (fresh.isEqualNode(node))
 		return true;
+	// An open menu is marked on its button, which a fresh row has closed.
+	if (_webuiMenuShown && node.contains(_webuiMenuShown.btn)) {
+		var at = _webuiMenuButtons(node).indexOf(_webuiMenuShown.btn);
+		node = node.cloneNode(true);
+		if (at >= 0)
+			_webuiMenuButtons(node)[at].setAttribute('aria-expanded', 'false');
+		if (fresh.isEqualNode(node))
+			return true;
+	}
 	var g = list;
 	while (g && !g._webuiArrow)
 		g = g.parentElement;
@@ -171,6 +180,7 @@ function webuiSync(list, items, keyOf, render, update) {
 					if (node === cursor)
 						cursor = fresh;
 					list.replaceChild(fresh, node);
+					_webuiMenuRowChanged(node, fresh);
 					node = fresh;
 				}
 			}
@@ -186,6 +196,7 @@ function webuiSync(list, items, keyOf, render, update) {
 	while (cursor) {
 		var next = cursor.nextSibling;
 		list.removeChild(cursor);
+		_webuiMenuRowChanged(cursor, null);
 		cursor = next;
 	}
 }
@@ -398,16 +409,48 @@ function _webuiMenuClose(back) {
 	document.removeEventListener('click', shown.away, true);
 	document.removeEventListener('scroll', shown.gone, true);
 	window.removeEventListener('resize', shown.gone);
+	shown.watch.disconnect();
 	if (back && document.contains(shown.btn))
 		shown.btn.focus();
 }
 
-function _webuiMenuOpen(btn, items) {
-	var again = _webuiMenuShown && _webuiMenuShown.btn === btn;
-	_webuiMenuClose(false);
-	if (again)
+function _webuiMenuButtons(row) {
+	return Array.prototype.slice.call(row.querySelectorAll('.webui-menu-btn'));
+}
+
+/* A list drew the row of the open menu anew, or took it out. The menu stays
+   for the button of the new row, which Escape then goes back to and a click
+   closes, and has the entries of that button, as those of the old one act on
+   the row as it was; without such a button it closes. */
+function _webuiMenuRowChanged(row, fresh) {
+	var shown = _webuiMenuShown;
+	if (!shown || !row.contains(shown.btn))
 		return;
-	var menu = webuiEl('div', {className: 'webui-menu', attrs: {role: 'menu', 'aria-label': btn.getAttribute('aria-label') || ''}});
+	var btn = fresh ? _webuiMenuButtons(fresh)[_webuiMenuButtons(row).indexOf(shown.btn)] : null;
+	if (!btn) {
+		_webuiMenuClose(false);
+		return;
+	}
+	shown.btn = btn;
+	btn.setAttribute('aria-expanded', 'true');
+	var at = Array.prototype.indexOf.call(shown.menu.children, document.activeElement);
+	_webuiMenuFill(shown.menu, btn);
+	var entries = _webuiMenuEntries(shown.menu);
+	var entry = at < 0 ? null : entries.indexOf(shown.menu.children[at]) < 0 ? entries[0] : shown.menu.children[at];
+	if (entry)
+		entry.focus({preventScroll: true});
+}
+
+// the entries the arrows reach
+function _webuiMenuEntries(menu) {
+	return Array.prototype.filter.call(menu.querySelectorAll('[role="menuitem"]'), function(e) { return !e.disabled; });
+}
+
+// puts the entries of the button into the menu, in place of what it has
+function _webuiMenuFill(menu, btn) {
+	var items = btn._webuiMenuItems;
+	menu.replaceChildren();
+	menu.setAttribute('aria-label', btn.getAttribute('aria-label') || '');
 	(typeof items === 'function' ? items() : items || []).forEach(function(it) {
 		if (!it) {
 			menu.appendChild(webuiEl('hr', {attrs: {role: 'separator'}}));
@@ -432,6 +475,15 @@ function _webuiMenuOpen(btn, items) {
 			}}}, it.icon ? webuiMarkup(it.icon) : null,
 			note ? webuiEl('span', {className: 'webui-menu-text'}, webuiEl('span', {}, it.label), note) : webuiEl('span', {}, it.label)));
 	});
+}
+
+function _webuiMenuOpen(btn) {
+	var again = _webuiMenuShown && _webuiMenuShown.btn === btn;
+	_webuiMenuClose(false);
+	if (again)
+		return;
+	var menu = webuiEl('div', {className: 'webui-menu', attrs: {role: 'menu'}});
+	_webuiMenuFill(menu, btn);
 	document.body.appendChild(menu);
 	// below its button, else above it; on a phone the tab bar at the foot
 	// is the end of the room, not the window's edge
@@ -446,11 +498,8 @@ function _webuiMenuOpen(btn, items) {
 	menu.style.top = top + 'px';
 	menu.style.left = Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, r.right - menu.offsetWidth)) + 'px';
 
-	var entries = function() {
-		return Array.prototype.filter.call(menu.querySelectorAll('[role="menuitem"]'), function(e) { return !e.disabled; });
-	};
 	menu.addEventListener('keydown', function(e) {
-		var all = entries();
+		var all = _webuiMenuEntries(menu);
 		var i = all.indexOf(document.activeElement);
 		if (!all.length)
 			return;
@@ -469,7 +518,7 @@ function _webuiMenuOpen(btn, items) {
 		e.preventDefault();
 	});
 	var away = function(e) {
-		if (!menu.contains(e.target) && !btn.contains(e.target))
+		if (!menu.contains(e.target) && !_webuiMenuShown.btn.contains(e.target))
 			_webuiMenuClose(false);
 	};
 	var gone = function(e) {
@@ -479,9 +528,15 @@ function _webuiMenuOpen(btn, items) {
 	document.addEventListener('click', away, true);
 	document.addEventListener('scroll', gone, true);
 	window.addEventListener('resize', gone);
-	_webuiMenuShown = {btn: btn, menu: menu, away: away, gone: gone};
+	// a page that empties its list takes the button away without webuiSync
+	var watch = new MutationObserver(function() {
+		if (!document.contains(_webuiMenuShown.btn))
+			_webuiMenuClose(false);
+	});
+	watch.observe(document.body, {childList: true, subtree: true});
+	_webuiMenuShown = {btn: btn, menu: menu, away: away, gone: gone, watch: watch};
 	btn.setAttribute('aria-expanded', 'true');
-	var first = entries()[0];
+	var first = _webuiMenuEntries(menu)[0];
 	if (first)
 		first.focus();
 }
@@ -489,9 +544,10 @@ function _webuiMenuOpen(btn, items) {
 function webuiMenuButton(label, items) {
 	var btn = webuiEl('button', {type: 'button', className: 'webui-btn webui-menu-btn', title: label,
 		attrs: {'aria-label': label, 'aria-haspopup': 'menu', 'aria-expanded': 'false'}}, webuiMarkup(WEBUI_MORE_ICON));
+	btn._webuiMenuItems = items;
 	btn.addEventListener('click', function(ev) {
 		ev.stopPropagation();
-		_webuiMenuOpen(btn, items);
+		_webuiMenuOpen(btn);
 	});
 	return btn;
 }
