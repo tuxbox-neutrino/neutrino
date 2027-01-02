@@ -991,6 +991,9 @@ TEST_CASE("the pump draws at most one block per turn", "[sse]")
 	WebConfig c = defaultWebConfig();
 	c.sse_max_streams = 2;
 	setConfigForTest(c);
+	/* Once the blocks are drawn a beat is all there is to take, and the
+	   recorder asks for a few. */
+	events::setHeartbeatMs(50);
 	events::start();
 
 	int sp[2];
