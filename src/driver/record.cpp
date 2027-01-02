@@ -1152,8 +1152,7 @@ CRecordManager::~CRecordManager()
 	}
 	recmap.clear();
 	for(nextmap_iterator_t it = nextmap.begin(); it != nextmap.end(); it++) {
-		/* Note: CTimerd::RecordingInfo is a class! => typecast to avoid destructor call */
-		delete[] (unsigned char *) (*it);
+		delete *it;
 	}
 	nextmap.clear();
 	durations.clear();
@@ -1191,8 +1190,7 @@ bool CRecordManager::Shutdown(bool quiet)
 	   it does so without the lock for as long as the start script runs. */
 	if (!quiet) {
 		for (nextmap_iterator_t it = nextmap.begin(); it != nextmap.end(); it++) {
-			/* Note: CTimerd::RecordingInfo is a class! => typecast to avoid destructor call */
-			delete[] (unsigned char *) (*it);
+			delete *it;
 		}
 		nextmap.clear();
 		durations.clear();
@@ -1551,8 +1549,7 @@ void CRecordManager::StartNextRecording()
 			//MountDirectory(eventinfo->recordingDir);//FIXME in old neutrino startNextRecording commented
 			return channel && CFEManager::getInstance()->canTune(channel) && Record(eventinfo);
 		},
-		/* Note: CTimerd::RecordingInfo is a class! => typecast to avoid destructor call */
-		[](CTimerd::RecordingInfo * eventinfo) { delete[] (unsigned char *) eventinfo; });
+		[](CTimerd::RecordingInfo * eventinfo) { delete eventinfo; });
 }
 
 /* return true, if there are any recording running for this channel id, or global if id is 0 */
@@ -1728,8 +1725,7 @@ bool CRecordManager::Stop(const CTimerd::RecordingStopInfo * recinfo)
 			if((*it)->eventID == recinfo->eventID) {
 				printf("%s: removing pending eventID %d channel_id %" PRIx64 "\n", __func__, recinfo->eventID, recinfo->channel_id);
 				nextmap_starting.remove(*it);
-				/* Note: CTimerd::RecordingInfo is a class! => typecast to avoid destructor call */
-				delete[] (unsigned char *) (*it);
+				delete *it;
 				nextmap.erase(it);
 				ret = true;
 				break;

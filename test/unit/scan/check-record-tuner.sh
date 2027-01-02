@@ -314,7 +314,7 @@ awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/$f" | awk '
 awk -v keepstrings=0 -f "$HERE/strip-comments.awk" "$SRC/$f" | awk '
 	/^bool CRecordManager::Stop\(const CTimerd::RecordingStopInfo \* recinfo\)/ { on = 1 }
 	on && /nextmap_starting\.remove\(\*it\);/ { off = 1 }
-	on && /delete\[\]/ { ok = off }
+	on && /delete \*it;/ { ok = off }
 	on && /^}/ { exit }
 	END { exit !ok }
 ' || {
