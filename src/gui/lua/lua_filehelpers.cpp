@@ -394,7 +394,6 @@ int CLuaInstFileHelpers::FileHelpersIsEmpty(lua_State *L)
 	ScriptFileHelpers::Error error;
 	if (!ScriptFileHelpers::IsEmpty(file, ret, error)) {
 		fileHelpersError(L, error);
-		luaShowError(error.msg.c_str(), "Lua Script Error:");
 		lua_pushnil(L);
 		return 1;
 	}

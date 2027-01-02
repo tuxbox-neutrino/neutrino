@@ -227,7 +227,8 @@ PyObject *CPythonInstFileHelpers::FileHelpersReadlink(PyObject * /*self*/, PyObj
 	return PyUnicode_FromString(target.c_str());
 }
 
-/* f.ln(src, link, flags="s"): a symlink, and with 'f' over an existing one */
+/* f.ln(src, link, flags=""): 's' a symlink, which is all there is, so an error
+ * without it, and 'f' over an existing one */
 PyObject *CPythonInstFileHelpers::FileHelpersLn(PyObject * /*self*/, PyObject *args, PyObject *kwds)
 {
 	static const char *kwlist[] = { "src", "link", "flags", NULL };
@@ -283,7 +284,6 @@ PyObject *CPythonInstFileHelpers::FileHelpersIsEmpty(PyObject * /*self*/, PyObje
 	if (!ScriptFileHelpers::IsEmpty(file, ret, error))
 	{
 		fileHelpersError(error);
-		pyShowError(error.msg.c_str(), "Python Script Error:");
 		Py_RETURN_NONE;
 	}
 

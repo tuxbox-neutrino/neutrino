@@ -212,14 +212,11 @@ class CFileHelpers
 {
 	private:
 		uint32_t FileBufMaxSize;
-		int fd1, fd2;
-
-		char *initFileBuf(char *buf, uint32_t size);
-		char *deleteFileBuf(char *buf);
 		bool ConsoleQuiet;
 		helpersDebugInfo DebugInfo;
 		void setDebugInfo(const char *msg, const char *file, const char *func, int line);
 		void printDebugInfo();
+		bool fail(const std::string &what, const char *func, int line);
 
 	public:
 		CFileHelpers();

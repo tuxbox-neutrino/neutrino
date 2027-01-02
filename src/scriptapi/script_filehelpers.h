@@ -50,7 +50,9 @@ class ScriptFileHelpers
 		/* Every call below answers whether it worked and fills the error
 		 * where it did not. */
 
-		/* f.cp(from, to, flags) */
+		/* f.cp(from, to, flags): 'r' a directory with all that is in it, 'd' a
+		 * link as a link, 'a' both. An error where any of it is missing in the
+		 * copy; what could be copied is there all the same. */
 		static bool Cp(const char *from, const char *to, const char *flags, Error &error);
 
 		/* f.touch(file[, time]): creates the file where it is missing, and
@@ -63,18 +65,20 @@ class ScriptFileHelpers
 		static bool Rmdir(const char *dir, Error &error);
 
 		/* f.mkdir(dir[, mode]): 0755 without a mode; one given is read as
-		 * the octal digits it looks like, as chmod reads it. */
+		 * the octal digits it looks like, as chmod reads it. An error where
+		 * something else has the name. */
 		static bool Mkdir(const char *dir, bool haveMode, int mode, Error &error);
 
 		/* f.readlink(link): what the link points at. */
 		static bool Readlink(const char *link, std::string &target, Error &error);
 
-		/* f.ln(src, link, flags): 's' a symlink - the only kind there is -
-		 * and 'f' over a name that already stands there. */
+		/* f.ln(src, link, flags): 's' a symlink - the only kind there is, so
+		 * an error without it - and 'f' over a name that already stands there. */
 		static bool Ln(const char *src, const char *link, const char *flags, Error &error);
 
 		/* f.exist(file, flags): 'f' a regular file, 'l' a symlink, 'd' a
-		 * directory, the first of them the flags name. A name that is not
+		 * directory, the first of them the flags name. It is the name that is
+		 * asked about, so a link is one wherever it leads. A name that is not
 		 * there is no error, whatever the flags: the result is false. */
 		static bool Exist(const char *file, const char *flags, bool &result, Error &error);
 

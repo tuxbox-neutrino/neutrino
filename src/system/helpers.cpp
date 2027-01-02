@@ -1207,21 +1207,6 @@ CFileHelpers::~CFileHelpers()
 {
 }
 
-char *CFileHelpers::initFileBuf(char *buf, uint32_t size)
-{
-	if (buf == NULL)
-		buf = new char[size];
-	return buf;
-}
-
-char *CFileHelpers::deleteFileBuf(char *buf)
-{
-	if (buf != NULL)
-		delete [] buf;
-	buf = NULL;
-	return buf;
-}
-
 CFileHelpers *CFileHelpers::getInstance()
 {
 	static CFileHelpers *FileHelpers = NULL;
@@ -1260,147 +1245,135 @@ void CFileHelpers::printDebugInfo()
 		printf(">>>> [%s:%d] %s\n", DebugInfo.func.c_str(), DebugInfo.line, DebugInfo.msg.c_str());
 }
 
+static bool isDirectory(const std::string &path)
+{
+	struct stat st;
+	return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+/* Whether path lies in the directory dir or is the same, for a path that need
+ * not be there yet. */
+static bool isWithin(std::string path, const std::string &dir)
+{
+	char buf[PATH_MAX];
+	if (realpath(dir.c_str(), buf) == NULL)
+		return false;
+	// All there is lies in the root directory.
+	if (strcmp(buf, "/") == 0)
+		return true;
+	const std::string outer = std::string(buf) + "/";
+	while (realpath(path.c_str(), buf) == NULL)
+	{
+		const size_t pos = path.find_last_of("/");
+		if (pos == std::string::npos || pos == 0)
+			return false;
+		path.erase(pos);
+	}
+	return (std::string(buf) + "/").compare(0, outer.length(), outer) == 0;
+}
+
+/* Copies the link from as a link, also over a file or a link to. What stands
+ * there goes only once the new link is made beside it: a FAT storage knows no
+ * links, a full one has no room for it. */
+static bool copyLink(const std::string &from, const std::string &to)
+{
+	char target[PATH_MAX];
+	const ssize_t len = readlink(from.c_str(), target, sizeof(target) - 1);
+	if (len == -1)
+		return false;
+	target[len] = '\0';
+	if (symlink(target, to.c_str()) == 0)
+		return true;
+	for (int i = 0; errno == EEXIST && i < 100; i++)
+	{
+		const std::string made = to.substr(0, to.find_last_of("/") + 1) + ".link" + to_string(i);
+		if (symlink(target, made.c_str()) != 0)
+			continue;
+		if (rename(made.c_str(), to.c_str()) == 0)
+			return true;
+		const int err = errno;
+		unlink(made.c_str());
+		errno = err;
+		return false;
+	}
+	return false;
+}
+
+bool CFileHelpers::fail(const std::string &what, const char *func, int line)
+{
+	setDebugInfo(what.c_str(), __path_file__, func, line);
+	printDebugInfo();
+	return false;
+}
+
 bool CFileHelpers::cp(const char *Src, const char *Dst, const char *Flags/*=""*/)
 {
 	clearDebugInfo();
 	if ((Src == NULL) || (Dst == NULL))
-	{
-		setDebugInfo("One or more parameters are NULL", __path_file__, __func__, __LINE__);
-		printDebugInfo();
-		return false;
-	}
+		return fail("One or more parameters are NULL", __func__, __LINE__);
 
 	std::string src = Src;
 	src = trim(src);
 	if (src.find_first_of("/") != 0)
 		src = "./" + src;
-	size_t pos = src.find_last_of("/");
-	if (pos == src.length() - 1)
-		src = src.substr(0, pos);
+	while (src.length() > 1 && src[src.length() - 1] == '/')
+		src.erase(src.length() - 1);
 
 	std::string dst = Dst;
 	dst = trim(dst);
 	if (dst.find_first_of("/") != 0)
 		dst = "./" + dst;
-	pos = dst.find_last_of("/");
+	size_t pos = dst.find_last_of("/");
 	if (pos == dst.length() - 1)
 		dst = dst.substr(0, pos);
 
-	bool wildcards      = (src.find("*") != std::string::npos);
 	bool recursive      = ((strchr(Flags, 'r') != NULL) || (strchr(Flags, 'a') != NULL));
 	bool no_dereference = ((strchr(Flags, 'd') != NULL) || (strchr(Flags, 'a') != NULL));
 
-	static struct stat FileInfo;
-	char buf[PATH_MAX];
-	if (wildcards == false)
+	if (src.find("*") != std::string::npos)
+		return fail("Wildcard feature not yet realized.", __func__, __LINE__);
+	struct stat own;
+	const bool asLink = no_dereference && lstat(src.c_str(), &own) == 0 && S_ISLNK(own.st_mode);
+	struct stat info;
+	if (stat(src.c_str(), &info) != 0)
 	{
-		if (!file_exists(src.c_str()))
-		{
-			setDebugInfo("Source file not exist", __path_file__, __func__, __LINE__);
-			printDebugInfo();
-			return false;
-		}
-		if (lstat(src.c_str(), &FileInfo) == -1)
-		{
-			setDebugInfo("lstat error", __path_file__, __func__, __LINE__);
-			printDebugInfo();
-			return false;
-		}
-
-		pos = src.find_last_of("/");
-		std::string fname = src.substr(pos);
-
-		static struct stat FileInfo2;
-		// is symlink
-		if (S_ISLNK(FileInfo.st_mode))
-		{
-			int len = readlink(src.c_str(), buf, sizeof(buf) - 1);
-			if (len != -1)
-			{
-				buf[len] = '\0';
-				if (!no_dereference)   /* copy */
-				{
-					std::string buf_ = (std::string)buf;
-					char buf2[PATH_MAX + 1];
-					if (buf[0] != '/')
-						buf_ = getPathName(src) + "/" + buf_;
-					buf_ = (std::string)realpath(buf_.c_str(), buf2);
-					//printf("\n>>>> RealPath: %s\n \n", buf_.c_str());
-					if (file_exists(dst.c_str()) && (lstat(dst.c_str(), &FileInfo2) != -1))
-					{
-						if (S_ISDIR(FileInfo2.st_mode))
-							copyFile(buf_.c_str(), (dst + fname).c_str());
-						else
-						{
-							unlink(dst.c_str());
-							copyFile(buf_.c_str(), dst.c_str());
-						}
-					}
-					else
-						copyFile(buf_.c_str(), dst.c_str());
-				}
-				else   /* link */
-				{
-					if (file_exists(dst.c_str()) && (lstat(dst.c_str(), &FileInfo2) != -1))
-					{
-						if (S_ISDIR(FileInfo2.st_mode))
-							symlink(buf, (dst + fname).c_str());
-						else
-						{
-							unlink(dst.c_str());
-							symlink(buf, dst.c_str());
-						}
-					}
-					else
-						symlink(buf, dst.c_str());
-				}
-			}
-		}
-		// is directory
-		else if (S_ISDIR(FileInfo.st_mode))
-		{
-			if (recursive)
-				copyDir(src.c_str(), dst.c_str());
-			else
-			{
-				setDebugInfo("'recursive flag' must be set to copy dir.", __path_file__, __func__, __LINE__);
-				printDebugInfo();
-				return false;
-			}
-		}
-		// is file
-		else if (S_ISREG(FileInfo.st_mode))
-		{
-			if (file_exists(dst.c_str()) && (lstat(dst.c_str(), &FileInfo2) != -1))
-			{
-				if (S_ISDIR(FileInfo2.st_mode))
-					copyFile(src.c_str(), (dst + fname).c_str());
-				else
-				{
-					unlink(dst.c_str());
-					copyFile(src.c_str(), dst.c_str());
-				}
-			}
-			else
-				copyFile(src.c_str(), dst.c_str());
-		}
-		else
-		{
-			setDebugInfo("Currently unsupported st_mode.", __path_file__, __func__, __LINE__);
-			printDebugInfo();
-			return false;
-		}
+		// As a link, one that leads nowhere is copied as well.
+		if (!asLink)
+			return fail("Source file not exist", __func__, __LINE__);
+		info = own;
 	}
-	else
+	if (!asLink && S_ISDIR(info.st_mode))
 	{
-		setDebugInfo("Wildcard feature not yet realized.", __path_file__, __func__, __LINE__);
-		printDebugInfo();
-		return false;
+		if (!recursive)
+			return fail("'recursive flag' must be set to copy dir.", __func__, __LINE__);
+		if (isWithin(dst, src))
+			return fail("cannot copy " + src + " into itself", __func__, __LINE__);
+		// The directory a link leads to, not one more link to it.
+		char real[PATH_MAX];
+		if (realpath(src.c_str(), real) == NULL)
+			return fail("copy " + src + ": " + strerror(errno), __func__, __LINE__);
+		return copyDir(real, dst.c_str());
 	}
+	if (!asLink && !S_ISREG(info.st_mode))
+		return fail("Currently unsupported st_mode.", __func__, __LINE__);
 
+	// Into a directory under the name of the source.
+	if (isDirectory(dst))
+		dst += src.substr(src.find_last_of("/"));
+
+	// The copy takes the place of what stands under the new name.
+	struct stat there;
+	if (lstat(dst.c_str(), &there) == 0 && ((there.st_dev == info.st_dev && there.st_ino == info.st_ino)
+			|| (asLink && there.st_dev == own.st_dev && there.st_ino == own.st_ino)))
+		return fail(src + " and " + dst + " are the same file", __func__, __LINE__);
+
+	if (asLink ? !copyLink(src, dst) : !copyFile(src.c_str(), dst.c_str(), info.st_mode & 0x0FFF))
+		return fail("copy " + src + " to " + dst + ": " + strerror(errno), __func__, __LINE__);
 	return true;
 }
 
+// returns:	 true - Dst holds what Src holds.
+//		 false - errno is set
 bool CFileHelpers::copyFile(const char *Src, const char *Dst, mode_t forceMode/*=0*/)
 {
 	/*
@@ -1417,7 +1390,7 @@ bool CFileHelpers::copyFile(const char *Src, const char *Dst, mode_t forceMode/*
 	mode_t mode = forceMode & 0x0FFF;
 	if (mode == 0)
 	{
-		static struct stat FileInfo;
+		struct stat FileInfo;
 		const char *f = Dst;
 		if (!file_exists(Dst))
 			f = Src;
@@ -1426,134 +1399,109 @@ bool CFileHelpers::copyFile(const char *Src, const char *Dst, mode_t forceMode/*
 		mode = FileInfo.st_mode & 0x0FFF;
 	}
 
-	if ((fd1 = open(Src, O_RDONLY)) < 0)
+	int in = open(Src, O_RDONLY);
+	if (in < 0)
 		return false;
-	if (file_exists(Dst))
-		unlink(Dst);
-	if ((fd2 = open(Dst, O_WRONLY | O_CREAT, mode)) < 0)
-	{
-		close(fd1);
-		return false;
-	}
+	// Also a link that leads nowhere: the file would be made where it points.
+	// A link that stays, as in a directory that is read-only, is not followed.
+	const int kept = unlink(Dst) == 0 ? 0 : errno;
+	int out = open(Dst, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, mode);
+	int err = out < 0 ? errno : 0;
+	if (err == ELOOP && kept != 0)
+		err = kept;
 
-	char *FileBuf = NULL;
-	uint32_t block;
-	off64_t fsizeSrc64 = lseek64(fd1, 0, SEEK_END);
-	lseek64(fd1, 0, SEEK_SET);
-	off64_t fsize64 = fsizeSrc64;
-	uint32_t FileBufSize = (fsizeSrc64 < (off_t)FileBufMaxSize) ? (uint32_t)fsizeSrc64 : FileBufMaxSize;
-	FileBuf = initFileBuf(FileBuf, FileBufSize);
-	block = FileBufSize;
-	//printf("#####[%s] fsizeSrc64: %lld 0x%010llX - large file\n", __func__, fsizeSrc64, fsizeSrc64);
-	while (fsize64 > 0)
+	// Up to the end, not up to the size: a file in /proc tells none.
+	std::vector<char> buf(FileBufMaxSize);
+	while (err == 0)
 	{
-		if (fsize64 < (off64_t)FileBufSize)
-			block = (uint32_t)fsize64;
-		read(fd1, FileBuf, block);	/* FIXME: short read??? */
-		write(fd2, FileBuf, block);	/* FIXME: short write?? */
-		fsize64 -= block;
+		const ssize_t got = read(in, &buf[0], buf.size());
+		if (got == 0)
+			break;
+		if (got < 0 && errno != EINTR)
+			err = errno;
+		for (ssize_t done = 0; err == 0 && done < got;)
+		{
+			const ssize_t put = write(out, &buf[done], got - done);
+			if (put > 0)
+				done += put;
+			else if (put == 0)
+				err = ENOSPC;
+			else if (errno != EINTR)
+				err = errno;
+		}
 	}
-	lseek64(fd2, 0, SEEK_SET);
-	off64_t fsizeDst64 = lseek64(fd2, 0, SEEK_END);
-	if (fsizeSrc64 != fsizeDst64)
-	{
-		close(fd1);
-		close(fd2);
-		FileBuf = deleteFileBuf(FileBuf);
-		return false;
-	}
-	close(fd1);
-	close(fd2);
-
-	FileBuf = deleteFileBuf(FileBuf);
-	return true;
+	close(in);
+	// A network storage may tell only now that it has no room.
+	if (out >= 0 && close(out) != 0 && err == 0)
+		err = errno;
+	errno = err;
+	return err == 0;
 }
 
+// returns:	 true - all of Src is in Dst.
+//		 false - something is missing there, the rest was copied
 bool CFileHelpers::copyDir(const char *Src, const char *Dst, bool backupMode)
 {
-	DIR *Directory;
-	struct dirent *CurrentFile;
-	static struct stat FileInfo;
-	char srcPath[PATH_MAX];
-	char dstPath[PATH_MAX];
-	char buf[PATH_MAX];
-
-	//open directory
-	if ((Directory = opendir(Src)) == NULL)
-		return false;
+	struct stat FileInfo;
 	if (lstat(Src, &FileInfo) == -1)
+		return fail(std::string("copy ") + Src + ": " + strerror(errno), __func__, __LINE__);
+	if (S_ISLNK(FileInfo.st_mode))
+		return copyLink(Src, Dst) || fail(std::string("copy ") + Src + " to " + Dst + ": " + strerror(errno), __func__, __LINE__);
+
+	DIR *Directory = opendir(Src);
+	if (Directory == NULL)
+		return fail(std::string("copy ") + Src + ": " + strerror(errno), __func__, __LINE__);
+	if (!createDir(Dst, FileInfo.st_mode & 0x0FFF))
 	{
+		fail(std::string("creating directory ") + Dst + ": " + strerror(errno), __func__, __LINE__);
 		closedir(Directory);
 		return false;
 	}
-	// create directory
-	// is symlink
-	if (S_ISLNK(FileInfo.st_mode))
-	{
-		int len = readlink(Src, buf, sizeof(buf) - 1);
-		if (len != -1)
-		{
-			buf[len] = '\0';
-			symlink(buf, Dst);
-		}
-	}
-	else
-	{
-		// directory
-		if (!createDir(Dst, FileInfo.st_mode & 0x0FFF))
-		{
-			closedir(Directory);
-			return false;
-		}
-	}
 
-	// read directory
-	while ((CurrentFile = readdir(Directory)) != NULL)
+	bool ok = true;
+	while (true)
 	{
-		// ignore '.' and '..'
-		if (strcmp(CurrentFile->d_name, ".") && strcmp(CurrentFile->d_name, ".."))
+		// The end and an error look the same but for errno.
+		errno = 0;
+		const struct dirent *CurrentFile = readdir(Directory);
+		if (CurrentFile == NULL)
 		{
-			strcpy(srcPath, Src);
-			strcat(srcPath, "/");
-			strcat(srcPath, CurrentFile->d_name);
-			if (lstat(srcPath, &FileInfo) == -1)
-			{
-				closedir(Directory);
-				return false;
-			}
-			strcpy(dstPath, Dst);
-			strcat(dstPath, "/");
-			strcat(dstPath, CurrentFile->d_name);
-			// is symlink
-			if (S_ISLNK(FileInfo.st_mode))
-			{
-				int len = readlink(srcPath, buf, sizeof(buf) - 1);
-				if (len != -1)
-				{
-					buf[len] = '\0';
-					symlink(buf, dstPath);
-				}
-			}
-			// is directory
-			else if (S_ISDIR(FileInfo.st_mode))
-			{
-				copyDir(srcPath, dstPath);
-			}
-			// is file
-			else if (S_ISREG(FileInfo.st_mode))
-			{
-				std::string save = "";
-				(void)backupMode; /* squelch unused parameter warning */
-#if ENABLE_EXTUPDATE
-				if (backupMode && (CExtUpdate::getInstance()->isBlacklistEntry(srcPath)))
-					save = ".save";
-#endif
-				copyFile(srcPath, (dstPath + save).c_str()); /* mode is set by copyFile */
-			}
+			if (errno != 0)
+				ok = fail(std::string("reading ") + Src + ": " + strerror(errno), __func__, __LINE__);
+			break;
 		}
+		// ignore '.' and '..'
+		if (!strcmp(CurrentFile->d_name, ".") || !strcmp(CurrentFile->d_name, ".."))
+			continue;
+		const std::string srcPath = std::string(Src) + "/" + CurrentFile->d_name;
+		const std::string dstPath = std::string(Dst) + "/" + CurrentFile->d_name;
+		const bool known = lstat(srcPath.c_str(), &FileInfo) == 0;
+		if (known && S_ISDIR(FileInfo.st_mode))
+		{
+			// names what went wrong itself
+			ok = copyDir(srcPath.c_str(), dstPath.c_str()) && ok;
+			continue;
+		}
+		bool copied = false;
+		if (known && S_ISLNK(FileInfo.st_mode))
+			copied = copyLink(srcPath, dstPath);
+		else if (known && S_ISREG(FileInfo.st_mode))
+		{
+			std::string save = "";
+			(void)backupMode; /* squelch unused parameter warning */
+#if ENABLE_EXTUPDATE
+			if (backupMode && (CExtUpdate::getInstance()->isBlacklistEntry(srcPath)))
+				save = ".save";
+#endif
+			copied = copyFile(srcPath.c_str(), (dstPath + save).c_str()); /* mode is set by copyFile */
+		}
+		else if (known)
+			errno = EOPNOTSUPP;
+		if (!copied)
+			ok = fail("copy " + srcPath + " to " + dstPath + ": " + strerror(errno), __func__, __LINE__);
 	}
 	closedir(Directory);
-	return true;
+	return ok;
 }
 
 // returns:	 true - success.
@@ -1562,41 +1510,30 @@ bool CFileHelpers::createDir(string &Dir, mode_t mode)
 {
 	CFileHelpers *fh = CFileHelpers::getInstance();
 	fh->clearDebugInfo();
-	int res = 0;
 	for (string::iterator iter = Dir.begin() ; iter != Dir.end();)
 	{
 		string::iterator newIter = find(iter, Dir.end(), '/');
 		string newPath = string(Dir.begin(), newIter);
-		if (!newPath.empty() && !file_exists(newPath.c_str()))
+		const int err = newPath.empty() || isDirectory(newPath) || mkdir(newPath.c_str(), mode) == 0 ? 0 : errno;
+		// Somebody else may have made it in between.
+		if (err != 0 && !isDirectory(newPath))
 		{
-			res = mkdir(newPath.c_str(), mode);
-			if (res == -1)
-			{
-				if (errno == EEXIST)
-				{
-					res = 0;
-				}
-				else
-				{
-					// We can assume that if an error
-					// occured, following will fail too,
-					// so break here.
-					if (!fh->getConsoleQuiet())
-						dprintf(DEBUG_NORMAL, "[CFileHelpers %s] creating directory %s: %s\n", __func__, newPath.c_str(), strerror(errno));
-					char buf[1024];
-					memset(buf, '\0', sizeof(buf));
-					snprintf(buf, sizeof(buf) - 1, "creating directory %s: %s", newPath.c_str(), strerror(errno));
-					fh->setDebugInfo(buf, __path_file__, __func__, __LINE__);
-					break;
-				}
-			}
+			// We can assume that if an error
+			// occured, following will fail too,
+			// so end here.
+			const std::string what = "creating directory " + newPath + ": " + strerror(err);
+			if (!fh->getConsoleQuiet())
+				dprintf(DEBUG_NORMAL, "[CFileHelpers %s] %s\n", __func__, what.c_str());
+			fh->setDebugInfo(what.c_str(), __path_file__, __func__, __LINE__);
+			errno = err;
+			return false;
 		}
 		iter = newIter;
 		if (newIter != Dir.end())
 			++ iter;
 	}
 
-	return (res == 0 ? true : false);
+	return true;
 }
 
 /* Removes a directory with all that is in it, a link in it as the link it is.

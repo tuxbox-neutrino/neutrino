@@ -174,15 +174,10 @@ bool ScriptFileHelpers::Ln(const char *src, const char *link, const char *flags,
 bool ScriptFileHelpers::Exist(const char *file, const char *flags, bool &result, Error &error)
 {
 	result = false;
-	if (!file_exists(file))
-		return true;
 
 	struct stat FileInfo;
 	if (lstat(file, &FileInfo) == -1)
-	{
-		SCRIPT_FH_ERROR(error, strerror(errno));
-		return false;
-	}
+		return true;
 
 	if (strchr(flags, 'f') != NULL)
 		result = S_ISREG(FileInfo.st_mode);
