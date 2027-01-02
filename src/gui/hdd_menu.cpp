@@ -628,6 +628,10 @@ int CHDDMenuHandler::exec(CMenuTarget* parent, const std::string &actionkey)
 					if (now != want)
 						usleep(200000);
 				}
+				/* not done yet: the message that follows builds
+				   the menu anew */
+				if (now != want)
+					lock_refresh = false;
 				it->mounted = now;
 				it->cmf->setOption(it->mounted ? umount : mount);
 				hintbox.hide();
