@@ -458,7 +458,8 @@ bool CWebserverRequest::HandlePost() {
 	// This server takes no uploads: the web interface sends its files through
 	// the API, and nothing here reads a file such a POST would bring. A
 	// multipart body of any kind is refused before a byte of it is read.
-	if (string_tolower(header_value(HeaderList, "Content-Type")).compare(0, 10, "multipart/") == 0) {
+	const std::string type = string_tolower(header_value(HeaderList, "Content-Type"));
+	if (type.compare(0, 10, "multipart/") == 0) {
 		log_level_printf(1, "HandlePost: multipart body refused unread\n");
 		Connection->Response.SendError(HTTP_UNSUPPORTED_MEDIA_TYPE);
 		// the body is still on its way in
@@ -468,7 +469,8 @@ bool CWebserverRequest::HandlePost() {
 
 	// read meesage body
 	unsigned int content_len = 0;
-	const bool form = HeaderList["Content-Type"].compare("application/x-www-form-urlencoded") == 0;
+	// the media type alone, a parameter such as the charset may follow it
+	const bool form = trim(type.substr(0, type.find(';'))) == "application/x-www-form-urlencoded";
 	if (form) {
 		// A form is read into memory before any hook looks at the request,
 		// so its length is settled first: one number of at most
@@ -500,7 +502,7 @@ bool CWebserverRequest::HandlePost() {
 
 	// Get Rest of Request from Socket
 	log_level_printf(2, "Connection->Method Post !\n");
-	log_level_printf(9, "Conntent Type:%s\n", ylog::headerValue("Content-Type", HeaderList["Content-Type"]).c_str());
+	log_level_printf(9, "Conntent Type:%s\n", ylog::headerValue("Content-Type", type).c_str());
 	log_level_printf(8, "Post Content-Length:%d as string:(%s)\n", content_len, ylog::headerValue("Content-Length", HeaderList["Content-Length"]).c_str());
 
 	// POST Requests requires CONTINUE in HTTP/1.1: sent once the header has

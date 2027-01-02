@@ -1702,6 +1702,46 @@ TEST_CASE("a form POST outside the API is read only by one length of at most 1 M
 	CHECK(shorter.unread == 4);
 }
 
+TEST_CASE("a form POST outside the API is a form however its type is spelled", "[nhttpd]")
+{
+	/* The name of the field and the media type know no case, and a parameter
+	   may follow the type. A form sent so was answered like an empty one. */
+	NamedSources names;
+	const char *const forms[] = {
+		"content-type: application/x-www-form-urlencoded",
+		"CONTENT-TYPE: application/x-www-form-urlencoded",
+		"Content-Type: Application/X-WWW-Form-URLEncoded",
+		"Content-Type: application/x-www-form-urlencoded; charset=UTF-8",
+		"Content-Type: application/x-www-form-urlencoded;charset=utf-8",
+		"Content-Type: application/x-www-form-urlencoded ; charset=UTF-8",
+	};
+	for (size_t i = 0; i < sizeof(forms) / sizeof(forms[0]); ++i)
+	{
+		INFO(forms[i]);
+		Posted p = postWhole("POST /control/x HTTP/1.1\r\nHost: 192.168.1.5\r\n" + std::string(forms[i])
+			+ "\r\nContent-Length: 7\r\n\r\na=b&c=d");
+		CHECK(p.handled);
+		CHECK(p.params["a"] == "b");
+		CHECK(p.params["c"] == "d");
+		CHECK(p.unread == 0);
+	}
+
+	// another type is none, one that only begins like it among them
+	const char *const others[] = {
+		"Content-Type: text/plain",
+		"Content-Type: application/x-www-form-urlencoded-not",
+		"Content-Type: text/plain; was=application/x-www-form-urlencoded",
+	};
+	for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); ++i)
+	{
+		INFO(others[i]);
+		Posted p = postWhole("POST /control/x HTTP/1.1\r\nHost: 192.168.1.5\r\n" + std::string(others[i])
+			+ "\r\nContent-Length: 7\r\n\r\na=b&c=d");
+		CHECK(p.params.find("a") == p.params.end());
+		CHECK(p.unread == 7);
+	}
+}
+
 TEST_CASE("a form POST outside the API that stops arriving ends at the deadline", "[nhttpd]")
 {
 	/* Its body was read until it was all there or the caller went away, so a
