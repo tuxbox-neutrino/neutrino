@@ -146,7 +146,7 @@ class CMenuItem : public  CComponentsSignals
 		const char *	iconName;
 		const char *	selected_iconName;
 		const char *	iconName_Info_right;
-		const char *	hintIcon;
+		std::string	hintIcon;
 		std::string	hintText;
 		neutrino_locale_t hint;
 
@@ -190,8 +190,8 @@ class CMenuItem : public  CComponentsSignals
 		virtual void paintItemSlider( const bool select_mode, const int &item_height, const int &optionvalue, const int &factor, const char * left_text=NULL, const char * right_text=NULL);
 
 		virtual int isMenueOptionChooser(void) const{return 0;}
-		void setHint(const char * const icon, const neutrino_locale_t text) { hintIcon = (icon && *icon) ? icon : NULL; hint = text; }
-		void setHint(const char * const icon, const std::string &text) { hintIcon = (icon && *icon) ? icon : NULL; hintText = text; }
+		void setHint(const char * const icon, const neutrino_locale_t text) { hintIcon = icon ? icon : ""; hint = text; }
+		void setHint(const char * const icon, const std::string &text) { hintIcon = icon ? icon : ""; hintText = text; }
 
 		void setLua(lua_State *_luaState, std::string &_luaAction, std::string &_luaId) { luaState = _luaState; luaAction = _luaAction; luaId = _luaId; };
 		virtual const char *getName();

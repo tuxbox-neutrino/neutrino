@@ -80,7 +80,6 @@ CMenuItem::CMenuItem(bool Active, neutrino_msg_t DirectKey, const char * const I
 
 	setInfoIconRight(IconName_Info_right);
 
-	hintIcon	= NULL;
 	has_option_icon	= false;
 	x		= -1;
 	used		= false;
@@ -1301,7 +1300,7 @@ void CMenuWidget::checkHints()
 	GenericMenuBack->setHint("", NONEXISTANT_LOCALE);
 	GenericMenuNext->setHint("", NONEXISTANT_LOCALE);
 	for (unsigned int i= 0; i< items.size(); i++) {
-		if(items[i]->hintIcon || items[i]->hint != NONEXISTANT_LOCALE || !items[i]->hintText.empty()) {
+		if(!items[i]->hintIcon.empty() || items[i]->hint != NONEXISTANT_LOCALE || !items[i]->hintText.empty()) {
 			has_hints = true;
 			break;
 		}
@@ -1810,7 +1809,7 @@ void CMenuWidget::paintHint(int pos)
 
 	CMenuItem* item = items[pos];
 	
-	if (!item->hintIcon && item->hint == NONEXISTANT_LOCALE && item->hintText.empty()) {
+	if (item->hintIcon.empty() && item->hint == NONEXISTANT_LOCALE && item->hintText.empty()) {
 		if (info_box) {
 			savescreen ? info_box->hide() : info_box->kill();
 			hint_painted = info_box->isPainted();
@@ -1860,7 +1859,7 @@ void CMenuWidget::paintHint(int pos)
 	info_box->setColorAll(COL_FRAME_PLUS_0, COL_MENUCONTENTDARK_PLUS_0);
 	info_box->setTextColor(COL_MENUCONTENTDARK_TEXT);
 	info_box->enableShadow();
-	info_box->setPicture(item->hintIcon ? item->hintIcon : NEUTRINO_ICON_HINT_DEFAULT);
+	info_box->setPicture(item->hintIcon.empty() ? std::string(NEUTRINO_ICON_HINT_DEFAULT) : item->hintIcon);
 	info_box->enableColBodyGradient(g_settings.theme.menu_Hint_gradient, COL_MENUFOOT_PLUS_0, g_settings.theme.menu_Hint_gradient_direction);// COL_MENUFOOT_PLUS_0 is default footer color
 
 	//paint result
