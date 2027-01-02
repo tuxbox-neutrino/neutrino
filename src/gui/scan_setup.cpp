@@ -550,6 +550,11 @@ int CScanSetup::exec(CMenuTarget* parent, const std::string &actionKey)
 	}
 
 
+	/* Open already, below a plugin that plays a film with the main menu over
+	   it. Closing it a second time would delete its parts twice. */
+	if (in_menu)
+		return res;
+
 	printf("[neutrino] CScanSetup %s: init scan setup (Mode: %d)...\n",__FUNCTION__ , is_wizard);
 	CZapit::getInstance()->GetConfig(zapitCfg);
 	in_menu = true;
@@ -769,6 +774,10 @@ int CScanSetup::showScanMenu()
 	mc = new CMenuOptionChooser(LOCALE_SCANTS_BOUQUET_WRITENAMES, (int *)&zapitCfg.writeChannelsNames, SCANTS_BOUQUET_WRITENAMES, SCANTS_BOUQUET_WRITENAMES_COUNT, true, NULL, CRCInput::convertDigitToKey(shortcut++), "", true);
 	mc->setHint("", LOCALE_MENU_HINT_SCAN_BOUQUET_WRITENAMES);
 	settings->addItem(mc);
+
+	// plugins registered with PLUGIN_INTEGRATION_SCAN; none in the start wizard, which sets up a new box
+	if (!is_wizard)
+		settings->integratePlugins(PLUGIN_INTEGRATION_SCAN, shortcut);
 
 	int res = settings->exec(NULL, "");
 	//set write_names if changed
