@@ -1021,6 +1021,14 @@ std::string pluginCfgName(const std::string &file)
 	return file.substr(0, file.size() - ending.size());
 }
 
+std::string withoutByteOrderMark(const std::string &line)
+{
+	static const std::string mark("\xef\xbb\xbf");
+	if (line.compare(0, mark.size(), mark) != 0)
+		return line;
+	return line.substr(mark.size());
+}
+
 std::string cutString(const std::string str, int msgFont, const int width)
 {
 	return cutString(str, g_Font[msgFont], width);

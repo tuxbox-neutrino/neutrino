@@ -177,6 +177,9 @@ bool screenshotNameOk(const std::string &name);
    ".cfg", like a copy such as "x.cfg.bak" or "x.cfg~", or when nothing
    stands before the ending. */
 std::string pluginCfgName(const std::string &file);
+/* The line without the byte order mark of UTF-8 before it, which some editors
+   put at the start of a text file. */
+std::string withoutByteOrderMark(const std::string &line);
 class Font;
 /* str without blanks at its ends, and cut to width with "..." behind it where
    it is wider. msgFont is a place in g_Font. */

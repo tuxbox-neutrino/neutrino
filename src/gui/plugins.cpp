@@ -236,6 +236,7 @@ bool CPlugins::parseCfg(plugin *plugin_data)
 
 	while (linecount < 20 && getline(inFile, line[linecount++]))
 	{};
+	line[0] = withoutByteOrderMark(line[0]);
 
 	plugin_data->index = sindex++;
 	plugin_data->key = CRCInput::RC_nokey;
