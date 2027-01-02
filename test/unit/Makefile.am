@@ -190,6 +190,7 @@ coreapi_tests_SOURCES = \
 	system/test_pluginplaces.cpp \
 	system/test_safemkdir.cpp \
 	system/test_fileext.cpp \
+	system/test_filehelpers.cpp \
 	system/test_mtdimage.cpp \
 	system/test_statfsunit.cpp \
 	system/test_tostring.cpp \
@@ -289,6 +290,7 @@ coreapi_tests_SOURCES = \
 	eitd/test_dvbstring.cpp \
 	eitd/test_xmltvtime.cpp \
 	scriptapi/test_scriptcurl.cpp \
+	scriptapi/test_scriptfilehelpers.cpp \
 	nhttpd/test_yhttpd_api.cpp \
 	nhttpd/test_bridge.cpp \
 	nhttpd/test_carry.cpp \
@@ -397,6 +399,8 @@ coreapi_tests_SOURCES = \
 # without the flash manager.
 # script_curl.o is the download the Lua and the Python binding both make. It
 # reads the proxy out of the settings struct that test_postmsg.cpp defines.
+# script_filehelpers.o answers what both bindings are asked about files, with
+# helpers.o under it.
 # helpers.o carries the spawn helper the shipped program uses, so the case that
 # pins what it does with an ampersand drives that object and not a copy. debug.o,
 # the json archive and the network library are what it needs besides;
@@ -464,6 +468,7 @@ coreapi_tests_LDADD = \
 	$(top_builddir)/src/eitd/SIutils.o \
 	$(top_builddir)/src/eitd/xmltvtime.o \
 	$(top_builddir)/src/scriptapi/script_curl.o \
+	$(top_builddir)/src/scriptapi/script_filehelpers.o \
 	$(top_builddir)/src/timerd/timerwake.o \
 	$(top_builddir)/src/timerd/timerclock.o \
 	$(top_builddir)/src/timerd/timerepg.o \
