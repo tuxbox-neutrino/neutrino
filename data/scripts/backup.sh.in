@@ -128,4 +128,16 @@ fi
 
 echo Backup to $BAKF
 
-tar -C / -czf "${BAKF}" -X "${EXCLUDE_LIST}" -T "${INCLUDE_LIST}" >/dev/null 2>&1
+# GNU tar ends with 1 when a file changed while it was read, such as settings
+# saved at that moment. The archive can hold that file cut short, so it is
+# packed again.
+TRY=1
+while :; do
+	tar -C / -czf "${BAKF}" -X "${EXCLUDE_LIST}" -T "${INCLUDE_LIST}" >/dev/null 2>&1
+	RC=$?
+	[ "${RC}" -eq 1 ] && [ "${TRY}" -lt 3 ] || break
+	TRY=$((TRY + 1))
+	sleep 1
+done
+
+exit "${RC}"
