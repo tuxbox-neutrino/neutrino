@@ -56,6 +56,7 @@
 #include <gui/widget/hintbox.h>
 #include <gui/widget/progresswindow.h>
 #include <gui/widget/keyboard_input.h>
+#include <gui/pluginlist.h>
 
 #include <system/helpers.h>
 #include <system/settings.h>
@@ -112,6 +113,8 @@ CHDDMenuHandler::CHDDMenuHandler()
 	show_menu = false;
 	in_menu = false;
 	lock_refresh = false;
+	plugins_below = 0;
+	refresh_timer = 0;
 	mkfs_label = MKFS_LABEL_DEFAULT;
 }
 
@@ -469,8 +472,23 @@ void CHDDMenuHandler::setRecordPath(std::string &dev)
 	in_menu = old_menu;
 }
 
+/* Whether a plugin started from the menu is open, or the output of any script.
+   An output left open below this menu counts as well. It cannot be closed from
+   here, so the menu is not built anew then until it is left. */
+bool CHDDMenuHandler::pluginOnTop() const
+{
+	return g_Plugins->getRunning() > plugins_below || CPluginsExec::getInstance()->showsResult();
+}
+
 int CHDDMenuHandler::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t data)
 {
+	if (msg == NeutrinoMessages::EVT_TIMER && refresh_timer != 0 && data == refresh_timer) {
+		if (pluginOnTop())
+			return messages_return::handled;
+		g_RCInput->killTimer(refresh_timer);
+		show_menu = true;
+		return messages_return::handled | messages_return::cancel_all;
+	}
 	if (msg == NeutrinoMessages::EVT_HOTPLUG) {
 		std::string str((char *) data);
 		std::map<std::string,std::string> smap;
@@ -534,6 +552,13 @@ int CHDDMenuHandler::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t dat
 				setRecordPath(dev);
 		}
 		if (in_menu && !lock_refresh) {
+			/* cancel_all would close the windows of the plugin as well,
+			   so the menu is built anew once the plugin has ended */
+			if (pluginOnTop()) {
+				if (refresh_timer == 0)
+					refresh_timer = g_RCInput->addTimer(500 * 1000, false);
+				return messages_return::handled;
+			}
 			show_menu = true;
 			return messages_return::handled | messages_return::cancel_all;
 		}
@@ -543,6 +568,14 @@ int CHDDMenuHandler::handleMsg(const neutrino_msg_t msg, neutrino_msg_data_t dat
 	else if (msg == NeutrinoMessages::EVT_FORMAT_DRIVE) {
 		std::string dev((char *) data);
 		printf("NeutrinoMessages::EVT_FORMAT_DRIVE: [%s]\n", dev.c_str());
+		if (in_menu) {
+			/* cancel_all has closed a plugin, but not the menu below it,
+			   whose rows use the lists filled here */
+			format_dev = dev;
+			if (refresh_timer == 0)
+				refresh_timer = g_RCInput->addTimer(500 * 1000, false);
+			return messages_return::handled;
+		}
 		check_kernel_fs();
 		check_dev_tools();
 		getBlkIds();
@@ -811,8 +844,14 @@ bool CHDDMenuHandler::scanDevices()
 
 int CHDDMenuHandler::doMenu()
 {
+	/* Open already, below a plugin that plays a film with the main menu over
+	   it. The rows down there use the lists of this object. */
+	if (in_menu)
+		return menu_return::RETURN_REPAINT;
+
 	show_menu = false;
 	in_menu = true;
+	plugins_below = g_Plugins->getRunning();
 
 	check_kernel_fs();
 	check_dev_tools();
@@ -896,16 +935,28 @@ _show_menu:
 		}
 	}
 
+	// plugins registered with PLUGIN_INTEGRATION_DRIVES
+	hddmenu->integratePlugins(PLUGIN_INTEGRATION_DRIVES);
+
 	int ret = hddmenu->exec(NULL, "");
+	g_RCInput->killTimer(refresh_timer);
 
 	delete hddmenu;
 	hdd_list.clear();
 	devtitle.clear();
 	if (show_menu) {
 		show_menu = false;
-		goto _show_menu;
+		if (format_dev.empty())
+			goto _show_menu;
 	}
 	in_menu = false;
+	if (!format_dev.empty()) {
+		unsigned char * p = new unsigned char[format_dev.size() + 1];
+		memcpy(p, format_dev.c_str(), format_dev.size() + 1);
+		g_RCInput->postMsg(NeutrinoMessages::EVT_FORMAT_DRIVE, (neutrino_msg_data_t)p);
+		format_dev.clear();
+		ret = menu_return::RETURN_EXIT_ALL;
+	}
 	return ret;
 }
 

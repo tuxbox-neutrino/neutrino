@@ -55,6 +55,9 @@ class CHDDMenuHandler : public CMenuTarget
 		bool show_menu;
 		bool in_menu;
 		bool lock_refresh;
+		int plugins_below;	// plugins that were open already when the menu opened
+		uint32_t refresh_timer;	// set while the menu waits for the end of a plugin
+		std::string format_dev;	// to be formatted once the menu is closed
 		std::map<std::string, std::string> devtitle;
 		struct hdd_s {
 			std::string devname;
@@ -95,6 +98,7 @@ class CHDDMenuHandler : public CMenuTarget
 		bool scanDevices();
 		void showHint(std::string &messsage);
 		void setRecordPath(std::string &dev);
+		bool pluginOnTop() const;
 		CHDDMenuHandler();
 
 	public:

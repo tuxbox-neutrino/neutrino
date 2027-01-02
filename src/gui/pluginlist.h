@@ -58,7 +58,11 @@ class CPluginChooser : public CPluginList
 
 class CPluginsExec : public CMenuTarget
 {
+	private:
+		int results;	// open windows with the output of a script
+
 	public:
+		CPluginsExec() : results(0) {}
 		static CPluginsExec *getInstance();
 		/* The actions of a row that starts the plugin of this file name.
 		 * A row of a menu returns to it the way the plugin asks for; a row
@@ -67,6 +71,8 @@ class CPluginsExec : public CMenuTarget
 		static std::string menuAction(const std::string &filename);
 		static std::string listAction(const std::string &filename);
 		int exec(CMenuTarget *parent, const std::string &actionKey);
+		// Whether the output of any script is open, also below other windows
+		bool showsResult() const { return results > 0; }
 };
 
 #endif

@@ -192,7 +192,11 @@ int CPluginsExec::exec(CMenuTarget *parent, const std::string &actionKey)
 		return ret;
 
 	if (!g_Plugins->getScriptOutput().empty())
+	{
+		results++;
 		ShowMsg(LOCALE_PLUGINS_RESULT, g_Plugins->getScriptOutput(), CMsgBox::mbrBack, CMsgBox::mbBack, NEUTRINO_ICON_SHELL);
+		results--;
+	}
 
 	return ret;
 }

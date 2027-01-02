@@ -1060,6 +1060,7 @@ uint32_t pluginPlaces(const std::string &value)
 			case PLUGIN_INTEGRATION_POWER:
 			case PLUGIN_INTEGRATION_NETWORK:
 			case PLUGIN_INTEGRATION_SCAN:
+			case PLUGIN_INTEGRATION_DRIVES:
 				places |= pluginPlace(number);
 				break;
 			default:

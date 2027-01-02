@@ -154,7 +154,9 @@ class CPlugins
 		 * request from outside, which must not run inside a plugin. */
 		bool startPluginIfIdle(const char *const filename);
 		// Whether a plugin started here has not returned yet, of any type
-		bool isRunning() const { return running.load() > 0; }
+		bool isRunning() const { return getRunning() > 0; }
+		// How many of them: one plugin can be open over another
+		int getRunning() const { return running.load(); }
 		int startPlugin(const char *const filename);		// start plugins by filename
 		int startPlugin_by_name(const std::string &name);	// start plugins by "name=" in .cfg
 		// Whether the plugin stands in this place, one of PLUGIN_INTEGRATION_*
