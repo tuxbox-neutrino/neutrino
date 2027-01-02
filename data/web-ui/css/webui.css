@@ -1055,7 +1055,7 @@ html.webui-side-narrow .webui-side .webui-side-toggle {
 
 	.webui-tabbar {
 		display: grid;
-		grid-template-columns: repeat(5, 1fr);
+		grid-template-columns: repeat(5, minmax(0, 1fr));
 		position: fixed;
 		left: 0;
 		right: 0;
@@ -1071,6 +1071,7 @@ html.webui-side-narrow .webui-side .webui-side-toggle {
 		--pico-color: inherit;
 		display: grid;
 		justify-items: center;
+		grid-template-rows: auto auto;
 		align-content: center;
 		gap: 3px;
 		width: auto;
@@ -1082,7 +1083,8 @@ html.webui-side-narrow .webui-side .webui-side-toggle {
 		box-shadow: none;
 		color: var(--pico-muted-color);
 		text-decoration: none;
-		font-size: 0.75rem;
+		/* large type stays within its fifth of the window */
+		font-size: min(0.75rem, max(12px, 3.4vw));
 		font-weight: 550;
 		cursor: pointer;
 	}
@@ -3358,15 +3360,15 @@ details summary:focus-visible:not([role]) {
 .webui-nav-count {
 	flex: none;
 	box-sizing: border-box;
-	min-width: 1.25rem;
-	height: 1.25rem;
-	padding: 0 0.35rem;
-	border-radius: 0.625rem;
+	min-width: 1.786em;
+	height: 1.786em;
+	padding: 0 0.5em;
+	border-radius: 0.893em;
 	background: var(--webui-accent);
 	color: var(--webui-on-accent);
 	font-size: 0.7rem;
 	font-weight: 700;
-	line-height: 1.25rem;
+	line-height: 1.786em;
 	text-align: center;
 	font-variant-numeric: tabular-nums;
 }
@@ -3398,16 +3400,22 @@ html.webui-side-narrow .webui-side .webui-side-link .webui-nav-count {
 		position: relative;
 	}
 
+	/* placed in the row of the icon, which does not grow with the type; the
+	   number grows a little where there is room */
 	.webui-tabbar .webui-nav-count {
 		position: absolute;
-		top: 0.35rem;
-		left: calc(50% + 0.35rem);
+		grid-row: 1;
+		top: 0;
+		left: calc(50% + 0.5em);
+		font-size: min(0.7rem, clamp(11.2px, 3.2vw, 12.5px));
 	}
 
-	/* beside the three dots of "More", not over the last of them */
+	/* beside the three dots of "More" where there is room, else over the
+	   last of them: it stays inside the window */
 	.webui-tabbar #webui-tab-more .webui-nav-count {
-		top: 0.2rem;
-		left: calc(50% + 0.55rem);
+		top: -2.4px;
+		left: auto;
+		right: max(1px, calc(50% - 3.2em));
 	}
 }
 
@@ -3420,8 +3428,8 @@ html.webui-side-narrow .webui-side .webui-side-link .webui-nav-count {
 .webui-nav-count.webui-nav-rec {
 	display: inline-flex;
 	align-items: center;
-	gap: 0.2rem;
-	padding: 0 0.3rem 0 0.25rem;
+	gap: 0.286em;
+	padding: 0 0.429em 0 0.357em;
 	border: 1px solid var(--webui-recording);
 	background: var(--pico-card-background-color);
 	color: var(--webui-recording);
@@ -3431,8 +3439,8 @@ html.webui-side-narrow .webui-side .webui-side-link .webui-nav-count {
 .webui-nav-count.webui-nav-rec::before {
 	content: "";
 	flex: none;
-	width: 0.4rem;
-	height: 0.4rem;
+	width: 0.571em;
+	height: 0.571em;
 	border-radius: 50%;
 	background: currentColor;
 }
