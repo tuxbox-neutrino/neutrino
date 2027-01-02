@@ -85,7 +85,8 @@ class CAudioView
 		void pictureToOsd();
 		/* the playback is over: picture, bars and tap gone; from either
 		   the GUI or the background player's thread. Web radio's bars and
-		   the tick go on a later tick, in the thread that paints. */
+		   the tick go on a later tick, in the thread that paints; so do
+		   the bars of a file while a window covers them. */
 		void stop();
 
 		/* takes over a change of the switch while the playback runs: the

@@ -106,14 +106,16 @@ void CAudioView::cancel()
 void CAudioView::start(bool osd_pic)
 {
 	std::lock_guard<std::mutex> l(m);
-	// what web radio left for a tick that did not come yet
+	// what web radio or a file left for a tick that did not come yet
 	if (!active)
 		restoreArea();
 	active = true;
 	osd_picture = osd_pic;
-	painted = false;
-	w = 0; // fitted again to the infobar
-	buf.clear();
+	// bars that a window still covers keep their area and go on in it
+	if (!painted) {
+		w = 0; // fitted again to the infobar
+		buf.clear();
+	}
 }
 
 void CAudioView::startRadio()
@@ -155,9 +157,10 @@ void CAudioView::stop()
 		// the picture and the bars off the OSD; whatever is up on it goes too
 		frameBuffer->paintBackground();
 		frameBuffer->blit();
-	} else
-		restoreArea();
-	painted = false;
+		painted = false;
+	} else if (!restoreArea())
+		// a window covers them and brings them back when it closes
+		g_RCInput->setTick(radioTick, RADIO_FRAME_US);
 }
 
 bool CAudioView::followSwitch()
@@ -174,8 +177,9 @@ bool CAudioView::followSwitch()
 	return on;
 }
 
-/* true: the radio is off. Its bars go, and with them the tick; while a
-   window covers part of them, the tick stays and tries again. */
+/* true: no web radio plays. The bars it or a file has left go, and with
+   them the tick; while a window covers part of them, the tick stays and
+   tries again. */
 bool CAudioView::endRadio()
 {
 	std::lock_guard<std::mutex> l(m);
