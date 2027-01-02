@@ -6130,6 +6130,8 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 
 		if( ( !g_InfoViewer->is_visible ) && data && !autoshift)
 			g_RCInput->postMsg( NeutrinoMessages::SHOW_INFOBAR, 0 );
+		if (!data)
+			resumeRadiotext();
 
 		return messages_return::handled;
 	}
@@ -6204,6 +6206,8 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		printf("NeutrinoMessages::RECORD_STOP: eventID %d channel_id %" PRIx64 "\n", recinfo->eventID, recinfo->channel_id);
 		CRecordManager::getInstance()->Stop(recinfo);
 		autoshift = CRecordManager::getInstance()->TimeshiftOnly();
+		// others may run on, so EVT_RECORDMODE does not tell this one's end
+		resumeRadiotext();
 
 		delete[] (unsigned char*) data;
 		/* The end of one tries the next that waits for a tuner, and wakes
@@ -6282,6 +6286,7 @@ int CNeutrinoApp::handleMsg(const neutrino_msg_t _msg, neutrino_msg_data_t data)
 		CEpgScan::getInstance()->Resume();
 		standbyToStandby();
 		rezapAfterStreams(mode, channelList);
+		resumeRadiotext();
 		return messages_return::handled;
 	}
 	else if (msg == NeutrinoMessages::EVT_TUNER_BACK) {
@@ -7785,6 +7790,14 @@ void CNeutrinoApp::channelRezap()
 		channelList->zapToChannel(channel, true);
 }
 
+static void pointRadiotextAt(const CZapitClient::responseGetPIDs &pids)
+{
+	if (pids.APIDs.empty())
+		return;
+	unsigned int i = pids.PIDs.selected_apid < pids.APIDs.size() ? pids.PIDs.selected_apid : 0;
+	g_Radiotext->setPid(pids.APIDs[i].pid, pids.APIDs[i].is_aache);
+}
+
 /* The radio text reader is pointed at a channel's audio when the infobar
    learns its PIDs (EVT_ZAP_GOTAPIDS). That can pass by without it: at
    start-up zapit tunes the last channel before this GUI listens, and on
@@ -7798,10 +7811,24 @@ void CNeutrinoApp::pointRadiotextAtLiveAudio()
 		return;
 	CZapitClient::responseGetPIDs pids;
 	g_Zapit->getPIDS(pids);
-	if (pids.APIDs.empty())
+	pointRadiotextAt(pids);
+}
+
+/* A recording of the station that plays takes the reader of the radio text
+   off its audio, and so does any stream from the box. Called when one of them
+   has ended. The PIDs are those the remote control has: zapit would not
+   answer before a zap under way is done. A zap empties them, and after one
+   that the remote control did not send they are those of the station before.
+   The reader is pointed at the new station when its PIDs are known. */
+void CNeutrinoApp::resumeRadiotext()
+{
+	const t_channel_id live = CZapit::getInstance()->GetCurrentChannelID();
+	if (!g_settings.radiotext_enable || !g_Radiotext || mode != NeutrinoModes::mode_radio
+	 || g_RemoteControl->current_channel_id != live
+	 || CStreamManager::getInstance()->StreamStatus()
+	 || CRecordManager::getInstance()->RecordingStatus(live))
 		return;
-	unsigned int i = pids.PIDs.selected_apid < pids.APIDs.size() ? pids.PIDs.selected_apid : 0;
-	g_Radiotext->setPid(pids.APIDs[i].pid, pids.APIDs[i].is_aache);
+	pointRadiotextAt(g_RemoteControl->current_PIDs);
 }
 
 //switching from current mode to tv or radio mode or to optional parameter prev_mode

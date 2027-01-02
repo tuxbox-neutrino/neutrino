@@ -437,6 +437,7 @@ public:
 	sigc::signal<void> OnBeforeSetupFonts;
 	void channelRezap();
 	void pointRadiotextAtLiveAudio();
+	void resumeRadiotext();
 
 	void g_settings_video_Mode(int value) { g_settings.video_Mode = value; }
 
