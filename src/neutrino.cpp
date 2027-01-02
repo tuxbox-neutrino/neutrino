@@ -8866,10 +8866,10 @@ bool CNeutrinoApp::StartPip(const t_channel_id channel_id, int pip)
 	return ret;
 }
 
-int CNeutrinoApp::pip_recalc_pos_x(int x, int width)
+int CNeutrinoApp::pip_recalc_pos_x(int x, int width, int corner)
 {
 	int new_x = x;
-	switch(g_settings.pip_rotate_lastpos)
+	switch(corner)
 	{
 		case PIP_UP_LEFT:
 		case PIP_DOWN_LEFT:
@@ -8886,10 +8886,10 @@ int CNeutrinoApp::pip_recalc_pos_x(int x, int width)
 	return new_x;
 }
 
-int CNeutrinoApp::pip_recalc_pos_y(int y, int height)
+int CNeutrinoApp::pip_recalc_pos_y(int y, int height, int corner)
 {
 	int new_y = y;
-	switch(g_settings.pip_rotate_lastpos)
+	switch(corner)
 	{
 		case PIP_UP_LEFT:
 		case PIP_UP_RIGHT:
@@ -8921,8 +8921,9 @@ void CNeutrinoApp::placePip(int for_mode, int pip)
 	const int y = radio ? g_settings.pip_radio_y : g_settings.pip_y;
 	const int width = radio ? g_settings.pip_radio_width : g_settings.pip_width;
 	const int height = radio ? g_settings.pip_radio_height : g_settings.pip_height;
+	const int corner = g_settings.pip_rotate_lastpos;
 
-	pipVideoDecoder[pip]->Pig(pip_recalc_pos_x(x, width), pip_recalc_pos_y(y, height), width, height, frameBuffer->getScreenWidth(true), frameBuffer->getScreenHeight(true));
+	pipVideoDecoder[pip]->Pig(pip_recalc_pos_x(x, width, corner), pip_recalc_pos_y(y, height, corner), width, height, frameBuffer->getScreenWidth(true), frameBuffer->getScreenHeight(true));
 }
 
 void CNeutrinoApp::pip_rotate(int cw)

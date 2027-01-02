@@ -23,6 +23,9 @@ class CPipSetup : public CMenuTarget
 		void paint();
 		void hide();
 		void clear();
+		// where the upper left corner of the preview is on the screen
+		int posX() const;
+		int posY() const;
 	public:
 		CPipSetup();
 		void move(int x, int y, bool abs = false);

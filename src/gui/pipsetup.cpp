@@ -55,6 +55,16 @@ CPipSetup::CPipSetup()
 	minh = minw * 1000 / 1825;
 }
 
+int CPipSetup::posX() const
+{
+	return CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord, width, pos);
+}
+
+int CPipSetup::posY() const
+{
+	return CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord, height, pos);
+}
+
 void CPipSetup::move(int x, int y, bool abs)
 {
 	int newx, newy;
@@ -80,12 +90,10 @@ void CPipSetup::move(int x, int y, bool abs)
 
 	x_coord = newx;
 	y_coord = newy;
-	*gx = x_coord;
-	*gy = y_coord;
 
 	printf("CPipSetup::move: x %d y %d\n", x_coord, y_coord);
 	if (pipVideoDecoder[0] != NULL)
-		pipVideoDecoder[0]->Pig(CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord, width), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord, height), width, height, maxw, maxh);
+		pipVideoDecoder[0]->Pig(posX(), posY(), width, height, maxw, maxh);
 }
 
 void CPipSetup::rotate(int cw)
@@ -96,11 +104,9 @@ void CPipSetup::rotate(int cw)
 	if (pos > PIP_DOWN_LEFT)
 		pos = PIP_UP_LEFT;
 
-	*gp = pos;
-
-	printf("CPipSetup::rotate: x %d y %d\n", CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord, width), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord, height));
+	printf("CPipSetup::rotate: x %d y %d\n", posX(), posY());
 	if (pipVideoDecoder[0] != NULL)
-		pipVideoDecoder[0]->Pig(CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord, width), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord, height), width, height, maxw, maxh);
+		pipVideoDecoder[0]->Pig(posX(), posY(), width, height, maxw, maxh);
 }
 
 // w and h is percent, if not absolute
@@ -135,24 +141,15 @@ void CPipSetup::resize(int w, int h, bool abs)
 		height = newh;
 	}
 
-	*gw = width;
-	*gh = height;
-
 	printf("CPipSetup::resize: w %d h %d \n", width, height);
 	if (pipVideoDecoder[0] != NULL)
-		pipVideoDecoder[0]->Pig(CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord, width), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord, height), width, height, maxw, maxh);
+		pipVideoDecoder[0]->Pig(posX(), posY(), width, height, maxw, maxh);
 }
 
 int CPipSetup::exec(CMenuTarget *parent, const std::string &)
 {
 	neutrino_msg_t      msg;
 	neutrino_msg_data_t data;
-
-	int oldx = x_coord;
-	int oldy = y_coord;
-	int oldw = width;
-	int oldh = height;
-	int oldpos = pos;
 
 	printf("CPipSetup::exec\n");
 	int res = menu_return::RETURN_REPAINT;
@@ -169,6 +166,7 @@ int CPipSetup::exec(CMenuTarget *parent, const std::string &)
 		pipVideoDecoder[0]->ShowPig(1);
 #endif
 	bool loop = true;
+	bool edited = false;	// a key has changed the preview
 	while (loop)
 	{
 		g_RCInput->getMsgAbsoluteTimeout(&msg, &data, &timeoutEnd, true);
@@ -178,16 +176,27 @@ int CPipSetup::exec(CMenuTarget *parent, const std::string &)
 
 		if ((msg == (neutrino_msg_t) g_settings.key_pip_setup) || (msg == CRCInput::RC_timeout) || (msg == CRCInput::RC_ok))
 		{
+			/* Only here: until then the settings keep the place that was
+			   confirmed last, whatever saves them meanwhile. Without a
+			   change they stay as they are, they may be newer by now. */
+			if (edited)
+			{
+				*gx = x_coord;
+				*gy = y_coord;
+				*gw = width;
+				*gh = height;
+				*gp = pos;
+			}
 			loop = false;
 			break;
 		}
 		else if (CNeutrinoApp::getInstance()->backKey(msg) || (msg == CRCInput::RC_spkr))
 		{
 			clear();
-			pos = oldpos;
-			*gp = pos;
-			move(oldx, oldy, true);
-			resize(oldw, oldh, true);
+			pos = *gp;
+			move(*gx, *gy, true);
+			resize(*gw, *gh, true);
+			edited = false;
 			paint();
 			if (CNeutrinoApp::getInstance()->backKey(msg))
 				loop = false;
@@ -196,12 +205,14 @@ int CPipSetup::exec(CMenuTarget *parent, const std::string &)
 		{
 			clear();
 			move(0, (msg == CRCInput::RC_up) ? -YMOVE : YMOVE);
+			edited = true;
 			paint();
 		}
 		else if ((msg == CRCInput::RC_left) || (msg == CRCInput::RC_right))
 		{
 			clear();
 			move((msg == CRCInput::RC_left) ? -XMOVE : XMOVE, 0);
+			edited = true;
 			paint();
 		}
 		else if ((msg == CRCInput::RC_plus) || (msg == CRCInput::RC_minus))
@@ -209,6 +220,7 @@ int CPipSetup::exec(CMenuTarget *parent, const std::string &)
 			clear();
 			int percent = (msg == CRCInput::RC_plus) ? PERCENT : -PERCENT;
 			resize(percent, percent);
+			edited = true;
 			paint();
 		}
 		else if ((msg == (neutrino_msg_t) g_settings.key_pip_rotate_cw) || (msg == (neutrino_msg_t) g_settings.key_pip_rotate_ccw))
@@ -216,12 +228,15 @@ int CPipSetup::exec(CMenuTarget *parent, const std::string &)
 			clear();
 			int rotate_cw = (msg == (neutrino_msg_t) g_settings.key_pip_rotate_cw) ? 1 : -1;
 			rotate(rotate_cw);
+			edited = true;
 			paint();
 		}
 		else if (msg >  CRCInput::RC_MaxRC)
 		{
 			if (CNeutrinoApp::getInstance()->handleMsg(msg, data) & messages_return::cancel_all)
 			{
+				/* nobody confirmed the preview; the mode may be another one by now */
+				CNeutrinoApp::getInstance()->placePip(CNeutrinoApp::getInstance()->getMode());
 				loop = false;
 				res = menu_return::RETURN_EXIT_ALL;
 			}
@@ -243,7 +258,7 @@ void CPipSetup::hide()
 
 void CPipSetup::clear()
 {
-	frameBuffer->paintBackgroundBoxRel(CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord, width), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord, height), width, height);
+	frameBuffer->paintBackgroundBoxRel(posX(), posY(), width, height);
 }
 
 void CPipSetup::paint()
@@ -274,10 +289,10 @@ void CPipSetup::paint()
 	if (pipVideoDecoder[0] != NULL)
 	{
 		if (pipVideoDecoder[0]->getBlank())
-			frameBuffer->paintBoxRel(CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord, width), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord, height), width, height, COL_MENUCONTENT_PLUS_0);
+			frameBuffer->paintBoxRel(posX(), posY(), width, height, COL_MENUCONTENT_PLUS_0);
 	}
 	else
-		frameBuffer->paintBoxRel(CNeutrinoApp::getInstance()->pip_recalc_pos_x(x_coord, width), CNeutrinoApp::getInstance()->pip_recalc_pos_y(y_coord, height), width, height, COL_MENUCONTENT_PLUS_0);
+		frameBuffer->paintBoxRel(posX(), posY(), width, height, COL_MENUCONTENT_PLUS_0);
 
 	frameBuffer->paintBoxRel(x, y, w, h, COL_MENUCONTENT_PLUS_0);
 
