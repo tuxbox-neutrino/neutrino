@@ -41,6 +41,15 @@ TEST_CASE("a single number is the one menu it names", "[helpers][pluginplaces]")
 		CHECK(pluginPlaces(std::to_string(n)) == (1u << n));
 }
 
+TEST_CASE("the menus for scan, drives, OSD and display have numbers", "[helpers][pluginplaces]")
+{
+	CHECK(pluginPlaces("10") == pluginPlace(PLUGIN_INTEGRATION_SCAN));
+	CHECK(pluginPlaces("11") == pluginPlace(PLUGIN_INTEGRATION_DRIVES));
+	CHECK(pluginPlaces("12") == pluginPlace(PLUGIN_INTEGRATION_OSD));
+	CHECK(pluginPlaces("13") == pluginPlace(PLUGIN_INTEGRATION_DISPLAY));
+	CHECK(pluginPlaces("4,10") == (pluginPlace(PLUGIN_INTEGRATION_SERVICE) | pluginPlace(PLUGIN_INTEGRATION_SCAN)));
+}
+
 TEST_CASE("several numbers are several menus", "[helpers][pluginplaces]")
 {
 	CHECK(pluginPlaces("3,6") == (setting | software));
