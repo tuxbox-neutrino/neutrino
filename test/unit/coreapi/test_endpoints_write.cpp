@@ -4758,14 +4758,17 @@ struct NetfsFixture
 	Sandbox     box;
 	std::string before_fstab;
 	std::string before_auto;
+	std::string before_box;
 	std::string before_init;
 
 	NetfsFixture()
 		: before_fstab(coreapi::netfs::pathOf(coreapi::netfs::Table::Fstab)),
 		  before_auto(coreapi::netfs::pathOf(coreapi::netfs::Table::Automount)),
+		  before_box(coreapi::netfs::boxFstab()),
 		  before_init(coreapi::netfs::initRoot())
 	{
 		coreapi::netfs::setPath(coreapi::netfs::Table::Fstab, box.at("fstab"));
+		coreapi::netfs::setBoxFstab(box.at("box-fstab"));
 		coreapi::netfs::setPath(coreapi::netfs::Table::Automount, box.at("auto.net"));
 		/* A directory of its own for the scripts, because one of them is called
 		   fstab and so is one of the files: on the box they sit in different
@@ -4779,6 +4782,7 @@ struct NetfsFixture
 	{
 		coreapi::netfs::setPath(coreapi::netfs::Table::Fstab, before_fstab);
 		coreapi::netfs::setPath(coreapi::netfs::Table::Automount, before_auto);
+		coreapi::netfs::setBoxFstab(before_box);
 		coreapi::netfs::setInitRoot(before_init);
 	}
 
@@ -4992,6 +4996,61 @@ TEST_CASE("a value that would not survive the file is refused and nothing is wri
 		REQUIRE(r.body.find("bad-string") != std::string::npos);
 		REQUIRE(netfs.fstab() == before);
 	}
+}
+
+TEST_CASE("the table of the box's own filesystems is not written over", "[write][netfs]")
+{
+	/* On an image with /var/etc linked to /etc both tables are one file, and a
+	   write of the eight slots took the box its own discs. */
+	ShippedRoutes shipped;
+	NetfsFixture netfs;
+
+	const std::string own = "/dev/mmcblk0p3\t/\text4\tdefaults\t0\t1\n";
+	netfs.put("box-fstab", own);
+	REQUIRE(::symlink(netfs.box.at("box-fstab").c_str(), netfs.box.at("fstab").c_str()) == 0);
+
+	const Reply written = authedPut("/api/v1/storage/netfs/fstab/0", kNfsEntry);
+	REQUIRE(written.code == 500);
+	REQUIRE(written.body.find("netfs-table-not-written") != std::string::npos);
+	const Reply cleared = authedDelete("/api/v1/storage/netfs/fstab/0");
+	REQUIRE(cleared.code == 500);
+	REQUIRE(wholeOf(netfs.box.at("box-fstab")) == own);
+
+	// beside it, as the image installs them, it is written
+	REQUIRE(::unlink(netfs.box.at("fstab").c_str()) == 0);
+	REQUIRE(authedPut("/api/v1/storage/netfs/fstab/0", kNfsEntry).code == 200);
+	REQUIRE(wholeOf(netfs.box.at("box-fstab")) == own);
+	REQUIRE(netfs.fstab().find("192.168.0.10") != std::string::npos);
+}
+
+TEST_CASE("the table of the box's own filesystems is not made either", "[write][netfs]")
+{
+	/* The same link, and no table in /etc yet: the first write would make one,
+	   and every write after it would be refused. */
+	ShippedRoutes shipped;
+	NetfsFixture netfs;
+
+	const std::string etc = netfs.box.at("etc"), var_etc = netfs.box.at("var-etc");
+	REQUIRE(::mkdir(etc.c_str(), 0755) == 0);
+	REQUIRE(::symlink(etc.c_str(), var_etc.c_str()) == 0);
+	coreapi::netfs::setBoxFstab(etc + "/fstab");
+	coreapi::netfs::setPath(coreapi::netfs::Table::Fstab, var_etc + "/fstab");
+
+	REQUIRE(authedPut("/api/v1/storage/netfs/fstab/0", kNfsEntry).code == 500);
+	REQUIRE(::access((etc + "/fstab").c_str(), F_OK) != 0);
+
+	// the link can be the file's own as well
+	REQUIRE(::unlink(var_etc.c_str()) == 0);
+	REQUIRE(::mkdir(var_etc.c_str(), 0755) == 0);
+	REQUIRE(::symlink("../etc/fstab", (var_etc + "/fstab").c_str()) == 0);
+	REQUIRE(authedPut("/api/v1/storage/netfs/fstab/0", kNfsEntry).code == 500);
+	REQUIRE(::access((etc + "/fstab").c_str(), F_OK) != 0);
+
+	// two directories are two files, whether or not they are there yet
+	REQUIRE(::unlink((var_etc + "/fstab").c_str()) == 0);
+	REQUIRE(authedPut("/api/v1/storage/netfs/fstab/0", kNfsEntry).code == 200);
+	REQUIRE(::access((etc + "/fstab").c_str(), F_OK) != 0);
+	REQUIRE(wholeOf(var_etc + "/fstab").find("192.168.0.10") != std::string::npos);
 }
 
 TEST_CASE("an entry written to the automounter goes in that file's own shape", "[write][netfs]")

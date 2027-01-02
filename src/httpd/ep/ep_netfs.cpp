@@ -528,6 +528,11 @@ Response mountAutomaticShares(const Request &)
 	return out;
 }
 
+const RouteRefusal kEntryWriteRefusals[] = {
+	HTTPD_REFUSES(Internal, NetfsTableNotWritten,
+		"the file naming the network filesystems could not be saved"),
+};
+
 const Param kShareSlotParams[] = {
 	HTTPD_SEGMENT_IN("slot", ParamType::UInt, "which of the 8 slots, counted from 0 to 7", 0, 7),
 };
@@ -602,10 +607,13 @@ const Endpoint kNetfsEndpoints[] = {
 	  "gets mounted at the box's next start up for `fstab`, or what the automounter offers the "
 	  "next time it is reloaded or restarted for `automount`. It does not itself mount or "
 	  "unmount anything.\n\n"
+	  "**Refusals:**\n"
+	  "- `500 netfs-table-not-written`: the file could not be saved; the detail says why. On a box "
+	  "whose `/var/etc/fstab` is its `/etc/fstab`, the `fstab` table is never written.\n\n"
 	  "**Related:** `GET /api/v1/storage/netfs/{table}`, "
 	  "`POST /api/v1/storage/netfs/fstab/mount`, `POST /api/v1/storage/netfs/automount/reload`.",
 	  HTTPD_PARAMS(kEntryParams), &kSlotsSchema, &writeEntry, false,
-	  Answers200, HTTPD_NO_REFUSALS_AND_BODY(
+	  Answers200, HTTPD_REFUSALS_AND_BODY(kEntryWriteRefusals,
 		"{\"active\":true,\"type\":\"nfs\",\"host\":\"192.168.0.10\",\"remote_dir\":\"/nas/video\","
 		"\"local_dir\":\"/media/net\",\"options\":\"soft,nolock\"}") },
 	{ Method::Delete, "/api/v1/storage/netfs/{table}/{slot}", AuthLevel::System,
@@ -617,10 +625,13 @@ const Endpoint kNetfsEndpoints[] = {
 	  "**Side effects:** rewrites the file naming the network filesystems, the same way a "
 	  "`PUT` to this slot would; it does not unmount anything already mounted under the slot's "
 	  "old directory.\n\n"
+	  "**Refusals:**\n"
+	  "- `500 netfs-table-not-written`: the file could not be saved; the detail says why. On a box "
+	  "whose `/var/etc/fstab` is its `/etc/fstab`, the `fstab` table is never written.\n\n"
 	  "**Related:** `GET /api/v1/storage/netfs/{table}`, "
 	  "`PUT /api/v1/storage/netfs/{table}/{slot}`.",
 	  HTTPD_PARAMS(kSlotParams), &kSlotsSchema, &clearEntry, false,
-	  Answers200, HTTPD_NO_REFUSALS },
+	  Answers200, HTTPD_REFUSALS(kEntryWriteRefusals) },
 	/* The two below drive the box's own start up script, which is what mounts
 	   these at start up, so what a caller asks for here and what the box does
 	   on its own are one piece of work and not two that have to agree. */

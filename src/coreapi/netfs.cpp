@@ -27,9 +27,13 @@
 #include "shellcontract.h"
 
 #include <cerrno>
+#include <climits>
 #include <cstdio>
 #include <cstring>
 #include <utility>
+
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include <OpenThreads/Mutex>
 #include <OpenThreads/ScopedLock>
@@ -60,6 +64,10 @@ namespace
    this image that fallback could only ever have opened the wrong file. */
 const char kFstabPath[]     = "/var/etc/fstab";
 const char kAutomountPath[] = "/var/etc/auto.net";
+
+/* The table of the box's own filesystems, which is never written here. On an
+   image where /var/etc is a link to /etc the first path above leads to it. */
+const char kBoxFstabPath[]  = "/etc/fstab";
 
 // Where the scripts that mount, unmount and restart the automounter live.
 const char kInitRoot[] = "/etc/init.d";
@@ -103,6 +111,12 @@ std::string &fstabStore()
 std::string &automountStore()
 {
 	static std::string s(kAutomountPath);
+	return s;
+}
+
+std::string &boxFstabStore()
+{
+	static std::string s(kBoxFstabPath);
 	return s;
 }
 
@@ -602,9 +616,50 @@ Result<Slots> readWithPasswords(Table t)
 	return ok(std::move(out));
 }
 
+bool sameInode(const std::string &a, const std::string &b)
+{
+	struct stat sa, sb;
+	return ::stat(a.c_str(), &sa) == 0 && ::stat(b.c_str(), &sb) == 0
+		&& sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+}
+
+// The name at the end of a chain of links. The file need not be there.
+std::string linkEnd(std::string name)
+{
+	char buf[PATH_MAX];
+	ssize_t len;
+	for (int hops = 0; hops < 16 && (len = ::readlink(name.c_str(), buf, sizeof(buf) - 1)) > 0; ++hops)
+	{
+		const std::string next(buf, len);
+		name = next[0] == '/' ? next : name.substr(0, name.rfind('/') + 1) + next;
+	}
+	return name;
+}
+
+// Whether both names lead to one file, or would once it is written: one name in
+// one directory.
+bool sameFile(const std::string &a, const std::string &b)
+{
+	if (sameInode(a, b))
+		return true;
+	const std::string end_a = linkEnd(a), end_b = linkEnd(b);
+	const size_t base_a = end_a.rfind('/') + 1, base_b = end_b.rfind('/') + 1;
+	return end_a.substr(base_a) == end_b.substr(base_b)
+		&& sameInode(end_a.substr(0, base_a), end_b.substr(0, base_b));
+}
+
 Result<void> writeSlots(Table t, const Slots &s)
 {
 	const std::string path = pathOf(t);
+
+	// What is written is the eight slots and nothing else: written over the
+	// table of the box it would cost the box the mounts of its own discs.
+	if (t == Table::Fstab && sameFile(path, boxFstab()))
+	{
+		return fail(Status::Internal, ErrorCode::NetfsTableNotWritten,
+			    "on this box the file naming the network filesystems is the one that "
+			    "names its own filesystems as well, so it is left as it is");
+	}
 
 	std::string text = headerFor(t, path);
 	for (size_t i = 0; i < s.items.size(); ++i)
@@ -681,6 +736,18 @@ std::string pathOf(Table t)
 {
 	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(pathMutex());
 	return (t == Table::Fstab) ? fstabStore() : automountStore();
+}
+
+void setBoxFstab(const std::string &path)
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(pathMutex());
+	boxFstabStore() = path;
+}
+
+std::string boxFstab()
+{
+	OpenThreads::ScopedLock<OpenThreads::Mutex> lock(pathMutex());
+	return boxFstabStore();
 }
 
 void setInitRoot(const std::string &dir)

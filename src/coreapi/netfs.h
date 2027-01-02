@@ -144,14 +144,18 @@ struct Slots
 	Slots() : unreadable_lines(0) {}
 };
 
-/* Where each file is, and where the scripts that mount and unmount live.
+/* Where each file is, where the table of the box's own filesystems is, and where
+   the scripts that mount and unmount live.
 
-   Settable so that a case can put all three somewhere it owns. What each starts
+   Settable so that a case can put all of them somewhere it owns. What each starts
    as is what the image installs, stated in netfs.cpp beside the reasoning for
    the first of them: this box has two files called fstab and only one of them is
    this one. */
 void setPath(Table t, const std::string &path);
 std::string pathOf(Table t);
+
+void setBoxFstab(const std::string &path);
+std::string boxFstab();
 
 void setInitRoot(const std::string &dir);
 std::string initRoot();
@@ -182,7 +186,10 @@ Result<Slots> read(Table t);
    A REWRITE KEEPS THE ENTRIES AND NOT THE LINES. The eight slots, the header the
    box's own screen writes, and nothing else: a line the reading passed over is
    gone afterwards. That is what the screen at the box has always done to these
-   two files. */
+   two files.
+
+   For that reason the first file is not written where it is the table of the
+   box's own filesystems too, as on an image with /var/etc linked to /etc. */
 Result<void> write(Table t, size_t slot, const Entry &e);
 
 // Empties one slot and writes the file the same way. The slot stays a slot; an

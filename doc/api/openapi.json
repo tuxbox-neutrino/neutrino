@@ -2687,6 +2687,21 @@
 					}
 				}
 			},
+			"refused-500-15": {
+				"description": "Internal error",
+				"content": {
+					"application/problem+json": {
+						"schema": {
+							"$ref": "#/components/schemas/problem"
+						},
+						"examples": {
+							"netfs-table-not-written": {
+								"$ref": "#/components/examples/netfs-table-not-written"
+							}
+						}
+					}
+				}
+			},
 			"refused-400-44": {
 				"description": "Bad request",
 				"content": {
@@ -2834,7 +2849,7 @@
 					}
 				}
 			},
-			"refused-500-15": {
+			"refused-500-16": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -2885,7 +2900,7 @@
 					}
 				}
 			},
-			"refused-500-16": {
+			"refused-500-17": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -2966,7 +2981,7 @@
 					}
 				}
 			},
-			"refused-500-17": {
+			"refused-500-18": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -3128,7 +3143,7 @@
 					}
 				}
 			},
-			"refused-500-18": {
+			"refused-500-19": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -3350,7 +3365,7 @@
 					}
 				}
 			},
-			"refused-500-19": {
+			"refused-500-20": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -3395,7 +3410,7 @@
 					}
 				}
 			},
-			"refused-500-20": {
+			"refused-500-21": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -3626,7 +3641,7 @@
 					}
 				}
 			},
-			"refused-500-21": {
+			"refused-500-22": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -3695,7 +3710,7 @@
 					}
 				}
 			},
-			"refused-500-22": {
+			"refused-500-23": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -3881,7 +3896,7 @@
 					}
 				}
 			},
-			"refused-500-23": {
+			"refused-500-24": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -3896,7 +3911,7 @@
 					}
 				}
 			},
-			"refused-500-24": {
+			"refused-500-25": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -4181,7 +4196,7 @@
 					}
 				}
 			},
-			"refused-500-25": {
+			"refused-500-26": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -4727,7 +4742,7 @@
 					}
 				}
 			},
-			"refused-500-26": {
+			"refused-500-27": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -4757,7 +4772,7 @@
 					}
 				}
 			},
-			"refused-500-27": {
+			"refused-500-28": {
 				"description": "Internal error",
 				"content": {
 					"application/problem+json": {
@@ -6751,6 +6766,14 @@
 					"title": "Bad request",
 					"status": 400,
 					"detail": "parameter table is not one of fstab,automount"
+				}
+			},
+			"netfs-table-not-written": {
+				"value": {
+					"type": "/errors/netfs-table-not-written",
+					"title": "Internal error",
+					"status": 500,
+					"detail": "the file naming the network filesystems could not be saved"
 				}
 			},
 			"duplicate-parameter-24": {
@@ -16507,7 +16530,7 @@
 					"netfs"
 				],
 				"summary": "puts one entry in one slot and answers the whole table as it now stands",
-				"description": "Replaces the whole entry at one slot of 1 of the 2 files and answers the whole table as it now stands, which is `200` and not `204` because a caller has to be able to read the result of a write that rewrites the whole underlying file. Sending the whole entry is required: a caller that wants to change one field has to send every other field as it already reads, except `password`, which is the one field a read never carries back, so leaving it out keeps the password that was set rather than clearing it.\n\n**Side effects:** rewrites the file naming the network filesystems; this changes what gets mounted at the box's next start up for `fstab`, or what the automounter offers the next time it is reloaded or restarted for `automount`. It does not itself mount or unmount anything.\n\n**Related:** `GET /api/v1/storage/netfs/{table}`, `POST /api/v1/storage/netfs/fstab/mount`, `POST /api/v1/storage/netfs/automount/reload`.",
+				"description": "Replaces the whole entry at one slot of 1 of the 2 files and answers the whole table as it now stands, which is `200` and not `204` because a caller has to be able to read the result of a write that rewrites the whole underlying file. Sending the whole entry is required: a caller that wants to change one field has to send every other field as it already reads, except `password`, which is the one field a read never carries back, so leaving it out keeps the password that was set rather than clearing it.\n\n**Side effects:** rewrites the file naming the network filesystems; this changes what gets mounted at the box's next start up for `fstab`, or what the automounter offers the next time it is reloaded or restarted for `automount`. It does not itself mount or unmount anything.\n\n**Refusals:**\n- `500 netfs-table-not-written`: the file could not be saved; the detail says why. On a box whose `/var/etc/fstab` is its `/etc/fstab`, the `fstab` table is never written.\n\n**Related:** `GET /api/v1/storage/netfs/{table}`, `POST /api/v1/storage/netfs/fstab/mount`, `POST /api/v1/storage/netfs/automount/reload`.",
 				"x-auth-level": "system",
 				"security": [
 					{
@@ -16659,6 +16682,9 @@
 					"413": {
 						"$ref": "#/components/responses/refused-413"
 					},
+					"500": {
+						"$ref": "#/components/responses/refused-500-15"
+					},
 					"default": {
 						"$ref": "#/components/responses/problem"
 					}
@@ -16670,7 +16696,7 @@
 					"netfs"
 				],
 				"summary": "empties one slot, which is also the one way a password is taken off a mount",
-				"description": "Empties one slot of 1 of the 2 files and answers the whole table as it now stands. This is the only way to take a password off a mount: `PUT` leaves a password alone when it is left out of the body, so clearing one means emptying the whole slot and writing it again.\n\n**Side effects:** rewrites the file naming the network filesystems, the same way a `PUT` to this slot would; it does not unmount anything already mounted under the slot's old directory.\n\n**Related:** `GET /api/v1/storage/netfs/{table}`, `PUT /api/v1/storage/netfs/{table}/{slot}`.",
+				"description": "Empties one slot of 1 of the 2 files and answers the whole table as it now stands. This is the only way to take a password off a mount: `PUT` leaves a password alone when it is left out of the body, so clearing one means emptying the whole slot and writing it again.\n\n**Side effects:** rewrites the file naming the network filesystems, the same way a `PUT` to this slot would; it does not unmount anything already mounted under the slot's old directory.\n\n**Refusals:**\n- `500 netfs-table-not-written`: the file could not be saved; the detail says why. On a box whose `/var/etc/fstab` is its `/etc/fstab`, the `fstab` table is never written.\n\n**Related:** `GET /api/v1/storage/netfs/{table}`, `PUT /api/v1/storage/netfs/{table}/{slot}`.",
 				"x-auth-level": "system",
 				"security": [
 					{
@@ -16738,6 +16764,9 @@
 					},
 					"403": {
 						"$ref": "#/components/responses/refused-403-2"
+					},
+					"500": {
+						"$ref": "#/components/responses/refused-500-15"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -17109,7 +17138,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-15"
+						"$ref": "#/components/responses/refused-500-16"
 					},
 					"501": {
 						"$ref": "#/components/responses/refused-501-4"
@@ -17185,7 +17214,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-16"
+						"$ref": "#/components/responses/refused-500-17"
 					},
 					"501": {
 						"$ref": "#/components/responses/refused-501-5"
@@ -17261,7 +17290,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-17"
+						"$ref": "#/components/responses/refused-500-18"
 					},
 					"501": {
 						"$ref": "#/components/responses/refused-501-6"
@@ -17612,7 +17641,7 @@
 						"$ref": "#/components/responses/refused-429"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-18"
+						"$ref": "#/components/responses/refused-500-19"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -18149,7 +18178,7 @@
 						"$ref": "#/components/responses/refused-404-24"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-19"
+						"$ref": "#/components/responses/refused-500-20"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -18192,7 +18221,7 @@
 						"$ref": "#/components/responses/refused-403"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-20"
+						"$ref": "#/components/responses/refused-500-21"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -18861,7 +18890,7 @@
 						"$ref": "#/components/responses/refused-416"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-21"
+						"$ref": "#/components/responses/refused-500-22"
 					},
 					"501": {
 						"$ref": "#/components/responses/refused-501-7"
@@ -18924,7 +18953,7 @@
 						"$ref": "#/components/responses/refused-416"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-22"
+						"$ref": "#/components/responses/refused-500-23"
 					},
 					"501": {
 						"$ref": "#/components/responses/refused-501-8"
@@ -19038,7 +19067,7 @@
 						"$ref": "#/components/responses/refused-416"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-22"
+						"$ref": "#/components/responses/refused-500-23"
 					},
 					"501": {
 						"$ref": "#/components/responses/refused-501-9"
@@ -19352,7 +19381,7 @@
 						"$ref": "#/components/responses/refused-403"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-23"
+						"$ref": "#/components/responses/refused-500-24"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -19403,7 +19432,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-24"
+						"$ref": "#/components/responses/refused-500-25"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -20195,7 +20224,7 @@
 						"$ref": "#/components/responses/refused-409-29"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-25"
+						"$ref": "#/components/responses/refused-500-26"
 					},
 					"501": {
 						"$ref": "#/components/responses/refused-501-11"
@@ -21226,7 +21255,7 @@
 						"$ref": "#/components/responses/refused-403"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-26"
+						"$ref": "#/components/responses/refused-500-27"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
@@ -21345,7 +21374,7 @@
 						"$ref": "#/components/responses/refused-413"
 					},
 					"500": {
-						"$ref": "#/components/responses/refused-500-27"
+						"$ref": "#/components/responses/refused-500-28"
 					},
 					"default": {
 						"$ref": "#/components/responses/problem"
