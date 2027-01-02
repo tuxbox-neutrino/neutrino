@@ -1243,6 +1243,7 @@ int CMenuWidget::exec(CMenuTarget* parent, const std::string &)
 void CMenuWidget::integratePlugins(int integration, const unsigned int shortcut, bool enabled)
 {
 	bool separatorline = false;
+	CPlugins::PluginGuard guard(g_Plugins);
 	unsigned int number_of_plugins = (unsigned int) g_Plugins->getNumberOfPlugins();
 	unsigned int sc = shortcut;
 	for (unsigned int count = 0; count < number_of_plugins; count++)
@@ -1256,7 +1257,8 @@ void CMenuWidget::integratePlugins(int integration, const unsigned int shortcut,
 			}
 			printf("[neutrino] integratePlugins: add %s\n", g_Plugins->getName(count));
 			neutrino_msg_t dk = (shortcut != CRCInput::RC_nokey) ? CRCInput::convertDigitToKey(sc++) : CRCInput::RC_nokey;
-			CMenuForwarder *fw_plugin = new CMenuForwarder(g_Plugins->getName(count), enabled, NULL, CPluginsExec::getInstance(), to_string(count).c_str(), dk);
+			const std::string action = CPluginsExec::menuAction(g_Plugins->getFileName(count));
+			CMenuForwarder *fw_plugin = new CMenuForwarder(g_Plugins->getName(count), enabled, NULL, CPluginsExec::getInstance(), action.c_str(), dk);
 			fw_plugin->setHint(g_Plugins->getHintIcon(count), g_Plugins->getDescription(count));
 			addItem(fw_plugin);
 		}

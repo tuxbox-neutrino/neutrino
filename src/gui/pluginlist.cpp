@@ -51,18 +51,26 @@
 
 extern CPlugins *g_Plugins;
 
+static const std::string row_action("plugin:");
+static const std::string menu_action("menu:");
+static const std::string list_action("list:");
+
+static bool startsWith(const std::string &text, const std::string &start)
+{
+	return text.compare(0, start.size(), start) == 0;
+}
+
 CPluginList::CPluginList(const neutrino_locale_t Title, const uint32_t listtype)
 {
 	title = Title;
 	pluginlisttype = listtype;
 	width = 40;
 	selected = -1;
-	number = -1;
 }
 
 int CPluginList::run()
 {
-	int ret = g_Plugins->startPlugin(number);
+	int ret = g_Plugins->startPlugin(file.c_str());
 	if (!g_Plugins->getScriptOutput().empty())
 	{
 		hide();
@@ -80,12 +88,11 @@ int CPluginList::exec(CMenuTarget *parent, const std::string &actionKey)
 	neutrino_msg_t key = CRCInput::RC_nokey;
 	const char *dummy = NULL;
 
-	number = -1;
-	if (!actionKey.empty())
-		number = atoi(actionKey.c_str());
-
-	if (number > -1)
+	if (startsWith(actionKey, row_action))
+	{
+		file = actionKey.substr(row_action.size());
 		return run();
+	}
 
 	const char *icon = "";
 	if (pluginlisttype == CPlugins::P_TYPE_GAME)
@@ -97,17 +104,21 @@ int CPluginList::exec(CMenuTarget *parent, const std::string &actionKey)
 	m.setSelected(selected);
 	m.addIntroItems();
 
-	int nop = g_Plugins->getNumberOfPlugins();
-
-	for (int count = 0; count < nop; count++)
 	{
-		if ((g_Plugins->getType(count) & pluginlisttype) && !g_Plugins->isHidden(count) && (g_Plugins->getIntegration(count) == PLUGIN_INTEGRATION_DISABLED))
+		CPlugins::PluginGuard guard(g_Plugins);
+		int nop = g_Plugins->getNumberOfPlugins();
+
+		for (int count = 0; count < nop; count++)
 		{
-			neutrino_msg_t d_key = g_Plugins->getKey(count);
-			keyhelper.get(&key, &dummy, d_key);
-			CMenuForwarder *f = new CMenuForwarder(std::string(g_Plugins->getName(count)), true, NULL, this, to_string(count).c_str(), key);
-			f->setHint(g_Plugins->getHintIcon(count), g_Plugins->getDescription(count));
-			m.addItem(f);
+			if ((g_Plugins->getType(count) & pluginlisttype) && !g_Plugins->isHidden(count) && (g_Plugins->getIntegration(count) == PLUGIN_INTEGRATION_DISABLED))
+			{
+				neutrino_msg_t d_key = g_Plugins->getKey(count);
+				keyhelper.get(&key, &dummy, d_key);
+				const std::string action = row_action + g_Plugins->getFileName(count);
+				CMenuForwarder *f = new CMenuForwarder(std::string(g_Plugins->getName(count)), true, NULL, this, action.c_str(), key);
+				f->setHint(g_Plugins->getHintIcon(count), g_Plugins->getDescription(count));
+				m.addItem(f);
+			}
 		}
 	}
 	int res = m.exec(NULL, "");
@@ -124,8 +135,7 @@ CPluginChooser::CPluginChooser(const neutrino_locale_t Name, const uint32_t list
 
 int CPluginChooser::run()
 {
-	if (number > -1)
-		*selectedFilePtr = g_Plugins->getFileName(number);
+	*selectedFilePtr = file;
 	return menu_return::RETURN_EXIT;
 }
 
@@ -139,6 +149,16 @@ CPluginsExec *CPluginsExec::getInstance()
 	return pluginsExec;
 }
 
+std::string CPluginsExec::menuAction(const std::string &filename)
+{
+	return menu_action + filename;
+}
+
+std::string CPluginsExec::listAction(const std::string &filename)
+{
+	return list_action + filename;
+}
+
 int CPluginsExec::exec(CMenuTarget *parent, const std::string &actionKey)
 {
 	int ret = menu_return::RETURN_REPAINT;
@@ -147,8 +167,6 @@ int CPluginsExec::exec(CMenuTarget *parent, const std::string &actionKey)
 		return menu_return::RETURN_NONE;
 
 	//printf("CPluginsExec exec: %s\n", actionKey.c_str());
-	int sel = atoi(actionKey.c_str());
-
 	if (parent != NULL)
 		parent->hide();
 
@@ -158,14 +176,23 @@ int CPluginsExec::exec(CMenuTarget *parent, const std::string &actionKey)
 		g_RCInput->postMsg(CRCInput::RC_text, 0);
 		return menu_return::RETURN_EXIT;
 	}
-	else if (sel >= 0)
-		ret = g_Plugins->startPlugin(sel);
+
+	if (startsWith(actionKey, menu_action))
+		ret = g_Plugins->startPlugin(actionKey.substr(menu_action.size()).c_str());
+	else if (startsWith(actionKey, list_action))
+	{
+		const std::string filename = actionKey.substr(list_action.size());
+		// asked before the start: the plugins may be read anew meanwhile
+		const bool in_list = g_Plugins->isIntegrated(filename, PLUGIN_INTEGRATION_DISABLED);
+		ret = g_Plugins->startPlugin(filename.c_str());
+		if (in_list)
+			ret = menu_return::RETURN_EXIT;
+	}
+	else
+		return ret;
 
 	if (!g_Plugins->getScriptOutput().empty())
 		ShowMsg(LOCALE_PLUGINS_RESULT, g_Plugins->getScriptOutput(), CMsgBox::mbrBack, CMsgBox::mbBack, NEUTRINO_ICON_SHELL);
-
-	if (g_Plugins->getIntegration(sel) == PLUGIN_INTEGRATION_DISABLED)
-		return menu_return::RETURN_EXIT;
 
 	return ret;
 }

@@ -87,11 +87,19 @@ class CPlugins
 		std::string scriptOutput;
 		std::atomic<int> running;	// plugins started and not returned yet
 
-		int runPlugin(int number);
+		int runPlugin(const std::string &filename);
+		int runPlugin(const plugin &p);
+		int startScriptPlugin(const plugin &p);
+		int popenScriptPlugin(const plugin &p);
+		int startLuaPlugin(const plugin &p);
+		int startPythonPlugin(const plugin &p);
 		bool parseCfg(plugin *plugin_data);
 		void scanDir(const char *dir);
 		bool plugin_exists(const std::string &filename);
 		int find_plugin(const std::string &filename);
+		/* A plugin runs on a copy: the list may be built anew before it
+		 * returns. */
+		bool copyPlugin(const std::string &filename, plugin &copy);
 		CPlugins::p_type_t getPluginType(int type);
 		int getPluginIntegration(int integration);
 		neutrino_msg_t getPluginKey(std::string key = "auto");
@@ -141,7 +149,6 @@ class CPlugins
 		void setType(const int number, int t) { plugin_list[number].type = (CPlugins::p_type_t) t; }
 		bool overrideType(plugin *plugin_data, const std::string &setting, p_type type);
 
-		int startPlugin(int number);				// start plugins by number
 		/* Starts the plugin unless one started here has not returned
 		 * yet, of any type, and answers whether it was free to. For a
 		 * request from outside, which must not run inside a plugin. */
@@ -150,10 +157,9 @@ class CPlugins
 		bool isRunning() const { return running.load() > 0; }
 		int startPlugin(const char *const filename);		// start plugins by filename
 		int startPlugin_by_name(const std::string &name);	// start plugins by "name=" in .cfg
-		int startScriptPlugin(int number);
-		int popenScriptPlugin(int number, const char *script);
-		int startLuaPlugin(int number);
-		int startPythonPlugin(int number);
+		/* Whether the plugin is there and stands in this place, one of
+		 * PLUGIN_INTEGRATION_*. Takes the lock for itself. */
+		bool isIntegrated(const std::string &filename, const int place);
 		bool hasPlugin(CPlugins::p_type_t type);
 
 		const std::string &getScriptOutput() const;

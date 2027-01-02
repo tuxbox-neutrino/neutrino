@@ -68,7 +68,6 @@
 #include <gui/widget/msgbox.h>
 #include <gui/widget/hintbox.h>
 
-#include <gui/plugins.h>
 #include <daemonc/remotecontrol.h>
 #include <xmlinterface.h>
 #include <audio_hal.h>
@@ -81,7 +80,6 @@
 #include <zapit/satconfig.h>
 #include <zapit/zapit.h>
 
-extern CPlugins *g_Plugins; /* neutrino.cpp */
 extern CRemoteControl *g_RemoteControl; /* neutrino.cpp */
 extern cVideo *videoDecoder;
 extern cAudio *audioDecoder;
@@ -502,16 +500,8 @@ int CMoviePluginChangeExec::exec(CMenuTarget *parent, const std::string &actionK
 	if (parent)
 		parent->hide();
 
-	if (actionKey == "---")
-	{
-		setSettingsText(g_settings.movieplayer_plugin, actionKey);
-	}
-	else
-	{
-		int sel = atoi(actionKey.c_str());
-		if (sel >= 0)
-			setSettingsText(g_settings.movieplayer_plugin, g_Plugins->getName(sel));
-	}
+	// the name of a plugin, or "---" for none
+	setSettingsText(g_settings.movieplayer_plugin, actionKey);
 
 	return menu_return::RETURN_EXIT;
 }

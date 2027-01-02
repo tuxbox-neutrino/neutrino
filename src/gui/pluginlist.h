@@ -39,7 +39,7 @@ class CPluginList : public CMenuTarget
 
 	protected:
 		int selected;
-		int number;
+		std::string file;	// the plugin of the row that was chosen
 
 	public:
 		CPluginList(const neutrino_locale_t Title, const uint32_t listtype);
@@ -60,6 +60,12 @@ class CPluginsExec : public CMenuTarget
 {
 	public:
 		static CPluginsExec *getInstance();
+		/* The actions of a row that starts the plugin of this file name.
+		 * A row of a menu returns to it the way the plugin asks for; a row
+		 * of the user menu closes it when the plugin stands in the plugin
+		 * list. */
+		static std::string menuAction(const std::string &filename);
+		static std::string listAction(const std::string &filename);
 		int exec(CMenuTarget *parent, const std::string &actionKey);
 };
 

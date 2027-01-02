@@ -97,6 +97,23 @@ int CPlugins::find_plugin(const std::string &filename)
 	return -1;
 }
 
+bool CPlugins::copyPlugin(const std::string &filename, plugin &copy)
+{
+	PluginGuard guard(this);
+	const int number = find_plugin(filename);
+	if (number < 0)
+		return false;
+	copy = plugin_list[number];
+	return true;
+}
+
+bool CPlugins::isIntegrated(const std::string &filename, const int place)
+{
+	PluginGuard guard(this);
+	const int number = find_plugin(filename);
+	return number >= 0 && plugin_list[number].integration == place;
+}
+
 void CPlugins::scanDir(const char *dir)
 {
 	struct dirent **namelist;
@@ -345,28 +362,31 @@ bool CPlugins::parseCfg(plugin *plugin_data)
 
 int CPlugins::startPlugin_by_name(const std::string &name)
 {
-	for (int i = 0; i < (int) plugin_list.size(); i++)
+	std::string filename;
 	{
-		if (name.compare(g_Plugins->getName(i)) == 0)
+		PluginGuard guard(this);
+		for (size_t i = 0; i < plugin_list.size() && filename.empty(); i++)
 		{
-			return startPlugin(i);
+			if (name == plugin_list[i].name)
+				filename = plugin_list[i].filename;
 		}
 	}
-	return menu_return::RETURN_REPAINT;
+	if (filename.empty())
+		return menu_return::RETURN_REPAINT;
+	return startPlugin(filename.c_str());
 }
 
 int CPlugins::startPlugin(const char *const filename)
 {
-	int pluginnr = find_plugin(filename);
-	if (pluginnr > -1)
-		return startPlugin(pluginnr);
-	else
-		printf("[CPlugins] could not find %s\n", filename);
-	return menu_return::RETURN_REPAINT;
+	running++;
+	int ret = runPlugin(std::string(filename));
+	running--;
+	return ret;
 }
 
-int CPlugins::popenScriptPlugin(int number, const char *script)
+int CPlugins::popenScriptPlugin(const plugin &p)
 {
+	const char *script = p.pluginfile.c_str();
 	pid_t pid = 0;
 	FILE *f = my_popen(pid, script, "r");
 	if (f != NULL)
@@ -385,43 +405,43 @@ int CPlugins::popenScriptPlugin(int number, const char *script)
 	else
 		printf("[CPlugins] can't execute %s\n", script);
 
-	return plugin_list[number].menu_return;
+	return p.menu_return;
 }
 
-int CPlugins::startScriptPlugin(int number)
+int CPlugins::startScriptPlugin(const plugin &p)
 {
-	const char *script = plugin_list[number].pluginfile.c_str();
+	const char *script = p.pluginfile.c_str();
 	printf("[CPlugins] executing script %s\n", script);
 	if (!file_exists(script))
 	{
 		printf("[CPlugins] could not find %s,\nperhaps wrong plugin type in %s\n",
-			script, plugin_list[number].cfgfile.c_str());
+			script, p.cfgfile.c_str());
 		return menu_return::RETURN_REPAINT;
 	}
 
 	// workaround for manually messed up permissions
 	if (access(script, X_OK))
 		chmod(script, 0755);
-	if (plugin_list[number].shellwindow)
+	if (p.shellwindow)
 	{
 		int res = 0;
 		CShellWindow(script, CShellWindow::VERBOSE | CShellWindow::ACKNOWLEDGE, &res);
 		scriptOutput = "";
 	}
 	else
-		return popenScriptPlugin(number, script);
+		return popenScriptPlugin(p);
 
-	return plugin_list[number].menu_return;
+	return p.menu_return;
 }
 
-int CPlugins::startLuaPlugin(int number)
+int CPlugins::startLuaPlugin(const plugin &p)
 {
-	const char *script = plugin_list[number].pluginfile.c_str();
+	const char *script = p.pluginfile.c_str();
 	printf("[CPlugins] executing lua script %s\n", script);
 	if (!file_exists(script))
 	{
 		printf("[CPlugins] could not find %s,\nperhaps wrong plugin type in %s\n",
-			script, plugin_list[number].cfgfile.c_str());
+			script, p.cfgfile.c_str());
 		return menu_return::RETURN_REPAINT;
 	}
 #ifdef ENABLE_LUA
@@ -442,17 +462,17 @@ int CPlugins::startLuaPlugin(int number)
 	else
 		remove(keep_bg_flag.c_str());
 
-	return plugin_list[number].menu_return;
+	return p.menu_return;
 }
 
-int CPlugins::startPythonPlugin(int number)
+int CPlugins::startPythonPlugin(const plugin &p)
 {
-	const char *script = plugin_list[number].pluginfile.c_str();
+	const char *script = p.pluginfile.c_str();
 	printf("[CPlugins] executing python script %s\n", script);
 	if (!file_exists(script))
 	{
 		printf("[CPlugins] could not find %s,\nperhaps wrong plugin type in %s\n",
-			script, plugin_list[number].cfgfile.c_str());
+			script, p.cfgfile.c_str());
 		return menu_return::RETURN_REPAINT;
 	}
 #ifdef ENABLE_PYTHON
@@ -470,15 +490,7 @@ int CPlugins::startPythonPlugin(int number)
 	else
 		remove(keep_bg_flag.c_str());
 
-	return plugin_list[number].menu_return;
-}
-
-int CPlugins::startPlugin(int number)
-{
-	running++;
-	int ret = runPlugin(number);
-	running--;
-	return ret;
+	return p.menu_return;
 }
 
 bool CPlugins::startPluginIfIdle(const char *const filename)
@@ -488,19 +500,27 @@ bool CPlugins::startPluginIfIdle(const char *const filename)
 	int idle = 0;
 	if (!running.compare_exchange_strong(idle, 1))
 		return false;
-	int pluginnr = find_plugin(filename);
-	if (pluginnr > -1)
-		runPlugin(pluginnr);
-	else
-		printf("[CPlugins] could not find %s\n", filename);
+	runPlugin(std::string(filename));
 	running--;
 	return true;
 }
 
-int CPlugins::runPlugin(int number)
+int CPlugins::runPlugin(const std::string &filename)
 {
-	// always delete old output
+	// always delete old output, also when there is nothing to start
 	delScriptOutput();
+
+	plugin p;
+	if (!copyPlugin(filename, p))
+	{
+		printf("[CPlugins] could not find %s\n", filename.c_str());
+		return menu_return::RETURN_REPAINT;
+	}
+	return runPlugin(p);
+}
+
+int CPlugins::runPlugin(const plugin &p)
+{
 	/* export neutrino settings to the environment */
 	char tmp[32];
 #if 0
@@ -528,27 +548,27 @@ int CPlugins::runPlugin(int number)
 #endif
 	setenv("SCREEN_END_Y", tmp, 1);
 
-	bool ispip = strstr(plugin_list[number].pluginfile.c_str(), "pip") != 0;
-	//printf("exec: %s pip: %d\n", plugin_list[number].pluginfile.c_str(), ispip);
+	bool ispip = strstr(p.pluginfile.c_str(), "pip") != 0;
+	//printf("exec: %s pip: %d\n", p.pluginfile.c_str(), ispip);
 	if (ispip && !g_RemoteControl->is_video_started)
 		return menu_return::RETURN_REPAINT;
 
-	if (plugin_list[number].type == CPlugins::P_TYPE_SCRIPT)
+	if (p.type == CPlugins::P_TYPE_SCRIPT)
 	{
-		return startScriptPlugin(number);
+		return startScriptPlugin(p);
 	}
-	if (plugin_list[number].type == CPlugins::P_TYPE_LUA)
+	if (p.type == CPlugins::P_TYPE_LUA)
 	{
-		return startLuaPlugin(number);
+		return startLuaPlugin(p);
 	}
-	if (plugin_list[number].type == CPlugins::P_TYPE_PYTHON)
+	if (p.type == CPlugins::P_TYPE_PYTHON)
 	{
-		return startPythonPlugin(number);
+		return startPythonPlugin(p);
 	}
-	if (!file_exists(plugin_list[number].pluginfile.c_str()))
+	if (!file_exists(p.pluginfile.c_str()))
 	{
 		printf("[CPlugins] could not find %s,\nperhaps wrong plugin type in %s\n",
-			plugin_list[number].pluginfile.c_str(), plugin_list[number].cfgfile.c_str());
+			p.pluginfile.c_str(), p.cfgfile.c_str());
 		return menu_return::RETURN_REPAINT;
 	}
 
@@ -557,13 +577,13 @@ int CPlugins::runPlugin(int number)
 	/* stop automatic updates etc. */
 	frameBuffer->Lock();
 	//frameBuffer->setMode(720, 576, 8 * sizeof(fb_pixel_t));
-	printf("Starting %s\n", plugin_list[number].pluginfile.c_str());
+	printf("Starting %s\n", p.pluginfile.c_str());
 
 	// workaround for manually messed up permissions
-	if (access(plugin_list[number].pluginfile, X_OK))
-		chmod(plugin_list[number].pluginfile.c_str(), 0755);
+	if (access(p.pluginfile, X_OK))
+		chmod(p.pluginfile.c_str(), 0755);
 
-	my_system(2, plugin_list[number].pluginfile.c_str(), NULL);
+	my_system(2, p.pluginfile.c_str(), NULL);
 	//frameBuffer->setMode(720, 576, 8 * sizeof(fb_pixel_t));
 	frameBuffer->Unlock();
 #if 0
@@ -574,7 +594,7 @@ int CPlugins::runPlugin(int number)
 	g_RCInput->restartInput();
 	g_RCInput->clearRCMsg();
 
-	return plugin_list[number].menu_return;
+	return p.menu_return;
 }
 
 bool CPlugins::hasPlugin(CPlugins::p_type_t type)
