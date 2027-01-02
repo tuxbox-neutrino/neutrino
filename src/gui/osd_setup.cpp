@@ -109,6 +109,7 @@ COsdSetup::COsdSetup(int wizard_mode)
 
 	width = 50;
 	show_tuner_icon = 0;
+	in_menu = false;
 }
 
 COsdSetup::~COsdSetup()
@@ -435,7 +436,14 @@ int COsdSetup::exec(CMenuTarget* parent, const std::string &actionKey)
 		return res;
 	}
 
+	/* Open already, below a plugin that plays a film with the main menu over
+	   it. Closing it a second time would delete its parts twice. */
+	if (in_menu)
+		return res;
+
+	in_menu = true;
 	res = showOsdSetup();
+	in_menu = false;
 
 	//ensure reset of channellist modules after any changed osd settings
 	if (CNeutrinoApp::getInstance()->channelList)
@@ -773,6 +781,10 @@ int COsdSetup::showOsdSetup()
 
 	int oldVolumeSize = g_settings.volume_size;
 	int oldInfoClockSize = g_settings.infoClockFontSize;
+
+	// plugins registered with PLUGIN_INTEGRATION_OSD; none in the start wizard, which sets up a new box
+	if (!is_wizard)
+		osd_menu->integratePlugins(PLUGIN_INTEGRATION_OSD, shortcut);
 
 	int res = osd_menu->exec(NULL, "");
 

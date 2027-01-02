@@ -28,7 +28,8 @@ enum
 	PLUGIN_INTEGRATION_NETWORK		= 8,
 	// 9 is left out: .cfg files have it for plugins that belong in no menu
 	PLUGIN_INTEGRATION_SCAN			= 10,
-	PLUGIN_INTEGRATION_DRIVES		= 11
+	PLUGIN_INTEGRATION_DRIVES		= 11,
+	PLUGIN_INTEGRATION_OSD			= 12
 };
 
 #endif // __plugin_h__

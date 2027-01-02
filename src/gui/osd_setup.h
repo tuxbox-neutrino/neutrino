@@ -65,6 +65,7 @@ class COsdSetup : public CMenuTarget, public CChangeObserver
 		int show_menu_hints;
 		int show_menu_hints_line;
 		int show_tuner_icon;
+		bool in_menu;
 
 		int showOsdSetup();
  		void showOsdMenueColorSetup(CMenuWidget *menu_colors);
