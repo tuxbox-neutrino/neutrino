@@ -71,7 +71,7 @@ CScreenSaver::CScreenSaver()
 	for (unsigned int i = 0; i < 3; i++)
 		pip_channel_id[i] = 0;
 #endif
-	idletime	= time(NULL);
+	idletime	= time_monotonic();
 	force_refresh	= false;
 	thr_exit	= false;
 
@@ -553,7 +553,7 @@ void CScreenSaver::hideRadioText()
 
 bool CScreenSaver::canStart()
 {
-	if (g_settings.screensaver_delay && (time(NULL) - idletime > g_settings.screensaver_delay * 60))
+	if (g_settings.screensaver_delay && (time_monotonic() - idletime > g_settings.screensaver_delay * 60))
 		return true;
 	return false;
 }

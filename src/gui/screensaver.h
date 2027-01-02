@@ -28,6 +28,7 @@
 #include <vector>
 #include <string>
 #include "gui/components/cc.h"
+#include <driver/abstime.h>
 #include <atomic>
 #include <mutex>
 #include <thread>
@@ -62,7 +63,7 @@ class CScreenSaver : public sigc::trackable
 		bool ReadDir();
 		void paint();
 
-		time_t idletime;
+		time_t idletime; // by time_monotonic(), which no setting of the clock moves
 
 		union u_color
 		{
@@ -104,7 +105,7 @@ class CScreenSaver : public sigc::trackable
 		sigc::signal<void> OnAfterStart;
 		sigc::signal<void> OnAfterStop;
 
-		void resetIdleTime() { idletime = time(NULL); }
+		void resetIdleTime() { idletime = time_monotonic(); }
 		time_t getIdleTime() { return idletime; }
 		void forceRefresh() { force_refresh = true; }
 		static CComponentsFrmClock *getClockObject();
