@@ -1259,7 +1259,7 @@ void CMenuWidget::integratePlugins(int integration, const unsigned int shortcut,
 	unsigned int sc = shortcut;
 	for (unsigned int count = 0; count < number_of_plugins; count++)
 	{
-		if ((g_Plugins->getIntegration(count) == integration) && !g_Plugins->isHidden(count))
+		if (g_Plugins->isIntegrated(count, integration) && !g_Plugins->isHidden(count))
 		{
 			if (!separatorline)
 			{

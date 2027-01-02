@@ -13,7 +13,8 @@ enum
 	PLUGIN_TYPE_PYTHON	= 5
 };
 
-// plugin integration as defined in plugin's cfg
+// plugin integration as defined in plugin's cfg: the menus a plugin stands
+// in, one number or several with a comma between two of them
 enum
 {
 	PLUGIN_INTEGRATION_DISABLED		= 0,

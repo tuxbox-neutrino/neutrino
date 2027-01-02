@@ -27,6 +27,8 @@
 
 #include <plugin.h>
 
+#include <stdint.h>
+
 #include <atomic>
 #include <string>
 #include <vector>
@@ -66,7 +68,7 @@ class CPlugins
 			std::string description; // UTF-8 encoded
 			std::string depend;
 			CPlugins::p_type_t type;
-			int integration;
+			uint32_t places; // the menus it stands in, bits of pluginPlace()
 			bool shellwindow;
 			bool hide;
 			int menu_return;
@@ -101,7 +103,6 @@ class CPlugins
 		 * returns. */
 		bool copyPlugin(const std::string &filename, plugin &copy);
 		CPlugins::p_type_t getPluginType(int type);
-		int getPluginIntegration(int integration);
 		neutrino_msg_t getPluginKey(std::string key = "auto");
 
 	public:
@@ -140,7 +141,6 @@ class CPlugins
 		inline const char           *getFileName      (const int number) const { return plugin_list[number].filename.c_str()  ; }
 		inline const std::string    &getDescription   (const int number) const { return plugin_list[number].description       ; }
 		inline       int            getType           (const int number) const { return plugin_list[number].type              ; }
-		inline       int            getIntegration    (const int number) const { return plugin_list[number].integration       ; }
 		inline       bool           isHidden          (const int number) const { return plugin_list[number].hide              ; }
 		inline       int            getMenuReturn     (const int number) const { return plugin_list[number].menu_return       ; }
 		inline       int            getIndex          (const int number) const { return plugin_list[number].index             ; }
@@ -157,8 +157,9 @@ class CPlugins
 		bool isRunning() const { return running.load() > 0; }
 		int startPlugin(const char *const filename);		// start plugins by filename
 		int startPlugin_by_name(const std::string &name);	// start plugins by "name=" in .cfg
-		/* Whether the plugin is there and stands in this place, one of
-		 * PLUGIN_INTEGRATION_*. Takes the lock for itself. */
+		// Whether the plugin stands in this place, one of PLUGIN_INTEGRATION_*
+		bool isIntegrated(const int number, const int place) const;
+		// Whether it is there and does so. Takes the lock for itself.
 		bool isIntegrated(const std::string &filename, const int place);
 		bool hasPlugin(CPlugins::p_type_t type);
 

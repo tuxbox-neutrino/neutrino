@@ -61,6 +61,7 @@
 
 #include <global.h>
 #include <neutrinoMessages.h>
+#include <plugin.h>
 #include <driver/fontrenderer.h>
 //#include <driver/framebuffer.h>
 #include <system/helpers.h>
@@ -1027,6 +1028,44 @@ std::string withoutByteOrderMark(const std::string &line)
 	if (line.compare(0, mark.size(), mark) != 0)
 		return line;
 	return line.substr(mark.size());
+}
+
+uint32_t pluginPlace(const int number)
+{
+	if (number < 0 || number > 31)
+		return 0;
+	return (uint32_t)1 << number;
+}
+
+uint32_t pluginPlaces(const std::string &value)
+{
+	uint32_t places = 0;
+	std::istringstream entries(value);
+	std::string entry;
+	while (std::getline(entries, entry, ','))
+	{
+		char *end;
+		const long number = strtol(entry.c_str(), &end, 10);
+		if (end == entry.c_str()) // no digit, which strtol() answers with 0 as well
+			continue;
+		switch (number)
+		{
+			case PLUGIN_INTEGRATION_DISABLED:
+			case PLUGIN_INTEGRATION_MAIN:
+			case PLUGIN_INTEGRATION_MULTIMEDIA:
+			case PLUGIN_INTEGRATION_SETTING:
+			case PLUGIN_INTEGRATION_SERVICE:
+			case PLUGIN_INTEGRATION_INFORMATION:
+			case PLUGIN_INTEGRATION_SOFTWARE_MANAGE:
+			case PLUGIN_INTEGRATION_POWER:
+			case PLUGIN_INTEGRATION_NETWORK:
+				places |= pluginPlace(number);
+				break;
+			default:
+				break;
+		}
+	}
+	return places ? places : pluginPlace(PLUGIN_INTEGRATION_DISABLED);
 }
 
 std::string cutString(const std::string str, int msgFont, const int width)

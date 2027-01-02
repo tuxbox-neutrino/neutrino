@@ -107,11 +107,16 @@ bool CPlugins::copyPlugin(const std::string &filename, plugin &copy)
 	return true;
 }
 
+bool CPlugins::isIntegrated(const int number, const int place) const
+{
+	return (plugin_list[number].places & pluginPlace(place)) != 0;
+}
+
 bool CPlugins::isIntegrated(const std::string &filename, const int place)
 {
 	PluginGuard guard(this);
 	const int number = find_plugin(filename);
-	return number >= 0 && plugin_list[number].integration == place;
+	return number >= 0 && isIntegrated(number, place);
 }
 
 void CPlugins::scanDir(const char *dir)
@@ -246,7 +251,7 @@ bool CPlugins::parseCfg(plugin *plugin_data)
 	plugin_data->hide = false;
 	plugin_data->menu_return = menu_return::RETURN_REPAINT;
 	plugin_data->type = CPlugins::P_TYPE_DISABLED;
-	plugin_data->integration = PLUGIN_INTEGRATION_DISABLED;
+	plugin_data->places = pluginPlace(PLUGIN_INTEGRATION_DISABLED);
 	plugin_data->hinticon = NEUTRINO_ICON_HINT_PLUGIN;
 
 	for (int i = 0; i < linecount; i++)
@@ -298,7 +303,7 @@ bool CPlugins::parseCfg(plugin *plugin_data)
 		}
 		else if (cmd == "integration")
 		{
-			plugin_data->integration = getPluginIntegration(atoi(parm));
+			plugin_data->places = pluginPlaces(parm);
 		}
 		else if (cmd == "shellwindow")
 		{
@@ -640,30 +645,6 @@ CPlugins::p_type_t CPlugins::getPluginType(int type)
 			return P_TYPE_PYTHON;
 		default:
 			return P_TYPE_DISABLED;
-	}
-}
-
-/*
- * An integration value this build does not know would make the plugin
- * invisible: integratePlugins() only matches exact values and the plugin
- * list only shows PLUGIN_INTEGRATION_DISABLED. Fall back to the list so a
- * plugin built for a newer menu slot stays reachable.
- */
-int CPlugins::getPluginIntegration(int integration)
-{
-	switch (integration)
-	{
-		case PLUGIN_INTEGRATION_MAIN:
-		case PLUGIN_INTEGRATION_MULTIMEDIA:
-		case PLUGIN_INTEGRATION_SETTING:
-		case PLUGIN_INTEGRATION_SERVICE:
-		case PLUGIN_INTEGRATION_INFORMATION:
-		case PLUGIN_INTEGRATION_SOFTWARE_MANAGE:
-		case PLUGIN_INTEGRATION_POWER:
-		case PLUGIN_INTEGRATION_NETWORK:
-			return integration;
-		default:
-			return PLUGIN_INTEGRATION_DISABLED;
 	}
 }
 

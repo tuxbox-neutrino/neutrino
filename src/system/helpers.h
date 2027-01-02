@@ -180,6 +180,14 @@ std::string pluginCfgName(const std::string &file);
 /* The line without the byte order mark of UTF-8 before it, which some editors
    put at the start of a text file. */
 std::string withoutByteOrderMark(const std::string &line);
+/* The bit of one menu a plugin can stand in, by its number, one of
+   PLUGIN_INTEGRATION_*. 0 for a number that has no bit in the word. */
+uint32_t pluginPlace(const int number);
+/* The menus "integration=" in a .cfg file names, as bits of pluginPlace():
+   one number, or several with a comma between two of them. What names no
+   menu does not count. Where nothing is left it is the plugin list: in no
+   menu at all the plugin would be out of reach. */
+uint32_t pluginPlaces(const std::string &value);
 class Font;
 /* str without blanks at its ends, and cut to width with "..." behind it where
    it is wider. msgFont is a place in g_Font. */
