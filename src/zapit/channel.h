@@ -362,6 +362,8 @@ class CZapitChannel : public CZapitChannelProvider
 		};
 		bool Locked() { return (bLocked || !!bLockCount); }
 		t_channel_id getEpgID(void) const { return epg_id; }
+		// what unshareEPG() goes back to: the channel itself, or the one it was mapped to
+		t_channel_id getUnsharedEpgID(void) const { return epg_shared ? epg_id_unshared : epg_id; }
 		void setEPGid(t_channel_id pEPGid) { epg_id = pEPGid; epg_shared = false; } //remap epg_id
 		/* Points the channel to another one that holds the events of the
 		   guide both carry. unshareEPG() takes that back, and only that: an

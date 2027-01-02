@@ -31,6 +31,7 @@
 #include <stdlib.h>
 #include <dirent.h>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -47,6 +48,7 @@
 #include <driver/abstime.h>
 
 #include "xmlutil.h"
+#include "xmltvowner.h"
 #include "xmltvtime.h"
 #include "eitd.h"
 #include "debug.h"
@@ -665,24 +667,10 @@ static std::string xmltvID(CZapitChannel *channel, t_channel_id &epgid)
 
 /* Which channel the events of an XMLTV ID were put under. Several channels can
    carry the same ID (SD and HD, say): the events are kept once, under the first
-   of them, and the others point there by their EPG ID. A reload of the channels
-   makes them all anew, so this outlives it. Held under the channel lock. */
-struct XMLTVOwner
-{
-	t_channel_id id;
-	bool read;	// a guide with the ID was read, not only a channel with it
-};
-static std::map<std::string, XMLTVOwner> xmltv_owners;
-
-// points the channel to the owner of its XMLTV ID; false for the owner itself
-static bool linkToOwner(CZapitChannel *channel, t_channel_id owner)
-{
-	if ((channel->getChannelID() & 0xFFFFFFFFFFFFULL) == owner)
-		return false;
-
-	channel->shareEPG(owner);
-	return true;
-}
+   of them, and the others point there by their EPG ID (linkToXMLTVOwner). A
+   reload of the channels makes them all anew, so this outlives it. Held under
+   the channel lock. */
+static std::map<std::string, t_channel_id> xmltv_owners;
 
 /* The channel the events of an XMLTV ID go to, 0 when none carries the ID.
    whole is false while the channels are being read in anew: they say nothing
@@ -699,10 +687,11 @@ t_channel_id getepgid(const std::string &epg_name, bool &whole)
 	   rebuilding() alone cannot keep one from starting after it was asked. */
 	CServiceManager::ChannelGuard guard;
 
-	const std::map<std::string, XMLTVOwner>::const_iterator known = xmltv_owners.find(epg_name);
-	const t_channel_id before = known != xmltv_owners.end() ? known->second.id : 0;
+	const std::map<std::string, t_channel_id>::const_iterator known = xmltv_owners.find(epg_name);
+	const t_channel_id before = known != xmltv_owners.end() ? known->second : 0;
 	t_channel_id owner = 0;
 	std::vector<CZapitChannel *> sharing;
+	std::set<t_channel_id> carriers;
 
 	/* The whole ID: "ntv" is not the channel of "ntv-mir". Compared before the
 	   map is taken apart, as this runs for each channel and each ID of a guide. */
@@ -734,36 +723,32 @@ t_channel_id getepgid(const std::string &epg_name, bool &whole)
 			if (owner == 0 || mapped == before)
 				owner = mapped;
 			sharing.push_back(*cit);
+			carriers.insert(mapped);
 		}
 	}
 	if (owner == 0)
 		return 0;
 
-	const XMLTVOwner found = { owner, true };
-	xmltv_owners[epg_name] = found;
+	xmltv_owners[epg_name] = owner;
 	for (size_t i = 0; i < sharing.size(); i++)
-	{
-		// a new owner may still point to the one before
-		if (!linkToOwner(sharing[i], owner))
-			sharing[i]->unshareEPG();
-	}
+		linkToXMLTVOwner(sharing[i], owner, carriers);
 	return owner;
 }
 
 /* After the channels were read in: those that share an XMLTV ID are pointed to
    the owner of the ID, else to the first of them, where its events are or will
    be. Not left to the reading of the guide: the events can be there without
-   it, from before a reload or from the EPG saved on the box. Until a guide
-   with the ID was read, a channel that takes its EPG from another one (epgid=,
-   epgmap.xml) keeps that. An owner that carries another ID now is forgotten,
-   as the events of two IDs would come under one channel else. One that is not
-   in the list stays, its events are all there is until the next reading of the
-   guide, which finds a new owner. */
+   it, from before a reload or from the EPG saved on the box. An owner that
+   carries another ID now is forgotten, as the events of two IDs would come
+   under one channel else. One that is not in the list stays, its events are
+   all there is until the next reading of the guide, which finds a new
+   owner. */
 void relinkXMLTVChannels()
 {
 	CServiceManager::ChannelGuard guard;
 
 	std::map<t_channel_id, std::string> ids;
+	std::map<std::string, std::set<t_channel_id> > carriers;
 	std::vector<std::pair<CZapitChannel *, std::string> > channels;
 
 	CBouquetManager::ChannelIterator cit = g_bouquetManager->tvChannelsBegin();
@@ -782,14 +767,15 @@ void relinkXMLTVChannels()
 				continue;
 			}
 			ids[mapped] = id;
+			carriers[id].insert(mapped);
 			channels.push_back(std::make_pair(*cit, id));
 		}
 	}
 
-	std::map<std::string, XMLTVOwner>::iterator owner = xmltv_owners.begin();
+	std::map<std::string, t_channel_id>::iterator owner = xmltv_owners.begin();
 	while (owner != xmltv_owners.end())
 	{
-		const std::map<t_channel_id, std::string>::const_iterator id = ids.find(owner->second.id);
+		const std::map<t_channel_id, std::string>::const_iterator id = ids.find(owner->second);
 		if (id != ids.end() && id->second != owner->first)
 			xmltv_owners.erase(owner++);
 		else
@@ -799,19 +785,16 @@ void relinkXMLTVChannels()
 	for (size_t i = 0; i < channels.size(); i++)
 	{
 		CZapitChannel *channel = channels[i].first;
+		const std::string &id = channels[i].second;
 		t_channel_id mapped = 0;
 		xmltvID(channel, mapped);
 		/* not every channel is made anew: one that stayed may still point to
 		   the owner of the ID it had, or to one forgotten while it was in no
 		   bouquet */
-		channel->unshareEPG();
 		if (mapped == 0)
-			continue;
-		// the owner so far, else this first channel becomes it
-		const XMLTVOwner first = { mapped, false };
-		const XMLTVOwner &holder = xmltv_owners.insert(std::make_pair(channels[i].second, first)).first->second;
-		if (holder.read || channel->getEpgID() == channel->getChannelID())
-			linkToOwner(channel, holder.id);
+			channel->unshareEPG();
+		else	// the owner so far, else this first channel becomes it
+			linkToXMLTVOwner(channel, xmltv_owners.insert(std::make_pair(id, mapped)).first->second, carriers[id]);
 	}
 }
 

@@ -288,6 +288,7 @@ coreapi_tests_SOURCES = \
 	gui/test_flashfile.cpp \
 	gui/test_flashunpack.cpp \
 	eitd/test_dvbstring.cpp \
+	eitd/test_xmltvowner.cpp \
 	eitd/test_xmltvtime.cpp \
 	scriptapi/test_scriptcurl.cpp \
 	scriptapi/test_scriptfilehelpers.cpp \
