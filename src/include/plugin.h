@@ -29,7 +29,8 @@ enum
 	// 9 is left out: .cfg files have it for plugins that belong in no menu
 	PLUGIN_INTEGRATION_SCAN			= 10,
 	PLUGIN_INTEGRATION_DRIVES		= 11,
-	PLUGIN_INTEGRATION_OSD			= 12
+	PLUGIN_INTEGRATION_OSD			= 12,
+	PLUGIN_INTEGRATION_DISPLAY		= 13
 };
 
 #endif // __plugin_h__

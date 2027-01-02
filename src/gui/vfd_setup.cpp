@@ -249,6 +249,9 @@ int CVfdSetup::showSetup()
 	vfds->addItem(mf);
 #endif
 
+	// plugins registered with PLUGIN_INTEGRATION_DISPLAY
+	vfds->integratePlugins(PLUGIN_INTEGRATION_DISPLAY);
+
 	int res;
 	if (glcd_setup && (vfds->getItemsCount() == initial_count + 1))
 	{
