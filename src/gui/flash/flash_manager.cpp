@@ -1912,15 +1912,14 @@ CFlashManager::Step CFlashManager::overview(ImageChoice *choice, const std::stri
 	if (CNeutrinoApp::getInstance()->getMode() == NeutrinoModes::mode_standby)
 		return STEP_EXIT_ALL;
 
-	bool stayAtImage = false;
 	while (true)
 	{
 		const bool haveImage = choice == NULL || !choice->file.path().empty();
-		/* The online flash updates the running image, a file usually goes
-		 * to another slot. */
-		const int slotAtCursor = !haveImage || stayAtImage ? 0
-			: choice == NULL ? activeSlot
-			: activeSlot != 1 ? 1 : slotCount > 1 ? 2 : 0;
+		/* The online flash starts on the running slot, which is the one to
+		 * update as a rule. For a file nobody but the user knows the slot,
+		 * and slot 1 often holds the rescue image: the cursor stays at the
+		 * image until the user moves it. */
+		const int slotAtCursor = choice == NULL ? activeSlot : 0;
 
 		int selection = -1;
 		CMenuSelectorTarget selector(&selection);
@@ -1981,7 +1980,6 @@ CFlashManager::Step CFlashManager::overview(ImageChoice *choice, const std::stri
 		const Step step = chooseImage(*choice);
 		if (step == STEP_EXIT_ALL)
 			return step;
-		stayAtImage = step == STEP_BACK;
 	}
 }
 
