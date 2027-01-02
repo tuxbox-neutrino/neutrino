@@ -750,10 +750,11 @@ void CBouquetManager::loadBouquets(bool keepProviders)
 	TIMER_STOP("[zapit] bouquet loading took");
 }
 
-void CBouquetManager::renumChannels(ZapitChannelList &list, int & counter, char * pname)
+// web false leaves the channels of the web lists without a number
+void CBouquetManager::renumChannels(ZapitChannelList &list, int & counter, char * pname, bool web)
 {
 	for(zapit_list_it_t it = list.begin(); it != list.end(); it++) {
-		if(!(*it)->number)
+		if(!(*it)->number && (web || !IS_WEBCHAN((*it)->getChannelID())))
 			(*it)->number = counter++;
 
 		if(!(*it)->pname && pname)
@@ -802,32 +803,41 @@ void CBouquetManager::makeRemainingChannelsBouquet(void)
 	CServiceManager::getInstance()->ResetChannelNumbersLocked();
 
 	//int i = 1, j = 1;
-	int i = CServiceManager::getInstance()->GetMaxNumber(false);
-	int j = CServiceManager::getInstance()->GetMaxNumber(true);
+	int i = CServiceManager::getInstance()->GetNextNumberLocked(false);
+	int j = CServiceManager::getInstance()->GetNextNumberLocked(true);
+	/* Numbers that are kept are saved with the services. The web lists are
+	   not, so their channels come last and take none of the others. */
+	const bool web_last = CServiceManager::getInstance()->KeepNumbers();
 	/* FIXME temp debug */
 	printf("############## CBouquetManager::makeRemainingChannelsBouquet: numbers start at: tv %d radio %d ############\n", i, j);
 	for (std::vector<CZapitBouquet*>::const_iterator it = Bouquets.begin(); it != Bouquets.end(); ++it) {
-		renumChannels((*it)->tvChannels, i, (*it)->bUser ? NULL : (char *) (*it)->Name.c_str());
-		renumChannels((*it)->radioChannels, j, (*it)->bUser ? NULL : (char *) (*it)->Name.c_str());
+		renumChannels((*it)->tvChannels, i, (*it)->bUser ? NULL : (char *) (*it)->Name.c_str(), !web_last);
+		renumChannels((*it)->radioChannels, j, (*it)->bUser ? NULL : (char *) (*it)->Name.c_str(), !web_last);
 	}
 
-	if(CServiceManager::getInstance()->GetAllUnusedChannels(unusedChannels) == false)
-		return;
+	if (CServiceManager::getInstance()->GetAllUnusedChannels(unusedChannels)) {
+		sort(unusedChannels.begin(), unusedChannels.end(), CmpChannelByChName());
 
-	sort(unusedChannels.begin(), unusedChannels.end(), CmpChannelByChName());
+		// TODO: use locales
+		if (remainChannels == NULL)
+			remainChannels = addBouquetLocked(Bouquets.empty() ? DEFAULT_BQ_NAME_ALL : DEFAULT_BQ_NAME_OTHER, false); // UTF-8 encoded
+		remainChannels->bOther = true;
+		remainChannels->bName = other_caption;
 
-	// TODO: use locales
-	if (remainChannels == NULL)
-		remainChannels = addBouquetLocked(Bouquets.empty() ? DEFAULT_BQ_NAME_ALL : DEFAULT_BQ_NAME_OTHER, false); // UTF-8 encoded
-	remainChannels->bOther = true;
-	remainChannels->bName = other_caption;
+		for (ZapitChannelList::const_iterator it = unusedChannels.begin(); it != unusedChannels.end(); ++it) {
+			remainChannels->addServiceLocked(*it);
+		}
 
-	for (ZapitChannelList::const_iterator it = unusedChannels.begin(); it != unusedChannels.end(); ++it) {
-		remainChannels->addServiceLocked(*it);
+		renumChannels(remainChannels->tvChannels, i, NULL, !web_last);
+		renumChannels(remainChannels->radioChannels, j, NULL, !web_last);
 	}
 
-	renumChannels(remainChannels->tvChannels, i);
-	renumChannels(remainChannels->radioChannels, j);
+	if (web_last) {
+		for (std::vector<CZapitBouquet*>::const_iterator it = Bouquets.begin(); it != Bouquets.end(); ++it) {
+			renumChannels((*it)->tvChannels, i);
+			renumChannels((*it)->radioChannels, j);
+		}
+	}
 }
 
 void CBouquetManager::renumServices()

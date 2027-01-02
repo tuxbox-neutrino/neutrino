@@ -139,7 +139,7 @@ class CBouquetManager : public OpenThreads::Thread
 	private:
 		CZapitBouquet * remainChannels;
 
-		void renumChannels(ZapitChannelList &list, int &counter, char * pname = NULL);
+		void renumChannels(ZapitChannelList &list, int &counter, char * pname = NULL, bool web = true);
 		void makeRemainingChannelsBouquet(void);
 		void parseBouquetsXml            (const char * fname, bool ub = false);
 		void writeBouquetHeader          (FILE * bouq_fd, uint32_t i, const char * bouquetName);

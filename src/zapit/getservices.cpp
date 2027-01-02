@@ -39,6 +39,7 @@
 #include <limits.h>
 #include <stdlib.h>
 #include <sys/stat.h>
+#include <algorithm>
 #include <fstream>
 #include <vector>
 
@@ -183,7 +184,7 @@ void CServiceManager::ResetChannelNumbersLocked(bool bouquets, bool numbers)
 			it->second.number = 0;
 		}
 #endif
-		if(!keep_numbers || numbers)
+		if(!keep_numbers || numbers || IS_WEBCHAN(it->first))
 			it->second.number = 0;
 		if(bouquets)
 			it->second.has_bouquet = 0;
@@ -1556,14 +1557,16 @@ int CServiceManager::GetFreeNumber(bool radio)
 	}
 }
 #endif
-int CServiceManager::GetMaxNumber(bool radio)
+/* The number behind the highest a channel has. The channels are asked and not
+   the numbers read from the file: a scan gives out others. Channels of the web
+   lists are left out, they are in no file and come behind all others. */
+int CServiceManager::GetNextNumberLocked(bool radio)
 {
-	service_number_map_t * channel_numbers = radio ? &radio_numbers : &tv_numbers;
 	int i = 0;
-	service_number_map_t::iterator it = channel_numbers->end();
-	if(it != channel_numbers->begin()) {
-		--it;
-		i = *it;
+	for (channel_map_iterator_t it = allchans.begin(); it != allchans.end(); ++it) {
+		if (IS_WEBCHAN(it->first) || radio != (it->second.getServiceType() == ST_DIGITAL_RADIO_SOUND_SERVICE))
+			continue;
+		i = std::max(i, it->second.number);
 	}
 	return i+1;
 }

@@ -278,7 +278,7 @@ class CServiceManager
 		bool LoadProviderMap();
 		bool ReplaceProviderName(std::string &name, t_transport_stream_id tsid, t_original_network_id onid);
 		int  GetFreeNumber(bool radio);
-		int  GetMaxNumber(bool radio);
+		int  GetNextNumberLocked(bool radio);
 		void FreeNumber(int number, bool radio);
 		void UseNumber(int number, bool radio);
 		void SetServicesChanged(bool changed) { services_changed = changed; }
@@ -288,6 +288,7 @@ class CServiceManager
 		transponder_list_t & GetTransponders() { return transponders; }
 		transponder_list_t & GetSatelliteTransponders(t_satellite_position position) { return satelliteTransponders[position]; }
 		void KeepNumbers(bool enable) { keep_numbers = enable; };
+		bool KeepNumbers() const { return keep_numbers; }
 		void SetCIFilter(void);
 };
 #endif /* __getservices_h__ */
